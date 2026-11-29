@@ -65,6 +65,8 @@ On Linux and macOS with .NET 10 or later, SIGTERM (sent by `docker stop`, Kubern
 |---|---|---|---|
 | `MaximumParallelTests` | `int?` | `null` (2 x CPU cores) | Maximum number of tests that can execute concurrently. Set to `null` to use the default heuristic. |
 | `Adaptive` | `bool` | `false` | **Experimental** (diagnostic `TUNITEXP001`). Changes the number of concurrent tests while the run is in progress, based on machine load and throughput. `MaximumParallelTests`, when set, is the highest the limit goes. See [Adaptive Parallelism](../execution/parallelism.md#adaptive-parallelism). |
+| `AdaptiveMinimumParallelTests` | `int?` | `null` (a quarter of the starting limit) | **Experimental** (diagnostic `TUNITEXP001`). The lowest limit adaptive parallelism goes to. No effect unless `Adaptive` is enabled. |
+| `AdaptiveMaximumParallelTests` | `int?` | `null` (`MaximumParallelTests`, or 8 x CPU cores) | **Experimental** (diagnostic `TUNITEXP001`). The highest limit adaptive parallelism goes to. Set it above `MaximumParallelTests` to start there and let the run go higher. No effect unless `Adaptive` is enabled. |
 
 ### `context.Settings.Display`
 

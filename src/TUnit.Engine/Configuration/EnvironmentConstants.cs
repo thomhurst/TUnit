@@ -31,6 +31,9 @@ internal static class EnvironmentConstants
     public const string MaxParallelTests = "TUNIT_MAX_PARALLEL_TESTS";
     // Opts in to resizing the parallel test limit from machine load and throughput while tests run.
     public const string AdaptiveParallelism = "TUNIT_ADAPTIVE_PARALLELISM";
+    // The lowest and highest limits adaptive parallelism moves between.
+    public const string AdaptiveMinParallelTests = "TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS";
+    public const string AdaptiveMaxParallelTests = "TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS";
     // Opts out of the thread pool starvation monitor (raises min worker threads when tests block).
     // Takes precedence over TUnitSettings.Execution.ThreadPoolTuningEnabled.
     public const string DisableThreadPoolTuning = "TUNIT_DISABLE_THREADPOOL_TUNING";

@@ -34,6 +34,31 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Summary_Of_A_Limit_That_Never_Moved_Is_One_Sentence()
+    {
+        var summary = AdaptiveParallelismController.FormatSummary(36, 36, 36, changes: 0, changesPutBack: 0, []);
+
+        await Assert.That(summary).IsEqualTo("Adaptive parallelism: the parallel test limit stayed at 36");
+    }
+
+    [Test]
+    public async Task Summary_Reports_Changes_Put_Back_And_The_Time_At_Each_Limit()
+    {
+        var timeAtLimit = new SortedDictionary<int, TimeSpan>
+        {
+            [8] = TimeSpan.FromSeconds(190.4),
+            [4] = TimeSpan.FromSeconds(12.2),
+            [6] = TimeSpan.FromSeconds(30),
+        };
+
+        var summary = AdaptiveParallelismController.FormatSummary(8, 4, 8, changes: 6, changesPutBack: 1, timeAtLimit);
+
+        await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit ranged from 4 to 8 over 6 changes (1 put back because it did not help) and ended at 8. "
+            + "Time at each limit: 4 for 12s, 6 for 30s, 8 for 3m 10s");
+    }
+
+    [Test]
     public async Task Runtime_Memory_Load_Is_A_Sane_Ratio()
     {
         // The runtime fills these numbers in at the first garbage collection.
@@ -52,6 +77,25 @@ public class AdaptiveParallelismControllerTests
     public async Task Adaptive_Limits_Follow_The_Configured_Maximum(int? configured, int processorCount, int initial, int minimum, int maximum)
     {
         var limits = TUnit.Engine.Scheduling.TestScheduler.GetAdaptiveLimits(configured, processorCount);
+
+        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum));
+    }
+
+    [Test]
+    // A floor for tests that each use a lot of memory.
+    [Arguments(null, 8, 1, null, 16, 1, 64)]
+    // A ceiling above the configured maximum: start there, and go higher.
+    [Arguments(8, 8, null, 32, 8, 2, 32)]
+    // A ceiling below the default start pulls the start down.
+    [Arguments(null, 8, null, 6, 6, 1, 6)]
+    // A floor above the start pulls the start up.
+    [Arguments(4, 8, 6, 12, 6, 6, 12)]
+    // The ceiling wins when the two cross.
+    [Arguments(null, 8, 100, 10, 10, 10, 10)]
+    public async Task Adaptive_Limits_Follow_The_Configured_Bounds(
+        int? configured, int processorCount, int? adaptiveMinimum, int? adaptiveMaximum, int initial, int minimum, int maximum)
+    {
+        var limits = TUnit.Engine.Scheduling.TestScheduler.GetAdaptiveLimits(configured, processorCount, adaptiveMinimum, adaptiveMaximum);
 
         await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum));
     }

@@ -141,6 +141,8 @@ Tests not assigned to any group run separately under normal parallel execution r
 
 `[ParallelLimiter<T>]` caps how many tests sharing the same limiter type can run concurrently. The generic type argument must implement `IParallelLimit` with a public parameterless constructor.
 
+Tests waiting for their limiter do not hold back other tests: while two tests run under a limit of 2, the rest of the `--maximum-parallel-tests` budget goes to tests that can run. The same holds for a test waiting for a `[DependsOn]` dependency that is already running.
+
 The limit is shared across **all** tests referencing the same `IParallelLimit` type. Tests with a different limiter type or no limiter are unaffected.
 
 An explicit `[ParallelLimiter<T>]` always takes precedence over a limiter set programmatically through `TestRegisteredContext.SetParallelLimiter`, including one supplied by an executor. This precedence does not depend on registration callback order. Without an explicit attribute, the last programmatic limiter applies.
@@ -224,9 +226,29 @@ The run starts at the limit a run without adaptive parallelism uses: `--maximum-
 - **Raising.** When every slot is in use, CPU use is below 80%, memory use is below about 80%, and nothing is waiting for a CPU, TUnit raises the limit by half. It keeps the raise only if throughput rose by a fair share of it: 15% more for a 50% raise. A raise above the starting limit that leaves the CPUs 90% busy or more is put back within about half a second, without waiting for the measurement.
 - **Lowering for CPU.** When the CPUs are saturated and work is waiting for one, TUnit lowers the limit by a quarter. It keeps the lower limit only if throughput held: one or more steps down may cost at most 7.5% in total. CPU-bound tests lose nothing with fewer running at once, so the lower limit stays. Tests that mostly wait on I/O do lose, so the limit goes back. Above the starting limit, saturated CPUs are enough to try a lower limit, whether or not work is waiting. TUnit never lowers the limit below the processor count for this reason.
 - **Lowering for memory.** When the machine or container is nearly out of memory, TUnit halves the limit at once, without a trial, because swapping or an out-of-memory kill costs more than a slower run.
-- **Returning.** Below the starting limit, TUnit steps back up as soon as the machine has headroom, and otherwise tries the step up like any other raise.
+- **Returning.** After memory pressure, TUnit steps back up as soon as the machine has headroom. After a lowering for CPU that was kept, it steps back up once the CPUs have gone 15 seconds without being saturated, and otherwise tries the step up like any other raise after the same wait. The wait doubles, up to 2 minutes, each time the way back fails: the limit came back and was lowered again, or the trial was put back. Tests that alternate between CPU-bound work and waiting therefore settle at the lower limit and do not move back and forth.
 
-Running tests are never interrupted; a lower limit takes effect as they finish. The limit never goes above `--maximum-parallel-tests` when you set it, or 8 x the processor count when you do not. It never goes below a quarter of the default limit.
+Running tests are never interrupted; a lower limit takes effect as they finish.
+
+### Bounds
+
+| | Default | Change it with |
+|---|---|---|
+| **Start** | `--maximum-parallel-tests` when you set it, otherwise 2 x the processor count | `--maximum-parallel-tests` |
+| **Highest** | `--maximum-parallel-tests` when you set it, otherwise 8 x the processor count | `--adaptive-max-parallel-tests`, `TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS` or `context.Settings.Parallelism.AdaptiveMaximumParallelTests` |
+| **Lowest** | A quarter of the start (at most a quarter of 2 x the processor count) | `--adaptive-min-parallel-tests`, `TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS` or `context.Settings.Parallelism.AdaptiveMinimumParallelTests` |
+
+```bash
+# Start at 8, let the run go as high as 64
+dotnet run --project MyTests -- --adaptive-parallelism --maximum-parallel-tests 8 --adaptive-max-parallel-tests 64
+
+# Tests that each use a lot of memory: let memory pressure take the limit down to 1
+dotnet run --project MyTests -- --adaptive-parallelism --adaptive-min-parallel-tests 1
+```
+
+The highest bound wins when the two cross, and the start moves inside them. The lowest bound is how far memory pressure can take the limit. Lowering for CPU still stops at the processor count, or at the lowest bound when that is higher. The bounds have no effect without adaptive parallelism.
+
+Adaptive parallelism reacts to memory pressure after it appears, so tests that each start a large process (a browser, for example) can still exhaust memory before the limit comes down. For those, also start low with `--maximum-parallel-tests`, or cap them with `[ParallelLimiter<T>]`.
 
 ### What TUnit measures
 
@@ -242,7 +264,13 @@ On every system, thread pool work that waits 100 ms or more for a thread while t
 
 Machine load alone does not move the limit. Tests that wait on a shared resource, such as a database connection pool, leave the CPU idle, but running more of them only makes each one wait longer. Tests on a machine that other processes keep busy see saturated CPUs, but running fewer of them only gives throughput away. Because TUnit keeps a change only when the measurement supports it, such suites stay at the starting limit. `[ParallelLimiter<T>]` is still the right tool when you know a group of tests shares limited capacity.
 
-The summary at the end of the run reports the range the limit moved in, for example `Adaptive parallelism: the parallel test limit ranged from 16 to 64 over 4 changes and ended at 64`. Run with `--log-level Debug` to see each change and its reason. If a test fails only under adaptive parallelism, rerun with `--maximum-parallel-tests` set to the highest limit reported to reproduce that level of concurrency with a fixed limit.
+The summary at the end of the run reports the range the limit moved in, how many changes were put back, and how long the run spent at each limit:
+
+```text
+Adaptive parallelism: the parallel test limit ranged from 16 to 36 over 3 changes (1 put back because it did not help) and ended at 24. Time at each limit: 16 for 12s, 24 for 1m 40s, 36 for 4s
+```
+
+Run with `--log-level Debug` to see each change and its reason, with the CPU use of the whole machine and of the test process. A busy machine with an idle test process means the load comes from elsewhere, such as other test processes on the same machine. The same log says why the limit is not being raised whenever that reason changes, for example `not raising the limit of 36: the CPUs have no headroom`, so a limit that never moved is explained too. If a test fails only under adaptive parallelism, rerun with `--maximum-parallel-tests` set to the highest limit reported to reproduce that level of concurrency with a fixed limit.
 
 Adaptive parallelism requires .NET 8 or later and runs on Windows, Linux and macOS. Elsewhere the limit stays fixed.
 

@@ -346,7 +346,7 @@ public class AdaptiveParallelismPolicyTests
             Throughput = _ => 4 * TestsPerSecondPerSlot,
         };
 
-        simulation.Run(TimeSpan.FromSeconds(30));
+        simulation.Run(TimeSpan.FromSeconds(20));
 
         await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.LowerReverted);
         await Assert.That(simulation.Policy.Limit).IsEqualTo(Limits.Minimum);
@@ -487,6 +487,92 @@ public class AdaptiveParallelismPolicyTests
             new AdaptiveDecision(16, AdaptiveLimitChange.Probe),
         ]);
         await Assert.That(simulation.Policy.Limit).IsEqualTo(16);
+    }
+
+    [Test]
+    public async Task Keeps_A_Lowering_Through_An_Idle_Window()
+    {
+        // Four CPUs' worth of work, whatever the limit.
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes).IsEquivalentTo([new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation)]);
+
+        // The CPUs go idle while the lowering is on trial, and stay idle after it is kept.
+        simulation.CpuUtilization = 0.2;
+        simulation.QueueDelay = TimeSpan.Zero;
+        simulation.Run(TimeSpan.FromSeconds(10));
+
+        await Assert.That(simulation.Changes.Count).IsEqualTo(1);
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.KeepingLowerLimit);
+
+        // Once they have been idle for InitialRecoveryHold, the limit returns.
+        simulation.Run(TimeSpan.FromSeconds(10));
+
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.Recovery));
+    }
+
+    [Test]
+    public async Task Settles_When_The_Cpus_Alternate_Between_Busy_And_Idle()
+    {
+        // Regression test for #7889: tests that alternate between CPU-bound work and waiting,
+        // five seconds of each, at a throughput the limit does not change.
+        var simulation = new Simulation(Limits)
+        {
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+
+        var changesByMinute = new List<int>();
+
+        for (var minute = 0; minute < 8; minute++)
+        {
+            var before = simulation.Changes.Count;
+
+            for (var phase = 0; phase < 12; phase++)
+            {
+                var busy = phase % 2 == 0;
+                simulation.CpuUtilization = busy ? 0.99 : 0.2;
+                simulation.QueueDelay = busy ? TimeSpan.FromMilliseconds(150) : TimeSpan.Zero;
+                simulation.Run(TimeSpan.FromSeconds(5));
+            }
+
+            changesByMinute.Add(simulation.Changes.Count - before);
+        }
+
+        // The limit goes down in the first minute and stays there, apart from a trial of the
+        // way back every two minutes (a raise and its undoing). Without the wait before
+        // returning it moved 7 or 8 times in every minute.
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(Limits.Minimum);
+        await Assert.That(changesByMinute.Skip(4).Sum()).IsLessThanOrEqualTo(4);
+    }
+
+    [Test]
+    public async Task Reports_Why_It_Does_Not_Raise()
+    {
+        var simulation = new Simulation(Limits) { LimitReached = false };
+        simulation.Run(TimeSpan.FromSeconds(3));
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.LimitNotReached);
+
+        simulation = new Simulation(Limits) { CpuUtilization = 0.85 };
+        simulation.Run(TimeSpan.FromSeconds(3));
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.CpuBusy);
+
+        simulation = new Simulation(Limits) { MemoryLoad = 0.9 };
+        simulation.Run(TimeSpan.FromSeconds(3));
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.MemoryBusy);
+
+        simulation = new Simulation(new ParallelismLimits(Initial: 16, Minimum: 4, Maximum: 16));
+        simulation.Run(TimeSpan.FromSeconds(3));
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.AtMaximum);
+
+        // A raise that brought nothing has just been put back.
+        simulation = new Simulation(Limits) { Throughput = limit => Math.Min(limit, 16) * TestsPerSecondPerSlot };
+        simulation.Run(TimeSpan.FromSeconds(8));
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.WaitingAfterFailedRaise);
     }
 
     [Test]

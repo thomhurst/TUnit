@@ -20,8 +20,14 @@ internal readonly record struct ParallelismLimits(int Initial, int Minimum, int 
 /// <para>
 /// Take a slot only immediately before entering <see cref="TestRunner"/>: never while
 /// waiting on constraint keys. A dependency that a slot holder reaches first runs inline
-/// within that holder's slot (via the <see cref="TestRunner"/> dedup ledger), so a slot
-/// holder never waits on a test that still needs a slot of its own.
+/// within that holder's slot (via the <see cref="TestRunner"/> dedup ledger).
+/// </para>
+/// <para>
+/// A slot holder never waits for anything a test without a slot may hold. Before it waits
+/// for a [ParallelLimiter], or for a test that is already running, <see cref="TestRunner"/>
+/// gives the slot back (<see cref="ReleaseWhileWaiting"/>) and takes one again afterwards.
+/// So the order is always limiter, then slot, then the global [NotInParallel] lock, and a
+/// waiting test leaves its slot to a test that can run (#7890).
 /// </para>
 /// <para>
 /// With adaptive parallelism the budget is resized while tests run (see
@@ -102,7 +108,19 @@ internal sealed class MaxParallelismLimiter
     /// </summary>
     public Task WaitAsync(CancellationToken cancellationToken) => _semaphore.Value.WaitAsync(cancellationToken);
 
-    public void Release()
+    /// <summary>
+    /// Returns the slot of a test that has finished.
+    /// </summary>
+    public void Release() => Release(testFinished: true);
+
+    /// <summary>
+    /// Returns the slot of a test that is about to wait for something other than a slot: a
+    /// [ParallelLimiter], or another test that is already running. A waiting test does no
+    /// work, so its slot goes to a test that can. The caller waits for a slot again afterwards.
+    /// </summary>
+    public void ReleaseWhileWaiting() => Release(testFinished: false);
+
+    private void Release(bool testFinished)
     {
         // A fixed budget is never resized or measured, so its release takes no lock and
         // counts nothing: it does exactly what it did before the budget could be resized.
@@ -117,7 +135,10 @@ internal sealed class MaxParallelismLimiter
         // lowered limit would admit one test too many.
         lock (_resizeLock)
         {
-            _releasedSlots++;
+            if (testFinished)
+            {
+                _releasedSlots++;
+            }
 
             if (_slotsToRetire > 0)
             {
