@@ -516,7 +516,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 var hasUninferredMethodData = classDataIsTypeFree && !hadClassTypeArguments && testMethod is { IsGenericType: true, IsGenericMethod: false }
                     && !testMethod.TypeSymbol.GetAttributes().Any(a => a.AttributeClass?.IsOrInherits("global::TUnit.Core.GenerateGenericTestAttribute") is true)
                     && MethodParametersReferenceTypeParameters(testMethod)
-                    && testMethod.MethodAttributes.Any(a => a.AttributeClass is { } attributeClass && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass));
+                    // Declared member rows only, as reflection mode reports them: literal rows and other sources keep
+                    // their own handling (a by-ref [Arguments(null)] row registers no test, #7141).
+                    && testMethod.MethodAttributes.Any(a => DataSourceAttributeHelper.IsOrInheritsBuiltIn(a.AttributeClass, "MethodDataSourceAttribute"))
+                    && testMethod.MethodAttributes.All(a => a.AttributeClass is not { } attributeClass || !DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
+                        || DataSourceAttributeHelper.IsArguments(attributeClass) || DataSourceAttributeHelper.IsOrInheritsBuiltIn(attributeClass, "MethodDataSourceAttribute"));
                 if (!hadClassTypeArguments && !hasClassData && !hasUninferredMethodData)
                 {
                     return;
@@ -2206,6 +2210,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
         }
 
+        var removedWithoutMethodRows = false;
         // When every data source of a non-generic method is a literal row that infers its own class instantiation, an
         // instantiation none of them infers (a class row's or a [GenerateGenericTest]'s) has no method row to run, so it
         // yields no test, as reflection mode skips it, instead of one invoked without arguments (#7543).
@@ -2215,10 +2220,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 || inferringRows.Any(row => AreSameAttribute(row, a))))
         {
             // An explicit instantiation without class rows still runs every method row, as reflection mode runs it.
-            results.RemoveAll(instantiation => instantiation is { HasClassRows: true, HasMethodRows: false, MethodConstraintViolations: null, ClassTypeArgs.Length: > 0 });
+            removedWithoutMethodRows = results.RemoveAll(instantiation => instantiation is { HasClassRows: true, HasMethodRows: false, MethodConstraintViolations: null, ClassTypeArgs.Length: > 0 }) > 0;
         }
 
-        hadConcreteInstantiations = results.Count > 0;
+        // Types that were inferred but whose instantiations run no method row are not an inference failure.
+        hadConcreteInstantiations = results.Count > 0 || removedWithoutMethodRows;
         hadClassTypeArguments = classTypeArgumentsInferred;
 
         // A method row runs only on the class instantiation its values infer, and reflection mode applies the
@@ -7388,9 +7394,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         ITypeSymbol CloseClassType(ITypeSymbol type) => classTypes is null || classTypes.Length != testMethod.TypeSymbol.TypeParameters.Length ? type
             : SubstituteTypeParameters(type, testMethod.TypeSymbol.TypeParameters, classTypes, compilation);
 
-        // The shared declared-row reading first (#7597), as reflection mode does: when it infers every method type,
+        // Rows the row reader reshapes (#7597) go through the shared declared-row reading, as in reflection mode: when it infers every method type,
         // both modes agree by construction. The shapes it leaves open fall through to the matching below.
-        if (GetDeclaredMethodDataSourceRow(dataSourceMember!, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } declaredRow)
+        if (GetDeclaredMethodDataSourceRow(dataSourceMember!, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } declaredRow
+            && DeclaredRowInference.IsReshapedByRowReader(new RoslynTypeModel(compilation), declaredRow))
         {
             var shape = DescribeDataParameters(testMethod.MethodSymbol);
             var closedShape = new ConstructorRowInference.Constructor<ITypeSymbol>(shape.ParameterTypes.Select(CloseClassType).ToArray(),

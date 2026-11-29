@@ -131,6 +131,17 @@ internal static class DeclaredRowInference
         return null;
     }
 
+    /// <summary>
+    /// Whether the row reader reads the declared row differently from its declared shape: a reference array spread out of
+    /// a TestDataRow, or a bare singleton tuple that exposes the TestDataRow it holds. Generic method inference reads only
+    /// these through this class; its other row shapes keep their own rules (#7597, #7639).
+    /// </summary>
+    internal static bool IsReshapedByRowReader<TType>(ITypeModel<TType> model, DeclaredRow<TType> row)
+        where TType : class
+        => row.SpreadsReferenceArray
+           || !row.WrapperRemoved && TryGetTupleElements(model, row.Type, out var elements) && elements.Count == 1
+              && UnwrapTestDataRow(model, elements[0]) is not null;
+
     internal static bool IsComplete<TType>(TType?[]? typeArguments)
         where TType : class
     {

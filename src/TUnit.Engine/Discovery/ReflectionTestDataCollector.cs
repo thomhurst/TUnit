@@ -810,6 +810,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 || !Array.Exists(method.GetParameters(), static p => p.ParameterType.ContainsGenericParameters)
                 || methodDataSources.Length == 0
                 || !Array.TrueForAll(methodDataSources, static source => source is MethodDataSourceAttribute or ArgumentsAttribute)
+                || !Array.Exists(methodDataSources, static source => source is MethodDataSourceAttribute)
                 || discoveredTests.Exists(test => test.TestMethodName == method.Name
                     && (test.TestClassType == genericTypeDefinition
                         || test.TestClassType is { IsConstructedGenericType: true } closed && closed.GetGenericTypeDefinition() == genericTypeDefinition)))
@@ -3392,7 +3393,9 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         // The shared declared-row reading first (#7597), as the generator does: when it infers every method type,
         // both modes agree by construction. The shapes it leaves open fall through to the matching below.
         if (memberType is not null && parameters.Length > 0 && parameters[0].Member is MethodInfo { IsGenericMethodDefinition: true } genericMethod
-            && MethodDataSourceAttribute.GetDeclaredRowType(memberType, out var spreadsReferenceArray, out var wrapperRemoved) is { } declaredRowType)
+            && MethodDataSourceAttribute.GetDeclaredRowType(memberType, out var spreadsReferenceArray, out var wrapperRemoved) is { } declaredRowType
+            && DeclaredRowInference.IsReshapedByRowReader(ReflectionTypeModel.Instance,
+                new DeclaredRowInference.DeclaredRow<Type>(declaredRowType, wrapperRemoved, spreadsReferenceArray)))
         {
             var methodTypeParameters = genericMethod.GetGenericArguments();
             var shared = DeclaredRowInference.Infer(ReflectionTypeModel.Instance, ReflectionGenericTypeResolver.DescribeDataParameters(parameters),
