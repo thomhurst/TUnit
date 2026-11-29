@@ -28,6 +28,7 @@ internal sealed class TestScheduler : ITestScheduler
     private readonly IDynamicTestQueue _dynamicTestQueue;
     private readonly NotInParallelLock _notInParallelLock;
     private readonly MaxParallelismLimiter _maxParallelismLimiter;
+    private readonly ParallelLimitLockProvider _parallelLimitLockProvider;
 
     // Cached so starting a phase does not allocate a delegate.
     private Func<AbstractExecutableTest, CancellationToken, ValueTask>? _executeScheduledTest;
@@ -49,9 +50,11 @@ internal sealed class TestScheduler : ITestScheduler
         AfterHookPairTracker afterHookPairTracker,
         StaticPropertyHandler staticPropertyHandler,
         IDynamicTestQueue dynamicTestQueue,
-        NotInParallelLock notInParallelLock)
+        NotInParallelLock notInParallelLock,
+        ParallelLimitLockProvider parallelLimitLockProvider)
     {
         _logger = logger;
+        _parallelLimitLockProvider = parallelLimitLockProvider;
         _groupingService = groupingService;
         _messageBus = messageBus;
         _testStateManager = testStateManager;
@@ -115,7 +118,11 @@ internal sealed class TestScheduler : ITestScheduler
         using var starvationMonitor = ThreadPoolStarvationMonitor.Start(_maxParallelismLimiter.Limits.Initial, _logger);
 
         // Disposed before the starvation monitor, and only after the session hooks have run.
-        using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger);
+        using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
+
+        // Joined only now, so a process that is still building or discovering tests takes
+        // no part of a budget it shares with other test processes.
+        using var sharedParallelBudget = SharedParallelBudget.Start(_maxParallelismLimiter, _logger);
 
         // Initialize static properties before tests run
         try
@@ -704,6 +711,9 @@ internal sealed class TestScheduler : ITestScheduler
     /// maximum unless adaptive parallelism is enabled.
     /// </summary>
     internal static ParallelismLimits GetParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions)
+        => GetOwnParallelismLimits(logger, commandLineOptions) with { IsShared = SharedParallelBudget.GetConfiguredName() is not null };
+
+    private static ParallelismLimits GetOwnParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions)
     {
         var maxParallelism = GetMaxParallelism(logger, commandLineOptions, out var isConfigured);
 

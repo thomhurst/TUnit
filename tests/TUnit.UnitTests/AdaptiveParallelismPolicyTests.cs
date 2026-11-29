@@ -54,6 +54,29 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Starts_No_Trial_While_A_Limiter_Is_On_Trial()
+    {
+        var simulation = new Simulation(Limits) { TrialsBlocked = true };
+
+        simulation.Run(TimeSpan.FromSeconds(30));
+
+        await Assert.That(simulation.Changes).IsEmpty();
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.LimiterTrial);
+
+        // Saturated CPUs start no lowering either.
+        simulation.CpuUtilization = 1.0;
+        simulation.QueueDelay = TimeSpan.FromSeconds(1);
+        simulation.Run(TimeSpan.FromSeconds(30));
+
+        await Assert.That(simulation.Changes).IsEmpty();
+
+        simulation.TrialsBlocked = false;
+        simulation.RunUntilChange();
+
+        await Assert.That(simulation.Changes.Select(x => x.Change)).IsEquivalentTo([AdaptiveLimitChange.CpuSaturation]);
+    }
+
+    [Test]
     public async Task Does_Not_Raise_Before_Two_Windows_Agree()
     {
         var simulation = new Simulation(Limits);
@@ -724,13 +747,15 @@ public class AdaptiveParallelismPolicyTests
 
         public bool CpuStalled { get; set; }
 
+        public bool TrialsBlocked { get; set; }
+
         public bool Step()
         {
             _partialTests += Throughput(Policy.Limit) * SampleInterval.TotalSeconds;
             var completed = (long) _partialTests;
             _partialTests -= completed;
 
-            var decision = Policy.OnSample(new AdaptiveSample(SampleInterval, CpuUtilization, ProcessCpuUtilization ?? CpuUtilization, MemoryLoad, QueueDelay, completed, LimitReached, CpuStalled));
+            var decision = Policy.OnSample(new AdaptiveSample(SampleInterval, CpuUtilization, ProcessCpuUtilization ?? CpuUtilization, MemoryLoad, QueueDelay, completed, LimitReached, CpuStalled, TrialsBlocked));
 
             if (decision.Change == AdaptiveLimitChange.None)
             {

@@ -11,6 +11,7 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="CpuStalled">Whether the operating system reported tasks waiting for a CPU, or a CPU quota throttling the process.</param>
 /// <param name="CompletedTests">Tests that finished since the previous sample.</param>
 /// <param name="LimitReached">Whether every slot of the parallel limit was in use.</param>
+/// <param name="TrialsBlocked">Whether the limit of a [ParallelLimiter] is on trial, so this limit must not start one or come back up: each would change the throughput the other is measured by.</param>
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
     double CpuUtilization,
@@ -19,7 +20,8 @@ internal readonly record struct AdaptiveSample(
     TimeSpan QueueDelay,
     long CompletedTests,
     bool LimitReached,
-    bool CpuStalled = false);
+    bool CpuStalled = false,
+    bool TrialsBlocked = false);
 
 internal enum AdaptiveLimitChange
 {
@@ -77,6 +79,9 @@ internal enum AdaptiveRaiseBlocker
     KeepingLowerLimit,
 
     AtMaximum,
+
+    /// <summary>The limit of a [ParallelLimiter] is being tried, and two trials at once cannot be told apart.</summary>
+    LimiterTrial,
 }
 
 /// <summary>
@@ -292,6 +297,11 @@ internal sealed class AdaptiveParallelismPolicy
     public int Limit => _limit;
 
     /// <summary>
+    /// Whether a change is being measured, so no other limit should change meanwhile.
+    /// </summary>
+    public bool IsBusy => _trial != AdaptiveLimitChange.None || _settling;
+
+    /// <summary>
     /// Why the latest measurement window did not end in a raise.
     /// </summary>
     public AdaptiveRaiseBlocker RaiseBlocker { get; private set; }
@@ -453,6 +463,11 @@ internal sealed class AdaptiveParallelismPolicy
             return NoChange();
         }
 
+        if (sample.TrialsBlocked)
+        {
+            return NoRaise(AdaptiveRaiseBlocker.LimiterTrial);
+        }
+
         if (!hasMemoryHeadroom)
         {
             return NoRaise(AdaptiveRaiseBlocker.MemoryBusy);
@@ -590,6 +605,7 @@ internal sealed class AdaptiveParallelismPolicy
             && _limit > _cpuSaturationFloor
             && _trial == AdaptiveLimitChange.None
             && !_settling
+            && !sample.TrialsBlocked
             && _steadyLimit == _limit
             && _clock >= _lowerHoldUntil)
         {

@@ -34,6 +34,35 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Reports_An_Adaptive_Limiter_When_The_Session_Limit_Is_Fixed()
+    {
+        var logger = new RecordingLogger();
+        var lockProvider = new TUnit.Core.ParallelLimitLockProvider();
+
+        using (AdaptiveParallelismController.Start(new MaxParallelismLimiter(() => 4), logger, lockProvider))
+        {
+            // The first test behind the limiter is what starts the controller's thread.
+            lockProvider.GetLock(new ThreeToNine());
+        }
+
+        // Only the limiter: a fixed session-wide limit has nothing to report.
+        var summaries = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).ToArray();
+        await Assert.That(summaries).IsEquivalentTo(["Adaptive [ParallelLimiter] ThreeToNine: the limit stayed at 3"]);
+    }
+
+    [Test]
+    public async Task Reports_Nothing_Without_An_Adaptive_Limiter_When_The_Session_Limit_Is_Fixed()
+    {
+        var logger = new RecordingLogger();
+
+        using (AdaptiveParallelismController.Start(new MaxParallelismLimiter(() => 4), logger, new TUnit.Core.ParallelLimitLockProvider()))
+        {
+        }
+
+        await Assert.That(logger.Messages).IsEmpty();
+    }
+
+    [Test]
     public async Task Summary_Of_A_Limit_That_Never_Moved_Is_One_Sentence()
     {
         var summary = AdaptiveParallelismController.FormatSummary(36, 36, 36, changes: 0, changesPutBack: 0, []);
@@ -71,9 +100,43 @@ public class AdaptiveParallelismControllerTests
 
         await Assert.That(summary).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
-            + "The machine's CPUs were 98% busy on average, and this process used 12% of them. "
+            + "The machine's CPUs were 98% busy on average, and this process alone used 12% of them. "
             + "For 3m 20s the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered for CPU saturation. "
             + "Most common reason for not raising the limit: the CPUs have no headroom");
+    }
+
+    [Test]
+    public async Task Summary_Reports_Child_Process_Cpu_Use_Over_The_Time_It_Was_Measured()
+    {
+        var statistics = new AdaptiveRunStatistics(
+            MachineCpuUtilization: 0.97,
+            ProcessCpuUtilization: 0.04,
+            HeldForOutsideLoad: TimeSpan.Zero,
+            MostCommonRaiseBlocker: AdaptiveRaiseBlocker.None,
+            ChildProcessesMeasured: TimeSpan.FromSeconds(130),
+            ChildProcessCpuUtilization: 0.61);
+
+        var summary = AdaptiveParallelismController.FormatSummary(16, 16, 16, changes: 0, changesPutBack: 0, [], statistics);
+
+        await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 16. "
+            + "The machine's CPUs were 97% busy on average, and this process alone used 4% of them. "
+            + "Its child processes used 61% in the 2m 10s they were measured, which is while the CPUs were nearly saturated");
+    }
+
+    [Test]
+    public async Task Totals_Average_Child_Process_Cpu_Use_Over_The_Samples_That_Read_It()
+    {
+        var totals = new AdaptiveRunTotals();
+
+        totals.Add(TimeSpan.FromSeconds(6), 0.5, 0.1, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false);
+        totals.Add(TimeSpan.FromSeconds(1), 1.0, 0.1, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, childProcessCpuUtilization: 0.8);
+        totals.Add(TimeSpan.FromSeconds(3), 1.0, 0.1, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, childProcessCpuUtilization: 0.4);
+
+        var statistics = totals.ToStatistics()!.Value;
+
+        await Assert.That(statistics.ChildProcessesMeasured).IsEqualTo(TimeSpan.FromSeconds(4));
+        await Assert.That(statistics.ChildProcessCpuUtilization).IsEqualTo(0.5).Within(0.0001);
     }
 
     [Test]
@@ -87,7 +150,7 @@ public class AdaptiveParallelismControllerTests
         await Assert.That(summary).IsEqualTo(
             "Adaptive parallelism: the parallel test limit ranged from 16 to 24 over 1 change and ended at 24. "
             + "Time at each limit: 16 for 2s, 24 for 9s. "
-            + "The machine's CPUs were 40% busy on average, and this process used 35% of them");
+            + "The machine's CPUs were 40% busy on average, and this process alone used 35% of them");
     }
 
     [Test]
@@ -200,6 +263,15 @@ public class AdaptiveParallelismControllerTests
 
         await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum));
     }
+
+#pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
+    private sealed class ThreeToNine : TUnit.Core.Interfaces.IAdaptiveParallelLimit
+    {
+        public int Limit => 3;
+        public int MinimumLimit => 3;
+        public int MaximumLimit => 9;
+    }
+#pragma warning restore TUNITEXP001
 
     private sealed class RecordingLogger : ILogger
     {
