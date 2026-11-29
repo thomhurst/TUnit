@@ -4,8 +4,8 @@ namespace TUnit.UnitTests;
 
 public class GenericClassSourceRuntimeTests
 {
-    // Mirrors generated metadata for C<T,U>(T[] first, U second = default!), including
-    // the erased TypeInfo and the shared lazy constructor resolver.
+    // Mirrors generated metadata for C<T,U>(T[] first, U second = default!): the generated ArrayType
+    // description and the shared lazy constructor resolver.
     public sealed class ArrayConstructor<T, U>(T[] first, U second = default!);
     public sealed class MatrixConstructor<T, U>(T[,] first, U second = default!);
     public sealed class NestedArrayConstructor<T, U>(T[][] first, U second = default!);
@@ -315,7 +315,7 @@ public class GenericClassSourceRuntimeTests
         IMemberMetadata[] parameters =
         [
             array
-                ? new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = generated ? new ConcreteType(typeof(object)) : new ConcreteType(typeof(int[])), ReflectionInfo = constructor.GetParameters()[0], CachedIsOptional = false }
+                ? new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = generated ? new ArrayType(new GenericParameter(0, false, "T")) : new ConcreteType(typeof(int[])), ReflectionInfo = constructor.GetParameters()[0], CachedIsOptional = false }
                 : new ParameterMetadata(typeof(int)) { Name = "first", TypeInfo = generated ? new GenericParameter(0, false) : new ConcreteType(typeof(int)), CachedIsOptional = false },
             new ParameterMetadata(typeof(string)) { Name = "second", TypeInfo = generated ? new GenericParameter(1, false) : new ConcreteType(typeof(string)), CachedIsOptional = true }
         ];
@@ -524,7 +524,7 @@ public class GenericClassSourceRuntimeTests
         IMemberMetadata[] parameters = collecting
             ? generated
                 ? ParameterMetadataFactory.ForConstructor(typeof(OnlyCollectingConstructor<,>), true,
-                    new ParameterMetadata(typeof(object)) { Name = "items", TypeInfo = new ConcreteType(typeof(object)), CachedIsOptional = false, CachedIsParams = true })
+                    new ParameterMetadata(typeof(object)) { Name = "items", TypeInfo = new ArrayType(new GenericParameter(0, false, "T")), CachedIsOptional = false, CachedIsParams = true })
                 : [new ParameterMetadata(typeof(int[])) { Name = "items", TypeInfo = new ConcreteType(typeof(int[])), CachedIsOptional = false, CachedIsParams = true }]
             : [new ParameterMetadata(typeof(Guid)) { Name = "first", TypeInfo = generated ? new GenericParameter(0, false) : new ConcreteType(typeof(Guid)), CachedIsOptional = false },
                new ParameterMetadata(typeof(int)) { Name = "second", TypeInfo = generated ? new GenericParameter(1, false) : new ConcreteType(typeof(int)), CachedIsOptional = true }];
@@ -566,7 +566,7 @@ public class GenericClassSourceRuntimeTests
         IMemberMetadata[] parameters = generated
             ? ParameterMetadataFactory.ForConstructor(typeof(ScalarCollectingConstructor<,>), true,
                 new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = new GenericParameter(0, false), CachedIsOptional = false },
-                new ParameterMetadata(typeof(object)) { Name = "rest", TypeInfo = new ConcreteType(typeof(object)), CachedIsOptional = false, CachedIsParams = true })
+                new ParameterMetadata(typeof(object)) { Name = "rest", TypeInfo = new ArrayType(new GenericParameter(1, false, "U")), CachedIsOptional = false, CachedIsParams = true })
             : typeof(ScalarCollectingConstructor<long, int>).GetConstructors()[0].GetParameters().Select(p => (IMemberMetadata)new ParameterMetadata(p.ParameterType)
                 { Name = p.Name!, TypeInfo = new ConcreteType(p.ParameterType), ReflectionInfo = p }).ToArray();
         object?[][] original = [[1L, new int[] { 1 }], [2L, new object?[] { 2, null, "3" }], [3L, Array.CreateInstance(typeof(object), [1], [1])]];
@@ -643,8 +643,8 @@ public class GenericClassSourceRuntimeTests
             IMemberMetadata[] parameters = collection
                 ? generated
                     ? ParameterMetadataFactory.ForConstructor(typeof(CollectingConstructor<,>), true,
-                        new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = new ConcreteType(typeof(object)), CachedIsOptional = false, CachedIsParams = false },
-                        new ParameterMetadata(typeof(object)) { Name = "rest", TypeInfo = new ConcreteType(typeof(object)), CachedIsOptional = false, CachedIsParams = true })
+                        new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = new ArrayType(new GenericParameter(0, false, "T")), CachedIsOptional = false, CachedIsParams = false },
+                        new ParameterMetadata(typeof(object)) { Name = "rest", TypeInfo = new ArrayType(new GenericParameter(1, false, "U")), CachedIsOptional = false, CachedIsParams = true })
                     : closed!.GetConstructors()[0].GetParameters().Select(p => (IMemberMetadata)new ParameterMetadata(p.ParameterType)
                         { Name = p.Name!, TypeInfo = new ConcreteType(p.ParameterType), ReflectionInfo = p }).ToArray()
                 : [new ParameterMetadata(typeof(RowEnum)) { Name = "first", TypeInfo = generated ? new GenericParameter(0, false) : new ConcreteType(typeof(RowEnum)), CachedIsOptional = false },
@@ -774,16 +774,25 @@ public class GenericClassSourceRuntimeTests
     [Arguments(typeof(NestedGenericConstructor<,>), typeof(NestedGenericConstructor<int, int>), 3)]
     public async Task Constructor_Array_Filter_Preserves_Element_Type_And_Rank(Type open, Type closed, int shape)
     {
-        var generated = ParameterMetadataFactory.ForConstructor(open, true,
-            new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = shape == 3 ? new ConstructedGeneric(typeof(IEnumerable<>), [new ConcreteType(typeof(object))]) : new ConcreteType(typeof(object)), CachedIsOptional = false },
-            new ParameterMetadata(typeof(object)) { Name = "second", TypeInfo = new GenericParameter(1, false), CachedIsOptional = true });
+        // Generated metadata describes the array shape itself, so the filter needs no reflection to recover it.
+        IMemberMetadata[] GeneratedParameters() =>
+        [
+            new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = GeneratedArrayShape(shape), CachedIsOptional = false },
+            new ParameterMetadata(typeof(object)) { Name = "second", TypeInfo = new GenericParameter(1, false, "U"), CachedIsOptional = true }
+        ];
+        var generated = ParameterMetadataFactory.ForConstructor(open, true, GeneratedParameters().Cast<ParameterMetadata>().ToArray());
+        var withoutReflection = GeneratedParameters();
+        // Reflection describes the open constructor parameter with the same shape as generated metadata.
+        var openFirst = open.GetConstructors()[0].GetParameters()[0].ParameterType;
+        await Assert.That(SameShape(TypeInfoDescriber.Describe(openFirst), GeneratedArrayShape(shape))).IsTrue();
+        await Assert.That(TypeInfoDescriber.Describe(openFirst).ToString()).IsEqualTo(GeneratedArrayShape(shape).ToString());
         var reflected = closed.GetConstructors()[0].GetParameters().Select(p => (IMemberMetadata)new ParameterMetadata(p.ParameterType)
         {
             Name = p.Name!, TypeInfo = new ConcreteType(p.ParameterType), ReflectionInfo = p
         }).ToArray();
         object valid = shape switch { 1 => new int[1, 1], 2 => new[] { new[] { 1 } }, 3 => new List<int[]> { new[] { 1 } }, _ => new[] { 1 } };
         object invalid = shape switch { 1 => new string[1, 1], 2 => new[] { new[] { "bad" } }, 3 => new List<string[]> { new[] { "bad" } }, _ => new[] { "bad" } };
-        foreach (var parameters in new IMemberMetadata[][] { generated, reflected })
+        foreach (var parameters in new IMemberMetadata[][] { generated, withoutReflection, reflected })
         {
             await Assert.That(GenericClassRowPartition.MatchesConstructorRow([valid], parameters, [typeof(int), typeof(int)])).IsTrue();
             await Assert.That(GenericClassRowPartition.MatchesConstructorRow([invalid], parameters, [typeof(int), typeof(int)])).IsFalse();
@@ -808,6 +817,70 @@ public class GenericClassSourceRuntimeTests
         await Assert.That(GenericClassRowPartition.MatchesConstructorRow(values, generated, [typeof(int), typeof(int)])).IsFalse();
     }
 
+    // The description the source generator emits for the first parameter of each constructor shape.
+    private static TypeInfo GeneratedArrayShape(int shape)
+    {
+        TypeInfo element = new GenericParameter(0, false, "T");
+        return shape switch
+        {
+            1 => new ArrayType(element, 2),
+            2 => new ArrayType(new ArrayType(element)),
+            3 => new ConstructedGeneric(typeof(IEnumerable<>), [new ArrayType(element)]),
+            _ => new ArrayType(element),
+        };
+    }
+
+    // Record equality compares ConstructedGeneric.TypeArguments by reference, so compare structurally.
+    private static bool SameShape(TypeInfo left, TypeInfo right) => (left, right) switch
+    {
+        (ArrayType a, ArrayType b) => a.Rank == b.Rank && a.IsVector == b.IsVector && SameShape(a.ElementType, b.ElementType),
+        (ConstructedGeneric a, ConstructedGeneric b) => a.GenericDefinition == b.GenericDefinition
+            && a.TypeArguments.Length == b.TypeArguments.Length
+            && a.TypeArguments.Zip(b.TypeArguments, SameShape).All(same => same),
+        _ => Equals(left, right)
+    };
+
+    [Test]
+    public async Task Array_Descriptions_Distinguish_Vectors_From_Rank_One_Multidimensional_Arrays()
+    {
+        TypeInfo element = new GenericParameter(0, false, "T");
+        var vector = new ArrayType(element);
+        var rankOne = new ArrayType(element) { IsVector = false };
+        await Assert.That(vector.IsVector).IsTrue();
+        await Assert.That(rankOne.IsVector).IsFalse();
+        await Assert.That(new ArrayType(element, 2) { IsVector = true }.IsVector).IsFalse();
+        await Assert.That(new ArrayType(element, 2) { IsVector = true }).IsEqualTo(new ArrayType(element, 2));
+        await Assert.That(vector).IsNotEqualTo(rankOne);
+        await Assert.That(vector.ToString()).IsEqualTo("T[]");
+        await Assert.That(rankOne.ToString()).IsEqualTo("T[*]");
+        await Assert.That(new ArrayType(new ArrayType(element, 3)).ToString()).IsEqualTo("T[,,][]");
+
+        // Reflection describes open arrays with the same shape, and closed types as concrete types.
+        var t = typeof(ArrayConstructor<,>).GetGenericArguments()[0];
+        await Assert.That(TypeInfoDescriber.Describe(t.MakeArrayType())).IsEqualTo(vector);
+        await Assert.That(TypeInfoDescriber.Describe(t.MakeArrayType(1))).IsEqualTo(rankOne);
+        await Assert.That(TypeInfoDescriber.Describe(typeof(int[]))).IsEqualTo(new ConcreteType(typeof(int[])));
+        await Assert.That(TypeInfoDescriber.Describe(typeof(int).MakeArrayType(1))).IsEqualTo(new ConcreteType(typeof(int).MakeArrayType(1)));
+        var method = typeof(GenericClassSourceRuntimeTests).GetMethod(nameof(MethodArray), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        await Assert.That(TypeInfoDescriber.Describe(method.GetParameters()[0].ParameterType))
+            .IsEqualTo(new ArrayType(new GenericParameter(0, true, "TMethod"), 2));
+
+        // The filter keeps the two shapes apart: a vector is never a rank-one multidimensional array.
+        var multidimensional = Array.CreateInstance(typeof(int), [1], [1]);
+        IMemberMetadata[] Parameters(TypeInfo first) =>
+        [
+            new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = first, CachedIsOptional = false },
+            new ParameterMetadata(typeof(object)) { Name = "second", TypeInfo = new GenericParameter(1, false, "U"), CachedIsOptional = true }
+        ];
+        Type[] arguments = [typeof(int), typeof(string)];
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new[] { 1 }], Parameters(vector), arguments)).IsTrue();
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([multidimensional], Parameters(vector), arguments)).IsFalse();
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([multidimensional], Parameters(rankOne), arguments)).IsTrue();
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new[] { 1 }], Parameters(rankOne), arguments)).IsFalse();
+    }
+
+    private static void MethodArray<TMethod>(TMethod[,] values) { }
+
     public sealed class ArrayComparerConstructor<T, U>(IComparer<T[]> first, U second = default!);
     public sealed class MatrixComparerConstructor<T, U>(IComparer<T[,]> first, U second = default!);
 
@@ -824,7 +897,7 @@ public class GenericClassSourceRuntimeTests
             ? (matrix ? typeof(MatrixComparerConstructor<string, int>) : typeof(ArrayComparerConstructor<string, int>))
             : (matrix ? typeof(MatrixComparerConstructor<int, int>) : typeof(ArrayComparerConstructor<int, int>));
         var generated = ParameterMetadataFactory.ForConstructor(open, true,
-            new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = new ConstructedGeneric(typeof(IComparer<>), [new ConcreteType(typeof(object))]), CachedIsOptional = false },
+            new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = new ConstructedGeneric(typeof(IComparer<>), [new ArrayType(new GenericParameter(0, false, "T"), matrix ? 2 : 1)]), CachedIsOptional = false },
             new ParameterMetadata(typeof(object)) { Name = "second", TypeInfo = new GenericParameter(1, false), CachedIsOptional = true });
         var reflected = closed.GetConstructors()[0].GetParameters().Select(p => (IMemberMetadata)new ParameterMetadata(p.ParameterType)
         {
@@ -1315,17 +1388,14 @@ public class GenericClassSourceRuntimeTests
     [Arguments(typeof(ArrayConstructor<,>), typeof(ArrayConstructor<RowEnum, string>))]
     [Arguments(typeof(NestedArrayConstructor<,>), typeof(NestedArrayConstructor<RowEnum, string>))]
     [Arguments(typeof(InvariantArrayConstructor<,>), typeof(InvariantArrayConstructor<RowEnum, string>))]
-    public async Task Recovered_Generic_Arrays_Follow_Clr_Enum_Array_Assignment(Type open, Type closed)
+    public async Task Generated_Generic_Arrays_Follow_Clr_Enum_Array_Assignment(Type open, Type closed)
     {
         var shape = open == typeof(ArrayConstructor<,>) ? 0 : open == typeof(NestedArrayConstructor<,>) ? 1 : 2;
-        // Generated metadata describes T[] as ArrayType (erased to object before that); the filter recovers
-        // the structural T[] description for either.
         TypeInfo array = new ArrayType(new GenericParameter(0, false));
         IMemberMetadata[] Generated(TypeInfo first) => ParameterMetadataFactory.ForConstructor(open, true,
             new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = first, CachedIsOptional = false },
             new ParameterMetadata(typeof(object)) { Name = "second", TypeInfo = new GenericParameter(1, false), CachedIsOptional = true });
         var generated = Generated(shape switch { 0 => array, 1 => new ArrayType(array), _ => new ConstructedGeneric(typeof(List<>), [array]) });
-        var erased = Generated(shape == 2 ? new ConstructedGeneric(typeof(List<>), [new ConcreteType(typeof(object))]) : new ConcreteType(typeof(object)));
         var reflected = closed.GetConstructors()[0].GetParameters().Select(p => (IMemberMetadata)new ParameterMetadata(p.ParameterType)
         {
             Name = p.Name!, TypeInfo = new ConcreteType(p.ParameterType), ReflectionInfo = p
@@ -1338,7 +1408,7 @@ public class GenericClassSourceRuntimeTests
         Type[] arguments = [typeof(RowEnum), typeof(string)];
 
         await Assert.That(closed.GetConstructors()[0].GetParameters()[0].ParameterType.IsInstanceOfType(integers)).IsEqualTo(acceptsIntegers);
-        foreach (var parameters in new IMemberMetadata[][] { generated, erased, reflected })
+        foreach (var parameters in new IMemberMetadata[][] { generated, reflected })
         {
             await Assert.That(GenericClassRowPartition.MatchesConstructorRow([enums], parameters, arguments)).IsTrue();
             await Assert.That(GenericClassRowPartition.MatchesConstructorRow([integers], parameters, arguments)).IsEqualTo(acceptsIntegers);
@@ -1351,7 +1421,7 @@ public class GenericClassSourceRuntimeTests
     [Arguments(typeof(NestedArrayConstructor<,>), typeof(NestedArrayConstructor<uint, string>))]
     [Arguments(typeof(NestedGenericConstructor<,>), typeof(NestedGenericConstructor<uint, string>))]
     [Arguments(typeof(InvariantArrayConstructor<,>), typeof(InvariantArrayConstructor<uint, string>))]
-    public async Task Recovered_Generic_Arrays_Follow_Clr_Signed_Unsigned_Array_Assignment(Type open, Type closed)
+    public async Task Generated_Generic_Arrays_Follow_Clr_Signed_Unsigned_Array_Assignment(Type open, Type closed)
     {
         var shape = open == typeof(ArrayConstructor<,>) ? 0
             : open == typeof(NestedArrayConstructor<,>) ? 1

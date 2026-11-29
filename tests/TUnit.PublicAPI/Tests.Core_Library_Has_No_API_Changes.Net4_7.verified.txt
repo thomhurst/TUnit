@@ -107,7 +107,9 @@ namespace
     {
         public ArrayType(.TypeInfo ElementType, int Rank = 1) { }
         public .TypeInfo ElementType { get; init; }
+        public bool IsVector { get; init; }
         public int Rank { get; init; }
+        public override string ToString() { }
     }
     public class Artifact
     {
