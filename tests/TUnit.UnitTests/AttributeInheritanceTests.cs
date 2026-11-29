@@ -12,7 +12,7 @@ public class AttributeInheritanceTests
     {
         // Exercise the NETSTANDARD implementation on every runtime, including CI's net472 leg.
         var fallback = typeof(ReflectionExtensions).GetMethod("GetAttributesViaCustomAttributeData",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
+            BindingFlags.NonPublic | BindingFlags.Static, null, [typeof(ICustomAttributeProvider), typeof(Type), typeof(bool)], null)!;
         var actual = (Attribute[])fallback.Invoke(null, [type, typeof(Attribute), true])!;
 #if NET
         await Assert.That(string.Join(",", type.GetCustomAttributes(true).OfType<LabelAttribute>().Select(x => x.Label)))
@@ -31,7 +31,7 @@ public class AttributeInheritanceTests
     {
         var method = type.GetMethod("Run", [typeof(int)])!;
         var fallback = typeof(ReflectionExtensions).GetMethod("GetAttributesViaCustomAttributeData",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
+            BindingFlags.NonPublic | BindingFlags.Static, null, [typeof(ICustomAttributeProvider), typeof(Type), typeof(bool)], null)!;
         var actual = (Attribute[])fallback.Invoke(null, [method, typeof(Attribute), inherit])!;
 #if NET
         await Assert.That(string.Join(",", method.GetCustomAttributes(inherit).OfType<LabelAttribute>().Select(x => x.Label)))
@@ -79,6 +79,119 @@ public class AttributeInheritanceTests
         await Assert.That(actual.OfType<ThrowingAttribute>().Any()).IsFalse();
         await Assert.That(actual.Length).IsEqualTo(4);
     }
+
+    [Test]
+    public async Task Framework_fallback_invokes_the_recorded_constructor_overload()
+    {
+        // Activator.CreateInstance would bind "x" to the (string) overload instead of the declared (object) one.
+        var actual = Fallback(typeof(ObjectOverloadUser), static _ => true);
+#if NET
+        await Assert.That(Labels(typeof(ObjectOverloadUser).GetCustomAttributes(true))).IsEqualTo("object:x,string:y");
+#endif
+        await Assert.That(Labels(actual)).IsEqualTo("object:x,string:y");
+    }
+
+    [Test]
+    public async Task Framework_fallback_keeps_survivors_in_declaration_order_when_a_constructor_throws()
+    {
+        // The declared MaybeThrowing<int>("bad") is skipped; the inherited "base" must not take its slot.
+        var actual = Fallback(typeof(ThrowingDeclared), static _ => true);
+        await Assert.That(Labels(actual)).IsEqualTo("derived,base");
+#if !NET
+        // netstandard2.0 build: the filtered read goes through the fallback.
+        await Assert.That(Labels(typeof(ThrowingDeclared).GetCustomAttributesWhere(static _ => true))).IsEqualTo("derived,base");
+#endif
+    }
+
+    [Test]
+    public async Task Filtered_read_constructs_included_subclasses_once()
+    {
+        // Requesting LabelAttribute also returns CountedLabelAttribute; it must be reused, not constructed again.
+        var before = CountedLabelAttribute.Constructions;
+        var actual = typeof(CountedSubclassUser).GetCustomAttributesWhere(static _ => true);
+        await Assert.That(CountedLabelAttribute.Constructions - before).IsEqualTo(1);
+        await Assert.That(Labels(actual)).IsEqualTo("plain,counted,other");
+    }
+
+    [Test]
+    public async Task Filtered_read_drops_excluded_subclasses_of_included_types()
+    {
+        // Known limitation: on .NET the runtime constructs an excluded subclass when its included base type is
+        // requested. It is still left out of the result. The netstandard2.0 fallback never constructs it.
+        var before = ExcludedCountedLabelAttribute.Constructions;
+        var actual = typeof(ExcludedSubclassUser).GetCustomAttributesWhere(
+            static type => type != typeof(ExcludedCountedLabelAttribute));
+#if NET
+        await Assert.That(ExcludedCountedLabelAttribute.Constructions - before).IsEqualTo(1);
+#else
+        await Assert.That(ExcludedCountedLabelAttribute.Constructions - before).IsEqualTo(0);
+#endif
+        await Assert.That(Labels(actual)).IsEqualTo("plain");
+    }
+
+    private static Attribute[] Fallback(ICustomAttributeProvider provider, Func<Type, bool> include)
+    {
+        // Exercise the NETSTANDARD implementation on every runtime.
+        var fallback = typeof(ReflectionExtensions).GetMethod("GetAttributesViaCustomAttributeData",
+            BindingFlags.NonPublic | BindingFlags.Static, null, [typeof(ICustomAttributeProvider), typeof(Func<Type, bool>), typeof(bool)], null)!;
+        return (Attribute[])fallback.Invoke(null, [provider, include, true])!;
+    }
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    private sealed class ModeAttribute : LabelAttribute
+    {
+        public ModeAttribute(object value) : base($"object:{value}") { }
+        public ModeAttribute(string value) : base($"string:{value}") { }
+    }
+
+    [Mode((object)"x")]
+    [Mode("y")]
+    public class ObjectOverloadUser;
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    private sealed class MaybeThrowingAttribute<T> : LabelAttribute
+    {
+        public MaybeThrowingAttribute(string label) : base(label)
+        {
+            if (label == "bad")
+            {
+                throw new InvalidOperationException("Declared attribute constructor throws");
+            }
+        }
+    }
+
+    [MaybeThrowing<int>("base")]
+    public class ThrowingDeclaredBase;
+
+    [MaybeThrowing<int>("bad")]
+    [MaybeThrowing<string>("derived")]
+    public class ThrowingDeclared : ThrowingDeclaredBase;
+
+    // Each counter is read by one test only, so parallel tests cannot disturb it.
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    private sealed class CountedLabelAttribute : LabelAttribute
+    {
+        private static int _constructions;
+        public static int Constructions => Volatile.Read(ref _constructions);
+        public CountedLabelAttribute(string label) : base(label) => Interlocked.Increment(ref _constructions);
+    }
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    private sealed class ExcludedCountedLabelAttribute : LabelAttribute
+    {
+        private static int _constructions;
+        public static int Constructions => Volatile.Read(ref _constructions);
+        public ExcludedCountedLabelAttribute(string label) : base(label) => Interlocked.Increment(ref _constructions);
+    }
+
+    [Label("plain")]
+    [CountedLabel("counted")]
+    [OtherLabel("other")]
+    public class CountedSubclassUser;
+
+    [Label("plain")]
+    [ExcludedCountedLabel("excluded")]
+    public class ExcludedSubclassUser;
 
     private static string Labels(IEnumerable<object> attributes) =>
         string.Join(",", attributes.OfType<LabelAttribute>().Select(x => x.Label));

@@ -38,7 +38,7 @@ public class AttributeFallbackArgumentTests
     {
         // Exercise the NETSTANDARD implementation on every runtime, including CI's net472 leg.
         var fallback = typeof(ReflectionExtensions).GetMethod("GetAttributesViaCustomAttributeData",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
+            BindingFlags.NonPublic | BindingFlags.Static, null, [typeof(ICustomAttributeProvider), typeof(Type), typeof(bool)], null)!;
         return (Attribute[])fallback.Invoke(null, [type, typeof(Attribute), true])!;
     }
 
