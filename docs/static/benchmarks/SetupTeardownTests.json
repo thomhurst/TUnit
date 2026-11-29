@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-11-22T00:26:14.013Z",
+  "timestamp": "2026-11-29T00:25:06.380Z",
   "category": "SetupTeardownTests",
   "environment": {
     "benchmarkDotNetVersion": "BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 24.04.5 LTS (Noble Numbat)",
@@ -9,51 +9,51 @@
   "results": [
     {
       "Method": "TUnit",
-      "Version": "1.87.12",
-      "Mean": "417.83 ms",
-      "Error": "8.305 ms",
-      "StdDev": "21.438 ms",
-      "Median": "417.42 ms"
+      "Version": "1.88.0",
+      "Mean": "401.3 ms",
+      "Error": "7.83 ms",
+      "StdDev": "12.65 ms",
+      "Median": "402.9 ms"
     },
     {
       "Method": "NUnit",
       "Version": "5.0.0",
-      "Mean": "1,055.80 ms",
-      "Error": "21.059 ms",
-      "StdDev": "55.478 ms",
-      "Median": "1,049.64 ms"
+      "Mean": "1,026.8 ms",
+      "Error": "20.48 ms",
+      "StdDev": "37.44 ms",
+      "Median": "1,025.1 ms"
     },
     {
       "Method": "MSTest",
       "Version": "4.5.3",
-      "Mean": "957.01 ms",
-      "Error": "18.392 ms",
-      "StdDev": "41.514 ms",
-      "Median": "949.81 ms"
+      "Mean": "939.0 ms",
+      "Error": "17.73 ms",
+      "StdDev": "32.42 ms",
+      "Median": "938.1 ms"
     },
     {
       "Method": "xUnit3",
       "Version": "4.0.3",
-      "Mean": "629.50 ms",
-      "Error": "14.627 ms",
-      "StdDev": "42.900 ms",
-      "Median": "625.19 ms"
+      "Mean": "617.4 ms",
+      "Error": "12.23 ms",
+      "StdDev": "26.58 ms",
+      "Median": "616.7 ms"
     },
     {
       "Method": "TUnit_AOT",
-      "Version": "1.87.12",
-      "Mean": "98.45 ms",
-      "Error": "1.251 ms",
-      "StdDev": "1.109 ms",
-      "Median": "98.54 ms"
+      "Version": "1.88.0",
+      "Mean": "100.8 ms",
+      "Error": "1.53 ms",
+      "StdDev": "1.36 ms",
+      "Median": "101.0 ms"
     },
     {
       "Method": "xUnit3_AOT",
       "Version": "4.0.3",
-      "Mean": "172.56 ms",
-      "Error": "2.885 ms",
-      "StdDev": "2.699 ms",
-      "Median": "171.58 ms"
+      "Mean": "170.7 ms",
+      "Error": "0.78 ms",
+      "StdDev": "0.69 ms",
+      "Median": "170.4 ms"
     }
   ]
 }
