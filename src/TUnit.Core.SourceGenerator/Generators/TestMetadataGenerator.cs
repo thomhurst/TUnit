@@ -694,6 +694,34 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             .Concat(testMethod.TypeSymbol.ContainingAssembly.GetAttributes())
             .Where(attribute => !DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass));
 
+    /// <summary>
+    /// Attributes an overriding test method inherits from the methods it overrides, as
+    /// <c>MethodInfo.GetCustomAttributes(inherit: true)</c> returns them in reflection mode: honours
+    /// <c>AttributeUsage.Inherited</c>, and an attribute without <c>AllowMultiple</c> already declared
+    /// lower in the chain hides the base one. Data sources are excluded because method rows come only
+    /// from the declaring method in both modes (#7785).
+    /// </summary>
+    private static IEnumerable<AttributeData> GetAttributesInheritedFromOverriddenMethods(IMethodSymbol method)
+    {
+        if (method.OverriddenMethod is null)
+        {
+            return [];
+        }
+
+        // The helper yields every attribute declared on the first scope (the test method) first.
+        return GetConstraintViolationInheritedAttributes(GetOverrideChain(method))
+            .Skip(method.GetAttributes().Length)
+            .Where(attribute => !DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass));
+    }
+
+    /// <summary>
+    /// The test method's own attributes followed by those inherited from overridden methods.
+    /// </summary>
+    private static IEnumerable<AttributeData> GetMethodAttributesIncludingOverridden(TestMethodMetadata testMethod)
+        => testMethod.MethodSymbol.OverriddenMethod is null
+            ? testMethod.MethodAttributes
+            : testMethod.MethodAttributes.Concat(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol));
+
     private static IEnumerable<IMethodSymbol> GetOverrideChain(IMethodSymbol method)
     {
         for (IMethodSymbol? current = method; current is not null; current = current.OverriddenMethod)
@@ -2757,6 +2785,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
         }
 
+        filteredAttributes.AddRange(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol));
         filteredAttributes.AddRange(testMethod.TypeSymbol.GetAttributesIncludingBaseTypes());
         filteredAttributes.AddRange(testMethod.TypeSymbol.ContainingAssembly.GetAttributes());
 
@@ -4890,6 +4919,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     {
         return testMethod.MethodSymbol.GetAttributes()
             .Where(a => !DataSourceAttributeHelper.IsDataSourceAttribute(a.AttributeClass))
+            .Concat(GetAttributesInheritedFromOverriddenMethods(testMethod.MethodSymbol))
             .Concat(testMethod.TypeSymbol.GetAttributesIncludingBaseTypes())
             .Concat(testMethod.TypeSymbol.ContainingAssembly.GetAttributes());
     }
@@ -4915,7 +4945,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var categories = new HashSet<string>();
 
         // Check method attributes
-        foreach (var attr in testMethod.MethodAttributes)
+        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
         {
             if (attr.AttributeClass?.Name == "CategoryAttribute" &&
                 attr.ConstructorArguments.Length > 0 &&
@@ -4955,7 +4985,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var properties = new List<string>();
 
         // Check method attributes
-        foreach (var attr in testMethod.MethodAttributes)
+        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
         {
             if (attr.AttributeClass?.Name == "PropertyAttribute" &&
                 attr.ConstructorArguments is [{ Value: string key } _, _, ..] &&
@@ -5018,7 +5048,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     private static int ExtractRepeatCount(TestMethodMetadata testMethod)
     {
         // Check method attributes first
-        foreach (var attr in testMethod.MethodAttributes)
+        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
         {
             if (attr.AttributeClass?.Name == "RepeatAttribute" &&
                 attr.AttributeClass.ContainingNamespace?.ToDisplayString() == "TUnit.Core" &&
@@ -5061,7 +5091,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var dependencies = new List<string>();
 
         // Check method attributes
-        foreach (var attr in testMethod.MethodAttributes)
+        foreach (var attr in GetMethodAttributesIncludingOverridden(testMethod))
         {
             var attrClass = attr.AttributeClass;
             if (attrClass == null)
