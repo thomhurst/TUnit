@@ -261,7 +261,15 @@ internal static class DeclaredRowInference
             return null;
         }
 
+        // UnwrapArray invokes one Func inside the TestDataRow (TestDataRow<Func<int>> gives an int), as the adapters peel it
+        // from a top-level row.
         var data = arguments[0];
+        if (model.TryGetConstructed(data, out var factory, out var factoryArguments) && factoryArguments.Count == 1
+            && model.IsFuncDefinition(factory))
+        {
+            data = factoryArguments[0];
+        }
+
         // UnwrapArray spreads an object?[] payload, which a reference array is through covariance.
         if (model.TryGetArray(data, out var element, out var rank) && rank == 1 && model.IsReferenceType(element))
         {

@@ -1,3 +1,4 @@
+using TUnit.Inference;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using TUnit.Core;
@@ -478,27 +479,36 @@ internal sealed class TestGenericTypeResolver
                 {
                     var elementMapping = new Dictionary<Type, Type>(typeMapping);
                     var inferred = false;
+                    List<Type>? bareCandidates = null;
+                    var receivesNull = false;
                     for (var j = i; j < methodArguments.Length; j++)
                     {
                         if (methodArguments[j] is not { } element)
                         {
+                            receivesNull = true;
                             continue;
                         }
 
                         var elementValueType = GetInferenceType(element);
                         if (elementType.IsGenericParameter)
                         {
-                            if (!elementMapping.ContainsKey(elementType))
-                            {
-                                elementMapping[elementType] = elementValueType;
-                            }
-
-                            inferred = true;
+                            (bareCandidates ??= []).Add(elementValueType);
                         }
                         else if (TryInferTypeMapping(elementType, elementValueType, elementMapping))
                         {
                             inferred = true;
                         }
+                    }
+
+                    // Loose values are lower bounds: the element type is the one every value converts to, whatever their
+                    // order ((1, 2147483648L) infers long), as the shared unifier resolves them. A type the leading
+                    // arguments already fixed stays. A null among them needs a type that can hold it (#7904 review).
+                    // Only nulls (a lone null may be the array itself) keep their existing resolution.
+                    if (elementType.IsGenericParameter && !elementMapping.ContainsKey(elementType) && bareCandidates is not null)
+                    {
+                        var common = GenericTypeUnifier.BestCommonType(ReflectionTypeModel.Instance, bareCandidates) ?? typeof(object);
+                        elementMapping[elementType] = receivesNull && CannotHoldNull(common) ? typeof(object) : common;
+                        inferred = true;
                     }
 
                     if (inferred)

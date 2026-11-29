@@ -66,6 +66,8 @@ internal sealed class ReflectionTypeModel : ITypeModel<Type>
 
     public bool IsTestDataRowDefinition(Type definition) => definition == typeof(TestDataRow<>);
 
+    public bool IsFuncDefinition(Type definition) => definition == typeof(Func<>);
+
     public bool IsReferenceType(Type type) => !type.IsValueType && !type.IsPointer && !type.IsGenericParameter;
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Interfaces of a test data value's runtime type are preserved with the value; inference only matches the ones that survive.")]

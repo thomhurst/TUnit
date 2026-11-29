@@ -101,6 +101,12 @@ public class GenericClassSourceInferenceParityTests(TestMode testMode) : Invokab
     [Arguments("7333", "ExternalNoMethodRows", 1, 1, 0, 0)]
     [Arguments("7333", "OwnNoMethodRows", 1, 1, 0, 0)]
     [Arguments("7333", "OwnTypeParameterRows", 1, 0, 1, 0)]
+    [Arguments("7904", "OverloadedUninferredRows", 2, 1, 1, 0)]
+    [Arguments("7904", "SingletonTupleWrappedFactory", 1, 1, 0, 0)]
+    [Arguments("7904", "InheritedExternalProviderWithMethodSource", 1, 1, 0, 0)]
+    [Arguments("7904", "TypeFreeExternalSourceWithUninferredRows", 2, 2, 0, 0)]
+    [Arguments("7904", "TypedSourceConstraintViolation", 1, 0, 1, 0)]
+    [Arguments("7904", "TypedSourceWithoutGenericParameter", 1, 1, 0, 0)]
     public async Task Fixture_Class_Runs_The_Same_Tests_In_Both_Modes(string issue, string className, int total, int passed, int failed, int notExecuted)
     {
         await RunTestsWithFilter(
@@ -121,6 +127,21 @@ public class GenericClassSourceInferenceParityTests(TestMode testMode) : Invokab
             "/*/TUnit.TestProject.Bugs._7899/EmptyDeclaredClassSource/*",
             [
                 result => result.ResultSummary.Counters.Total.ShouldBe(1)
+            ]);
+    }
+
+    [Test]
+    public async Task Loose_Params_Values_Resolve_At_Run_Time_In_Reflection_Mode()
+    {
+        // Reflection widens (1, 2147483648L) to long in either order and holds a null in object. Source-generated mode
+        // cannot infer a generic method from object[] rows and fails each of the three tests by design (#7355).
+        var reflection = testMode == TestMode.Reflection;
+        await RunTestsWithFilter(
+            "/*/TUnit.TestProject.Bugs._7904/LooseParamsValues/*",
+            [
+                result => result.ResultSummary.Counters.Total.ShouldBe(3),
+                result => result.ResultSummary.Counters.Passed.ShouldBe(reflection ? 3 : 0),
+                result => result.ResultSummary.Counters.Failed.ShouldBe(reflection ? 0 : 3)
             ]);
     }
 

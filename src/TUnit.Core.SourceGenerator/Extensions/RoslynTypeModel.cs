@@ -69,6 +69,9 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
     public bool IsTestDataRowDefinition(ITypeSymbol definition)
         => definition is INamedTypeSymbol { Name: "TestDataRow", Arity: 1, ContainingNamespace: { Name: "Core", ContainingNamespace: { Name: "TUnit", ContainingNamespace.IsGlobalNamespace: true } } };
 
+    public bool IsFuncDefinition(ITypeSymbol definition)
+        => definition is INamedTypeSymbol { Name: "Func", Arity: 1, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+
     // A type parameter is not known to be a reference until it is substituted; the row reader decides at run time.
     public bool IsReferenceType(ITypeSymbol type) => type.IsReferenceType && type is not ITypeParameterSymbol;
 

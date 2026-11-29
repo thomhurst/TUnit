@@ -29,6 +29,9 @@ internal interface ITypeModel<TType> where TType : class
     /// <summary>Whether <paramref name="definition"/> is TUnit.Core's <c>TestDataRow&lt;T&gt;</c>, which the row reader unwraps.</summary>
     bool IsTestDataRowDefinition(TType definition);
 
+    /// <summary>Whether <paramref name="definition"/> is <c>System.Func&lt;TResult&gt;</c>, which the row reader invokes.</summary>
+    bool IsFuncDefinition(TType definition);
+
     /// <summary>Whether values of <paramref name="type"/> are references, so that an array of them is an <c>object[]</c>.</summary>
     bool IsReferenceType(TType type);
 

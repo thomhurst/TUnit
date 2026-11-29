@@ -95,6 +95,18 @@ internal sealed class ReflectionGenericConstraintViolations(
                 }
             }
 
+            // A typed source's declared class types (ClassDataSource<int>) that break the constraints are reported,
+            // as the generator reports them (#7904 review).
+            foreach (var dataSource in ReflectionAttributeExtractor.ExtractDataSources(testMethod))
+            {
+                if (dataSource is not ArgumentsAttribute and not MethodDataSourceAttribute
+                    && ReflectionTestDataCollector.InferClassTypesFromTypedMethodSource(dataSource, classGenericParameters.Length) is { } typedTypes
+                    && ReflectionGenericTypeResolver.FindConstraintViolation(genericTypeDefinition, typedTypes) is { } typedMessage)
+                {
+                    Add(testMethod, typedMessage);
+                }
+            }
+
             // A [MethodDataSource] whose declared rows infer class types that break the constraints is reported too,
             // after the literal rows, as the generator reports it (#7885).
             foreach (var methodDataSource in testMethod.GetCustomAttributes<MethodDataSourceAttribute>(inherit: false))

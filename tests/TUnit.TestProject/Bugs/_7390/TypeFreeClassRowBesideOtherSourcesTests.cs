@@ -175,9 +175,9 @@ public class TypeFreeClassRowArrayConstraintViolation<T>(int number) where T : c
     }
 }
 
-// A typed data source infers T beside a method row that infers another type, and is not scoped to it: [Arguments(1L)]
-// runs on C<long>, and ClassDataSource<int> runs on C<int> and on C<long>, each built from the class row (number = 42),
-// as in the source generator. Same in both modes.
+// A typed data source infers T beside a method row that infers another type, and each runs on its own instantiation:
+// [Arguments(1L)] on C<long> and ClassDataSource<int> on C<int>, each built from the class row (number = 42). Same in
+// both modes.
 [EngineTest(ExpectedResult.Pass)]
 [Arguments(42)]
 public class TypeFreeClassRowWithInferringRowAndTypedSource<T>(int number)
@@ -187,14 +187,15 @@ public class TypeFreeClassRowWithInferringRowAndTypedSource<T>(int number)
     [ClassDataSource<int>]
     public async Task Run(T value)
     {
+        // C<long> runs its literal row alone and C<int> the typed source alone: neither leaks onto the other.
         await Assert.That(number).IsEqualTo(42);
-        await Assert.That((object?)value is 1L or 0L or 0).IsTrue();
-        await Assert.That(typeof(T)).IsEqualTo(value is long ? typeof(long) : typeof(int));
+        await Assert.That((object?)value).IsEqualTo(typeof(T) == typeof(long) ? 1L : (object)0);
+        await Assert.That(typeof(T) == typeof(long) || typeof(T) == typeof(int)).IsTrue();
     }
 }
 
-// Two method data sources that infer different types: each instantiation they infer runs both sources, as in the
-// source generator, so C<int> and C<object> each run Run(1) and Run(2). Same in both modes.
+// Two method data sources, one declaring int rows and one object rows: only Ints() infers a class (C<int>), and Objects()
+// says nothing about T, so it joins C<int>. C<int> runs Run(1) and Run(2), and no C<object> runs. Same in both modes.
 [EngineTest(ExpectedResult.Pass)]
 [Arguments(42)]
 public class TypeFreeClassRowWithTwoInferringMethodSources<T>(int number)
@@ -205,7 +206,7 @@ public class TypeFreeClassRowWithTwoInferringMethodSources<T>(int number)
     public async Task Run(T value)
     {
         await Assert.That(number).IsEqualTo(42);
-        await Assert.That(typeof(T) == typeof(int) || typeof(T) == typeof(object)).IsTrue();
+        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
         await Assert.That((object?)value is 1 or 2).IsTrue();
     }
 

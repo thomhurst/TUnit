@@ -781,6 +781,43 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     }
 
     /// <summary>
+    /// Whether <paramref name="test"/> was discovered for <paramref name="method"/> of the generic class: the same overload,
+    /// not only the same name, so one overload's test cannot hide another overload's failure. A closed class's method keeps
+    /// its definition's metadata token.
+    /// </summary>
+    private static bool IsTestOfMethod(TestMetadata test, Type genericTypeDefinition, MethodInfo method)
+    {
+        if (test.TestMethodName != method.Name
+            || !(test.TestClassType == genericTypeDefinition
+                 || test.TestClassType is { IsConstructedGenericType: true } closed && closed.GetGenericTypeDefinition() == genericTypeDefinition))
+        {
+            return false;
+        }
+
+        var parameters = method.GetParameters();
+        var testParameters = test.MethodMetadata.Parameters;
+        if (testParameters.Length != parameters.Length)
+        {
+            return false;
+        }
+
+        if (testParameters.Length > 0 && testParameters[0].ReflectionInfo is ParameterInfo { Member: MethodBase testMethod })
+        {
+            return testMethod.MetadataToken == method.MetadataToken && testMethod.Module == method.Module;
+        }
+
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            if (testParameters[i].Name != parameters[i].Name)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Fails, rather than drops, each non-generic test method whose own data sources leave the class type arguments
     /// unknown when no class source or [GenerateGenericTest] supplies them: for example a [MethodDataSource] declaring
     /// object[] rows (#7885), beside a type-free class row or none (#7390). Mirrors the generator's
@@ -811,9 +848,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 || methodDataSources.Length == 0
                 || !Array.TrueForAll(methodDataSources, static source => source is MethodDataSourceAttribute or ArgumentsAttribute)
                 || !Array.Exists(methodDataSources, static source => source is MethodDataSourceAttribute)
-                || discoveredTests.Exists(test => test.TestMethodName == method.Name
-                    && (test.TestClassType == genericTypeDefinition
-                        || test.TestClassType is { IsConstructedGenericType: true } closed && closed.GetGenericTypeDefinition() == genericTypeDefinition)))
+                || discoveredTests.Exists(test => IsTestOfMethod(test, genericTypeDefinition, method)))
             {
                 continue;
             }
@@ -1247,12 +1282,15 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             }
 
             var parameters = genericMethod.GetParameters();
-            if (!Array.Exists(parameters, static p => p.ParameterType.ContainsGenericParameters))
+            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(genericMethod);
+            // A typed source closes the class even when no parameter uses its type parameters, as in the generator
+            // (Run(int value) with ClassDataSource<int>, #7904 review).
+            if (!Array.Exists(parameters, static p => p.ParameterType.ContainsGenericParameters)
+                && !Array.Exists(methodDataSources, source => InferClassTypesFromTypedMethodSource(source, classGenericParameters.Length) is not null))
             {
                 continue;
             }
 
-            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(genericMethod);
             var typeArgumentGroups = new List<Type[]>();
 
             // The group whose type arguments each data source's row inferred, or -1 when it inferred none
@@ -1441,7 +1479,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     /// tuple's elements or one type argument per class type parameter. Mirrors the generator's
     /// <c>InferTypesFromDataSourceAttribute</c> for class inference (#7390).
     /// </summary>
-    private static Type[]? InferClassTypesFromTypedMethodSource(IDataSourceAttribute dataSource, int classTypeParameterCount)
+    internal static Type[]? InferClassTypesFromTypedMethodSource(IDataSourceAttribute dataSource, int classTypeParameterCount)
     {
         for (var baseType = dataSource.GetType().BaseType; baseType is not null; baseType = baseType.BaseType)
         {
@@ -3311,7 +3349,8 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         var result = new Type[inferred!.Length];
         for (var i = 0; i < result.Length; i++)
         {
-            if (inferred[i]!.ContainsGenericParameters)
+            // Generated code must be able to name the type, as the generator's FindInaccessibleType requires.
+            if (inferred[i]!.ContainsGenericParameters || !IsNameableFromTestAssembly(inferred[i]!, testClass.Assembly))
             {
                 return null;
             }
