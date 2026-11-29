@@ -517,8 +517,12 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 return;
             }
 
+            // The test class (or a type it derives from) supplies its own instance. Any other provider is created
+            // with Activator.CreateInstance in both modes, which needs a public parameterless constructor (#7505).
             var canBeInstanceMethod = context.Symbol is IPropertySymbol or IMethodSymbol
-                && testClassType.InstanceConstructors.Any(c => c.Parameters.IsDefaultOrEmpty);
+                && (IsTestClassOrAncestor(testClassType, type)
+                    ? testClassType.InstanceConstructors.Any(c => c.Parameters.IsDefaultOrEmpty)
+                    : CanActivateProvider(type));
 
             if (!canBeInstanceMethod && !dataSourceMethod.IsStatic && attribute.ConstructorArguments.Length != 1)
             {
@@ -1723,6 +1727,33 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    private static bool IsTestClassOrAncestor(INamedTypeSymbol testClassType, ITypeSymbol? providerType)
+    {
+        if (providerType is null)
+        {
+            return true;
+        }
+
+        var provider = providerType.OriginalDefinition;
+
+        return testClassType.GetSelfAndBaseTypes()
+                   .Any(t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, provider))
+               || testClassType.AllInterfaces
+                   .Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, provider));
+    }
+
+    private static bool CanActivateProvider(ITypeSymbol? providerType)
+    {
+        if (providerType is null || providerType.IsValueType)
+        {
+            return true;
+        }
+
+        return providerType is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false } namedType
+               && namedType.InstanceConstructors.Any(c => c.Parameters.IsDefaultOrEmpty
+                                                         && c.DeclaredAccessibility == Accessibility.Public);
     }
 
     private static bool TryUnwrapFunc(ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? innerType)

@@ -1689,6 +1689,68 @@ public class MethodDataSourceAnalyzerTests : BaseAnalyzerTests
     }
 
     [Test]
+    [Arguments("private Provider() { }")]
+    [Arguments("internal Provider() { }")]
+    [Arguments("public Provider(int value) { }")]
+    [Arguments("protected Provider() { }")]
+    public async Task Instance_Method_Data_Source_On_Separate_Provider_Requires_Public_Parameterless_Constructor(string constructor)
+    {
+        // Both runtime modes create a separate provider with Activator.CreateInstance (public constructors only),
+        // so the test class's own constructors cannot make the provider creatable (#7505).
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System.Collections.Generic;
+
+            public class Provider
+            {
+                {{constructor}}
+
+                public IEnumerable<int> Data() => [1];
+            }
+
+            public class MyClass
+            {
+                [Test]
+                [{|#0:MethodDataSource(typeof(Provider), nameof(Provider.Data))|}]
+                public void MyTest(int value) { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.MethodMustBeStatic).WithLocation(0));
+    }
+
+    [Test]
+    [Arguments("class", "public Provider() { }")]
+    [Arguments("class", "")]
+    [Arguments("struct", "")]
+    public async Task Instance_Method_Data_Source_On_Separate_Provider_Allows_Public_Parameterless_Constructor(string kind, string constructor)
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System.Collections.Generic;
+
+            public {{kind}} Provider
+            {
+                {{constructor}}
+
+                public IEnumerable<int> Data() => [1];
+            }
+
+            public class MyClass
+            {
+                private MyClass() { }
+
+                public MyClass(int value) { }
+
+                [Test]
+                [MethodDataSource(typeof(Provider), nameof(Provider.Data))]
+                public void MyTest(int value) { }
+            }
+            """);
+    }
+
+    [Test]
     public async Task Method_Data_Source_Is_Flagged_When_Instance_Method_And_Wrong_Attribute()
     {
         await Verifier
