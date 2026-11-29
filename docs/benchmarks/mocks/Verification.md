@@ -4,7 +4,7 @@
 
 Last Updated
 
-This benchmark was automatically generated on **2026-11-26** from the latest CI run.
+This benchmark was automatically generated on **2026-11-29** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.100
 
@@ -14,12 +14,12 @@ Mock verification workflows, including creation, setup and invocation where appl
 
 | Library         | Mean          | Error        | StdDev       | Allocated |
 | --------------- | ------------- | ------------ | ------------ | --------- |
-| **TUnit.Mocks** | 488.54 ns     | 8.316 ns     | 7.779 ns     | 1512 B    |
-| Imposter        | 291.85 ns     | 5.719 ns     | 5.350 ns     | 1096 B    |
-| Mockolate       | 213.71 ns     | 1.777 ns     | 1.575 ns     | 712 B     |
-| Moq             | 378,116.74 ns | 2,857.948 ns | 2,386.516 ns | 24300 B   |
-| NSubstitute     | 7,042.47 ns   | 69.052 ns    | 64.592 ns    | 10024 B   |
-| FakeItEasy      | 7,301.30 ns   | 19.053 ns    | 14.875 ns    | 10506 B   |
+| **TUnit.Mocks** | 321.44 ns     | 1.701 ns     | 1.508 ns     | 1512 B    |
+| Imposter        | 217.59 ns     | 1.994 ns     | 1.768 ns     | 1096 B    |
+| Mockolate       | 144.70 ns     | 1.189 ns     | 1.054 ns     | 712 B     |
+| Moq             | 208,354.11 ns | 1,740.232 ns | 1,627.814 ns | 24316 B   |
+| NSubstitute     | 4,881.96 ns   | 65.517 ns    | 61.285 ns    | 10024 B   |
+| FakeItEasy      | 4,840.61 ns   | 46.093 ns    | 43.115 ns    | 10506 B   |
 
 <!-- -->
 
@@ -29,12 +29,12 @@ Mock verification workflows, including creation, setup and invocation where appl
 
 | Library         | Mean         | Error      | StdDev     | Allocated |
 | --------------- | ------------ | ---------- | ---------- | --------- |
-| **TUnit.Mocks** | 63.48 ns     | 1.206 ns   | 1.389 ns   | 360 B     |
-| Imposter        | 149.67 ns    | 2.330 ns   | 2.180 ns   | 616 B     |
-| Mockolate       | 80.21 ns     | 1.090 ns   | 1.019 ns   | 368 B     |
-| Moq             | 97,479.97 ns | 650.658 ns | 608.626 ns | 6917 B    |
-| NSubstitute     | 4,037.50 ns  | 31.154 ns  | 29.142 ns  | 7056 B    |
-| FakeItEasy      | 3,772.03 ns  | 27.572 ns  | 25.790 ns  | 5105 B    |
+| **TUnit.Mocks** | 42.56 ns     | 0.180 ns   | 0.160 ns   | 360 B     |
+| Imposter        | 107.69 ns    | 0.293 ns   | 0.274 ns   | 616 B     |
+| Mockolate       | 56.48 ns     | 0.401 ns   | 0.375 ns   | 368 B     |
+| Moq             | 52,440.11 ns | 358.188 ns | 317.524 ns | 6917 B    |
+| NSubstitute     | 2,773.02 ns  | 21.800 ns  | 19.325 ns  | 7056 B    |
+| FakeItEasy      | 2,494.85 ns  | 44.936 ns  | 42.033 ns  | 5105 B    |
 
 <!-- -->
 
@@ -44,12 +44,12 @@ Mock verification workflows, including creation, setup and invocation where appl
 
 | Library         | Mean          | Error        | StdDev       | Allocated |
 | --------------- | ------------- | ------------ | ------------ | --------- |
-| **TUnit.Mocks** | 915.98 ns     | 7.638 ns     | 7.144 ns     | 2528 B    |
-| Imposter        | 692.12 ns     | 11.989 ns    | 11.214 ns    | 2288 B    |
-| Mockolate       | 471.85 ns     | 1.964 ns     | 1.837 ns     | 1360 B    |
-| Moq             | 518,426.45 ns | 3,780.528 ns | 3,351.339 ns | 35082 B   |
-| NSubstitute     | 12,776.72 ns  | 41.229 ns    | 34.428 ns    | 16633 B   |
-| FakeItEasy      | 13,856.07 ns  | 85.526 ns    | 75.817 ns    | 18703 B   |
+| **TUnit.Mocks** | 646.89 ns     | 5.253 ns     | 4.913 ns     | 2528 B    |
+| Imposter        | 450.51 ns     | 5.283 ns     | 4.942 ns     | 2288 B    |
+| Mockolate       | 300.91 ns     | 1.085 ns     | 0.962 ns     | 1360 B    |
+| Moq             | 293,185.27 ns | 2,062.260 ns | 1,929.040 ns | 35115 B   |
+| NSubstitute     | 8,624.74 ns   | 61.136 ns    | 57.186 ns    | 16633 B   |
+| FakeItEasy      | 8,824.13 ns   | 47.651 ns    | 42.241 ns    | 18928 B   |
 
 <!-- -->
 
@@ -63,4 +63,4 @@ Methodology
 
 View the [mock benchmarks overview](/docs/benchmarks/mocks/.md) for methodology details and environment information.
 
-*Last generated: 2026-11-26T02:21:09.958Z*
+*Last generated: 2026-11-29T02:20:26.215Z*
