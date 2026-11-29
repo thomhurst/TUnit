@@ -29,6 +29,9 @@ internal sealed class TestScheduler : ITestScheduler
     private readonly NotInParallelLock _notInParallelLock;
     private readonly MaxParallelismLimiter _maxParallelismLimiter;
 
+    // Cached so starting a phase does not allocate a delegate.
+    private Func<AbstractExecutableTest, CancellationToken, ValueTask>? _executeScheduledTest;
+
     // Dynamic tests the queue processor has scheduled, so a cancelled run can report the ones
     // that never started. Null until the first dynamic test arrives.
     private List<AbstractExecutableTest>? _dynamicTests;
@@ -652,7 +655,9 @@ internal sealed class TestScheduler : ITestScheduler
         // All paths run through the shared limiter so the DOP cap is unified in
         // GetMaxParallelism. "Unlimited" is resolved to the default cap
         // (ProcessorCount * 2) there rather than being a separate code path.
-        return ExecuteWithGlobalLimitAsync(tests, _maxParallelismLimiter, cancellationToken);
+        // Tests with a [ParallelLimiter] get workers of their own, so the ones waiting for
+        // their limiter do not keep the other tests from starting.
+        return ParallelLimiterLanes.RunAsync(tests, _maxParallelismLimiter, _executeScheduledTest ??= ExecuteScheduledTestAsync, cancellationToken);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
@@ -668,66 +673,6 @@ internal sealed class TestScheduler : ITestScheduler
             await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
         }
     }
-
-#if NET
-    private Task ExecuteWithGlobalLimitAsync(
-        AbstractExecutableTest[] tests,
-        MaxParallelismLimiter limiter,
-        CancellationToken cancellationToken)
-    {
-        // MaxDegreeOfParallelism bounds this call's workers; the shared limiter bounds the
-        // session, because the keyed phase and dynamic batches run concurrently with this one.
-        // With adaptive parallelism the workers number the highest limit, and those beyond the
-        // current limit wait here for a slot.
-        // An uncontended WaitAsync completes synchronously without allocating.
-        return Parallel.ForEachAsync(
-            tests,
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = _maxParallelismLimiter.MaxParallelism,
-                CancellationToken = cancellationToken
-            },
-            async (test, ct) =>
-            {
-                await limiter.WaitAsync(ct).ConfigureAwait(false);
-                try
-                {
-                    await ExecuteScheduledTestAsync(test, ct).ConfigureAwait(false);
-                }
-                finally
-                {
-                    limiter.Release();
-                }
-            }
-        );
-    }
-#else
-    private async Task ExecuteWithGlobalLimitAsync(
-        AbstractExecutableTest[] tests,
-        MaxParallelismLimiter limiter,
-        CancellationToken cancellationToken)
-    {
-        // Fallback for netstandard2.0: Manual bounded concurrency using the shared limiter
-        var tasks = new Task[tests.Length];
-        for (var i = 0; i < tests.Length; i++)
-        {
-            var test = tests[i];
-            tasks[i] = Task.Run(async () =>
-            {
-                await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
-                try
-                {
-                    await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    limiter.Release();
-                }
-            }, CancellationToken.None);
-        }
-        await Task.WhenAll(tasks).ConfigureAwait(false);
-    }
-#endif
 
     private async ValueTask ExecuteScheduledTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
     {

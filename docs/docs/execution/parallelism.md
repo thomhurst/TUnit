@@ -141,6 +141,8 @@ Tests not assigned to any group run separately under normal parallel execution r
 
 `[ParallelLimiter<T>]` caps how many tests sharing the same limiter type can run concurrently. The generic type argument must implement `IParallelLimit` with a public parameterless constructor.
 
+Tests waiting for their limiter do not hold back tests that have none: while two tests run under a limit of 2, the rest of the `--maximum-parallel-tests` budget goes to other tests.
+
 The limit is shared across **all** tests referencing the same `IParallelLimit` type. Tests with a different limiter type or no limiter are unaffected.
 
 An explicit `[ParallelLimiter<T>]` always takes precedence over a limiter set programmatically through `TestRegisteredContext.SetParallelLimiter`, including one supplied by an executor. This precedence does not depend on registration callback order. Without an explicit attribute, the last programmatic limiter applies.
