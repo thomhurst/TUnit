@@ -212,6 +212,24 @@ public sealed partial class TestMetadataGenerator
     /// select different constructors. The factory then calls it directly instead of choosing again from the closed
     /// parameter types, so instance creation uses the constructor that inferred the types (#7883 review).
     /// </summary>
+    private static IMethodSymbol? GetCompileTimeSelectedConstructor(TestMethodMetadata testMethod, IReadOnlyList<ConcreteInstantiation> entries, INamedTypeSymbol constructedType)
+    {
+        // One factory serves every entry of the concrete class, so all of their rows must select the same constructor.
+        IMethodSymbol? shared = null;
+        foreach (var entry in entries)
+        {
+            if (GetCompileTimeSelectedConstructor(testMethod, entry, constructedType) is not { } selected
+                || (shared is not null && !SymbolEqualityComparer.Default.Equals(shared, selected)))
+            {
+                return null;
+            }
+
+            shared = selected;
+        }
+
+        return shared;
+    }
+
     private static IMethodSymbol? GetCompileTimeSelectedConstructor(TestMethodMetadata testMethod, ConcreteInstantiation entry, INamedTypeSymbol constructedType)
     {
         if (InstanceFactoryGenerator.GetRowDispatchConstructors(constructedType) is null || !entry.HasClassRows)
@@ -249,12 +267,13 @@ public sealed partial class TestMetadataGenerator
                 return null;
             }
 
-            // A value whose run-time type is unknown at generation time (a null literal, or a declared object or open
-            // column) may pick a different constructor at run time, so the run-time choice stays (#7883 review).
+            // A value whose run-time type is unknown at generation time (a null literal, or a declared object, interface,
+            // abstract or open column) may pick a different constructor at run time, so the run-time choice stays.
             if (isArguments
                     ? row.ConstructorArguments[0].Values.Any(static value => value.IsNull)
                     : (GetTupleElementTypes(memberRowType!) ?? [memberRowType!]).Any(static element =>
-                        element.SpecialType == SpecialType.System_Object || CodeGenerationHelpers.ContainsTypeParameter(element)))
+                        element.SpecialType == SpecialType.System_Object || element.TypeKind == TypeKind.Interface || element.IsAbstract
+                        || CodeGenerationHelpers.ContainsTypeParameter(element)))
             {
                 return null;
             }

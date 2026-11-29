@@ -564,7 +564,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.AppendLine($"private static {concreteClassName} __CreateInstance_{groupIndex.ToString(CultureInfo.InvariantCulture)}(global::System.Type[] typeArgs, object?[] args)");
             writer.AppendLine("{");
             writer.Indent();
-            EmitConcreteInstanceCreation(writer, testMethod, concreteClassName, entries[0], requiredConstructorCache);
+            EmitConcreteInstanceCreation(writer, testMethod, concreteClassName, entries[0], requiredConstructorCache, entries);
             writer.Unindent();
             writer.AppendLine("}");
 
@@ -2506,7 +2506,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// <summary>
     /// Emits instance creation code for a concrete type.
     /// </summary>
-    private static void EmitConcreteInstanceCreation(CodeWriter writer, TestMethodMetadata testMethod, string concreteClassName, ConcreteInstantiation entry, string requiredConstructorCache)
+    private static void EmitConcreteInstanceCreation(CodeWriter writer, TestMethodMetadata testMethod, string concreteClassName, ConcreteInstantiation entry, string requiredConstructorCache,
+        IReadOnlyList<ConcreteInstantiation>? groupEntries = null)
     {
         if (InstanceFactoryGenerator.HasClassConstructorAttribute(testMethod.TypeSymbol))
         {
@@ -2530,12 +2531,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 // Rows of other types may build the instance, converted to the parameter types (#7161)
                 var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
+                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, groupEntries ?? [entry], constructedType)));
             }
             else
             {
                 var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
+                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, groupEntries ?? [entry], constructedType)));
             }
         }
         else if (entry.HasParameterizedConstructor && !entry.HasClassRows && entry.ClassTypeArgs.Length > 0)
@@ -2544,7 +2545,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // sources of any type, such as a [MethodDataSource] or a class row of another type under a
             // [GenerateGenericTest]. Convert them to the parameter types, as reflection mode does (#7161).
             var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
+            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, groupEntries ?? [entry], constructedType)));
         }
         else if (entry.HasParameterizedConstructor)
         {
@@ -2552,7 +2553,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // convert (notably to decimal). Use the same CastHelper conversions as ordinary factories,
             // with the constructor used to bind and infer the class rows.
             var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
+            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, groupEntries ?? [entry], constructedType)));
         }
         else if (!testMethod.IsGenericType)
         {

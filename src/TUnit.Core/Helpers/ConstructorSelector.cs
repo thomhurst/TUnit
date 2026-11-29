@@ -21,6 +21,15 @@ public static class ConstructorSelector
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static bool Fits(object?[] args, int requiredCount, bool collectsTrailingArguments, bool exact, params Type[] parameterTypes)
+        => Fits(args, requiredCount, collectsTrailingArguments, exact, parameterTypes, null);
+
+    /// <param name="inferredFromRow">
+    /// Per parameter, whether its declared type mentions a class type parameter. Such a value must reach the closed
+    /// parameter implicitly even in the binder pass, as the unification that inferred the class required, so the
+    /// closed choice agrees with the constructor that inferred the types (#7883 review).
+    /// </param>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static bool Fits(object?[] args, int requiredCount, bool collectsTrailingArguments, bool exact, Type[] parameterTypes, bool[]? inferredFromRow)
     {
         var trailingElement = collectsTrailingArguments && parameterTypes.Length > 0
             ? GetTrailingElementType(parameterTypes[parameterTypes.Length - 1])
@@ -35,8 +44,21 @@ public static class ConstructorSelector
         }
 
         var model = ReflectionTypeModel.Instance;
-        ConstructorRowInference.Infer(model, constructor, row, [], typeof(object),
-            exact ? model.HasImplicitConversion : model.MayConvertAtRunTime, out var fits);
+        if (!exact && inferredFromRow is not null)
+        {
+            // By position: a value for a parameter whose declared type mentions a class type parameter must reach it
+            // implicitly, as the unification that inferred the class required.
+            for (var i = 0; i < args.Length && i < parameterTypes.Length && i < inferredFromRow.Length; i++)
+            {
+                if (inferredFromRow[i] && row[i].Type is { } valueType && !model.HasImplicitConversion(valueType, parameterTypes[i]))
+                {
+                    return false;
+                }
+            }
+        }
+
+        System.Func<Type, Type, bool> probe = exact ? model.HasImplicitConversion : model.MayConvertAtRunTime;
+        ConstructorRowInference.Infer(model, constructor, row, [], typeof(object), probe, out var fits);
         return fits;
     }
 

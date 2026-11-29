@@ -431,8 +431,14 @@ public static class InstanceFactoryGenerator
                 }
 
                 var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
-                var types = string.Concat(parameters.Select(static p => $", typeof({p.Type.GloballyQualified()})"));
-                writer.AppendLine($"if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, {requiredCount.ToString(CultureInfo.InvariantCulture)}, {(collectsTrailing ? "true" : "false")}, {exact}{types}))");
+                var types = string.Join(", ", parameters.Select(static p => $"typeof({p.Type.GloballyQualified()})"));
+                // Parameters whose declared type mentions a class type parameter keep the implicit rule in the binder
+                // pass, so the closed choice agrees with the constructor that inferred the class types.
+                var declared = candidate.OriginalDefinition.Parameters;
+                var inferredFromRow = declared.Any(static p => CodeGenerationHelpers.ContainsTypeParameter(p.Type))
+                    ? $", new bool[] {{ {string.Join(", ", declared.Select(static p => CodeGenerationHelpers.ContainsTypeParameter(p.Type) ? "true" : "false"))} }}"
+                    : ", null";
+                writer.AppendLine($"if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, {requiredCount.ToString(CultureInfo.InvariantCulture)}, {(collectsTrailing ? "true" : "false")}, {exact}, new global::System.Type[] {{ {types} }}{inferredFromRow}))");
                 writer.AppendLine("{");
                 writer.Indent();
                 var cache = requiredConstructorCache is not null && NeedsConstructorCache(constructor.ContainingType, candidate, candidates)
