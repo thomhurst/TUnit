@@ -35,12 +35,8 @@ internal static class MethodRowBinding
         var model = new RoslynTypeModel(compilation);
         var explicitSets = GetExplicitMethodTypeSets(testSymbol);
 
-        IReadOnlyList<ITypeSymbol>[] readings = spreadElements.Count > 0 && !(spreadElements.Count == 1 && SymbolEqualityComparer.Default.Equals(spreadElements[0], rowType))
-            ? [new[] { rowType }, spreadElements]
-            : [new[] { rowType }];
-
         var isTupleRow = IsTupleType(rowType);
-        foreach (var reading in readings)
+        foreach (var reading in GetReadings(rowType, spreadElements))
         {
             // The runtime keeps a tuple row whole only for a tuple parameter, or a type parameter that is the only data
             // parameter (or that explicit types close over the tuple); otherwise it spreads the tuple's elements.
@@ -82,12 +78,19 @@ internal static class MethodRowBinding
 
         var dataParameters = GetDataParameters(parameters);
 
-        // The one-to-one reading the existing checks use: a sole parameter takes the whole row, otherwise the row's
-        // elements spread across the parameters.
-        IReadOnlyList<ITypeSymbol> row = dataParameters.Length == 1 ? [rowType]
-            : spreadElements.Count == dataParameters.Length ? spreadElements
-            : [];
-        if (row.Count == 0 || row.Count != dataParameters.Length)
+        // The one-to-one reading the existing checks use, from the same readings Binds tries (#7892): a sole parameter
+        // takes the whole row, otherwise the row's elements spread across the parameters.
+        IReadOnlyList<ITypeSymbol>? row = null;
+        foreach (var reading in GetReadings(rowType, spreadElements))
+        {
+            if (reading.Count == dataParameters.Length)
+            {
+                row = reading;
+                break;
+            }
+        }
+
+        if (row is not { Count: > 0 })
         {
             return null;
         }
@@ -135,6 +138,20 @@ internal static class MethodRowBinding
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The ways a row's values reach the parameters, in the order both checks try them: the whole row as one value, then
+    /// the row's elements spread one per parameter (when it has elements other than itself). Binds tries every reading;
+    /// FindNestedConstraintViolation takes the one-to-one reading, so the two cannot read a row differently (#7892).
+    /// </summary>
+    private static IEnumerable<IReadOnlyList<ITypeSymbol>> GetReadings(ITypeSymbol rowType, IReadOnlyList<ITypeSymbol> spreadElements)
+    {
+        yield return [rowType];
+        if (spreadElements.Count > 0 && !(spreadElements.Count == 1 && SymbolEqualityComparer.Default.Equals(spreadElements[0], rowType)))
+        {
+            yield return spreadElements;
+        }
     }
 
     // The parameters a row binds to: the engine injects CancellationToken parameters wherever they are declared.
