@@ -180,13 +180,14 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             // Acquired before entering TestRunner so a dependency that reaches this test
             // first runs it inline instead of waiting behind a slot.
             await _maxParallelismLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+            test.HoldsParallelSlot = true;
             try
             {
-                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, cancellationToken).ConfigureAwait(false);
+                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: test, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                _maxParallelismLimiter.Release();
+                ParallelLimiterLanes.ReleaseSlot(test, _maxParallelismLimiter);
             }
         }
         finally

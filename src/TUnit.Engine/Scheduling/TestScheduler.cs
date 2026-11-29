@@ -678,13 +678,13 @@ internal sealed class TestScheduler : ITestScheduler
     {
         if (!test.RequiresExecutionDedup)
         {
-            await _testRunner.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
+            await _testRunner.ExecuteTestAsync(test, slotOwner: test, cancellationToken).ConfigureAwait(false);
             return;
         }
 
         // Dependency recursion is the re-entrant path. Only those tests reuse the
         // scheduler task slot; independent tests may also use it for constraint wrappers.
-        test.ExecutionTask ??= _testRunner.ExecuteTestAsync(test, cancellationToken).AsTask();
+        test.ExecutionTask ??= _testRunner.ExecuteTestAsync(test, slotOwner: test, cancellationToken).AsTask();
         await test.ExecutionTask.ConfigureAwait(false);
     }
 

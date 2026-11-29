@@ -113,6 +113,8 @@ internal static class ParallelLimiterLanes
     /// The number of workers for a limiter's lane, or 0 when its tests belong with the tests
     /// that have no limiter.
     /// </summary>
+    // Read once per type, from the first test: the limiter's lock is created the same way, so
+    // a limit that differs between instances of one type is not supported there either.
     private static int GetWorkers(TUnit.Core.Interfaces.IParallelLimit parallelLimiter, int maxParallelism)
     {
         int limit;
@@ -161,6 +163,19 @@ internal static class ParallelLimiterLanes
         return Task.WhenAll(laneTasks);
     }
 
+    /// <summary>
+    /// Returns the slot a worker took for a test, unless the test gave it back to wait and
+    /// was cancelled before it could take one again.
+    /// </summary>
+    public static void ReleaseSlot(AbstractExecutableTest test, MaxParallelismLimiter limiter)
+    {
+        if (test.HoldsParallelSlot)
+        {
+            test.HoldsParallelSlot = false;
+            limiter.Release();
+        }
+    }
+
 #if NET
     private static Task RunLaneAsync(
         ParallelLane lane,
@@ -182,13 +197,14 @@ internal static class ParallelLimiterLanes
             async (test, ct) =>
             {
                 await limiter.WaitAsync(ct).ConfigureAwait(false);
+                test.HoldsParallelSlot = true;
                 try
                 {
                     await executeTest(test, ct).ConfigureAwait(false);
                 }
                 finally
                 {
-                    limiter.Release();
+                    ReleaseSlot(test, limiter);
                 }
             }
         );
@@ -211,14 +227,16 @@ internal static class ParallelLimiterLanes
             {
                 while (Interlocked.Increment(ref next) is var index && index < tests.Length)
                 {
+                    var test = tests[index];
                     await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    test.HoldsParallelSlot = true;
                     try
                     {
-                        await executeTest(tests[index], cancellationToken).ConfigureAwait(false);
+                        await executeTest(test, cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
-                        limiter.Release();
+                        ReleaseSlot(test, limiter);
                     }
                 }
             }, CancellationToken.None);

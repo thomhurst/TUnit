@@ -162,6 +162,57 @@ public class ParallelLimiterLanesTests
         await Assert.That(limiter.AvailableSlots).IsEqualTo(3);
     }
 
+    [Test]
+    public async Task RunAsync_EachLaneReachesItsLimitAndGoesNoHigher()
+    {
+        var limiter = new MaxParallelismLimiter(() => 8);
+        var twoAtOnce = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int oneRunning = 0, mostOneRunning = 0, twoRunning = 0, mostTwoRunning = 0, executed = 0;
+
+        var tests = new List<AbstractExecutableTest>();
+        for (var i = 0; i < 6; i++)
+        {
+            tests.Add(CreateTest($"one-{i}", new LimitOfOne()));
+            tests.Add(CreateTest($"two-{i}", new LimitOfTwo()));
+            tests.Add(CreateTest($"unlimited-{i}"));
+        }
+
+        var run = ParallelLimiterLanes.RunAsync(tests.ToArray(), limiter, async (test, _) =>
+        {
+            switch (test.Context.ParallelLimiter)
+            {
+                case LimitOfOne:
+                    InterlockedMax(ref mostOneRunning, Interlocked.Increment(ref oneRunning));
+                    await Task.Yield();
+                    Interlocked.Decrement(ref oneRunning);
+                    break;
+
+                case LimitOfTwo:
+                    var running = Interlocked.Increment(ref twoRunning);
+                    InterlockedMax(ref mostTwoRunning, running);
+
+                    if (running == 2)
+                    {
+                        twoAtOnce.TrySetResult();
+                    }
+
+                    // Stays in the body until a second test of the lane runs beside it.
+                    await twoAtOnce.Task;
+                    Interlocked.Decrement(ref twoRunning);
+                    break;
+            }
+
+            Interlocked.Increment(ref executed);
+        }, CancellationToken.None);
+
+        await run.WaitAsync(HangTimeout);
+
+        await Assert.That(executed).IsEqualTo(18);
+        await Assert.That(mostOneRunning).IsEqualTo(1);
+        await Assert.That(mostTwoRunning).IsEqualTo(2);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(8);
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int current;

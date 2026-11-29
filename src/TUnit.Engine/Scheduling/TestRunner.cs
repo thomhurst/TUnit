@@ -20,6 +20,7 @@ public sealed class TestRunner
     private readonly TUnitFrameworkLogger _logger;
     private readonly ParallelLimitLockProvider _parallelLimitLockProvider;
     private readonly NotInParallelLock _notInParallelLock;
+    private readonly MaxParallelismLimiter _maxParallelismLimiter;
 
     internal TestRunner(
         ITestCoordinator testCoordinator,
@@ -27,7 +28,8 @@ public sealed class TestRunner
         CancellationTokenSource failFastCancellationSource,
         TUnitFrameworkLogger logger,
         ParallelLimitLockProvider parallelLimitLockProvider,
-        NotInParallelLock notInParallelLock)
+        NotInParallelLock notInParallelLock,
+        MaxParallelismLimiter maxParallelismLimiter)
     {
         _testCoordinator = testCoordinator;
         _isFailFastEnabled = isFailFastEnabled;
@@ -35,6 +37,7 @@ public sealed class TestRunner
         _logger = logger;
         _parallelLimitLockProvider = parallelLimitLockProvider;
         _notInParallelLock = notInParallelLock;
+        _maxParallelismLimiter = maxParallelismLimiter;
     }
 
     // Dedup ledger for tests involved in dependency relationships. Entries are intentionally
@@ -46,6 +49,17 @@ public sealed class TestRunner
     internal int ExecutingTestsCount => _executingTests.Count;
 
     public ValueTask ExecuteTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+        => ExecuteTestAsync(test, slotOwner: null, cancellationToken);
+
+    /// <param name="test">The test to run.</param>
+    /// <param name="slotOwner">
+    /// The test whose scheduler worker took the parallel slot this call runs in: the test
+    /// itself, or the test that reached it as a dependency. <c>null</c> when no slot was taken.
+    /// The slot is given back while this call waits for a [ParallelLimiter] or for a test
+    /// that is already running.
+    /// </param>
+    /// <param name="cancellationToken">Stops the run.</param>
+    internal ValueTask ExecuteTestAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
     {
         if (test is DeferredEnumerationExecutableTest { ExpansionCompletedWithoutChildren: true })
         {
@@ -56,30 +70,33 @@ public sealed class TestRunner
         {
             if (test.ExecutionTask is { } executionTask)
             {
-                return new ValueTask(executionTask);
+                return AwaitRunningTestAsync(executionTask, slotOwner, cancellationToken);
             }
 
-            return ExecuteTestInternalAsync(test, cancellationToken);
+            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken);
         }
 
-        return ExecuteTestWithDependenciesAsync(test, cancellationToken);
+        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken);
     }
 
     internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+        => ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: null, cancellationToken);
+
+    internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
     {
         if (!test.RequiresExecutionDedup)
         {
-            return ExecuteTestInternalAsync(test, cancellationToken);
+            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken);
         }
 
-        return ExecuteTestWithDependenciesAsync(test, cancellationToken);
+        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken);
     }
 
-    private ValueTask ExecuteTestWithDependenciesAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+    private ValueTask ExecuteTestWithDependenciesAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
     {
         if (_executingTests.TryGetValue(test.TestId, out var existingTcs))
         {
-            return new ValueTask(existingTcs.Task);
+            return AwaitRunningTestAsync(existingTcs.Task, slotOwner, cancellationToken);
         }
         // Continuations may re-enter scheduling paths; keep them off the thread
         // that publishes ledger completion.
@@ -88,14 +105,14 @@ public sealed class TestRunner
 
         if (existingTcs != tcs)
         {
-            return new ValueTask(existingTcs.Task);
+            return AwaitRunningTestAsync(existingTcs.Task, slotOwner, cancellationToken);
         }
 
         // Skip the extra async state machine that a wrapper method would create. Start the
         // inner ValueTask, fast-path synchronous completion into the TCS, and otherwise fall
         // back to a minimal async helper that mirrors the outcome onto the TCS without
         // allocating a Task via AsTask().
-        var innerTask = ExecuteTestInternalAsync(test, cancellationToken);
+        var innerTask = ExecuteTestInternalAsync(test, slotOwner, cancellationToken);
 
         if (innerTask.IsCompletedSuccessfully)
         {
@@ -104,6 +121,53 @@ public sealed class TestRunner
         }
 
         return WrapAsync(innerTask, tcs);
+    }
+
+    /// <summary>
+    /// Waits for a test that another flow is running. That test may itself be waiting for a
+    /// parallel slot, so the caller's slot is given back for the wait: holding it could leave
+    /// every slot with a test that waits for one.
+    /// </summary>
+    private ValueTask AwaitRunningTestAsync(Task execution, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
+    {
+        if (execution.IsCompleted || !TryGiveSlotBack(slotOwner))
+        {
+            return new ValueTask(execution);
+        }
+
+        return AwaitWithoutSlotAsync(execution, slotOwner!, cancellationToken);
+    }
+
+    private async ValueTask AwaitWithoutSlotAsync(Task execution, AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await execution.ConfigureAwait(false);
+        }
+        finally
+        {
+            await TakeSlotAgainAsync(slotOwner, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private bool TryGiveSlotBack(AbstractExecutableTest? slotOwner)
+    {
+        if (slotOwner is not { HoldsParallelSlot: true })
+        {
+            return false;
+        }
+
+        slotOwner.HoldsParallelSlot = false;
+        _maxParallelismLimiter.ReleaseWhileWaiting();
+        return true;
+    }
+
+    // A cancelled wait leaves HoldsParallelSlot false, so the worker that owns the slot does
+    // not return one it no longer has.
+    private async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
+    {
+        await _maxParallelismLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        slotOwner.HoldsParallelSlot = true;
     }
 
     private static async ValueTask WrapAsync(ValueTask inner, TaskCompletionSource<bool> tcs)
@@ -120,7 +184,7 @@ public sealed class TestRunner
         }
     }
 
-    private async ValueTask ExecuteTestInternalAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+    private async ValueTask ExecuteTestInternalAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
     {
         try
         {
@@ -128,7 +192,7 @@ public sealed class TestRunner
             // semaphore — avoids deadlocks in dependency chains sharing a limiter).
             foreach (var dependency in test.Dependencies)
             {
-                await ExecuteTestAsync(dependency.Test, cancellationToken).ConfigureAwait(false);
+                await ExecuteTestAsync(dependency.Test, slotOwner, cancellationToken).ConfigureAwait(false);
 
                 if (dependency.Test.State != TestState.Passed && !dependency.ProceedOnFailure)
                 {
@@ -142,15 +206,6 @@ public sealed class TestRunner
                 }
             }
 
-            // Global [NotInParallel] must run alone — phase ordering alone is not
-            // sufficient because a Parallel-bucket dependent's DependsOn recursion
-            // can surface the NIP test mid–parallel-phase. Acquired after dep
-            // recursion so a global-NIP test depending on a Parallel test does not
-            // deadlock against its own dependency.
-            using var lockScope = await _notInParallelLock
-                .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken)
-                .ConfigureAwait(false);
-
             // Acquired here (not in the scheduler) so the limit is enforced
             // regardless of entry point — scheduler or dependency recursion.
             SemaphoreSlim? acquiredLimiter = null;
@@ -159,9 +214,38 @@ public sealed class TestRunner
                 if (test.Context.ParallelLimiter is { } parallelLimiter)
                 {
                     var limiter = _parallelLimitLockProvider.GetLock(parallelLimiter);
-                    await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
-                    acquiredLimiter = limiter;
+
+                    // A zero timeout never waits: the task is already complete, with false
+                    // when the limiter is full.
+                    if (!await limiter.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+                    {
+                        // The parallel slot goes to a test that can run while this one waits
+                        // (#7890). It is taken again before the global [NotInParallel] lock
+                        // below: tests queued behind that lock hold their slots, so a test
+                        // must never wait for a slot while it is inside the lock.
+                        var gaveSlotBack = TryGiveSlotBack(slotOwner);
+                        await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        acquiredLimiter = limiter;
+
+                        if (gaveSlotBack)
+                        {
+                            await TakeSlotAgainAsync(slotOwner!, cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                    else
+                    {
+                        acquiredLimiter = limiter;
+                    }
                 }
+
+                // Global [NotInParallel] must run alone — phase ordering alone is not
+                // sufficient because a Parallel-bucket dependent's DependsOn recursion
+                // can surface the NIP test mid–parallel-phase. Acquired after dep
+                // recursion so a global-NIP test depending on a Parallel test does not
+                // deadlock against its own dependency.
+                using var lockScope = await _notInParallelLock
+                    .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken)
+                    .ConfigureAwait(false);
 
                 test.HasStartedExecution = true;
                 test.State = TestState.Running;

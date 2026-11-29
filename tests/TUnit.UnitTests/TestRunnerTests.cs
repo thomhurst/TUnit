@@ -197,7 +197,139 @@ public class TestRunnerTests
             string.IsNullOrEmpty(existingReason) ? "Skipped due to failed dependencies" : existingReason);
     }
 
-    private static TestRunner CreateRunner(out FakeTestCoordinator coordinator, NotInParallelLock? executionLock = null)
+    // Only bounds a hang: a healthy run finishes in milliseconds.
+    private static readonly TimeSpan HangTimeout = TimeSpan.FromMinutes(2);
+
+    [Test]
+    public async Task ExecuteTestAsync_WaitingForParallelLimiter_GivesItsSlotBack()
+    {
+        // Regression test for #7890.
+        var budget = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var running = CreateTest("running");
+        running.Context.ParallelLimiter = new LimitOfOne();
+        coordinator.SetExecutionTask(running, gate.Task);
+
+        var waiting = CreateTest("waiting");
+        waiting.Context.ParallelLimiter = new LimitOfOne();
+
+        // The first test takes the limiter and stays in its body. It runs outside the budget,
+        // as a global [NotInParallel] test does, so the only slot is the second test's.
+        var runningExecution = runner.ExecuteTestAsync(running, CancellationToken.None).AsTask();
+        await Assert.That(coordinator.GetCallCount(running)).IsEqualTo(1);
+
+        // The second takes the slot and finds the limiter full. This wait completes only
+        // because it gives the slot back.
+        var waitingExecution = RunInSlotAsync(runner, budget, waiting);
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+
+        // With the limiter free it needs a slot again, and must not run without one.
+        gate.SetResult();
+        await runningExecution.WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(0);
+
+        budget.Release();
+        await waitingExecution.WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(1);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ExecuteTestAsync_WaitingForRunningDependency_GivesItsSlotBack()
+    {
+        var budget = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var dependency = CreateTest("dependency");
+        coordinator.SetExecutionTask(dependency, gate.Task);
+        var dependent = CreateTest("dependent", [dependency]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+
+        // The dependency is already running elsewhere when the dependent takes the only slot.
+        var dependencyExecution = runner.ExecuteTestAsync(dependency, CancellationToken.None).AsTask();
+        var dependentExecution = RunInSlotAsync(runner, budget, dependent);
+
+        // Completes only because the dependent gives the slot back while it waits.
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(0);
+
+        budget.Release();
+        gate.SetResult();
+        await dependencyExecution.WaitAsync(HangTimeout);
+        await dependentExecution.WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(1);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ExecuteTestAsync_CancelledAfterGivingItsSlotBack_ReturnsNoSlotAndFreesTheLimiter()
+    {
+        var budget = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+
+        var running = CreateTest("running");
+        running.Context.ParallelLimiter = new LimitOfOne();
+        coordinator.SetExecutionTask(running, gate.Task);
+
+        var waiting = CreateTest("waiting");
+        waiting.Context.ParallelLimiter = new LimitOfOne();
+
+        var runningExecution = runner.ExecuteTestAsync(running, CancellationToken.None).AsTask();
+        var waitingExecution = RunInSlotAsync(runner, budget, waiting, cancellation.Token);
+
+        // Hold the slot it gave back, so it finds none once the limiter is free. The
+        // cancellation then reaches it while it waits for the limiter or for a slot.
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+        gate.SetResult();
+        await runningExecution.WaitAsync(HangTimeout);
+
+        cancellation.Cancel();
+        await waitingExecution.WaitAsync(HangTimeout);
+        budget.Release();
+
+        // The slot it no longer had was not returned a second time, and the limiter is free.
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(0);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+
+        var next = CreateTest("next");
+        next.Context.ParallelLimiter = new LimitOfOne();
+        await RunInSlotAsync(runner, budget, next).WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(next)).IsEqualTo(1);
+    }
+
+    // What a scheduler worker does: take a slot, run the test in it, return the slot.
+    private static async Task RunInSlotAsync(
+        TestRunner runner,
+        MaxParallelismLimiter budget,
+        AbstractExecutableTest test,
+        CancellationToken cancellationToken = default)
+    {
+        await budget.WaitAsync(CancellationToken.None);
+        test.HoldsParallelSlot = true;
+
+        try
+        {
+            await runner.ExecuteTestAsync(test, slotOwner: test, cancellationToken);
+        }
+        finally
+        {
+            ParallelLimiterLanes.ReleaseSlot(test, budget);
+        }
+    }
+
+    private sealed class LimitOfOne : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 1;
+    }
+
+    private static TestRunner CreateRunner(out FakeTestCoordinator coordinator, NotInParallelLock? executionLock = null, MaxParallelismLimiter? limiter = null)
     {
         coordinator = new FakeTestCoordinator();
 
@@ -205,9 +337,10 @@ public class TestRunnerTests
             coordinator,
             isFailFastEnabled: false,
             new CancellationTokenSource(),
-            logger: null!,
+            ConstraintKeySchedulerTests.CreateQuietLogger(),
             new ParallelLimitLockProvider(),
-            executionLock ?? new NotInParallelLock());
+            executionLock ?? new NotInParallelLock(),
+            limiter ?? new MaxParallelismLimiter(() => 64));
     }
 
     internal static AbstractExecutableTest CreateTest(
