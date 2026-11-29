@@ -182,12 +182,10 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     {
         return _internalsVisibleCache.GetOrAdd((declaringAssembly, friendAssembly), static key =>
         {
-            var friendName = key.Friend.GetName().Name;
+            var friendName = key.Friend.GetName();
             foreach (var attribute in key.Declaring.GetCustomAttributes<InternalsVisibleToAttribute>())
             {
-                var separator = attribute.AssemblyName.IndexOf(',');
-                var name = separator < 0 ? attribute.AssemblyName : attribute.AssemblyName.Substring(0, separator);
-                if (string.Equals(name.Trim(), friendName, StringComparison.OrdinalIgnoreCase))
+                if (IsFriendAssembly(attribute.AssemblyName, friendName))
                 {
                     return true;
                 }
@@ -195,6 +193,49 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
             return false;
         });
+    }
+
+    // Matches the compiler's friend check: the simple name must match, and a declaration that names a
+    // public key only grants access to an assembly signed with that key. Without this, generated code in
+    // a differently signed assembly would not compile, so reflection must not treat its methods as tests.
+    internal static bool IsFriendAssembly(string friendDeclaration, AssemblyName candidate)
+    {
+        AssemblyName declared;
+        try
+        {
+            declared = new AssemblyName(friendDeclaration);
+        }
+        catch (Exception e) when (e is ArgumentException or FileLoadException)
+        {
+            return false;
+        }
+
+        if (!string.Equals(declared.Name, candidate.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var declaredKey = declared.GetPublicKey();
+        if (declaredKey is not { Length: > 0 })
+        {
+            return true;
+        }
+
+        var candidateKey = candidate.GetPublicKey();
+        if (candidateKey is null || candidateKey.Length != declaredKey.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < declaredKey.Length; i++)
+        {
+            if (declaredKey[i] != candidateKey[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static MethodInfo[] GetAllTestMethods([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type type)
@@ -217,6 +258,8 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 {
                     // Walk from nearest to furthest declarations: overrides at every level
                     // suppress base tests even without [Test]; hiding requires [Test].
+                    // A constructed type keeps only methods its generic definition kept, and that list
+                    // already passed the accessibility check, so the first branch does not repeat it.
                     if (definitionMethods != null
                         ? !ContainsMethodDefinition(definitionMethods, method)
                         : !HasSupportedTestMethodAccessibility(method, t)
