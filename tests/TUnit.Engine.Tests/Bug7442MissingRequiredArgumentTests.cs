@@ -16,6 +16,7 @@ public class Bug7442MissingRequiredArgumentTests(TestMode testMode) : InvokableT
     [Test]
     [Arguments("EmptyClassSourceRequiredArgument", "EmptyClassSourceRequiredArgument")]
     [Arguments("EmptyClassSourceMethodInferredGeneric*", "EmptyClassSourceMethodInferredGeneric")]
+    [Arguments("EmptyClassSourceGenericClosedOverArray*", "EmptyClassSourceGenericClosedOverArray")]
     public async Task Empty_Class_Source_Fails_With_Missing_Constructor_Value(string classFilter, string className)
     {
         await RunTestsWithFilter(
@@ -96,6 +97,20 @@ public class Bug7442MissingRequiredArgumentTests(TestMode testMode) : InvokableT
                 result => result.ResultSummary.Outcome.ShouldBe("Completed"),
                 result => result.ResultSummary.Counters.Total.ShouldBe(expectedTotal),
                 result => result.ResultSummary.Counters.Passed.ShouldBe(expectedTotal),
+                result => result.ResultSummary.Counters.Failed.ShouldBe(0)
+            ]);
+    }
+
+    [Test]
+    public async Task Empty_Method_Source_Injects_Only_CancellationToken()
+    {
+        // The token is not a data value: the engine supplies it, so the fallback row binds it instead of failing.
+        await RunTestsWithFilter(
+            $"/*/{Namespace}/EmptyMethodSourceRequiredArgument/OnlyToken",
+            [
+                result => result.ResultSummary.Outcome.ShouldBe("Completed"),
+                result => result.ResultSummary.Counters.Total.ShouldBe(1),
+                result => result.ResultSummary.Counters.Passed.ShouldBe(1),
                 result => result.ResultSummary.Counters.Failed.ShouldBe(0)
             ]);
     }

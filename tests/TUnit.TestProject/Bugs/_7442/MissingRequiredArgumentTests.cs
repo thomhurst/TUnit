@@ -50,9 +50,24 @@ public class EmptyClassSourceMethodInferredGeneric<T>(T value)
     public void Empty(T arg) => _ = value;
 }
 
+// T closed over an array does not make the declared (T value) parameter collect loose values: the row still leaves
+// its required value missing, as reflection's row shapes and the generated row dispatch read the declared parameters.
+[EngineTest(ExpectedResult.Failure)]
+[MethodDataSource(nameof(Rows))]
+public class EmptyClassSourceGenericClosedOverArray<T>(T value)
+{
+    public static IEnumerable<string[]> Rows() => [];
+
+    [Test]
+    [Arguments(new object[] { new[] { "a" } })]
+    public void Empty(T arg) => _ = value;
+}
+
 public class EmptyMethodSourceRequiredArgument
 {
     public static IEnumerable<int> Rows() => [];
+
+    public static IEnumerable<object?[]> UntypedRows() => [];
 
     [EngineTest(ExpectedResult.Failure)]
     [Test]
@@ -68,6 +83,12 @@ public class EmptyMethodSourceRequiredArgument
     [Test]
     [MethodDataSource(nameof(Rows))]
     public void EmptyWithToken(int value, CancellationToken cancellationToken) => _ = value;
+
+    // The engine supplies a CancellationToken, so a row with no values still fills the only parameter.
+    [EngineTest(ExpectedResult.Pass)]
+    [Test]
+    [MethodDataSource(nameof(UntypedRows))]
+    public async Task OnlyToken(CancellationToken cancellationToken) => await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
 
     [EngineTest(ExpectedResult.Pass)]
     [Test]
