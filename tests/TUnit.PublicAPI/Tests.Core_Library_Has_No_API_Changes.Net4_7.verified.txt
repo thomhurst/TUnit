@@ -2544,6 +2544,11 @@ namespace .Interfaces
         public .<string, object?> PropertyData { get; init; }
         public .<.IDataSourceAttribute> UnresolvedAttributes { get; init; }
     }
+    public interface IAdaptiveParallelLimit : .
+    {
+        int MaximumLimit { get; }
+        int MinimumLimit { get; }
+    }
     public interface IAotCompatibleAsyncDataSource : . { }
     public interface IAotCompatibleDataSource : . { }
     public interface IAsyncDataSource

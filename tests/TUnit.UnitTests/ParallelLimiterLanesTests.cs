@@ -18,6 +18,24 @@ public class ParallelLimiterLanesTests
     }
 
     [Test]
+    [Arguments(32, 12)]
+    // The limit can reach the budget, and can come down below it later, so it still gets a lane.
+    [Arguments(8, 8)]
+    public async Task Split_GivesAnAdaptiveLimiterWorkersForItsHighestLimit(int maxParallelism, int expectedWorkers)
+    {
+        var unlimited = CreateTest("unlimited");
+        var adaptive1 = CreateTest("adaptive-1", new TwoToTwelve());
+        var adaptive2 = CreateTest("adaptive-2", new TwoToTwelve());
+
+        var lanes = ParallelLimiterLanes.Split([unlimited, adaptive1, adaptive2], maxParallelism);
+
+        await Assert.That(lanes).IsNotNull();
+        await Assert.That(lanes!.Count).IsEqualTo(2);
+        await Assert.That(lanes[1].Workers).IsEqualTo(expectedWorkers);
+        await Assert.That(lanes[1].Tests.Length).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task Split_GivesEachLimiterTypeItsOwnLane_InTheOrderGiven()
     {
         var unlimited1 = CreateTest("unlimited-1");
@@ -281,6 +299,15 @@ public class ParallelLimiterLanesTests
         test.Context.ParallelLimiter = parallelLimiter;
         return test;
     }
+
+#pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
+    private sealed class TwoToTwelve : IAdaptiveParallelLimit
+    {
+        public int Limit => 2;
+        public int MinimumLimit => 1;
+        public int MaximumLimit => 12;
+    }
+#pragma warning restore TUNITEXP001
 
     private sealed class LimitOfOne : IParallelLimit
     {

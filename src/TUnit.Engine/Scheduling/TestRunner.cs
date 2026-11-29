@@ -208,7 +208,7 @@ public sealed class TestRunner
 
             // Acquired here (not in the scheduler) so the limit is enforced
             // regardless of entry point — scheduler or dependency recursion.
-            SemaphoreSlim? acquiredLimiter = null;
+            ParallelLimitLock? acquiredLimiter = null;
             try
             {
                 if (test.Context.ParallelLimiter is { } parallelLimiter)
@@ -217,14 +217,14 @@ public sealed class TestRunner
 
                     // A zero timeout never waits: the task is already complete, with false
                     // when the limiter is full.
-                    if (!await limiter.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+                    if (!await limiter.TryEnterAsync(cancellationToken).ConfigureAwait(false))
                     {
                         // The parallel slot goes to a test that can run while this one waits
                         // (#7890). It is taken again before the global [NotInParallel] lock
                         // below: tests queued behind that lock hold their slots, so a test
                         // must never wait for a slot while it is inside the lock.
                         var gaveSlotBack = TryGiveSlotBack(slotOwner);
-                        await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        await limiter.EnterAsync(cancellationToken).ConfigureAwait(false);
                         acquiredLimiter = limiter;
 
                         if (gaveSlotBack)
@@ -267,7 +267,9 @@ public sealed class TestRunner
             }
             finally
             {
-                acquiredLimiter?.Release();
+                // An adaptive limiter counts failures: a raise of its limit that is followed by
+                // failing tests is put back.
+                acquiredLimiter?.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

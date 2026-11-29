@@ -11,6 +11,7 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="CpuStalled">Whether the operating system reported tasks waiting for a CPU, or a CPU quota throttling the process.</param>
 /// <param name="CompletedTests">Tests that finished since the previous sample.</param>
 /// <param name="LimitReached">Whether every slot of the parallel limit was in use.</param>
+/// <param name="TrialsBlocked">Whether the limit of a [ParallelLimiter] is on trial, so this limit must not start one or come back up: each would change the throughput the other is measured by.</param>
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
     double CpuUtilization,
@@ -19,7 +20,8 @@ internal readonly record struct AdaptiveSample(
     TimeSpan QueueDelay,
     long CompletedTests,
     bool LimitReached,
-    bool CpuStalled = false);
+    bool CpuStalled = false,
+    bool TrialsBlocked = false);
 
 internal enum AdaptiveLimitChange
 {
@@ -45,6 +47,12 @@ internal enum AdaptiveLimitChange
 
     /// <summary>The last lowering for CPU saturation cost throughput, so it was undone.</summary>
     LowerReverted,
+
+    /// <summary>
+    /// The number of tests the session runs at once changed for another reason while a trial
+    /// was being measured (this process's part of a shared budget), so the trial was dropped.
+    /// </summary>
+    TrialAbandoned,
 }
 
 internal readonly record struct AdaptiveDecision(int Limit, AdaptiveLimitChange Change);
@@ -77,6 +85,9 @@ internal enum AdaptiveRaiseBlocker
     KeepingLowerLimit,
 
     AtMaximum,
+
+    /// <summary>The limit of a [ParallelLimiter] is being tried, and two trials at once cannot be told apart.</summary>
+    LimiterTrial,
 }
 
 /// <summary>
@@ -292,6 +303,11 @@ internal sealed class AdaptiveParallelismPolicy
     public int Limit => _limit;
 
     /// <summary>
+    /// Whether a change is being measured, so no other limit should change meanwhile.
+    /// </summary>
+    public bool IsBusy => _trial != AdaptiveLimitChange.None || _settling;
+
+    /// <summary>
     /// Why the latest measurement window did not end in a raise.
     /// </summary>
     public AdaptiveRaiseBlocker RaiseBlocker { get; private set; }
@@ -453,6 +469,11 @@ internal sealed class AdaptiveParallelismPolicy
             return NoChange();
         }
 
+        if (sample.TrialsBlocked)
+        {
+            return NoRaise(AdaptiveRaiseBlocker.LimiterTrial);
+        }
+
         if (!hasMemoryHeadroom)
         {
             return NoRaise(AdaptiveRaiseBlocker.MemoryBusy);
@@ -510,6 +531,39 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         return StartTrial(higher, AdaptiveLimitChange.Probe, _steadyThroughput);
+    }
+
+    /// <summary>
+    /// Drops the measurements in progress because the number of tests the session runs at
+    /// once changed for a reason other than this policy's own decision: this process's part
+    /// of a budget it shares with other test processes. Throughput before and after was
+    /// measured under two different limits, so a trial's limit goes back. Nothing was learned,
+    /// so the next trial does not wait longer.
+    /// </summary>
+    /// <param name="elapsed">Time since the previous sample, which this call stands in for.</param>
+    public AdaptiveDecision Abandon(TimeSpan elapsed)
+    {
+        _clock += elapsed;
+
+        ResetWindow();
+        _lastThroughput = 0;
+        _lastLimit = 0;
+        _steadyThroughput = 0;
+        _steadyLimit = 0;
+        _saturatedSamples = 0;
+        _probeBusySamples = 0;
+        _loweringWindowsPassed = 0;
+
+        // The next lowering is judged against a fresh measurement.
+        _throughputBeforeLowering = 0;
+
+        if (_trial == AdaptiveLimitChange.None)
+        {
+            return NoChange();
+        }
+
+        _trial = AdaptiveLimitChange.None;
+        return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.TrialAbandoned);
     }
 
     // The wait doubles when the last kept lowering was followed by a return to a higher
@@ -590,6 +644,7 @@ internal sealed class AdaptiveParallelismPolicy
             && _limit > _cpuSaturationFloor
             && _trial == AdaptiveLimitChange.None
             && !_settling
+            && !sample.TrialsBlocked
             && _steadyLimit == _limit
             && _clock >= _lowerHoldUntil)
         {

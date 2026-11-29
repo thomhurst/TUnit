@@ -1,19 +1,146 @@
-﻿using TUnit.Core.Data;
+using TUnit.Core.Data;
 using TUnit.Core.Interfaces;
 
 namespace TUnit.Core;
 
 public class ParallelLimitLockProvider
 {
-    private readonly ThreadSafeDictionary<Type, SemaphoreSlim> _locks = new();
+    private readonly ThreadSafeDictionary<Type, ParallelLimitLock> _locks = new();
 
-    internal SemaphoreSlim GetLock(IParallelLimit parallelLimit)
+    // Written under the lock, read without one by the thread that adjusts the limits.
+    private readonly Lock _adaptiveLocksLock = new();
+    private volatile ParallelLimitLock[] _adaptiveLocks = [];
+
+    internal ParallelLimitLock GetLock(IParallelLimit parallelLimit)
     {
         if (parallelLimit.Limit <= 0)
         {
             throw new Exception("Parallel Limit must be positive");
         }
 
-        return _locks.GetOrAdd(parallelLimit.GetType(), _ => new SemaphoreSlim(parallelLimit.Limit, parallelLimit.Limit));
+        return _locks.GetOrAdd(parallelLimit.GetType(), _ => CreateLock(parallelLimit));
     }
+
+    /// <summary>
+    /// The locks created so far whose limit can be adjusted, in the order they were created.
+    /// </summary>
+    internal ParallelLimitLock[] AdaptiveLocks => _adaptiveLocks;
+
+    /// <summary>
+    /// Called each time a lock whose limit can be adjusted is created.
+    /// </summary>
+    internal Action? AdaptiveLockCreated { get; set; }
+
+    private ParallelLimitLock CreateLock(IParallelLimit parallelLimit)
+    {
+        var parallelLimitLock = ParallelLimitLock.Create(parallelLimit);
+
+        if (parallelLimitLock.IsAdaptive)
+        {
+            lock (_adaptiveLocksLock)
+            {
+                _adaptiveLocks = [.. _adaptiveLocks, parallelLimitLock];
+            }
+
+            AdaptiveLockCreated?.Invoke();
+        }
+
+        return parallelLimitLock;
+    }
+}
+
+/// <summary>
+/// The lock behind one [ParallelLimiter] type: at most <see cref="CurrentLimit"/> tests are
+/// inside it at once.
+/// </summary>
+internal sealed class ParallelLimitLock
+{
+    private readonly ResizableSemaphore _semaphore;
+
+    // Tests that have left an adaptive lock in the low 32 bits, and how many of them failed
+    // in the high 32. One field, so a reader never sees a failure without the test it belongs to.
+    private long _counts;
+
+    private ParallelLimitLock(Type limitType, int initial, int minimum, int maximum)
+    {
+        LimitType = limitType;
+        Initial = initial;
+        Minimum = minimum;
+        Maximum = maximum;
+        _semaphore = new ResizableSemaphore(initial, maximum, resizable: minimum < maximum);
+    }
+
+    public static ParallelLimitLock Create(IParallelLimit parallelLimit)
+    {
+        var limit = parallelLimit.Limit;
+
+#pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
+        if (parallelLimit is IAdaptiveParallelLimit adaptive)
+        {
+            return new ParallelLimitLock(
+                parallelLimit.GetType(),
+                limit,
+                Math.Max(1, Math.Min(adaptive.MinimumLimit, limit)),
+                Math.Max(adaptive.MaximumLimit, limit));
+        }
+#pragma warning restore TUNITEXP001
+
+        return new ParallelLimitLock(parallelLimit.GetType(), limit, limit, limit);
+    }
+
+    public Type LimitType { get; }
+
+    /// <summary>The limit the run starts at.</summary>
+    public int Initial { get; }
+
+    public int Minimum { get; }
+
+    public int Maximum { get; }
+
+    /// <summary>
+    /// Whether the limit may be changed while tests run.
+    /// </summary>
+    public bool IsAdaptive => Minimum < Maximum;
+
+    public int CurrentLimit => _semaphore.CurrentLimit;
+
+    /// <summary>
+    /// Whether as many tests are inside the lock as it admits, so the limit is what holds
+    /// the others back.
+    /// </summary>
+    public bool IsFull => _semaphore.AvailableSlots == 0;
+
+    /// <summary>
+    /// The number of tests that have left an adaptive lock, and how many of them failed, read
+    /// together. A fixed lock does not count.
+    /// </summary>
+    public (long Finished, long Failed) ReadCounts()
+    {
+        var counts = Volatile.Read(ref _counts);
+        return (counts & uint.MaxValue, counts >> 32);
+    }
+
+    /// <summary>
+    /// Takes a place without waiting. The task is already complete, with <c>false</c> when
+    /// the lock is full.
+    /// </summary>
+    public Task<bool> TryEnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(0, cancellationToken);
+
+    public Task EnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
+
+    /// <param name="testFailed">Whether the test that leaves failed. Counted for an adaptive lock only.</param>
+    public void Exit(bool testFailed)
+    {
+        if (IsAdaptive)
+        {
+            Interlocked.Add(ref _counts, testFailed ? (1L << 32) + 1 : 1);
+        }
+
+        _semaphore.Release();
+    }
+
+    /// <summary>
+    /// Changes the limit, kept within <see cref="Minimum"/> and <see cref="Maximum"/>, and returns it.
+    /// </summary>
+    public int SetLimit(int limit) => _semaphore.SetLimit(Math.Min(Math.Max(limit, Minimum), Maximum));
 }

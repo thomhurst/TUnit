@@ -1,14 +1,36 @@
+using TUnit.Core;
+
 namespace TUnit.Engine.Scheduling;
 
 /// <summary>
 /// The limits the session-wide parallel test budget moves between. A fixed budget has all
 /// three equal.
 /// </summary>
-internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum)
+/// <param name="SharedBudget">
+/// The number of parallel tests that this process splits with the other test processes on the
+/// machine that share its budget, or 0 when it shares none. It is the limit a run without
+/// adaptive parallelism would use, so processes that are configured alike agree on it
+/// whatever adaptive bounds each of them has.
+/// </param>
+internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum, int SharedBudget = 0)
 {
     public static ParallelismLimits Fixed(int maxParallelism) => new(maxParallelism, maxParallelism, maxParallelism);
 
+    /// <summary>
+    /// Whether the limit moves with machine load and throughput.
+    /// </summary>
     public bool IsAdaptive => Minimum < Maximum;
+
+    /// <summary>
+    /// Whether the budget is shared with other test processes on the machine, so this
+    /// process's part of it changes as they start and finish.
+    /// </summary>
+    public bool IsShared => SharedBudget > 0;
+
+    /// <summary>
+    /// Whether the number of slots can change while tests run, for either reason.
+    /// </summary>
+    public bool IsResizable => IsAdaptive || IsShared;
 }
 
 /// <summary>
@@ -37,17 +59,16 @@ internal readonly record struct ParallelismLimits(int Initial, int Minimum, int 
 internal sealed class MaxParallelismLimiter
 {
     private readonly Lazy<ParallelismLimits> _limits;
-    private readonly Lazy<SemaphoreSlim> _semaphore;
+    private readonly Lazy<ResizableSemaphore> _semaphore;
     private readonly Lock _resizeLock = new();
 
-    // The number of slots the budget currently has. Starts at ParallelismLimits.Initial.
-    private int _currentLimit;
+    // What adaptive parallelism asked for, and the most this process may use of a budget it
+    // shares with other test processes. The lower of the two is the number of slots.
+    // Guarded by _resizeLock.
+    private int _requestedLimit;
+    private int _ceiling = int.MaxValue;
 
-    // Slots a shrink could not take back because tests were holding them. Each one is taken
-    // back when a test releases its slot. Guarded by _resizeLock.
-    private int _slotsToRetire;
-
-    private long _releasedSlots;
+    private long _slotChanges;
 
     /// <summary>
     /// The cap used when nothing configures one, and for "unlimited" (0). A higher cap gains
@@ -65,11 +86,11 @@ internal sealed class MaxParallelismLimiter
     public MaxParallelismLimiter(Func<ParallelismLimits> resolveLimits)
     {
         _limits = new Lazy<ParallelismLimits>(resolveLimits);
-        _semaphore = new Lazy<SemaphoreSlim>(() =>
+        _semaphore = new Lazy<ResizableSemaphore>(() =>
         {
             var limits = _limits.Value;
-            Volatile.Write(ref _currentLimit, limits.Initial);
-            return new SemaphoreSlim(limits.Initial, limits.Maximum);
+            _requestedLimit = limits.Initial;
+            return new ResizableSemaphore(limits.Initial, limits.Maximum, limits.IsResizable);
         });
     }
 
@@ -83,25 +104,24 @@ internal sealed class MaxParallelismLimiter
     /// <summary>
     /// The number of tests that may run at once right now.
     /// </summary>
-    public int CurrentLimit
-    {
-        get
-        {
-            _ = _semaphore.Value;
-            return Volatile.Read(ref _currentLimit);
-        }
-    }
+    public int CurrentLimit => _semaphore.Value.CurrentLimit;
+
+    /// <summary>
+    /// How many times the number of slots has changed. Two readings that differ mean it
+    /// changed in between, even when it has since come back to what it was.
+    /// </summary>
+    public long SlotChanges => Volatile.Read(ref _slotChanges);
 
     /// <summary>
     /// The number of slots no test holds right now. Zero means the limit is what holds tests back.
     /// </summary>
-    public int AvailableSlots => _semaphore.Value.CurrentCount;
+    public int AvailableSlots => _semaphore.Value.AvailableSlots;
 
     /// <summary>
-    /// The number of slots an adaptive budget has had released since the session started: one
+    /// The number of slots a resizable budget has had released since the session started: one
     /// per finished test. A fixed budget does not count.
     /// </summary>
-    public long ReleasedSlots => Volatile.Read(ref _releasedSlots);
+    public long ReleasedSlots => _semaphore.Value.CountedReleases;
 
     /// <summary>
     /// Waits for a slot. An uncontended wait completes synchronously without allocating.
@@ -111,49 +131,19 @@ internal sealed class MaxParallelismLimiter
     /// <summary>
     /// Returns the slot of a test that has finished.
     /// </summary>
-    public void Release() => Release(testFinished: true);
+    public void Release() => _semaphore.Value.Release(count: true);
 
     /// <summary>
     /// Returns the slot of a test that is about to wait for something other than a slot: a
     /// [ParallelLimiter], or another test that is already running. A waiting test does no
     /// work, so its slot goes to a test that can. The caller waits for a slot again afterwards.
     /// </summary>
-    public void ReleaseWhileWaiting() => Release(testFinished: false);
-
-    private void Release(bool testFinished)
-    {
-        // A fixed budget is never resized or measured, so its release takes no lock and
-        // counts nothing: it does exactly what it did before the budget could be resized.
-        if (!_limits.Value.IsAdaptive)
-        {
-            _semaphore.Value.Release();
-            return;
-        }
-
-        // Ordered against SetLimit. Without the lock, a release could hand its slot to a
-        // waiting test just after a shrink had counted that slot as one to retire, and the
-        // lowered limit would admit one test too many.
-        lock (_resizeLock)
-        {
-            if (testFinished)
-            {
-                _releasedSlots++;
-            }
-
-            if (_slotsToRetire > 0)
-            {
-                // The slot leaves the budget instead of going to the next waiting test.
-                _slotsToRetire--;
-                return;
-            }
-
-            _semaphore.Value.Release();
-        }
-    }
+    public void ReleaseWhileWaiting() => _semaphore.Value.Release(count: false);
 
     /// <summary>
-    /// Resizes the budget, clamped to <see cref="Limits"/>, and returns the new limit. Growing
-    /// takes effect at once. Shrinking takes free slots at once and the rest as running tests
+    /// Resizes the budget, clamped to <see cref="Limits"/>, and returns the new number of
+    /// slots, which <see cref="SetCeiling"/> may hold below the limit asked for. Growing takes
+    /// effect at once. Shrinking takes free slots at once and the rest as running tests
     /// finish: a running test is never interrupted.
     /// </summary>
     public int SetLimit(int limit)
@@ -161,41 +151,39 @@ internal sealed class MaxParallelismLimiter
         var limits = _limits.Value;
         var semaphore = _semaphore.Value;
 
-        limit = Math.Min(Math.Max(limit, limits.Minimum), limits.Maximum);
+        lock (_resizeLock)
+        {
+            _requestedLimit = Math.Min(Math.Max(limit, limits.Minimum), limits.Maximum);
+            return Apply(semaphore);
+        }
+    }
+
+    /// <summary>
+    /// Sets the most slots this process may use of a budget it shares with other test
+    /// processes, and returns the new number of slots. At least one slot always remains.
+    /// </summary>
+    public int SetCeiling(int ceiling)
+    {
+        var semaphore = _semaphore.Value;
 
         lock (_resizeLock)
         {
-            var change = limit - _currentLimit;
-
-            if (change > 0)
-            {
-                // Cancel pending retirements first: those slots are still held by tests and
-                // return to the budget when released.
-                var kept = Math.Min(change, _slotsToRetire);
-                _slotsToRetire -= kept;
-                change -= kept;
-
-                if (change > 0)
-                {
-                    semaphore.Release(change);
-                }
-            }
-            else
-            {
-                for (; change < 0; change++)
-                {
-                    // A zero timeout never waits: the task is already complete, with false when
-                    // no slot is free. (SemaphoreSlim.Wait is unsupported on browser.)
-                    var taken = semaphore.WaitAsync(0);
-                    if (taken.Status != TaskStatus.RanToCompletion || !taken.Result)
-                    {
-                        _slotsToRetire++;
-                    }
-                }
-            }
-
-            Volatile.Write(ref _currentLimit, limit);
-            return limit;
+            _ceiling = Math.Max(1, ceiling);
+            return Apply(semaphore);
         }
+    }
+
+    // Called with _resizeLock held.
+    private int Apply(ResizableSemaphore semaphore)
+    {
+        var slots = Math.Min(_requestedLimit, _ceiling);
+
+        if (slots == semaphore.CurrentLimit)
+        {
+            return slots;
+        }
+
+        Volatile.Write(ref _slotChanges, _slotChanges + 1);
+        return semaphore.SetLimit(slots);
     }
 }

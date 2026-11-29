@@ -194,6 +194,13 @@ internal sealed class ChildProcessLoadTracker
     public bool Unavailable => _sampler?.Unavailable ?? true;
 
     /// <summary>
+    /// Whether the figure <see cref="Update"/> last returned is a reading. It is not while
+    /// the figure is not wanted, on the first read (which only sets what the next is measured
+    /// from), and when the tree could not be read.
+    /// </summary>
+    public bool HasReading { get; private set; }
+
+    /// <summary>
     /// Returns how many processors' worth of CPU time the descendants use, as of the latest
     /// read. Call it once per sample.
     /// </summary>
@@ -205,6 +212,7 @@ internal sealed class ChildProcessLoadTracker
         {
             _sampler?.Reset();
             _cores = 0;
+            HasReading = false;
 
             // So that the first sample that wants the figure reads at once.
             _samplesSinceRead = _samplesPerRead;
@@ -218,7 +226,9 @@ internal sealed class ChildProcessLoadTracker
             // No reading on the first read, which only sets what the next is measured from,
             // or when the tree could not be read. An earlier reading is not kept then:
             // children that have since stopped would go on counting.
-            _cores = _sampler?.Sample(timestamp) ?? 0;
+            var cores = _sampler?.Sample(timestamp);
+            HasReading = cores is not null;
+            _cores = cores ?? 0;
         }
 
         return _cores;

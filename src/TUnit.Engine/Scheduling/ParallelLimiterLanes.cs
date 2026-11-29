@@ -1,4 +1,5 @@
 using TUnit.Core;
+using TUnit.Core.Interfaces;
 
 namespace TUnit.Engine.Scheduling;
 
@@ -130,13 +131,25 @@ internal static class ParallelLimiterLanes
     /// </summary>
     // Read once per type, from the first test: the limiter's lock is created the same way, so
     // a limit that differs between instances of one type is not supported there either.
-    private static int GetWorkers(TUnit.Core.Interfaces.IParallelLimit parallelLimiter, int maxParallelism)
+    private static int GetWorkers(IParallelLimit parallelLimiter, int maxParallelism)
     {
         int limit;
+        var adaptive = false;
 
         try
         {
             limit = parallelLimiter.Limit;
+
+#pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
+            if (limit > 0 && parallelLimiter is IAdaptiveParallelLimit adaptiveLimit)
+            {
+                // Workers for the highest limit it can reach. Those beyond its current limit
+                // wait for the limiter without holding a slot (#7890).
+                var maximum = Math.Max(adaptiveLimit.MaximumLimit, limit);
+                adaptive = maximum > Math.Max(1, Math.Min(adaptiveLimit.MinimumLimit, limit));
+                limit = adaptive ? Math.Min(maximum, maxParallelism) : limit;
+            }
+#pragma warning restore TUNITEXP001
         }
         catch
         {
@@ -144,9 +157,10 @@ internal static class ParallelLimiterLanes
             return 0;
         }
 
-        // A limit that is not positive fails each test in TestRunner. A limit the budget never
-        // reaches holds no test back, so its tests need no lane of their own.
-        return limit <= 0 || limit >= maxParallelism ? 0 : limit;
+        // A limit that is not positive fails each test in TestRunner. A fixed limit the budget
+        // never reaches holds no test back, so its tests need no lane of their own. An
+        // adaptive one can come down below the budget later, so its tests always get a lane.
+        return limit <= 0 || (!adaptive && limit >= maxParallelism) ? 0 : limit;
     }
 
     /// <summary>
@@ -159,15 +173,15 @@ internal static class ParallelLimiterLanes
         Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
         CancellationToken cancellationToken)
     {
-        // With adaptive parallelism this is the highest limit, and the workers beyond the
-        // current limit wait for a slot.
+        // With a budget that is resized this is the highest limit, and the workers beyond
+        // the current limit wait for a slot.
         var maxParallelism = limiter.MaxParallelism;
 
         if (Split(tests, maxParallelism) is not { } lanes)
         {
-            // An adaptive budget has more workers than slots, so they wait in turn. With a
-            // fixed budget the workers number the slots, and none of them queues for long.
-            var turn = limiter.Limits.IsAdaptive ? new SemaphoreSlim(1, 1) : null;
+            // A budget that is resized has more workers than slots, so they wait in turn. With
+            // a fixed budget the workers number the slots, and none of them queues for long.
+            var turn = limiter.Limits.IsResizable ? new SemaphoreSlim(1, 1) : null;
             return RunLaneAsync(new ParallelLane(tests, maxParallelism), limiter, turn, executeTest, cancellationToken);
         }
 
