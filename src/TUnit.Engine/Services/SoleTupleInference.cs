@@ -47,10 +47,16 @@ internal static class SoleTupleInference
         // Direct generic parameter
         if (parameterType.IsGenericParameter)
         {
-            // Reconstructed tuple elements preserve the generator's last-occurrence inference.
+            // Reconstructed tuple elements follow the generator: a repeated type parameter keeps the candidate the
+            // other converts to (#7481), otherwise the last occurrence wins.
             if (mode == InferenceMode.Structural)
             {
-                typeMapping[parameterType] = argumentType;
+                if (!(typeMapping.TryGetValue(parameterType, out var earlier) && earlier != argumentType
+                      && TUnit.Core.Helpers.ReflectionTypeModel.Instance.HasImplicitConversion(argumentType, earlier)))
+                {
+                    typeMapping[parameterType] = argumentType;
+                }
+
                 return true;
             }
             if (typeMapping.TryGetValue(parameterType, out var existingMapping))

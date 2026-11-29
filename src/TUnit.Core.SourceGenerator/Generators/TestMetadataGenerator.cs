@@ -7521,11 +7521,18 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     {
         if (parameter is ITypeParameterSymbol)
         {
-            // Structural tuple-element inference follows ProcessTypeForGenerics: later
-            // occurrences win. Interface/base candidates deliberately use strict bindings.
+            // Structural tuple-element inference follows ProcessTypeForGenerics: a repeated type parameter keeps the
+            // candidate the other converts to (#7481), otherwise the later occurrence wins. Interface/base candidates
+            // deliberately use strict bindings.
             if (overwriteBindings)
             {
-                bindings[parameter] = row;
+                if (!(bindings.TryGetValue(parameter, out var earlier)
+                      && !SymbolEqualityComparer.Default.Equals(earlier, row)
+                      && new RoslynTypeModel(compilation).HasImplicitConversion(row, earlier)))
+                {
+                    bindings[parameter] = row;
+                }
+
                 return true;
             }
             if (bindings.TryGetValue(parameter, out var bound))
@@ -7747,14 +7754,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // A tuple row is spread across the test method's parameters
             for (var i = 0; i < testMethodParams.Length && i < tupleElements.Length; i++)
             {
-                ProcessTypeForGenerics(CloseClassType(testMethodParams[i].Type), tupleElements[i], genericParams, genericParamMap);
+                ProcessTypeForGenerics(CloseClassType(testMethodParams[i].Type), tupleElements[i], genericParams, genericParamMap, testMethod.CompilationContext.Compilation);
             }
         }
         else if (testMethodParams.Length > 0)
         {
             // Any other row is a single value for the first parameter. This includes typed arrays
             // such as int[]: only object[] rows are spread (DataSourceHelpers.ToObjectArray).
-            ProcessTypeForGenerics(CloseClassType(testMethodParams[0].Type), rowType, genericParams, genericParamMap);
+            ProcessTypeForGenerics(CloseClassType(testMethodParams[0].Type), rowType, genericParams, genericParamMap, testMethod.CompilationContext.Compilation);
         }
 
         // Build the result array in the correct order
@@ -8346,14 +8353,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 var tupleElementType = tupleElements[i].Type;
 
                 // Process the parameter type to find class generic references
-                ProcessTypeForGenerics(paramType, tupleElementType, classTypeParams, genericParamMap);
+                ProcessTypeForGenerics(paramType, tupleElementType, classTypeParams, genericParamMap, testMethod.CompilationContext.Compilation);
             }
         }
         // If it's a single type that matches a class type parameter
         else if (testMethodParams.Length > 0 && testMethodParams.Skip(1).All(parameter => parameter.IsOptional))
         {
             var paramType = testMethodParams[0].Type;
-            ProcessTypeForGenerics(paramType, dataType, classTypeParams, genericParamMap);
+            ProcessTypeForGenerics(paramType, dataType, classTypeParams, genericParamMap, testMethod.CompilationContext.Compilation);
         }
 
         // Build the result array in the correct order
@@ -8382,11 +8389,21 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         _ => false
     };
 
-    private static void ProcessTypeForGenerics(ITypeSymbol paramType, ITypeSymbol actualType, ImmutableArray<ITypeParameterSymbol> genericParams, Dictionary<string, ITypeSymbol> genericParamMap)
+    private static void ProcessTypeForGenerics(ITypeSymbol paramType, ITypeSymbol actualType, ImmutableArray<ITypeParameterSymbol> genericParams, Dictionary<string, ITypeSymbol> genericParamMap, Compilation? compilation = null)
     {
-        // Direct type parameter match
+        // Direct type parameter match. A repeated type parameter keeps the candidate the other converts to, the
+        // unifier's lower-bound rule, so (T, T) with (long, int) infers long in either order (#7481); without such a
+        // candidate the last column still wins. Reflection's MapGenericParameters applies the same rule.
         if (paramType is ITypeParameterSymbol typeParam && genericParams.Contains(typeParam))
         {
+            if (compilation is not null
+                && genericParamMap.TryGetValue(typeParam.Name, out var existing)
+                && !SymbolEqualityComparer.Default.Equals(existing, actualType)
+                && new RoslynTypeModel(compilation).HasImplicitConversion(actualType, existing))
+            {
+                return;
+            }
+
             genericParamMap[typeParam.Name] = actualType;
             return;
         }
@@ -8397,7 +8414,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             && actualType.IsValueType
             && actualType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
         {
-            ProcessTypeForGenerics(nullableParameter.TypeArguments[0], actualType, genericParams, genericParamMap);
+            ProcessTypeForGenerics(nullableParameter.TypeArguments[0], actualType, genericParams, genericParamMap, compilation);
             return;
         }
 
@@ -8406,7 +8423,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             && actualType is IArrayTypeSymbol actualArray
             && paramArray.Rank == actualArray.Rank)
         {
-            ProcessTypeForGenerics(paramArray.ElementType, actualArray.ElementType, genericParams, genericParamMap);
+            ProcessTypeForGenerics(paramArray.ElementType, actualArray.ElementType, genericParams, genericParamMap, compilation);
             return;
         }
 
@@ -8418,7 +8435,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // Recursively process type arguments
             for (var i = 0; i < namedParamType.TypeArguments.Length && i < namedActualType.TypeArguments.Length; i++)
             {
-                ProcessTypeForGenerics(namedParamType.TypeArguments[i], namedActualType.TypeArguments[i], genericParams, genericParamMap);
+                ProcessTypeForGenerics(namedParamType.TypeArguments[i], namedActualType.TypeArguments[i], genericParams, genericParamMap, compilation);
             }
         }
     }

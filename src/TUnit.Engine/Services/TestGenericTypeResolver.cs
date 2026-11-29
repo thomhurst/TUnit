@@ -576,19 +576,34 @@ internal sealed class TestGenericTypeResolver
         object?[] arguments,
         Dictionary<Type, Type> typeMapping)
     {
+        // The bounds of every value are resolved together by the unifier the generator shares, so a type parameter
+        // several values bind takes the type the others convert to: (T, T) with (int, long) infers long, in either
+        // order (#7481, #7366). Types already mapped stay fixed.
+        var model = TUnit.Core.Helpers.ReflectionTypeModel.Instance;
+        var bindings = new TUnit.Inference.GenericTypeUnifier.Bindings<Type>(model.Comparer);
+        foreach (var mapping in typeMapping)
+        {
+            bindings.Add(mapping.Key, mapping.Value, exact: true);
+        }
+
         for (var i = 0; i < parameters.Length; i++)
         {
-            var paramType = parameters[i].ParameterType;
-            var argValue = arguments[i];
-
-            if (argValue != null)
+            if (arguments[i] is { } argValue
+                && !TUnit.Inference.GenericTypeUnifier.TryUnify(model, parameters[i].ParameterType, GetInferenceType(argValue),
+                    bindings, requireAssignableClosedParts: true))
             {
-                var argType = GetInferenceType(argValue);
-                if (!TryInferTypeMapping(paramType, argType, typeMapping))
-                {
-                    return false;
-                }
+                return false;
             }
+        }
+
+        if (!TUnit.Inference.GenericTypeUnifier.TryResolve(model, bindings, out var resolved))
+        {
+            return false;
+        }
+
+        foreach (var mapping in resolved)
+        {
+            typeMapping[mapping.Key] = mapping.Value;
         }
 
         return true;

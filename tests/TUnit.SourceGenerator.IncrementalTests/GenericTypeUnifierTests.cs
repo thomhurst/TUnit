@@ -97,6 +97,17 @@ public class GenericTypeUnifierTests
     }
 
     [Test]
+    public async Task Tuple_Elements_Keep_The_Tuple_Bound()
+    {
+        var pair = Generic("System.ValueTuple`2", T, T);
+        await AssertType(Infer((pair, Generic("System.ValueTuple`2", Int, Long)))![T], Long);
+        await AssertType(Infer((pair, Generic("System.ValueTuple`2", Long, Int)))![T], Long);
+        await AssertType(Infer((Generic("System.Tuple`2", T, T), Generic("System.Tuple`2", Int, Long)))![T], Long);
+        await Assert.That(Infer((Generic("System.Collections.Generic.List`1", pair),
+            Generic("System.Collections.Generic.List`1", Generic("System.ValueTuple`2", Int, Long))))).IsNull();
+    }
+
+    [Test]
     public async Task Arrays_Match_Element_And_Rank()
     {
         await AssertType(Infer((Array(T), Array(Int)))![T], Int);

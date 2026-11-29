@@ -61,6 +61,10 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
         return false;
     }
 
+    public bool IsTupleDefinition(ITypeSymbol definition)
+        => definition is INamedTypeSymbol { ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } named
+           && named.Name is "ValueTuple" or "Tuple" && named.Arity > 0;
+
     public IEnumerable<ITypeSymbol> GetSupertypes(ITypeSymbol type)
     {
         for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)

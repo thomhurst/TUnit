@@ -160,7 +160,7 @@ internal static class GenericTypeUnifier
             return false;
         }
 
-        if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, argumentType, bindings, isTarget, requireAssignableClosedParts))
+        if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, argumentType, bindings, isTarget, requireAssignableClosedParts, exact))
         {
             return true;
         }
@@ -168,7 +168,7 @@ internal static class GenericTypeUnifier
         foreach (var supertype in model.GetSupertypes(argumentType))
         {
             var attempt = bindings.Clone();
-            if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, supertype, attempt, isTarget, requireAssignableClosedParts))
+            if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, supertype, attempt, isTarget, requireAssignableClosedParts, exact))
             {
                 bindings.CopyFrom(attempt);
                 return true;
@@ -284,7 +284,7 @@ internal static class GenericTypeUnifier
 
     private static bool TryUnifyConstructed<TType>(ITypeModel<TType> model, TType parameterDefinition,
         IReadOnlyList<TType> parameterArguments, TType argumentType, Bindings<TType> bindings,
-        System.Func<TType, bool>? isTarget, bool requireAssignableClosedParts)
+        System.Func<TType, bool>? isTarget, bool requireAssignableClosedParts, bool exact)
         where TType : class
     {
         if (!model.TryGetConstructed(argumentType, out var argumentDefinition, out var argumentArguments)
@@ -294,10 +294,13 @@ internal static class GenericTypeUnifier
             return false;
         }
 
-        // Type arguments are matched invariantly; covariant interfaces are reached through the supertype search.
+        // Type arguments are matched invariantly; covariant interfaces are reached through the supertype search. A tuple's
+        // elements are row columns that the binder converts one by one, so they keep the tuple's own bound: (T, T) with
+        // (int, long) infers long, while List<(T, T)> still needs exact element types (#7481).
+        var elementExact = !model.IsTupleDefinition(parameterDefinition) || exact;
         for (var i = 0; i < parameterArguments.Count; i++)
         {
-            if (!TryUnify(model, parameterArguments[i], argumentArguments[i], bindings, isTarget, requireAssignableClosedParts, exact: true))
+            if (!TryUnify(model, parameterArguments[i], argumentArguments[i], bindings, isTarget, requireAssignableClosedParts, elementExact))
             {
                 return false;
             }

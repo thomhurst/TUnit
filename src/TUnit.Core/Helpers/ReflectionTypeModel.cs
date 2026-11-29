@@ -60,6 +60,10 @@ internal sealed class ReflectionTypeModel : ITypeModel<Type>
         return false;
     }
 
+    public bool IsTupleDefinition(Type definition)
+        => definition.Namespace == "System"
+           && (definition.Name.StartsWith("ValueTuple`", StringComparison.Ordinal) || definition.Name.StartsWith("Tuple`", StringComparison.Ordinal));
+
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Interfaces of a test data value's runtime type are preserved with the value; inference only matches the ones that survive.")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "As above.")]
     public IEnumerable<Type> GetSupertypes(Type type)

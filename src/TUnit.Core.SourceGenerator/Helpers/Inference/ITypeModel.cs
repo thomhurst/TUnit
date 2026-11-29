@@ -23,6 +23,9 @@ internal interface ITypeModel<TType> where TType : class
     /// </summary>
     bool TryGetConstructed(TType type, [NotNullWhen(true)] out TType? definition, out IReadOnlyList<TType> typeArguments);
 
+    /// <summary>Whether <paramref name="definition"/> is a value or reference tuple definition (ValueTuple`N, Tuple`N).</summary>
+    bool IsTupleDefinition(TType definition);
+
     /// <summary>Base classes and every implemented interface of <paramref name="type"/>, excluding itself.</summary>
     IEnumerable<TType> GetSupertypes(TType type);
 

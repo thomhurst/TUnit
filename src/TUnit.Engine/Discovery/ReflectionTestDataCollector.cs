@@ -3294,7 +3294,11 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     {
         if (parameterType.IsGenericParameter)
         {
-            if (parameterType.DeclaringMethod is not null)
+            // A repeated type parameter keeps the candidate the other converts to, as the generator's
+            // ProcessTypeForGenerics does (#7481); otherwise the last column wins.
+            if (parameterType.DeclaringMethod is not null
+                && !(typeArguments[parameterType.GenericParameterPosition] is { } existing && existing != actualType
+                     && TUnit.Core.Helpers.ReflectionTypeModel.Instance.HasImplicitConversion(actualType, existing)))
             {
                 typeArguments[parameterType.GenericParameterPosition] = actualType;
             }

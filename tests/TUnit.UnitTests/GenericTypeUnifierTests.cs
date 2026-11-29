@@ -79,6 +79,18 @@ public class GenericTypeUnifierTests
     }
 
     [Test]
+    public async Task Tuple_Elements_Keep_The_Tuple_Bound()
+    {
+        var pair = typeof(ValueTuple<,>).MakeGenericType(T, T);
+        // A tuple row's elements are columns converted one by one, so they widen like bare values (#7481)
+        await Assert.That(Infer((pair, typeof((int, long))))![T]).IsEqualTo(typeof(long));
+        await Assert.That(Infer((pair, typeof((long, int))))![T]).IsEqualTo(typeof(long));
+        await Assert.That(Infer((typeof(Tuple<,>).MakeGenericType(T, T), typeof(Tuple<int, long>)))![T]).IsEqualTo(typeof(long));
+        // Inside an invariant type argument the tuple's elements are exact
+        await Assert.That(Infer((typeof(List<>).MakeGenericType(pair), typeof(List<(int, long)>)))).IsNull();
+    }
+
+    [Test]
     public async Task Arrays_Match_Element_And_Rank()
     {
         await Assert.That(Infer((T.MakeArrayType(), typeof(int[])))![T]).IsEqualTo(typeof(int));
