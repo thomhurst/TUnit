@@ -3071,6 +3071,8 @@ namespace .Settings
     public sealed class ParallelismSettings
     {
         public bool Adaptive { get; set; }
+        public int? AdaptiveMaximumParallelTests { get; set; }
+        public int? AdaptiveMinimumParallelTests { get; set; }
         public int? MaximumParallelTests { get; set; }
     }
     public sealed class ReportingSettings

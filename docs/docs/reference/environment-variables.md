@@ -146,6 +146,21 @@ export TUNIT_ADAPTIVE_PARALLELISM=1
 
 **Note:** Any one of the flag, the environment variable and the programmatic setting enables it.
 
+### TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS and TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS
+
+**Experimental.** The lowest and the highest number of parallel tests adaptive parallelism goes to. Each takes a positive integer and has no effect unless adaptive parallelism is enabled. See [Bounds](../execution/parallelism.md#bounds).
+
+```bash
+export TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS=1     # Memory pressure may take the limit down to 1
+export TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS=64    # The limit may go as high as 64
+```
+
+**Equivalent to:** `--adaptive-min-parallel-tests` and `--adaptive-max-parallel-tests`
+
+**Programmatic equivalent:** `context.Settings.Parallelism.AdaptiveMinimumParallelTests` and `AdaptiveMaximumParallelTests` (see [Programmatic Configuration](./programmatic-configuration.md))
+
+**Note:** Command-line arguments take precedence over environment variables.
+
 ### TUNIT_DISABLE_THREADPOOL_TUNING
 
 By default, TUnit watches the thread pool while tests run. If queued work waits for a thread while most CPUs are idle (a sign that tests are blocking), TUnit raises the pool's minimum worker thread count to the maximum number of parallel tests plus one per processor, and doubles it while starvation continues, up to 64 per processor. This stops blocking tests from delaying timers and timeouts in other tests while the pool slowly adds threads. TUnit never lowers a minimum that you configured yourself. Set this variable to `1`, `true` or `yes` to turn the behavior off.
@@ -340,6 +355,8 @@ When the same setting is configured in multiple places, TUnit follows this prior
 | `JUNIT_XML_OUTPUT_PATH` | - | JUnit output path |
 | `TUNIT_MAX_PARALLEL_TESTS` | `--maximum-parallel-tests` | Max parallel tests |
 | `TUNIT_ADAPTIVE_PARALLELISM` | `--adaptive-parallelism` | Adjusts the parallel test limit while running (`1` to enable). Experimental |
+| `TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS` | `--adaptive-min-parallel-tests` | Lowest limit adaptive parallelism goes to. Experimental |
+| `TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS` | `--adaptive-max-parallel-tests` | Highest limit adaptive parallelism goes to. Experimental |
 | `TUNIT_DISABLE_THREADPOOL_TUNING` | - | Disables the thread pool starvation monitor (`1` to disable) |
 | `TUNIT_DISABLE_JIT_WARMUP` | - | Disables background compilation of the engine's startup code (`1` to disable) |
 | `TUNIT_EXECUTION_MODE` | `--reflection` | Selects source-generation (`sourcegeneration`/`aot`) or `reflection` execution mode |

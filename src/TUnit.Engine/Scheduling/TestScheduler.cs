@@ -726,7 +726,40 @@ internal sealed class TestScheduler : ITestScheduler
             return ParallelismLimits.Fixed(maxParallelism);
         }
 
-        return GetAdaptiveLimits(isConfigured ? maxParallelism : null, Environment.ProcessorCount);
+#pragma warning disable TUNITEXP001 // Adaptive parallelism is experimental
+        var adaptiveMinimum = GetAdaptiveBound(
+            commandLineOptions,
+            AdaptiveParallelismCommandProvider.AdaptiveMinParallelTests,
+            EnvironmentConstants.AdaptiveMinParallelTests,
+            TUnitSettings.Default.Parallelism.AdaptiveMinimumParallelTests);
+
+        var adaptiveMaximum = GetAdaptiveBound(
+            commandLineOptions,
+            AdaptiveParallelismCommandProvider.AdaptiveMaxParallelTests,
+            EnvironmentConstants.AdaptiveMaxParallelTests,
+            TUnitSettings.Default.Parallelism.AdaptiveMaximumParallelTests);
+#pragma warning restore TUNITEXP001
+
+        return GetAdaptiveLimits(isConfigured ? maxParallelism : null, Environment.ProcessorCount, adaptiveMinimum, adaptiveMaximum);
+    }
+
+    // Command line, then environment variable, then TUnitSettings: the order every limit uses.
+    private static int? GetAdaptiveBound(ICommandLineOptions commandLineOptions, string optionName, string variableName, int? setting)
+    {
+        if (commandLineOptions.TryGetOptionArgumentList(optionName, out var args)
+            && args.Length > 0
+            && int.TryParse(args[0], out var fromCommandLine)
+            && fromCommandLine > 0)
+        {
+            return fromCommandLine;
+        }
+
+        if (int.TryParse(Environment.GetEnvironmentVariable(variableName), out var fromEnvironment) && fromEnvironment > 0)
+        {
+            return fromEnvironment;
+        }
+
+        return setting;
     }
 
     /// <summary>
@@ -735,12 +768,20 @@ internal sealed class TestScheduler : ITestScheduler
     /// grow to 8 per processor. The limit never goes below a quarter of the default (or of a
     /// lower configured maximum), so pressure from elsewhere on the machine cannot stall the run.
     /// </summary>
-    internal static ParallelismLimits GetAdaptiveLimits(int? configuredMaxParallelism, int processorCount)
+    /// <remarks>
+    /// The adaptive bounds replace the upper and the lower of those. The upper one wins when
+    /// they cross, and the start moves inside them.
+    /// </remarks>
+    internal static ParallelismLimits GetAdaptiveLimits(
+        int? configuredMaxParallelism,
+        int processorCount,
+        int? adaptiveMinimum = null,
+        int? adaptiveMaximum = null)
     {
-        var maximum = configuredMaxParallelism ?? processorCount * 8;
-        var initial = configuredMaxParallelism ?? processorCount * 2;
-        var minimum = Math.Max(1, Math.Min(initial, processorCount * 2) / 4);
-        return new ParallelismLimits(initial, minimum, maximum);
+        var maximum = adaptiveMaximum ?? configuredMaxParallelism ?? processorCount * 8;
+        var initial = Math.Min(configuredMaxParallelism ?? processorCount * 2, maximum);
+        var minimum = Math.Min(adaptiveMinimum ?? Math.Max(1, Math.Min(initial, processorCount * 2) / 4), maximum);
+        return new ParallelismLimits(Math.Max(initial, minimum), minimum, maximum);
     }
 
     private static int GetMaxParallelism(ILogger logger, ICommandLineOptions commandLineOptions, out bool isConfigured)

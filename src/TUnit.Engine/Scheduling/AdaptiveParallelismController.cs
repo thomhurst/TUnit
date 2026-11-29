@@ -31,8 +31,13 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private int _lowestLimit;
     private int _highestLimit;
     private int _changes;
+    private int _changesPutBack;
     private bool _stopped;
     private bool _failed;
+
+    // How long the run spent at each limit, for the summary.
+    private readonly SortedDictionary<int, TimeSpan> _timeAtLimit = [];
+    private long _limitSince = Stopwatch.GetTimestamp();
 
     private AdaptiveParallelismController(MaxParallelismLimiter limiter, ILogger logger)
     {
@@ -116,7 +121,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // An exception escaping a dedicated thread terminates the process. Fall back to the
             // limit a run without adaptive parallelism uses.
             _logger.LogDebug($"Adaptive parallelism stopped after an error; limit reset to {limits.Initial}: {ex}");
-            TrySetLimit(limits.Initial, out _, out _);
+            TrySetLimit(limits.Initial, putBack: false, out _, out _);
 
             lock (_stateLock)
             {
@@ -151,6 +156,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var previousReleasedSlots = _limiter.ReleasedSlots;
         var machineCpuUtilization = 0d;
         var memoryStalledSamples = 0;
+        var raiseBlocker = AdaptiveRaiseBlocker.None;
 
         while (!_stopSignal.Wait(SampleInterval))
         {
@@ -195,10 +201,24 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 machineLoad.CpuStalled));
 
             if (decision.Change != AdaptiveLimitChange.None
-                && TrySetLimit(decision.Limit, out var previousLimit, out var limit)
+                && TrySetLimit(decision.Limit, IsPutBack(decision.Change), out var previousLimit, out var limit)
                 && _logger.IsEnabled(LogLevel.Debug))
             {
-                _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample, memory load {memoryLoad * 100:0}%");
+                // Both CPU figures: a busy machine with an idle test process means the load
+                // comes from elsewhere, such as other test processes.
+                _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process), memory load {memoryLoad * 100:0}%");
+            }
+
+            // Said once each time the reason changes, so a limit that never moves still
+            // shows why in the log.
+            if (policy.RaiseBlocker != raiseBlocker)
+            {
+                raiseBlocker = policy.RaiseBlocker;
+
+                if (raiseBlocker != AdaptiveRaiseBlocker.None && _logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug($"Adaptive parallelism: not raising the limit of {decision.Limit}: {Describe(raiseBlocker)}");
+                }
             }
 
             previousCpuTime = cpuTime;
@@ -210,7 +230,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     /// <summary>
     /// Resizes the limiter unless the controller has stopped. Returns whether the limit changed.
     /// </summary>
-    private bool TrySetLimit(int requestedLimit, out int previousLimit, out int limit)
+    private bool TrySetLimit(int requestedLimit, bool putBack, out int previousLimit, out int limit)
     {
         lock (_stateLock)
         {
@@ -228,12 +248,95 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 return false;
             }
 
+            AddTimeAtLimit(previousLimit);
             _lowestLimit = Math.Min(_lowestLimit, limit);
             _highestLimit = Math.Max(_highestLimit, limit);
             _changes++;
+
+            if (putBack)
+            {
+                _changesPutBack++;
+            }
+
             return true;
         }
     }
+
+    // Called with _stateLock held.
+    private void AddTimeAtLimit(int limit)
+    {
+        var now = Stopwatch.GetTimestamp();
+        _timeAtLimit[limit] = _timeAtLimit.GetValueOrDefault(limit) + Stopwatch.GetElapsedTime(_limitSince, now);
+        _limitSince = now;
+    }
+
+    private static bool IsPutBack(AdaptiveLimitChange change)
+        => change is AdaptiveLimitChange.ProbeReverted or AdaptiveLimitChange.ProbeAborted or AdaptiveLimitChange.LowerReverted;
+
+    /// <summary>
+    /// The line that ends the run: where the limit went, how many of its changes were undone,
+    /// and how long the run spent at each limit.
+    /// </summary>
+    internal static string FormatSummary(
+        int currentLimit,
+        int lowestLimit,
+        int highestLimit,
+        int changes,
+        int changesPutBack,
+        IEnumerable<KeyValuePair<int, TimeSpan>> timeAtLimit)
+    {
+        if (changes == 0)
+        {
+            return $"Adaptive parallelism: the parallel test limit stayed at {currentLimit}";
+        }
+
+        var summary = new System.Text.StringBuilder()
+            .Append("Adaptive parallelism: the parallel test limit ranged from ").Append(lowestLimit)
+            .Append(" to ").Append(highestLimit)
+            .Append(" over ").Append(changes).Append(changes == 1 ? " change" : " changes");
+
+        if (changesPutBack > 0)
+        {
+            summary.Append(" (").Append(changesPutBack).Append(" put back because ").Append(changesPutBack == 1 ? "it" : "they").Append(" did not help)");
+        }
+
+        summary.Append(" and ended at ").Append(currentLimit).Append(". Time at each limit: ");
+
+        var first = true;
+        foreach (var entry in timeAtLimit)
+        {
+            if (!first)
+            {
+                summary.Append(", ");
+            }
+
+            first = false;
+            summary.Append(entry.Key).Append(" for ").Append(FormatDuration(entry.Value));
+        }
+
+        return summary.ToString();
+    }
+
+    private static string FormatDuration(TimeSpan duration)
+    {
+        var seconds = (long) Math.Round(duration.TotalSeconds);
+        return seconds < 60
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{seconds}s")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{seconds / 60}m {seconds % 60}s");
+    }
+
+    private static string Describe(AdaptiveRaiseBlocker blocker) => blocker switch
+    {
+        AdaptiveRaiseBlocker.LimitNotReached => "fewer tests are ready to run than the limit allows, so the limit is not what holds them back",
+        AdaptiveRaiseBlocker.TooFewTests => "too few tests finish to measure throughput",
+        AdaptiveRaiseBlocker.ThroughputNotSteady => "throughput is still changing between measurements",
+        AdaptiveRaiseBlocker.CpuBusy => "the CPUs have no headroom",
+        AdaptiveRaiseBlocker.MemoryBusy => "memory has no headroom",
+        AdaptiveRaiseBlocker.WaitingAfterFailedRaise => "waiting after a raise that did not help, or after memory pressure",
+        AdaptiveRaiseBlocker.KeepingLowerLimit => "a lower limit cost no throughput and the CPUs have been saturated recently",
+        AdaptiveRaiseBlocker.AtMaximum => "it is the highest limit allowed",
+        _ => blocker.ToString(),
+    };
 
     private static string Describe(AdaptiveLimitChange change) => change switch
     {
@@ -316,9 +419,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // From here a sample that outlived the join can no longer change the limit.
             _stopped = true;
 
-            summary = _changes == 0
-                ? $"Adaptive parallelism: the parallel test limit stayed at {_limiter.CurrentLimit}"
-                : $"Adaptive parallelism: the parallel test limit ranged from {_lowestLimit} to {_highestLimit} over {_changes} changes and ended at {_limiter.CurrentLimit}";
+            AddTimeAtLimit(_limiter.CurrentLimit);
+            summary = FormatSummary(_limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, _timeAtLimit);
 
             if (_failed)
             {

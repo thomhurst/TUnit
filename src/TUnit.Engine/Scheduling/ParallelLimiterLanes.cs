@@ -150,17 +150,52 @@ internal static class ParallelLimiterLanes
 
         if (Split(tests, maxParallelism) is not { } lanes)
         {
-            return RunLaneAsync(new ParallelLane(tests, maxParallelism), limiter, executeTest, cancellationToken);
+            // An adaptive budget has more workers than slots, so they wait in turn. With a
+            // fixed budget the workers number the slots, and none of them queues for long.
+            var turn = limiter.Limits.IsAdaptive ? new SemaphoreSlim(1, 1) : null;
+            return RunLaneAsync(new ParallelLane(tests, maxParallelism), limiter, turn, executeTest, cancellationToken);
         }
 
         var laneTasks = new Task[lanes.Count];
 
         for (var i = 0; i < laneTasks.Length; i++)
         {
-            laneTasks[i] = RunLaneAsync(lanes[i], limiter, executeTest, cancellationToken);
+            laneTasks[i] = RunLaneAsync(lanes[i], limiter, new SemaphoreSlim(1, 1), executeTest, cancellationToken);
         }
 
         return Task.WhenAll(laneTasks);
+    }
+
+    /// <summary>
+    /// Waits for a slot. With a <paramref name="turn"/>, only one worker of its lane waits
+    /// for a slot at a time, and the others wait behind it.
+    /// </summary>
+    /// <remarks>
+    /// Slots go to waiters in the order they arrived. A lane whose workers all waited at once
+    /// would fill that queue, and a test from a lane with one or two workers, or a keyed
+    /// [NotInParallel] test, would start only after every worker ahead of it had started a
+    /// test. With one waiter per lane the slots alternate between the lanes.
+    /// </remarks>
+    internal static Task WaitForSlotAsync(MaxParallelismLimiter limiter, SemaphoreSlim? turn, CancellationToken cancellationToken)
+    {
+        return turn is null
+            ? limiter.WaitAsync(cancellationToken)
+            : WaitInTurnAsync(limiter, turn, cancellationToken);
+    }
+
+    // Completes synchronously, without allocating, when the turn and a slot are both free.
+    private static async Task WaitInTurnAsync(MaxParallelismLimiter limiter, SemaphoreSlim turn, CancellationToken cancellationToken)
+    {
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            turn.Release();
+        }
     }
 
     /// <summary>
@@ -180,13 +215,14 @@ internal static class ParallelLimiterLanes
     private static Task RunLaneAsync(
         ParallelLane lane,
         MaxParallelismLimiter limiter,
+        SemaphoreSlim? turn,
         Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
         CancellationToken cancellationToken)
     {
         // MaxDegreeOfParallelism bounds this lane's workers; the shared limiter bounds the
         // session, because the other lanes, the keyed phase and dynamic batches run
         // concurrently with this one.
-        // An uncontended WaitAsync completes synchronously without allocating.
+        // An uncontended wait for a slot completes synchronously without allocating.
         return Parallel.ForEachAsync(
             lane.Tests,
             new ParallelOptions
@@ -196,7 +232,7 @@ internal static class ParallelLimiterLanes
             },
             async (test, ct) =>
             {
-                await limiter.WaitAsync(ct).ConfigureAwait(false);
+                await WaitForSlotAsync(limiter, turn, ct).ConfigureAwait(false);
                 test.HoldsParallelSlot = true;
                 try
                 {
@@ -214,6 +250,7 @@ internal static class ParallelLimiterLanes
     private static Task RunLaneAsync(
         ParallelLane lane,
         MaxParallelismLimiter limiter,
+        SemaphoreSlim? turn,
         Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
         CancellationToken cancellationToken)
     {
@@ -228,7 +265,7 @@ internal static class ParallelLimiterLanes
                 while (Interlocked.Increment(ref next) is var index && index < tests.Length)
                 {
                     var test = tests[index];
-                    await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    await WaitForSlotAsync(limiter, turn, cancellationToken).ConfigureAwait(false);
                     test.HoldsParallelSlot = true;
                     try
                     {

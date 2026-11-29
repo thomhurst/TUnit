@@ -213,6 +213,43 @@ public class ParallelLimiterLanesTests
         await Assert.That(limiter.AvailableSlots).IsEqualTo(8);
     }
 
+    [Test]
+    public async Task WaitForSlotAsync_OnlyOneWorkerOfALaneWaitsForASlotAtATime()
+    {
+        // Every slot is taken. Five workers of a wide lane ask for one, then the single
+        // worker of a narrow lane does.
+        var limiter = new MaxParallelismLimiter(() => 1);
+        await limiter.WaitAsync(CancellationToken.None);
+
+        using var wideTurn = new SemaphoreSlim(1, 1);
+        using var narrowTurn = new SemaphoreSlim(1, 1);
+
+        var wide = new Task[5];
+        for (var i = 0; i < wide.Length; i++)
+        {
+            wide[i] = ParallelLimiterLanes.WaitForSlotAsync(limiter, wideTurn, CancellationToken.None);
+        }
+
+        var narrow = ParallelLimiterLanes.WaitForSlotAsync(limiter, narrowTurn, CancellationToken.None);
+
+        // The first slot goes to the wide lane's first worker, and the second to the narrow
+        // lane: it would hang here if all five wide workers were ahead of it.
+        limiter.Release();
+        await wide[0].WaitAsync(HangTimeout);
+        limiter.Release();
+        await narrow.WaitAsync(HangTimeout);
+
+        // No slot is free, so the other four are still waiting.
+        await Assert.That(wide.Count(x => x.IsCompleted)).IsEqualTo(1);
+
+        // Each of them takes the next slot in turn.
+        for (var i = 1; i < wide.Length; i++)
+        {
+            limiter.Release();
+            await wide[i].WaitAsync(HangTimeout);
+        }
+    }
+
     private static void InterlockedMax(ref int target, int value)
     {
         int current;

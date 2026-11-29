@@ -3150,6 +3150,10 @@ namespace .Settings
     {
         [.("TUNITEXP001")]
         public bool Adaptive { get; set; }
+        [.("TUNITEXP001")]
+        public int? AdaptiveMaximumParallelTests { get; set; }
+        [.("TUNITEXP001")]
+        public int? AdaptiveMinimumParallelTests { get; set; }
         public int? MaximumParallelTests { get; set; }
     }
     public sealed class ReportingSettings
