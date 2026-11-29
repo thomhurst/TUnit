@@ -41,9 +41,33 @@ internal sealed class AdaptiveLimiterTrials
         }
     }
 
+    /// <summary>
+    /// The number of limiters whose change is being measured. Never more than one.
+    /// </summary>
+    internal int BusyLimiters
+    {
+        get
+        {
+            lock (_lock)
+            {
+                var busy = 0;
+
+                foreach (var limiter in _limiters)
+                {
+                    busy += limiter.Policy.IsBusy ? 1 : 0;
+                }
+
+                return busy;
+            }
+        }
+    }
+
     /// <param name="elapsed">Time since the previous call.</param>
     /// <param name="sessionLimitBusy">Whether a change of the session-wide limit is being measured.</param>
-    /// <param name="sessionLimitChanged">Whether the session-wide limit has just changed.</param>
+    /// <param name="sessionLimitChanged">
+    /// Whether the number of tests the session runs at once has just changed, for any reason:
+    /// adaptive parallelism, or another process joining or leaving a shared budget.
+    /// </param>
     public void Update(TimeSpan elapsed, bool sessionLimitBusy, bool sessionLimitChanged)
     {
         lock (_lock)
@@ -62,11 +86,18 @@ internal sealed class AdaptiveLimiterTrials
 
             if (sessionLimitChanged)
             {
-                // Memory pressure lowers the session-wide limit whatever else is going on.
+                // Throughput before and after is measured under two different session
+                // limits, so no limiter's measurements survive it. A test that failed during
+                // a raise still counts against the raise.
                 foreach (var limiter in _limiters)
                 {
-                    Apply(limiter, limiter.Policy.Abandon());
+                    var (abandonedFinished, abandonedFailed) = limiter.Lock.ReadCounts();
+                    Apply(limiter, limiter.Policy.Abandon(abandonedFailed - limiter.PreviousFailed));
+                    limiter.PreviousFinished = abandonedFinished;
+                    limiter.PreviousFailed = abandonedFailed;
                 }
+
+                return;
             }
 
             var anyBusy = IsAnyBusy();
@@ -78,12 +109,11 @@ internal sealed class AdaptiveLimiterTrials
                 var limiter = _limiters[index];
                 var wasBusy = limiter.Policy.IsBusy;
 
-                var finished = limiter.Lock.FinishedTests;
-                var failed = limiter.Lock.FailedTests;
+                var (finished, failed) = limiter.Lock.ReadCounts();
 
                 var decision = limiter.Policy.OnSample(
                     new AdaptiveLimiterSample(elapsed, finished - limiter.PreviousFinished, failed - limiter.PreviousFailed, limiter.Lock.IsFull),
-                    mayStartTrial: !sessionLimitBusy && !sessionLimitChanged && !anyBusy);
+                    mayStartTrial: !sessionLimitBusy && !anyBusy);
 
                 limiter.PreviousFinished = finished;
                 limiter.PreviousFailed = failed;
@@ -216,7 +246,7 @@ internal sealed class AdaptiveLimiterTrials
         AdaptiveLimiterChange.RaiseReverted => "the last raise did not improve throughput",
         AdaptiveLimiterChange.RaiseRevertedForFailures => "tests failed after the last raise; the limit will not go higher again in this run",
         AdaptiveLimiterChange.LowerReverted => "the lower limit cost throughput",
-        AdaptiveLimiterChange.TrialAbandoned => "the session-wide limit changed during the measurement",
+        AdaptiveLimiterChange.TrialAbandoned => "the number of tests the session runs at once changed during the measurement",
         _ => change.ToString(),
     };
 

@@ -53,6 +53,44 @@ public class AdaptiveLimiterPolicyTests
     }
 
     [Test]
+    public async Task Steps_Down_Are_Judged_Against_Throughput_Before_The_First_Of_Them()
+    {
+        // Each step down costs a little: 100 tests per second at 12, 93 at 9, 87 at 6. The
+        // second step loses under 7.5% of the first one's result, but 13% of where it began.
+        var simulation = new Simulation(initial: 12, minimum: 2, maximum: 13)
+        {
+            Throughput = limit => limit >= 12 ? 100 : limit >= 9 ? 93 : 87,
+        };
+
+        simulation.RunUntilChanges(5);
+
+        await Assert.That(simulation.Changes).IsEquivalentTo(
+        [
+            new AdaptiveLimiterDecision(13, AdaptiveLimiterChange.Raise),
+            new AdaptiveLimiterDecision(12, AdaptiveLimiterChange.RaiseReverted),
+            new AdaptiveLimiterDecision(9, AdaptiveLimiterChange.Lower),
+            new AdaptiveLimiterDecision(6, AdaptiveLimiterChange.Lower),
+            new AdaptiveLimiterDecision(9, AdaptiveLimiterChange.LowerReverted),
+        ]);
+    }
+
+    [Test]
+    public async Task Abandoning_A_Raise_That_Tests_Failed_During_Still_Caps_The_Limit()
+    {
+        var simulation = new Simulation(initial: 4, minimum: 2, maximum: 16);
+
+        simulation.RunUntilChanges(1);
+
+        var decision = simulation.Policy.Abandon(failedTests: 1);
+
+        await Assert.That(decision).IsEqualTo(new AdaptiveLimiterDecision(4, AdaptiveLimiterChange.RaiseRevertedForFailures));
+
+        simulation.Run(TimeSpan.FromMinutes(10));
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(4);
+    }
+
+    [Test]
     public async Task Does_Not_Lower_Before_A_Raise_Was_Rejected()
     {
         var simulation = new Simulation(initial: 8, minimum: 2, maximum: 8);

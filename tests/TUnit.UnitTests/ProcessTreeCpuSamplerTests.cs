@@ -229,6 +229,37 @@ public class ProcessTreeCpuSamplerTests
     }
 
     [Test]
+    public async Task Tracker_Says_Whether_Its_Figure_Is_A_Reading()
+    {
+        var reader = new FakeReader { Processes = { [1] = Cpu(0) } };
+        var tracker = new ChildProcessLoadTracker(new ProcessTreeCpuSampler(reader), samplesPerRead: 2);
+
+        await Assert.That(tracker.HasReading).IsFalse();
+
+        // The first read only sets what the next is measured from, and its zero is kept
+        // until then: neither is a reading of no CPU use.
+        tracker.Update(Seconds(0), wanted: true);
+        await Assert.That(tracker.HasReading).IsFalse();
+        tracker.Update(Seconds(1), wanted: true);
+        await Assert.That(tracker.HasReading).IsFalse();
+
+        tracker.Update(Seconds(2), wanted: true);
+        await Assert.That(tracker.HasReading).IsTrue();
+        tracker.Update(Seconds(3), wanted: true);
+        await Assert.That(tracker.HasReading).IsTrue();
+
+        reader.Fails = true;
+        tracker.Update(Seconds(4), wanted: true);
+        await Assert.That(tracker.HasReading).IsFalse();
+
+        reader.Fails = false;
+        tracker.Update(Seconds(5), wanted: true);
+        tracker.Update(Seconds(6), wanted: true);
+        tracker.Update(Seconds(7), wanted: false);
+        await Assert.That(tracker.HasReading).IsFalse();
+    }
+
+    [Test]
     public async Task Tracker_Without_A_Reader_Reports_Nothing()
     {
         var tracker = new ChildProcessLoadTracker(null, samplesPerRead: 1);

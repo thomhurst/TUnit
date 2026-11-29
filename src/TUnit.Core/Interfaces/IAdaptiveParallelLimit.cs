@@ -11,8 +11,10 @@ namespace TUnit.Core.Interfaces;
 /// <para>
 /// The run starts at <see cref="IParallelLimit.Limit"/>. TUnit measures how many of the tests
 /// behind this limit finish per second, changes the limit, measures again, and puts the limit
-/// back when the change did not help. A raise that is followed by failing tests is put back,
-/// and the limit is not raised past that point again in the run.
+/// back when the change did not help. When tests fail while a raise is being measured, and
+/// none failed in the measurements before it, the raise is put back and the limit is not
+/// raised past that point again in the run. Tests that were already failing before the raise
+/// do not count against it.
 /// </para>
 /// <para>
 /// This needs .NET 8 or later. Elsewhere the limit stays at <see cref="IParallelLimit.Limit"/>.
@@ -23,7 +25,8 @@ namespace TUnit.Core.Interfaces;
 public interface IAdaptiveParallelLimit : IParallelLimit
 {
     /// <summary>
-    /// The lowest limit TUnit goes to. Values above <see cref="IParallelLimit.Limit"/> count as that limit.
+    /// The lowest limit TUnit goes to. Values above <see cref="IParallelLimit.Limit"/> count as
+    /// that limit, and values below 1 count as 1: at least one test always runs.
     /// </summary>
     int MinimumLimit { get; }
 

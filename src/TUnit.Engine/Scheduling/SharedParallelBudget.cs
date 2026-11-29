@@ -23,6 +23,9 @@ namespace TUnit.Engine.Scheduling;
 /// timeout. Every process counts the members and sets its own part from the count, and since
 /// all of them count the same files in the same order, the parts add up to the budget.
 /// </para>
+/// <para>
+/// This is experimental: its behavior may change, or it may be removed, in a future release.
+/// </para>
 /// </remarks>
 internal sealed class SharedParallelBudget : IDisposable
 {
@@ -55,8 +58,9 @@ internal sealed class SharedParallelBudget : IDisposable
         _name = name;
         _membership = membership;
 
-        // What this process would run alone. Processes that are configured alike agree on it.
-        _budget = limiter.Limits.Initial;
+        // What this process would run alone with a fixed limit. Processes that are
+        // configured alike agree on it.
+        _budget = limiter.Limits.SharedBudget;
     }
 
     /// <summary>
@@ -99,22 +103,31 @@ internal sealed class SharedParallelBudget : IDisposable
         }
 #endif
 
-        SharedParallelBudgetMembership membership;
+        SharedParallelBudget budget;
 
         try
         {
-            membership = SharedParallelBudgetMembership.Join(GetDirectory(name));
+            var membership = SharedParallelBudgetMembership.Join(GetDirectory(name));
+            budget = new SharedParallelBudget(limiter, logger, name, membership);
+
+            try
+            {
+                // Before the first test starts, so this process never runs more than its part.
+                budget.Refresh();
+            }
+            catch
+            {
+                // Nothing has been handed to the caller to dispose yet.
+                membership.Dispose();
+                limiter.SetCeiling(int.MaxValue);
+                throw;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             logger.LogWarning($"The shared parallel budget '{name}' could not be joined, so this process uses its whole parallel test limit of {limiter.Limits.Initial}: {ex.Message}");
             return null;
         }
-
-        var budget = new SharedParallelBudget(limiter, logger, name, membership);
-
-        // Before the first test starts, so this process never runs more than its part.
-        budget.Refresh();
 
         // A dedicated thread: the part must follow the other processes while every pool
         // thread is busy or blocked.
@@ -152,17 +165,43 @@ internal sealed class SharedParallelBudget : IDisposable
     {
         try
         {
+            var failing = false;
+
             while (!_stopSignal.Wait(RefreshInterval))
             {
-                Refresh();
+                try
+                {
+                    Refresh();
+                    failing = false;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The directory could not be read this time. This process is still a
+                    // member, and the others still count it, so it keeps the part it had
+                    // and counts again on the next round.
+                    if (!failing)
+                    {
+                        failing = true;
+                        _logger.LogDebug($"Shared parallel budget '{_name}': the other test processes could not be counted, so this one keeps its part for now: {ex.Message}");
+                    }
+                }
             }
         }
         catch (Exception ex)
         {
-            // An exception escaping a dedicated thread terminates the process. Without a
-            // count of the other processes, the limit goes back to what it would be alone.
-            _logger.LogDebug($"Shared parallel budget '{_name}' stopped after an error; this process uses its whole limit again: {ex}");
-            SetPart(_budget, members: 1);
+            // An exception escaping a dedicated thread terminates the process. This process
+            // can no longer follow the others, so it leaves the budget: its file is closed,
+            // the others split the budget without it, and it runs as it would alone.
+            _logger.LogDebug($"Shared parallel budget '{_name}' stopped after an error; this process left the budget and uses its whole limit again: {ex}");
+            _membership.Dispose();
+
+            lock (_stateLock)
+            {
+                if (!_stopped)
+                {
+                    _limiter.SetCeiling(int.MaxValue);
+                }
+            }
         }
     }
 
@@ -252,8 +291,13 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
 
     private readonly string _directory;
     private readonly Func<DateTime> _utcNow;
+
+    // Guards the two fields below and _disposed, so a file that replaces a deleted one is
+    // never created after Dispose, where nothing would close it.
+    private readonly Lock _fileLock = new();
     private string _fileName;
     private FileStream _file;
+    private bool _disposed;
 
     private SharedParallelBudgetMembership(string directory, Func<DateTime> utcNow)
     {
@@ -284,7 +328,39 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
             bufferSize: 1,
             FileOptions.DeleteOnClose);
 
+        try
+        {
+            VerifyFileIsLocked(Path.Combine(directory, fileName));
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
+
         return (fileName, file);
+    }
+
+    /// <summary>
+    /// Throws when holding a file open does not keep others from opening it. Off Windows the
+    /// runtime locks files only where the file system supports it, and not at all when
+    /// DOTNET_SYSTEM_IO_DISABLEFILELOCKING is set. Without locks every member's file would
+    /// look abandoned to the others, who would delete it and take the whole budget each.
+    /// </summary>
+    private static void VerifyFileIsLocked(string path)
+    {
+        try
+        {
+            // No DeleteOnClose: this is the file the process is about to rely on.
+            using var second = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, bufferSize: 1);
+        }
+        catch (IOException ex) when (ex is not FileNotFoundException and not DirectoryNotFoundException)
+        {
+            // A sharing violation, as it should be.
+            return;
+        }
+
+        throw new NotSupportedException("files in the temporary directory are not locked while they are open, so test processes cannot tell which of them are still running");
     }
 
     /// <summary>
@@ -294,14 +370,27 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
     public (int Members, int Position) CountMembers()
     {
         var files = ListFiles();
+        string ownFileName;
 
-        if (Array.IndexOf(files, Path.Combine(_directory, _fileName)) < 0)
+        lock (_fileLock)
         {
-            // Something deleted this process's file (a cleaner of temporary files, for
-            // example), so the other processes no longer count it. Join again.
-            _file.Dispose();
-            (_fileName, _file) = CreateFile(_directory);
-            files = ListFiles();
+            if (_disposed)
+            {
+                return (1, 0);
+            }
+
+            if (Array.IndexOf(files, Path.Combine(_directory, _fileName)) < 0)
+            {
+                // Something deleted this process's file, so the other processes no longer
+                // count it. Join again. A cleaner of temporary files can do that, and so can
+                // another member: one that looks at the file after the grace period, in the
+                // moment before this process has locked it, finds it unlocked and removes it.
+                _file.Dispose();
+                (_fileName, _file) = CreateFile(_directory);
+                files = ListFiles();
+            }
+
+            ownFileName = _fileName;
         }
 
         var members = 1;
@@ -312,14 +401,14 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
         {
             var fileName = Path.GetFileName(path);
 
-            if (string.Equals(fileName, _fileName, StringComparison.Ordinal) || !IsHeldByAnotherProcess(path, now))
+            if (string.Equals(fileName, ownFileName, StringComparison.Ordinal) || !IsHeldByAnotherProcess(path, now))
             {
                 continue;
             }
 
             members++;
 
-            if (string.CompareOrdinal(fileName, _fileName) < 0)
+            if (string.CompareOrdinal(fileName, ownFileName) < 0)
             {
                 position++;
             }
@@ -378,5 +467,12 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
         }
     }
 
-    public void Dispose() => _file.Dispose();
+    public void Dispose()
+    {
+        lock (_fileLock)
+        {
+            _disposed = true;
+            _file.Dispose();
+        }
+    }
 }

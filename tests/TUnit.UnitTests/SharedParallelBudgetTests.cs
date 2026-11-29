@@ -85,8 +85,10 @@ public class SharedParallelBudgetTests
     {
         using var directory = new TemporaryDirectory();
 
-        // The file's own clock: it was written just now.
-        using var member = SharedParallelBudgetMembership.Join(directory.Path);
+        // A clock that stands still at a time before the file is written, so the file is
+        // inside the grace period however long this test takes.
+        var now = DateTime.UtcNow;
+        using var member = SharedParallelBudgetMembership.Join(directory.Path, () => now);
 
         // A process that has created its file and not locked it yet.
         var joining = Path.Combine(directory.Path, "00000000000000000000000000000000.member");
@@ -142,7 +144,7 @@ public class SharedParallelBudgetTests
     [Test]
     public async Task Ceiling_Holds_A_Fixed_Budget_Below_Its_Limit_And_Gives_It_Back()
     {
-        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(8, 8, 8, IsShared: true));
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(8, 8, 8, SharedBudget: 8));
 
         await Assert.That(limiter.SetCeiling(3)).IsEqualTo(3);
         await Assert.That(limiter.AvailableSlots).IsEqualTo(3);
@@ -156,7 +158,7 @@ public class SharedParallelBudgetTests
     [Test]
     public async Task Ceiling_And_Adaptive_Limit_Combine_To_The_Lower_Of_The_Two()
     {
-        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, IsShared: true));
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
 
         limiter.SetCeiling(4);
         await Assert.That(limiter.SetLimit(12)).IsEqualTo(4);
@@ -172,7 +174,7 @@ public class SharedParallelBudgetTests
     [Test]
     public async Task A_Lowered_Ceiling_Takes_Slots_Back_As_Tests_Finish()
     {
-        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(4, 4, 4, IsShared: true));
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(4, 4, 4, SharedBudget: 4));
 
         for (var i = 0; i < 4; i++)
         {
@@ -189,6 +191,19 @@ public class SharedParallelBudgetTests
         limiter.Release();
         limiter.Release();
         await Assert.That(limiter.AvailableSlots).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Member_That_Has_Left_Does_Not_Join_Again()
+    {
+        using var directory = new TemporaryDirectory();
+        var member = SharedParallelBudgetMembership.Join(directory.Path, Later);
+
+        member.Dispose();
+
+        // A count that was already under way when the process left the budget.
+        await Assert.That(member.CountMembers()).IsEqualTo((1, 0));
+        await Assert.That(Directory.GetFiles(directory.Path)).IsEmpty();
     }
 
     // Far enough ahead of the files' timestamps that none of them counts as just created.

@@ -20,8 +20,7 @@ public class AdaptiveLimiterTrialsTests
         fixedLock.Exit(testFailed: true);
 
         await Assert.That(fixedLock.IsAdaptive).IsFalse();
-        await Assert.That(fixedLock.FinishedTests).IsEqualTo(0);
-        await Assert.That(fixedLock.FailedTests).IsEqualTo(0);
+        await Assert.That(fixedLock.ReadCounts()).IsEqualTo((0L, 0L));
         await Assert.That(provider.AdaptiveLocks).IsEmpty();
     }
 
@@ -40,6 +39,29 @@ public class AdaptiveLimiterTrialsTests
         await Assert.That(adaptiveLock.CurrentLimit).IsEqualTo(4);
         await Assert.That(adaptiveLock.SetLimit(100)).IsEqualTo(16);
         await Assert.That(adaptiveLock.SetLimit(0)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task An_Adaptive_Limiter_Counts_Finished_And_Failed_Tests_Together()
+    {
+        var adaptiveLock = ParallelLimitLock.Create(new FourToSixteen());
+
+        for (var i = 0; i < 3; i++)
+        {
+            await adaptiveLock.EnterAsync(CancellationToken.None);
+            adaptiveLock.Exit(testFailed: i == 1);
+        }
+
+        await Assert.That(adaptiveLock.ReadCounts()).IsEqualTo((3L, 1L));
+    }
+
+    [Test]
+    public async Task A_Lowest_Limit_Below_One_Counts_As_One()
+    {
+        var adaptiveLock = ParallelLimitLock.Create(new ZeroToFour());
+
+        await Assert.That(adaptiveLock.Minimum).IsEqualTo(1);
+        await Assert.That(adaptiveLock.SetLimit(0)).IsEqualTo(1);
     }
 
     [Test]
@@ -99,8 +121,7 @@ public class AdaptiveLimiterTrialsTests
         var first = new SimulatedLimiter(provider.GetLock(new FourToSixteen()));
         var second = new SimulatedLimiter(provider.GetLock(new AnotherFourToSixteen()));
         var bothAboveTheStart = false;
-        var raisedTogether = false;
-        var previous = (First: 4, Second: 4);
+        var mostOnTrial = 0;
 
         for (var i = 0; i < 480; i++)
         {
@@ -108,13 +129,13 @@ public class AdaptiveLimiterTrialsTests
             await second.StepAsync();
             trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
 
-            var current = (First: first.Lock.CurrentLimit, Second: second.Lock.CurrentLimit);
-            raisedTogether |= current.First != previous.First && current.Second != previous.Second;
-            bothAboveTheStart |= current is { First: > 4, Second: > 4 };
-            previous = current;
+            // From the start of each trial to the end of its measurement, not only the
+            // update in which a limit changes.
+            mostOnTrial = Math.Max(mostOnTrial, trials.BusyLimiters);
+            bothAboveTheStart |= first.Lock.CurrentLimit > 4 && second.Lock.CurrentLimit > 4;
         }
 
-        await Assert.That(raisedTogether).IsFalse();
+        await Assert.That(mostOnTrial).IsEqualTo(1);
         await Assert.That(bothAboveTheStart).IsTrue();
     }
 
@@ -136,6 +157,46 @@ public class AdaptiveLimiterTrialsTests
         trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: true);
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
+
+        // Nothing was learned, so the raise is tried again.
+        for (var i = 0; i < 240 && limiter.Lock.CurrentLimit == 4; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
+
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task A_Test_That_Fails_During_A_Raise_Still_Caps_The_Limit_When_The_Session_Limit_Changes()
+    {
+        var provider = new ParallelLimitLockProvider();
+        var logger = new RecordingLogger();
+        var trials = new AdaptiveLimiterTrials(provider, logger);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FourToSixteen()));
+
+        for (var i = 0; i < 240 && limiter.Lock.CurrentLimit == 4; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
+
+        // A test fails during the raise, in the same update as the session limit changes.
+        await limiter.StepAsync(failOne: true);
+        trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: true);
+
+        for (var i = 0; i < 2400; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
+
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
+
+        trials.Stop();
+        await Assert.That(logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message))
+            .IsEquivalentTo(["Adaptive [ParallelLimiter] FourToSixteen: the limit ranged from 4 to 6 over 2 changes (1 put back because it did not help) and ended at 4"]);
     }
 
     [Test]
@@ -184,7 +245,7 @@ public class AdaptiveLimiterTrialsTests
 
         public ParallelLimitLock Lock { get; } = parallelLimitLock;
 
-        public async Task StepAsync()
+        public async Task StepAsync(bool failOne = false)
         {
             _partialTests += Lock.CurrentLimit * 10 * SampleInterval.TotalSeconds;
 
@@ -196,7 +257,8 @@ public class AdaptiveLimiterTrialsTests
                 }
 
                 _held--;
-                Lock.Exit(testFailed: false);
+                Lock.Exit(testFailed: failOne);
+                failOne = false;
             }
 
             // Fill it again, so the limit is what holds the next tests back.
@@ -234,6 +296,13 @@ public class AdaptiveLimiterTrialsTests
         public int Limit => 4;
         public int MinimumLimit => 2;
         public int MaximumLimit => 16;
+    }
+
+    private sealed class ZeroToFour : IAdaptiveParallelLimit
+    {
+        public int Limit => 4;
+        public int MinimumLimit => 0;
+        public int MaximumLimit => 4;
     }
 
     private sealed class CrossedBounds : IAdaptiveParallelLimit

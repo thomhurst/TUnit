@@ -56,7 +56,10 @@ public class ParallelLimitLockProvider
 internal sealed class ParallelLimitLock
 {
     private readonly ResizableSemaphore _semaphore;
-    private long _failedTests;
+
+    // Tests that have left an adaptive lock in the low 32 bits, and how many of them failed
+    // in the high 32. One field, so a reader never sees a failure without the test it belongs to.
+    private long _counts;
 
     private ParallelLimitLock(Type limitType, int initial, int minimum, int maximum)
     {
@@ -108,14 +111,14 @@ internal sealed class ParallelLimitLock
     public bool IsFull => _semaphore.AvailableSlots == 0;
 
     /// <summary>
-    /// The number of tests that have left an adaptive lock. A fixed lock does not count.
+    /// The number of tests that have left an adaptive lock, and how many of them failed, read
+    /// together. A fixed lock does not count.
     /// </summary>
-    public long FinishedTests => _semaphore.CountedReleases;
-
-    /// <summary>
-    /// The number of those tests that failed.
-    /// </summary>
-    public long FailedTests => Volatile.Read(ref _failedTests);
+    public (long Finished, long Failed) ReadCounts()
+    {
+        var counts = Volatile.Read(ref _counts);
+        return (counts & uint.MaxValue, counts >> 32);
+    }
 
     /// <summary>
     /// Takes a place without waiting. The task is already complete, with <c>false</c> when
@@ -128,9 +131,9 @@ internal sealed class ParallelLimitLock
     /// <param name="testFailed">Whether the test that leaves failed. Counted for an adaptive lock only.</param>
     public void Exit(bool testFailed)
     {
-        if (testFailed && IsAdaptive)
+        if (IsAdaptive)
         {
-            Interlocked.Increment(ref _failedTests);
+            Interlocked.Add(ref _counts, testFailed ? (1L << 32) + 1 : 1);
         }
 
         _semaphore.Release();

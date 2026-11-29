@@ -6,11 +6,13 @@ namespace TUnit.Engine.Scheduling;
 /// The limits the session-wide parallel test budget moves between. A fixed budget has all
 /// three equal.
 /// </summary>
-/// <param name="IsShared">
-/// Whether the budget is shared with other test processes on the machine, so this process's
-/// part of it changes as they start and finish.
+/// <param name="SharedBudget">
+/// The number of parallel tests that this process splits with the other test processes on the
+/// machine that share its budget, or 0 when it shares none. It is the limit a run without
+/// adaptive parallelism would use, so processes that are configured alike agree on it
+/// whatever adaptive bounds each of them has.
 /// </param>
-internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum, bool IsShared = false)
+internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum, int SharedBudget = 0)
 {
     public static ParallelismLimits Fixed(int maxParallelism) => new(maxParallelism, maxParallelism, maxParallelism);
 
@@ -18,6 +20,12 @@ internal readonly record struct ParallelismLimits(int Initial, int Minimum, int 
     /// Whether the limit moves with machine load and throughput.
     /// </summary>
     public bool IsAdaptive => Minimum < Maximum;
+
+    /// <summary>
+    /// Whether the budget is shared with other test processes on the machine, so this
+    /// process's part of it changes as they start and finish.
+    /// </summary>
+    public bool IsShared => SharedBudget > 0;
 
     /// <summary>
     /// Whether the number of slots can change while tests run, for either reason.

@@ -163,7 +163,7 @@ export TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS=64    # The limit may go as high as 64
 
 ### TUNIT_SHARED_PARALLEL_BUDGET
 
-Names a parallel test limit that this process splits with every other test process on the machine that sets the same name. Use it when a CI job runs several test projects at once, so that together they run one machine's worth of tests and not one each. See [Sharing the Limit Between Test Processes](../execution/parallelism.md#sharing-the-limit-between-test-processes).
+**Experimental.** Names a parallel test limit that this process splits with every other test process on the machine that sets the same name. Use it when a CI job runs several test projects at once, so that together they run one machine's worth of tests and not one each. See [Sharing the Limit Between Test Processes](../execution/parallelism.md#sharing-the-limit-between-test-processes).
 
 ```bash
 export TUNIT_SHARED_PARALLEL_BUDGET=ci-tests

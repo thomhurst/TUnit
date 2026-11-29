@@ -11,6 +11,7 @@ namespace TUnit.Core;
 internal sealed class ResizableSemaphore
 {
     private readonly SemaphoreSlim _semaphore;
+    private readonly int _maximum;
     private readonly bool _resizable;
     private readonly Lock _resizeLock = new();
 
@@ -28,7 +29,8 @@ internal sealed class ResizableSemaphore
     /// <param name="resizable">Whether <see cref="SetLimit"/> may be called.</param>
     public ResizableSemaphore(int initial, int maximum, bool resizable)
     {
-        _semaphore = new SemaphoreSlim(initial, Math.Max(initial, maximum));
+        _maximum = Math.Max(initial, maximum);
+        _semaphore = new SemaphoreSlim(initial, _maximum);
         _resizable = resizable;
         _currentLimit = initial;
     }
@@ -88,7 +90,7 @@ internal sealed class ResizableSemaphore
     }
 
     /// <summary>
-    /// Changes the number of slots and returns it. The caller keeps it within 1 and the maximum.
+    /// Changes the number of slots, kept within 1 and the maximum, and returns it.
     /// </summary>
     public int SetLimit(int limit)
     {
@@ -96,6 +98,8 @@ internal sealed class ResizableSemaphore
         {
             throw new InvalidOperationException("This semaphore has a fixed number of slots.");
         }
+
+        limit = Math.Min(Math.Max(limit, 1), _maximum);
 
         lock (_resizeLock)
         {

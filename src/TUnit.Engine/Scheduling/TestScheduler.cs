@@ -711,11 +711,17 @@ internal sealed class TestScheduler : ITestScheduler
     /// maximum unless adaptive parallelism is enabled.
     /// </summary>
     internal static ParallelismLimits GetParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions)
-        => GetOwnParallelismLimits(logger, commandLineOptions) with { IsShared = SharedParallelBudget.GetConfiguredName() is not null };
-
-    private static ParallelismLimits GetOwnParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions)
     {
-        var maxParallelism = GetMaxParallelism(logger, commandLineOptions, out var isConfigured);
+        var limits = GetOwnParallelismLimits(logger, commandLineOptions, out var maxParallelism);
+
+        // The budget is the fixed limit, not the adaptive start: adaptive bounds can move the
+        // start, and differ between processes that otherwise agree.
+        return SharedParallelBudget.GetConfiguredName() is null ? limits : limits with { SharedBudget = maxParallelism };
+    }
+
+    private static ParallelismLimits GetOwnParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions, out int maxParallelism)
+    {
+        maxParallelism = GetMaxParallelism(logger, commandLineOptions, out var isConfigured);
 
         var adaptive = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.AdaptiveParallelism)
             || EnvironmentFlags.IsSet(EnvironmentConstants.AdaptiveParallelism)

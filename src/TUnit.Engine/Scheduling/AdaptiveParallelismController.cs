@@ -177,12 +177,19 @@ internal sealed class AdaptiveParallelismController : IDisposable
         try
         {
             var previousTimestamp = Stopwatch.GetTimestamp();
+            var previousSessionLimit = _limiter.CurrentLimit;
 
             while (!_stopSignal.Wait(SampleInterval))
             {
                 var timestamp = Stopwatch.GetTimestamp();
-                _limiterTrials!.Update(Stopwatch.GetElapsedTime(previousTimestamp, timestamp), sessionLimitBusy: false, sessionLimitChanged: false);
+
+                // Fixed here, except for this process's part of a budget it shares with
+                // other test processes, which changes as they start and finish.
+                var sessionLimit = _limiter.CurrentLimit;
+
+                _limiterTrials!.Update(Stopwatch.GetElapsedTime(previousTimestamp, timestamp), sessionLimitBusy: false, sessionLimitChanged: sessionLimit != previousSessionLimit);
                 previousTimestamp = timestamp;
+                previousSessionLimit = sessionLimit;
             }
         }
         catch (Exception ex)
@@ -248,6 +255,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var previousCpuTime = getProcessCpuTime();
         var previousTimestamp = Stopwatch.GetTimestamp();
         var previousReleasedSlots = _limiter.ReleasedSlots;
+        var previousSessionLimit = _limiter.CurrentLimit;
         var machineCpuUtilization = 0d;
 
         // False until the operating system gives a first reading, and for good without a reader.
@@ -355,10 +363,15 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     processCpu,
                     policy.RaiseBlocker,
                     policy.HeldForOutsideLoad,
-                    childProcessesWanted && !childProcesses.Unavailable ? childProcessCpu : null);
+                    childProcesses.HasReading ? childProcessCpu : null);
             }
 
-            _limiterTrials?.Update(elapsed, policy.IsBusy, sessionLimitChanged: decision.Change != AdaptiveLimitChange.None);
+            // The number of slots, which is what the limiters' tests compete for. It changes
+            // with this policy's decisions, and with this process's part of a budget it
+            // shares with other test processes.
+            var sessionLimit = _limiter.CurrentLimit;
+            _limiterTrials?.Update(elapsed, policy.IsBusy, sessionLimitChanged: sessionLimit != previousSessionLimit);
+            previousSessionLimit = sessionLimit;
 
             // Said once: the state can come and go with every sample, and the summary has the total.
             if (policy.HeldForOutsideLoad && !saidHeldForOutsideLoad)

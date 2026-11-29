@@ -200,8 +200,8 @@ A limiter's limit is often a guess. It usually protects something TUnit cannot o
 | Property | Meaning |
 |---|---|
 | `Limit` | The limit the run starts at. |
-| `MinimumLimit` | The lowest limit TUnit goes to. |
-| `MaximumLimit` | The highest limit TUnit goes to. |
+| `MinimumLimit` | The lowest limit TUnit goes to. Never less than 1, and never more than `Limit`. |
+| `MaximumLimit` | The highest limit TUnit goes to. Never less than `Limit`. |
 
 Use the type with `[ParallelLimiter<T>]` as you would any other limiter. No command-line flag is needed, and adaptive parallelism does not have to be on.
 
@@ -209,10 +209,10 @@ TUnit measures how many of the tests behind the limiter finish per second, and o
 
 - **Raising.** Once two measurements in a row agree, TUnit raises the limit by half and measures again. It keeps the raise only if throughput rose by a fair share of it: 15% more for a 50% raise. Otherwise it puts the limit back.
 - **Lowering.** After a raise was put back, TUnit tries a quarter fewer from the same limit, and keeps the lower limit if throughput held: the tests are waiting on something other than the limiter, and fewer of them at once each spend less time waiting inside their bodies. A limit that has never had a raise rejected is not lowered.
-- **Failing tests.** When tests behind the limiter fail during a raise that is being measured, and none failed in the measurements before it, TUnit puts the limit back at once and does not raise it past that point again in the run. Those tests still fail: set `MaximumLimit` to a value the protected resource can take.
+- **Failing tests.** When tests behind the limiter fail during a raise that is being measured, and none failed in the measurements before it, TUnit puts the limit back at once and does not raise it past that point again in the run. Those tests still fail: set `MaximumLimit` to a value the protected resource can take. Tests that were already failing before the raise do not count against it, and then only throughput decides.
 - **Waiting.** After a change that was put back, TUnit waits 10 seconds before trying the same direction again, doubling up to 2 minutes.
 
-Only one limit is tried at a time. While a limiter is being measured, no other limiter is, and adaptive parallelism does not start a trial of the session-wide limit, because each change would alter the throughput the other is judged by.
+Only one limit is tried at a time. While a limiter is being measured, no other limiter is, and adaptive parallelism does not start a trial of the session-wide limit, because each change would alter the throughput the other is judged by. When the number of tests the session runs at once changes anyway (memory pressure, or another process joining a [shared budget](#sharing-the-limit-between-test-processes)), the measurement in progress is dropped, the limit goes back, and the trial starts again later.
 
 Each adaptive limiter gets a line at the end of the run, and `--log-level Debug` shows every change with its reason:
 
@@ -324,6 +324,10 @@ Adaptive parallelism requires .NET 8 or later and runs on Windows, Linux and mac
 
 ## Sharing the Limit Between Test Processes
 
+:::caution Experimental
+Sharing the limit between test processes is experimental. Its behavior may change, or it may be removed, in a future release.
+:::
+
 Each test process sizes its limit as if it had the whole machine. A CI job that runs several test projects at once therefore starts far more tests than the machine has processors: three projects on a 4-processor runner start 3 x 8 = 24 tests between them.
 
 Set `TUNIT_SHARED_PARALLEL_BUDGET` to the same name in every one of those processes, and they split one limit between them:
@@ -336,16 +340,16 @@ dotnet run --project Web.Tests &
 wait
 ```
 
-- The budget is the limit a process would have alone: `--maximum-parallel-tests` when you set it, or 2 x the processor count. Give every process the same value.
+- The budget is the limit a process would have alone without adaptive parallelism: `--maximum-parallel-tests` when you set it, or 2 x the processor count. Give every process the same value.
 - Each process that is running tests takes an equal part: 3, 3 and 2 of a budget of 8. A process always runs at least one test at a time, so more processes than the budget has slots still all make progress.
-- When a process finishes, the others take over its part within about half a second. The same holds for a process that crashes or is killed. A process joins only once it starts running tests, so time spent building or discovering tests takes no part.
+- When a process finishes, the others take over its part within about half a second. The same holds for a process that crashes or is killed, except in the first five seconds after it joined, when the others can take up to five seconds to notice. A process joins only once it starts running tests, so time spent building or discovering tests takes no part.
 - Running tests are never interrupted. A smaller part takes effect as they finish.
 
 The parts are equal whatever each process has left to run: a process whose remaining tests are few, or held by a `[NotInParallel]` constraint, keeps its part until it finishes.
 
 With [adaptive parallelism](#adaptive-parallelism), a process's part is the most it runs, and the adaptive limit moves below it.
 
-The processes find each other through files in the temporary directory, so they must run on the same machine, as the same user, and see the same temporary directory. Processes in separate containers do not share a budget. The summary at the end of the run says how the budget was split:
+The processes find each other through files in the temporary directory that each holds open, so they must run on the same machine, as the same user, and see the same temporary directory. Processes in separate containers do not share a budget. When the temporary directory cannot be written, or is on a file system that does not lock open files, the process logs a warning and uses its whole limit. The summary at the end of the run says how the budget was split:
 
 ```text
 Shared parallel budget 'ci-tests': up to 3 test processes shared a budget of 8, and this one ran at most 2 to 8 tests in parallel

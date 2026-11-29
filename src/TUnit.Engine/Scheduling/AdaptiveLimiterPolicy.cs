@@ -28,7 +28,7 @@ internal enum AdaptiveLimiterChange
     /// <summary>The last lowering cost throughput, so it was undone.</summary>
     LowerReverted,
 
-    /// <summary>The session-wide limit changed while a trial was being measured, so the trial was dropped.</summary>
+    /// <summary>The number of tests the session runs at once changed while a trial was being measured, so the trial was dropped.</summary>
     TrialAbandoned,
 }
 
@@ -107,6 +107,13 @@ internal sealed class AdaptiveLimiterPolicy
 
     // The limit at which the last raise was rejected: the one a lowering may be tried from.
     private int _raiseRejectedAt;
+
+    // Throughput before the first of a run of lowerings, and the limit it was measured at.
+    // Every lowering is judged against it for as long as the limit stays below that one, so
+    // several steps down cannot each give a little throughput away. It lapses once the limit
+    // is back where the run began.
+    private double _throughputBeforeLowering;
+    private int _limitBeforeLowering;
 
     private TimeSpan _raiseHold = InitialHold;
     private TimeSpan _raiseHoldUntil;
@@ -210,10 +217,13 @@ internal sealed class AdaptiveLimiterPolicy
             var raised = _trial == AdaptiveLimiterChange.Raise;
             _trial = AdaptiveLimiterChange.None;
 
-            // Negative for a lowering, so the same formula allows it a small loss.
-            var change = (double) _limit / _limitBeforeTrial - 1;
+            // A raise must bring a fair share of itself. One or more steps down may cost a
+            // fair share of one step in total, measured from before the first of them.
+            var requiredThroughput = raised
+                ? _throughputBeforeTrial * (1 + ((double) _limit / _limitBeforeTrial - 1) * MinimumGainShare)
+                : _throughputBeforeLowering * (1 - (1 - DecreaseFactor) * MinimumGainShare);
 
-            if (!measurable || throughput < _throughputBeforeTrial * (1 + change * MinimumGainShare))
+            if (!measurable || throughput < requiredThroughput)
             {
                 if (raised)
                 {
@@ -225,6 +235,7 @@ internal sealed class AdaptiveLimiterPolicy
 
                 _lowerHoldUntil = _clock + _lowerHold;
                 _lowerHold = Double(_lowerHold);
+                EndLoweringRunAt(_limitBeforeTrial);
                 return ChangeLimit(_limitBeforeTrial, AdaptiveLimiterChange.LowerReverted);
             }
 
@@ -232,6 +243,7 @@ internal sealed class AdaptiveLimiterPolicy
             {
                 _raiseHold = InitialHold;
                 _raiseRejectedAt = 0;
+                EndLoweringRunAt(_limit);
             }
             else
             {
@@ -277,25 +289,55 @@ internal sealed class AdaptiveLimiterPolicy
     }
 
     /// <summary>
-    /// Drops a trial whose measurement something else has disturbed, and puts the limit back.
-    /// Nothing was learned, so the next trial does not wait longer.
+    /// Drops the measurements in progress because something else has disturbed them (the
+    /// number of tests the session runs at once changed, for example), and puts the limit of
+    /// a trial back. Nothing was learned about throughput, so the next trial does not wait longer.
     /// </summary>
-    public AdaptiveLimiterDecision Abandon()
+    /// <param name="failedTests">Tests that failed since the previous sample. A failure during a raise still counts against it.</param>
+    public AdaptiveLimiterDecision Abandon(long failedTests = 0)
     {
+        ResetWindow();
+        _lastLimit = 0;
+        _steadyLimit = 0;
+
         if (_trial == AdaptiveLimiterChange.None)
         {
-            // A change that was kept is still settling. Its next measurements start over.
-            _lastLimit = 0;
-            _steadyLimit = 0;
             return NoChange();
         }
 
+        var failedAfterRaise = _trial == AdaptiveLimiterChange.Raise
+            && _failuresDuringTrial + failedTests > 0
+            && !_failuresBeforeTrial;
+
         _trial = AdaptiveLimiterChange.None;
+
+        if (failedAfterRaise)
+        {
+            _maximum = _limitBeforeTrial;
+            return ChangeLimit(_limitBeforeTrial, AdaptiveLimiterChange.RaiseRevertedForFailures);
+        }
+
+        EndLoweringRunAt(_limitBeforeTrial);
         return ChangeLimit(_limitBeforeTrial, AdaptiveLimiterChange.TrialAbandoned);
+    }
+
+    // The run of lowerings is over once the limit is back at, or above, where it began.
+    private void EndLoweringRunAt(int limit)
+    {
+        if (limit >= _limitBeforeLowering)
+        {
+            _throughputBeforeLowering = 0;
+        }
     }
 
     private AdaptiveLimiterDecision StartTrial(int limit, AdaptiveLimiterChange change)
     {
+        if (change == AdaptiveLimiterChange.Lower && _throughputBeforeLowering <= 0)
+        {
+            _throughputBeforeLowering = _steadyThroughput;
+            _limitBeforeLowering = _limit;
+        }
+
         _trial = change;
         _limitBeforeTrial = _limit;
         _throughputBeforeTrial = _steadyThroughput;
