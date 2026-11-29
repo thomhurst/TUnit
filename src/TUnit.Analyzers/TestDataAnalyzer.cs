@@ -175,6 +175,44 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
             return;
         }
 
+        // With several public constructors and no [TestConstructor], each class row builds the instance with the first
+        // constructor it fits, as both runtime modes choose it (ConstructorRowInference, #7365). Report a row only when
+        // it fits none of them, with the first constructor's diagnostics.
+        var publicConstructors = namedTypeSymbol.InstanceConstructors
+            .Where(static c => c.DeclaredAccessibility == Accessibility.Public)
+            .ToArray();
+        if (publicConstructors.Length > 1 && !publicConstructors.Any(static c => c.GetAttributes().Any(static a =>
+                a.AttributeClass?.ToDisplayString() == "TUnit.Core.TestConstructorAttribute")))
+        {
+            foreach (var attribute in attributes)
+            {
+                List<Diagnostic>? firstDiagnostics = null;
+                List<Diagnostic>? fittingDiagnostics = null;
+                foreach (var constructor in publicConstructors)
+                {
+                    var diagnostics = new List<Diagnostic>();
+                    var collecting = new SymbolAnalysisContext(context.Symbol, context.Compilation, context.Options,
+                        diagnostics.Add, _ => true, context.CancellationToken);
+                    Analyze(collecting, ImmutableArray.Create(attribute), constructor.Parameters, null, namedTypeSymbol);
+                    firstDiagnostics ??= diagnostics;
+
+                    // Warnings (such as mutable reference rows) do not decide whether a row fits the constructor.
+                    if (!diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error))
+                    {
+                        fittingDiagnostics = diagnostics;
+                        break;
+                    }
+                }
+
+                foreach (var diagnostic in fittingDiagnostics ?? firstDiagnostics ?? [])
+                {
+                    context.ReportDiagnostic(diagnostic);
+                }
+            }
+
+            return;
+        }
+
         var parameters = namedTypeSymbol.GetTestConstructor()?.Parameters ??
                          ImmutableArray<IParameterSymbol>.Empty;
 

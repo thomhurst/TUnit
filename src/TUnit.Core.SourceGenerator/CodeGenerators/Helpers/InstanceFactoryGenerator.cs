@@ -158,7 +158,7 @@ public static class InstanceFactoryGenerator
             var constructor = GetPrimaryConstructor(typeSymbol);
             if (constructor != null)
             {
-                GenerateTypedConstructorCallBody(writer, className, constructor);
+                GenerateConstructorSelectionBody(writer, className, constructor);
             }
             else
             {
@@ -213,7 +213,7 @@ public static class InstanceFactoryGenerator
             constructor ??= GetPrimaryConstructor(typeSymbol);
             if (constructor != null)
             {
-                GenerateTypedConstructorCallBody(bodyWriter, className, constructor, requiredConstructorCache);
+                GenerateConstructorSelectionBody(bodyWriter, className, constructor, requiredConstructorCache);
             }
             else
             {
@@ -307,9 +307,72 @@ public static class InstanceFactoryGenerator
         writer.AppendLine("InstanceFactory = static (typeArgs, args) =>");
         writer.AppendLine("{");
         writer.Indent();
-        GenerateTypedConstructorCallBody(writer, className, constructor);
+        GenerateConstructorSelectionBody(writer, className, constructor);
         writer.Unindent();
         writer.AppendLine("},");
+    }
+
+    /// <summary>
+    /// The public constructors a row chooses among at run time: several public constructors and none marked
+    /// <c>[TestConstructor]</c>, in declaration order. Null when the constructor does not depend on the row.
+    /// Reflection mode applies the same rule (<c>ConstructorRowInference</c>, #7365).
+    /// </summary>
+    internal static IMethodSymbol[]? GetRowDispatchConstructors(ITypeSymbol typeSymbol)
+    {
+        if (typeSymbol is not INamedTypeSymbol namedType)
+        {
+            return null;
+        }
+
+        var publicConstructors = namedType.InstanceConstructors
+            .Where(static c => c.DeclaredAccessibility == Accessibility.Public)
+            .ToArray();
+        if (publicConstructors.Length < 2 || publicConstructors.Any(static c => c.GetAttributes().Any(static a =>
+                a.AttributeClass?.ToDisplayString() == WellKnownFullyQualifiedClassNames.TestConstructorAttribute.WithoutGlobalPrefix)))
+        {
+            return null;
+        }
+
+        return publicConstructors;
+    }
+
+    /// <summary>
+    /// Builds the instance with <paramref name="constructor"/>, or, when the class has several public constructors and
+    /// none is marked <c>[TestConstructor]</c>, with the first one the row's values fit.
+    /// </summary>
+    private static void GenerateConstructorSelectionBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null)
+    {
+        if (GetRowDispatchConstructors(constructor.ContainingType) is not { } candidates)
+        {
+            GenerateTypedConstructorCallBody(writer, className, constructor, requiredConstructorCache);
+            return;
+        }
+
+        foreach (var candidate in candidates)
+        {
+            var parameters = candidate.Parameters;
+            var requiredCount = 0;
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                if (!parameters[i].IsOptional && !parameters[i].IsParams)
+                {
+                    requiredCount = i + 1;
+                }
+            }
+
+            var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
+            var types = string.Concat(parameters.Select(static p => $", typeof({p.Type.GloballyQualified()})"));
+            writer.AppendLine($"if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, {requiredCount.ToString(CultureInfo.InvariantCulture)}, {(collectsTrailing ? "true" : "false")}{types}))");
+            writer.AppendLine("{");
+            writer.Indent();
+            // The required-member constructor cache is built for one constructor only.
+            GenerateTypedConstructorCallBody(writer, className, candidate,
+                SymbolEqualityComparer.Default.Equals(candidate, constructor) ? requiredConstructorCache : null);
+            writer.Unindent();
+            writer.AppendLine("}");
+        }
+
+        writer.AppendLine($"throw new global::System.InvalidOperationException(global::TUnit.Core.Helpers.ConstructorSelector.NoFittingConstructorMessage(typeof({className}), args));");
     }
 
     private static void GenerateTypedConstructorCallBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null)

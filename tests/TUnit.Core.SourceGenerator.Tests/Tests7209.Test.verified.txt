@@ -247,7 +247,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 }));
     private static global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<string> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, typeof(string), typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        }
+        throw new global::System.InvalidOperationException(global::TUnit.Core.Helpers.ConstructorSelector.NoFittingConstructorMessage(typeof(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<string>), args));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -294,7 +302,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     };
     private static global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<int> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, typeof(int), typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        }
+        throw new global::System.InvalidOperationException(global::TUnit.Core.Helpers.ConstructorSelector.NoFittingConstructorMessage(typeof(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<int>), args));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowOverloadedConstructors<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -382,7 +398,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 }));
     private static global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<string> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, typeof(string), typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        }
+        throw new global::System.InvalidOperationException(global::TUnit.Core.Helpers.ConstructorSelector.NoFittingConstructorMessage(typeof(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<string>), args));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -429,7 +453,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     };
     private static global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<int> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, typeof(int), typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        }
+        throw new global::System.InvalidOperationException(global::TUnit.Core.Helpers.ConstructorSelector.NoFittingConstructorMessage(typeof(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<int>), args));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowPrimaryConstructorBesideTypedConstructor<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -1146,7 +1178,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 }));
     private static global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]) : default(int)!));
+        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]) : default(int)!) : default(int)!));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -1193,7 +1225,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
     };
     private static global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]) : default(string)!));
+        return new global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]) : default(string)!) : default(string)!));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7209.TypeFreeClassRowWithOptionalTypeParameter<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -1636,7 +1668,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 }));
     private static global::TUnit.TestProject.Bugs._7209.MixedTypeFreeAndTypeBearingClassRows<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.MixedTypeFreeAndTypeBearingClassRows<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]) : default(int)!));
+        return new global::TUnit.TestProject.Bugs._7209.MixedTypeFreeAndTypeBearingClassRows<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]) : default(int)!) : default(int)!));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.MixedTypeFreeAndTypeBearingClassRows<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -1935,11 +1967,11 @@ internal static class TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Ru
     });
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<>);
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
-    private static global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
+    private static global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int>((args.Length == 1 ? (args[0] is null ? null : args[0] is int[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(args[0])) : (args.Length > 0 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(0, args.Length), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>())));
+        return new global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long>((args.Length == 1 ? (args[0] is null ? null : args[0] is long[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(args[0])) : (args.Length > 0 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(0, args.Length), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>())));
     }
-    private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
+    private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
         try
         {
@@ -1959,11 +1991,11 @@ internal static class TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Ru
             new global::TUnit.Core.ArgumentsAttribute(1, 2L)
         };
     }
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int>>[] Entries_0 = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int>>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long>>[] Entries_0 = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long>>[]
     {
-        global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int>>(
+        global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long>>(
             methodName: "Run",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int>.Run",
+            fullyQualifiedName: "TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long>.Run",
             filePath: "",
             lineNumber: 338,
             hasDataSource: true,
@@ -1981,7 +2013,7 @@ internal static class TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Ru
 }
 internal static partial class TUnit_TestRegistration
 {
-    static readonly int _r_TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Run_TestSource_0 = global::TUnit.Core.SourceRegistrar.RegisterEntries<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<int>>(static () => TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Run_TestSource.Entries_0);
+    static readonly int _r_TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Run_TestSource_0 = global::TUnit.Core.SourceRegistrar.RegisterEntries<global::TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long>>(static () => TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Run_TestSource.Entries_0);
 }
 
 
@@ -2013,11 +2045,11 @@ internal static class TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassVal
     });
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<>);
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
-    private static global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
+    private static global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), (args.Length == 2 ? (args[1] is null ? null : args[1] is int[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(args[1])) : (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>())));
+        return new global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), (args.Length == 2 ? (args[1] is null ? null : args[1] is long[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<long>(args[1])) : (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[i]))) : global::System.Array.Empty<long>())));
     }
-    private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
+    private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
         try
         {
@@ -2037,11 +2069,11 @@ internal static class TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassVal
             new global::TUnit.Core.ArgumentsAttribute("prefix", 1, 2L)
         };
     }
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int>>[] Entries_0 = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int>>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long>>[] Entries_0 = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long>>[]
     {
-        global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int>>(
+        global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long>>(
             methodName: "Run",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int>.Run",
+            fullyQualifiedName: "TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long>.Run",
             filePath: "",
             lineNumber: 353,
             hasDataSource: true,
@@ -2059,7 +2091,7 @@ internal static class TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassVal
 }
 internal static partial class TUnit_TestRegistration
 {
-    static readonly int _r_TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassValues_T_Run_TestSource_0 = global::TUnit.Core.SourceRegistrar.RegisterEntries<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<int>>(static () => TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassValues_T_Run_TestSource.Entries_0);
+    static readonly int _r_TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassValues_T_Run_TestSource_0 = global::TUnit.Core.SourceRegistrar.RegisterEntries<global::TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long>>(static () => TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassValues_T_Run_TestSource.Entries_0);
 }
 
 
@@ -2096,7 +2128,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 }));
     private static global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]) : default(int)!));
+        return new global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]) : default(int)!) : default(int)!));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -2144,7 +2176,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
     };
     private static global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]) : default(string)!));
+        return new global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<string>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length > 1 ? (args.Length > 1 ? global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]) : default(string)!) : default(string)!));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {

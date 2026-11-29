@@ -21,7 +21,7 @@ using TUnit.Inference;
 namespace TUnit.Core.SourceGenerator.Generators;
 
 [Generator]
-public sealed class TestMetadataGenerator : IIncrementalGenerator
+public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 {
     private const string GeneratedNamespace = "TUnit.Generated";
     private const string InstanceMethodDataSourceAttributeName = "global::TUnit.Core.InstanceMethodDataSourceAttribute";
@@ -1683,6 +1683,29 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
                     }
                 }
             }
+
+            // An own-class [MethodDataSource] member whose declared rows infer the class types through the constructor
+            // they bind to closes the class on its own, as reflection mode closes it at discovery (#7333, #7446):
+            // IEnumerable<(int[], int)> Rows() on C<T>(T[] values, int id) runs on C<int>. Members already joined to an
+            // [Arguments] row's instantiation are skipped by AddRow.
+            if (!testMethod.IsGenericMethod)
+            {
+                foreach (var attribute in testMethod.TypeSymbol.GetAttributes())
+                {
+                    if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
+                        || attribute.AttributeClass!.IsGenericType
+                        || attribute.ConstructorArguments is not [{ Value: string memberName }]
+                        || ResolveMethodDataSourceMember(testMethod.TypeSymbol, memberName, attribute, compilation) is not { } member
+                        || GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is not { } rowType
+                        || InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation) is not { Length: > 0 } memberClassTypes)
+                    {
+                        continue;
+                    }
+
+                    classTypeArgumentsInferred |= ValidateClassTypeConstraints(testMethod.TypeSymbol, memberClassTypes, compilation);
+                    TryAddInstantiation(memberClassTypes, attribute, reportClassViolationAs: ClassViolationSource.ClassArguments, isClassRow: true);
+                }
+            }
         }
 
         // Adds a failure to the concrete class's violation entry, creating that entry when it has none. All
@@ -2008,7 +2031,7 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
                     {
                         if (attribute.AttributeClass is { } attributeClass
                             && DataSourceAttributeHelper.IsTypedDataSourceAttribute(attributeClass)
-                            && InferClassTypesFromTypedClassDataSource(testMethod.TypeSymbol, attributeClass) is { } classTypes
+                            && InferClassTypesFromTypedClassDataSource(testMethod.TypeSymbol, attributeClass, compilation) is { } classTypes
                             && InferredTypesMatch(classTypes, instantiation.ClassTypeArgs))
                         {
                             instantiation.AddRow(attribute, isClassRow: true);
@@ -2076,7 +2099,7 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
                     && !DataSourceAttributeHelper.IsArguments(attributeClass)
                     && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass))
                 {
-                    (otherClassDataSources ??= []).Add((attribute, InferClassTypesFromTypedClassDataSource(testMethod.TypeSymbol, attributeClass)));
+                    (otherClassDataSources ??= []).Add((attribute, InferClassTypesFromTypedClassDataSource(testMethod.TypeSymbol, attributeClass, compilation)));
                 }
             }
 
@@ -3021,7 +3044,7 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
             dsWriter.Indent();
             foreach (var attr in classDataSources)
             {
-                GenerateDataSourceAttribute(dsWriter, testMethod.CompilationContext, attr, GetClassRowConstructor(concreteTypeSymbol), concreteTypeSymbol);
+                GenerateDataSourceAttribute(dsWriter, testMethod.CompilationContext, attr, GetClassSourceConstructor(concreteTypeSymbol, attr, testMethod), concreteTypeSymbol);
             }
             dsWriter.Unindent();
             dsWriter.Append("}");
@@ -3074,7 +3097,8 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
                 continue;
             }
 
-            classTypes[i] = InferClassTypesFromTypedClassDataSource(typeSymbol, attributeClass);
+            classTypes[i] = InferClassTypesFromTypedClassDataSource(typeSymbol, attributeClass, testMethod.CompilationContext.Compilation)
+                ?? InferClassTypesFromOwnMemberSource(testMethod, allClassDataSources[i]);
             isUntyped[i] = classTypes[i] is null;
         }
 
@@ -5433,7 +5457,7 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
         writer.Indent();
         foreach (var attr in classDataSources)
         {
-            GenerateDataSourceAttribute(writer, testMethod.CompilationContext, attr, GetClassRowConstructor(testMethod.TypeSymbol), testMethod.TypeSymbol);
+            GenerateDataSourceAttribute(writer, testMethod.CompilationContext, attr, GetClassSourceConstructor(testMethod.TypeSymbol, attr, testMethod), testMethod.TypeSymbol);
         }
         writer.Unindent();
         writer.Append("}");
@@ -6644,9 +6668,9 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
     /// </summary>
     private static IMethodSymbol? GetClassRowConstructor(INamedTypeSymbol classSymbol)
     {
-        return classSymbol.InstanceConstructors.FirstOrDefault(static c => c.DeclaredAccessibility == Accessibility.Public
-                && c.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == WellKnownFullyQualifiedClassNames.TestConstructorAttribute.WithoutGlobalPrefix))
-            ?? classSymbol.InstanceConstructors.FirstOrDefault(static c => c.DeclaredAccessibility == Accessibility.Public);
+        var constructors = GetRowConstructors(classSymbol);
+        var index = ConstructorRowInference.SelectWithoutRow(constructors.Shapes);
+        return index >= 0 ? constructors.Infos[index] : null;
     }
 
     /// <summary>
@@ -6676,7 +6700,9 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
             valueCount = IsNullArgumentsArray(argAttr) ? 1 : argAttr.ConstructorArguments[0].Values.Length;
         }
 
-        var primaryConstructor = GetClassRowConstructor(classSymbol);
+        var primaryConstructor = GetClassRowConstructor(classSymbol,
+            HasArgumentsArray(argAttr) && !IsNullArgumentsArray(argAttr) ? DescribeRow(argAttr.ConstructorArguments[0].Values, compilation) : null,
+            compilation);
 
         if (primaryConstructor is null)
         {
@@ -6939,170 +6965,36 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
             argumentValues = argAttr.ConstructorArguments[0].Values;
         }
 
-        // The constructor the class row binds to, chosen as in reflection mode
-        var primaryConstructor = GetClassRowConstructor(classSymbol);
-
-        if (primaryConstructor == null)
-        {
-            return null;
-        }
-
-        var constructorParams = primaryConstructor.Parameters;
+        var row = DescribeRow(argumentValues, compilation);
 
         if (declaredNullValueType != null)
         {
             // The null value binds to the constructor's first parameter, so its declared type is mapped through
             // that parameter's type: [Arguments<string[]>(null)] on C<T>(T[] values) infers T as string, as
             // reflection mode infers it. A class with more than one type parameter cannot be inferred from one value.
-            if (typeParameters.Length != 1 || constructorParams.Length == 0)
+            if (typeParameters.Length != 1
+                || GetClassRowConstructor(classSymbol, row, compilation) is not { Parameters: [var firstParameter, ..] })
             {
                 return null;
             }
 
-            var nullValueTypeArgument = MatchTypeParameter(constructorParams[0].Type, declaredNullValueType, typeParameters[0]);
+            var nullValueTypeArgument = MatchTypeParameter(firstParameter.Type, declaredNullValueType, typeParameters[0]);
             return nullValueTypeArgument == null ? null : [nullValueTypeArgument];
         }
 
-        // Type parameters inferred through a T[] or List<T> parameter, and bare type parameters bound by an untyped null
-        HashSet<string>? shapeInferredTypeParameters = null;
-        HashSet<string>? nullOnlyTypeParameters = null;
-
-        // For each value in the params array
-        var collectsTrailingArguments = constructorParams.Length > 0 && constructorParams[constructorParams.Length - 1].CollectsTrailingArguments();
-        for (var argIndex = 0; argIndex < argumentValues.Length
-            && (argIndex < constructorParams.Length || collectsTrailingArguments); argIndex++)
+        // The constructor the row fits and the types it infers through it, by the rule reflection mode shares
+        // (ConstructorRowInference, #7365): T takes a value's type, T[] its element type and List<T> its type argument
+        // (#7223), and a repeated bare T the type the other values convert to ([Arguments(1, 2L)] on
+        // C<T>(T first, T second) infers long, #7366). A bare T that only untyped nulls bind is object.
+        var selection = SelectClassRowConstructor(classSymbol, row, compilation);
+        if (selection.IsComplete)
         {
-            var constructorParam = constructorParams[Math.Min(argIndex, constructorParams.Length - 1)];
-            var argValue = argumentValues[argIndex];
-            // Expanded trailing values bind to the array's elements; an explicitly supplied array
-            // keeps its array shape, matching reflection's constructor-row inference.
-            var constructorParamType = constructorParam.Type;
-            var isExpandedTrailingValue = collectsTrailingArguments
-                && argIndex >= constructorParams.Length - 1
-                && constructorParamType is IArrayTypeSymbol
-                && !argValue.IsNull
-                && argValue.Type is not IArrayTypeSymbol;
-            if (isExpandedTrailingValue)
-            {
-                constructorParamType = ((IArrayTypeSymbol)constructorParamType).ElementType;
-            }
-
-            // A value infers each type parameter its constructor parameter's type mentions, by matching the value's
-            // type against that parameter type: T takes the value's type, T[] its element type, and List<T> its type
-            // argument, as reflection mode infers them (#7223).
-            if (MentionsTypeParameter(constructorParamType))
-            {
-                // The argument value's type tells us what the generic type should be
-                ITypeSymbol? argType = null;
-
-                if (argValue.Type != null)
-                {
-                    argType = argValue.Type;
-                }
-                else if (argValue.Value != null)
-                {
-                    // For literal values, infer type from the value
-                    var value = argValue.Value;
-
-                    argType = value switch
-                    {
-                        int => compilation.GetSpecialType(SpecialType.System_Int32),
-                        string => compilation.GetSpecialType(SpecialType.System_String),
-                        bool => compilation.GetSpecialType(SpecialType.System_Boolean),
-                        double => compilation.GetSpecialType(SpecialType.System_Double),
-                        float => compilation.GetSpecialType(SpecialType.System_Single),
-                        long => compilation.GetSpecialType(SpecialType.System_Int64),
-                        char => compilation.GetSpecialType(SpecialType.System_Char),
-                        byte => compilation.GetSpecialType(SpecialType.System_Byte),
-                        decimal => compilation.GetSpecialType(SpecialType.System_Decimal),
-                        _ => argType
-                    };
-                }
-
-                // A null says nothing about T, even when it is cast, so a later value infers it, as reflection mode
-                // skips null values: [Arguments((int[])null!, "x")] on C<T>(T[]? values, T other) infers string. A
-                // bare T that only nulls bind still falls back to object below.
-                if (argValue.IsNull)
-                {
-                    if (constructorParamType is ITypeParameterSymbol nullTypeParam)
-                    {
-                        (nullOnlyTypeParameters ??= []).Add(nullTypeParam.Name);
-                    }
-
-                    argType = null;
-                }
-
-                if (argType != null)
-                {
-                    if (constructorParamType is ITypeParameterSymbol typeParam)
-                    {
-                        // A bare T keeps its earlier rule, the last value's type: [Arguments(1, 2L)] on
-                        // C<T>(T first, T second) infers long, which both values bind to. A type that a T[] or
-                        // List<T> value inferred wins, because that value cannot bind to any other T.
-                        if (shapeInferredTypeParameters?.Contains(typeParam.Name) != true)
-                        {
-                            inferredTypes[typeParam.Name] = argType;
-                            // Expanded array elements fix T from the first non-null value, as reflection
-                            // discovery does. Later elements must bind to that same array element type.
-                            if (isExpandedTrailingValue)
-                            {
-                                (shapeInferredTypeParameters ??= []).Add(typeParam.Name);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // The first T[] or List<T> value fixes T, replacing a type a bare T inferred:
-                        // [Arguments((short)2, new[] { 1 })] on C<T>(T count, T[] values) infers int, which the
-                        // short also binds to.
-                        foreach (var typeParameter in typeParameters)
-                        {
-                            if (shapeInferredTypeParameters?.Contains(typeParameter.Name) != true
-                                && MatchTypeParameter(constructorParamType, argType, typeParameter) is { } typeArgument)
-                            {
-                                inferredTypes[typeParameter.Name] = typeArgument;
-                                (shapeInferredTypeParameters ??= []).Add(typeParameter.Name);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // A bare T that only untyped nulls bind is object: [Arguments(null, null)] on C<T>(T first, T second) runs on
-        // C<object>, as before #7223
-        if (nullOnlyTypeParameters != null)
-        {
-            foreach (var name in nullOnlyTypeParameters)
-            {
-                if (!inferredTypes.ContainsKey(name))
-                {
-                    inferredTypes[name] = compilation.GetSpecialType(SpecialType.System_Object);
-                }
-            }
-        }
-
-        // Build the result array in the correct order
-        if (inferredTypes.Count == typeParameters.Length)
-        {
-            var result = new ITypeSymbol[typeParameters.Length];
-            for (var i = 0; i < typeParameters.Length; i++)
-            {
-                if (inferredTypes.TryGetValue(typeParameters[i].Name, out var type))
-                {
-                    result[i] = type;
-                }
-                else
-                {
-                    return null; // Missing type inference
-                }
-            }
-            return result;
+            return selection.TypeArguments!.Select(static t => t!).ToArray();
         }
 
         // Match reflection's row-value fallback for partial constructor inference. Rows that
         // bind no class parameter still rely on method rows, as before.
-        if (inferredTypes.Count > 0 && ClassRowHasValueTypeFallback(classSymbol, argAttr, compilation))
+        if (selection.TypeArguments?.Any(static t => t is not null) == true && ClassRowHasValueTypeFallback(classSymbol, argAttr, compilation))
         {
             return argumentValues.Take(typeParameters.Length).Select(value => value.Type!).ToArray();
         }
@@ -7488,82 +7380,12 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
             var rowType = GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation);
             var inferred = rowType == null
                 ? null
-                : InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType);
+                : InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation);
             if (GenericClassInferencePolicy.IncludesRow(inferred is null ? null : inferred.SequenceEqual(classTypeArgs, SymbolEqualityComparer.Default), includeUninferred))
             {
                 yield return attribute;
             }
         }
-    }
-
-    /// <summary>
-    /// The class type arguments that the declared row type of an own-class [MethodDataSource] member infers, by
-    /// matching the row's elements against the parameters of the constructor the instance is built with: the one
-    /// marked <c>[TestConstructor]</c>, the first public one, or, when the class has a parameterless constructor
-    /// (which ignores the rows), the first public one that infers every type argument. A tuple row fills a
-    /// constructor's single tuple parameter whole. Null when a type argument stays unknown or would be
-    /// <c>object</c>. Mirrors reflection mode's <c>InferClassTypeArgumentsFromOwnMemberRowType</c> (#7208).
-    /// </summary>
-    private static ITypeSymbol[]? InferClassTypesFromOwnMemberRowType(INamedTypeSymbol classSymbol, ITypeSymbol rowType)
-    {
-        var constructors = classSymbol.InstanceConstructors
-            .Where(constructor => constructor.DeclaredAccessibility == Accessibility.Public)
-            .ToArray();
-
-        // A [TestConstructor] names the constructor the rows are for, as the instance factory reads it
-        var testConstructor = constructors.FirstOrDefault(constructor => constructor.GetAttributes().Any(attribute =>
-            attribute.AttributeClass?.ToDisplayString() == WellKnownFullyQualifiedClassNames.TestConstructorAttribute.WithoutGlobalPrefix));
-        if (testConstructor != null)
-        {
-            return InferClassTypesFromConstructorRow(testConstructor, rowType, classSymbol.TypeParameters);
-        }
-
-        if (constructors.Length > 0 && !constructors.Any(constructor => constructor.Parameters.Length == 0))
-        {
-            return InferClassTypesFromConstructorRow(constructors[0], rowType, classSymbol.TypeParameters);
-        }
-
-        foreach (var constructor in constructors)
-        {
-            if (InferClassTypesFromConstructorRow(constructor, rowType, classSymbol.TypeParameters) is { } typeArguments)
-            {
-                return typeArguments;
-            }
-        }
-
-        return null;
-    }
-
-    private static ITypeSymbol[]? InferClassTypesFromConstructorRow(IMethodSymbol constructor, ITypeSymbol rowType, ImmutableArray<ITypeParameterSymbol> typeParameters)
-    {
-        // A tuple row fills one tuple parameter whole, as the runtime passes it, and otherwise spreads one column
-        // per parameter. Like the runtime, which unwraps any ITuple, this treats a System.Tuple row as a value tuple one.
-        ITypeSymbol[] rowElements = (constructor.Parameters is not [{ Type: var single }] || GetTupleElementTypes(single) == null)
-            && GetTupleElementTypes(rowType) is { } tupleElements
-            ? tupleElements
-            : [rowType];
-        var typeArguments = new ITypeSymbol[typeParameters.Length];
-
-        for (var i = 0; i < typeParameters.Length; i++)
-        {
-            for (var j = 0; j < constructor.Parameters.Length && j < rowElements.Length && typeArguments[i] == null; j++)
-            {
-                if (rowElements[j].SpecialType != SpecialType.System_Object
-                    && MatchTypeParameter(constructor.Parameters[j].Type, rowElements[j], typeParameters[i]) is { } typeArgument
-                    && !CodeGenerationHelpers.ContainsTypeParameter(typeArgument)
-                    && typeArgument.SpecialType != SpecialType.System_Object)
-                {
-                    typeArguments[i] = typeArgument;
-                }
-            }
-
-            if (typeArguments[i] == null)
-            {
-                return null;
-            }
-        }
-
-        return typeArguments;
     }
 
     /// <summary>
@@ -8972,50 +8794,37 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
     /// infers through the constructor: its type arguments, or the elements of a single tuple type argument, are
     /// the constructor parameters' types. Returns null for any other source, or when the types do not line up.
     /// </summary>
-    private static ITypeSymbol[]? InferClassTypesFromTypedClassDataSource(INamedTypeSymbol classSymbol, INamedTypeSymbol attributeClass)
+    private static ITypeSymbol[]? InferClassTypesFromTypedClassDataSource(INamedTypeSymbol classSymbol, INamedTypeSymbol attributeClass, Compilation compilation)
     {
         if (GetTypedDataSourceBase(attributeClass) is not { } typedBase)
         {
             return null;
         }
 
-        var constructor = GetClassRowConstructor(classSymbol);
-        if (constructor is not { Parameters.Length: > 0 })
-        {
-            return null;
-        }
-
+        // The source's rows bind to the constructor the shared rule selects (#7365): [TestConstructor], else the first
+        // public constructor the row type fits. A single tuple type argument spreads across that many parameters.
         var valueTypes = typedBase.TypeArguments;
-        if (valueTypes.Length != constructor.Parameters.Length
-            && valueTypes is [INamedTypeSymbol { IsTupleType: true } tupleType]
-            && tupleType.TupleElements.Length == constructor.Parameters.Length)
+        var constructors = GetRowConstructors(classSymbol);
+        var model = new RoslynTypeModel(compilation);
+        var result = ConstructorRowInference.Select(model, constructors.Shapes, index =>
         {
-            valueTypes = tupleType.TupleElements.Select(e => e.Type).ToImmutableArray();
-        }
-
-        if (valueTypes.Length != constructor.Parameters.Length)
-        {
-            return null;
-        }
-
-        var inferredTypes = new Dictionary<string, ITypeSymbol>();
-        for (var i = 0; i < valueTypes.Length; i++)
-        {
-            MapGenericTypeArguments(constructor.Parameters[i].Type, valueTypes[i], inferredTypes);
-        }
-
-        var result = new ITypeSymbol[classSymbol.TypeParameters.Length];
-        for (var i = 0; i < result.Length; i++)
-        {
-            if (!inferredTypes.TryGetValue(classSymbol.TypeParameters[i].Name, out var type))
+            var parameterCount = constructors.Shapes[index].ParameterTypes.Count;
+            if (parameterCount == 0)
             {
                 return null;
             }
 
-            result[i] = type;
-        }
+            var types = valueTypes.Length != parameterCount
+                        && valueTypes is [INamedTypeSymbol { IsTupleType: true } tupleType]
+                        && tupleType.TupleElements.Length == parameterCount
+                ? tupleType.TupleElements.Select(static e => e.Type).ToImmutableArray()
+                : valueTypes;
+            return types.Length != parameterCount
+                ? null
+                : types.Select(static t => new ConstructorRowInference.Value<ITypeSymbol>(t, t is IArrayTypeSymbol)).ToArray();
+        }, classSymbol.TypeParameters, objectType: null, mayConvert: model.MayConvertAtRunTime);
 
-        return result;
+        return result.IsComplete ? result.TypeArguments!.Select(static t => t!).ToArray() : null;
     }
 
     private static INamedTypeSymbol? GetTypedDataSourceBase(INamedTypeSymbol attributeClass)

@@ -1,0 +1,213 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using TUnit.Analyzers.Extensions;
+using TUnit.Core.SourceGenerator.Extensions;
+using TUnit.Core.SourceGenerator.Helpers;
+using TUnit.Core.SourceGenerator.Models;
+using TUnit.Core.SourceGenerator.CodeGenerators.Helpers;
+using TUnit.Inference;
+
+namespace TUnit.Core.SourceGenerator.Generators;
+
+// The generator's adapter for the constructor-row rule shared with reflection mode (ConstructorRowInference):
+// which constructor a class data row binds to, and the class type arguments it infers through it (#7365, #7366).
+public sealed partial class TestMetadataGenerator
+{
+    private readonly struct RowConstructors(IMethodSymbol[] infos, ConstructorRowInference.Constructor<ITypeSymbol>[] shapes)
+    {
+        internal IMethodSymbol[] Infos { get; } = infos;
+        internal ConstructorRowInference.Constructor<ITypeSymbol>[] Shapes { get; } = shapes;
+    }
+
+    /// <summary>
+    /// The instance constructors in declaration order (reflection's <c>GetConstructors</c> returns the public ones in
+    /// the same metadata order, a C# primary constructor included), described for row selection.
+    /// </summary>
+    private static RowConstructors GetRowConstructors(INamedTypeSymbol classSymbol)
+    {
+        var infos = classSymbol.InstanceConstructors.ToArray();
+        var shapes = new ConstructorRowInference.Constructor<ITypeSymbol>[infos.Length];
+        for (var i = 0; i < infos.Length; i++)
+        {
+            shapes[i] = DescribeConstructor(infos[i]);
+        }
+
+        return new RowConstructors(infos, shapes);
+    }
+
+    private static ConstructorRowInference.Constructor<ITypeSymbol> DescribeConstructor(IMethodSymbol constructor)
+    {
+        var parameters = constructor.Parameters;
+        var parameterTypes = new ITypeSymbol[parameters.Length];
+        var requiredCount = 0;
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            parameterTypes[i] = parameters[i].Type;
+            if (!parameters[i].IsOptional && !parameters[i].IsParams)
+            {
+                requiredCount = i + 1;
+            }
+        }
+
+        return new ConstructorRowInference.Constructor<ITypeSymbol>(parameterTypes, requiredCount,
+            collectsTrailingArguments: parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments(),
+            isPublic: constructor.DeclaredAccessibility == Accessibility.Public,
+            isTestConstructor: IsTestConstructor(constructor));
+    }
+
+    private static bool IsTestConstructor(IMethodSymbol constructor)
+        => constructor.GetAttributes().Any(static a =>
+            a.AttributeClass?.ToDisplayString() == WellKnownFullyQualifiedClassNames.TestConstructorAttribute.WithoutGlobalPrefix);
+
+    /// <summary>The compile-time types of an [Arguments] row's values (null for a null value), as reflection reads their run-time types.</summary>
+    private static ConstructorRowInference.Value<ITypeSymbol>[] DescribeRow(ImmutableArray<TypedConstant> values, Compilation compilation)
+    {
+        var row = new ConstructorRowInference.Value<ITypeSymbol>[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            var value = values[i];
+            var type = value.IsNull ? null : value.Type ?? GetLiteralType(value.Value, compilation);
+            row[i] = new ConstructorRowInference.Value<ITypeSymbol>(type, value.Kind == TypedConstantKind.Array || type is IArrayTypeSymbol);
+        }
+
+        return row;
+    }
+
+    private static ITypeSymbol? GetLiteralType(object? value, Compilation compilation) => value switch
+    {
+        int => compilation.GetSpecialType(SpecialType.System_Int32),
+        string => compilation.GetSpecialType(SpecialType.System_String),
+        bool => compilation.GetSpecialType(SpecialType.System_Boolean),
+        double => compilation.GetSpecialType(SpecialType.System_Double),
+        float => compilation.GetSpecialType(SpecialType.System_Single),
+        long => compilation.GetSpecialType(SpecialType.System_Int64),
+        char => compilation.GetSpecialType(SpecialType.System_Char),
+        byte => compilation.GetSpecialType(SpecialType.System_Byte),
+        decimal => compilation.GetSpecialType(SpecialType.System_Decimal),
+        _ => null
+    };
+
+    /// <summary>
+    /// The constructor a class data row binds to: [TestConstructor], else the first public one the row fits, else
+    /// (no row, or none fits) the first public one. Mirrors <c>ReflectionGenericTypeResolver.FindRowConstructor</c>.
+    /// </summary>
+    private static IMethodSymbol? GetClassRowConstructor(INamedTypeSymbol classSymbol, IReadOnlyList<ConstructorRowInference.Value<ITypeSymbol>>? row, Compilation compilation)
+    {
+        var constructors = GetRowConstructors(classSymbol);
+        if (row is not null)
+        {
+            var model = new RoslynTypeModel(compilation);
+            var result = ConstructorRowInference.Select(model, constructors.Shapes, row, classSymbol.TypeParameters,
+                compilation.GetSpecialType(SpecialType.System_Object), model.MayConvertAtRunTime);
+            if (result.ConstructorIndex >= 0)
+            {
+                return constructors.Infos[result.ConstructorIndex];
+            }
+        }
+
+        var index = ConstructorRowInference.SelectWithoutRow(constructors.Shapes);
+        return index >= 0 ? constructors.Infos[index] : null;
+    }
+
+    /// <summary>The class row's constructor and the class type arguments it infers through it.</summary>
+    private static ConstructorRowInference.Result<ITypeSymbol> SelectClassRowConstructor(INamedTypeSymbol classSymbol,
+        IReadOnlyList<ConstructorRowInference.Value<ITypeSymbol>> row, Compilation compilation)
+    {
+        var model = new RoslynTypeModel(compilation);
+        return ConstructorRowInference.Select(model, GetRowConstructors(classSymbol).Shapes, row, classSymbol.TypeParameters,
+            compilation.GetSpecialType(SpecialType.System_Object), model.MayConvertAtRunTime);
+    }
+
+    /// <summary>
+    /// The constructor a class data source's rows are read against (literal values formatted for its parameters, tuple
+    /// rows unpacked into them): an own-class [MethodDataSource] uses the constructor its declared row type selects, a
+    /// class [Arguments] row the one its values fit, as reflection mode reads them. Otherwise the row-free choice.
+    /// <paramref name="classSymbol"/> may be the closed class; constructors keep their declaration order.
+    /// </summary>
+    private static IMethodSymbol? GetClassSourceConstructor(INamedTypeSymbol classSymbol, AttributeData attribute, TestMethodMetadata testMethod)
+    {
+        var compilation = testMethod.CompilationContext.Compilation;
+        var definition = testMethod.TypeSymbol;
+        var index = -1;
+        if (DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
+            && attribute.AttributeClass is { IsGenericType: false }
+            && attribute.ConstructorArguments is [{ Value: string memberName }]
+            && ResolveMethodDataSourceMember(definition, memberName, attribute, compilation) is { } member
+            && GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } rowType)
+        {
+            index = SelectOwnMemberRowConstructor(definition, rowType, compilation).ConstructorIndex;
+        }
+        else if (attribute.AttributeClass?.Name == "ArgumentsAttribute" && attribute.AttributeClass is { IsGenericType: false }
+                 && HasArgumentsArray(attribute) && !IsNullArgumentsArray(attribute))
+        {
+            index = SelectClassRowConstructor(definition, DescribeRow(attribute.ConstructorArguments[0].Values, compilation), compilation).ConstructorIndex;
+        }
+
+        if (index >= 0 && index < classSymbol.InstanceConstructors.Length)
+        {
+            return classSymbol.InstanceConstructors[index];
+        }
+
+        return GetClassRowConstructor(classSymbol);
+    }
+
+    /// <summary>
+    /// The class types an own-class [MethodDataSource] member's declared rows infer (see
+    /// <see cref="InferClassTypesFromOwnMemberRowType"/>), or null for any other source or when they infer none.
+    /// </summary>
+    private static ITypeSymbol[]? InferClassTypesFromOwnMemberSource(TestMethodMetadata testMethod, AttributeData attribute)
+    {
+        var compilation = testMethod.CompilationContext.Compilation;
+        return DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
+               && attribute.AttributeClass is { IsGenericType: false }
+               && attribute.ConstructorArguments is [{ Value: string memberName }]
+               && ResolveMethodDataSourceMember(testMethod.TypeSymbol, memberName, attribute, compilation) is { } member
+               && GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } rowType
+            ? InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation)
+            : null;
+    }
+
+    private static ConstructorRowInference.Result<ITypeSymbol> SelectOwnMemberRowConstructor(INamedTypeSymbol classSymbol, ITypeSymbol rowType, Compilation compilation)
+    {
+        var constructors = GetRowConstructors(classSymbol);
+        var spreadElements = GetTupleElementTypes(rowType);
+        var model = new RoslynTypeModel(compilation);
+        return ConstructorRowInference.Select(model, constructors.Shapes, index =>
+        {
+            var parameterTypes = constructors.Shapes[index].ParameterTypes;
+            ITypeSymbol[] elements = parameterTypes.Count == 1 && GetTupleElementTypes(parameterTypes[0]) != null
+                ? [rowType]
+                : spreadElements ?? [rowType];
+            var row = new ConstructorRowInference.Value<ITypeSymbol>[elements.Length];
+            for (var i = 0; i < elements.Length; i++)
+            {
+                row[i] = new ConstructorRowInference.Value<ITypeSymbol>(
+                    elements[i].SpecialType == SpecialType.System_Object ? null : elements[i], elements[i] is IArrayTypeSymbol);
+            }
+
+            return row;
+        }, classSymbol.TypeParameters, objectType: null,
+            mayConvert: (from, to) => from.TypeKind == TypeKind.Interface || from.IsAbstract || model.MayConvertAtRunTime(from, to));
+    }
+
+    /// <summary>
+    /// The class type arguments the declared row type of an own-class [MethodDataSource] member infers. Mirrors
+    /// reflection's <c>InferClassTypeArgumentsFromOwnMemberRowType</c>: a tuple row fills a single tuple parameter
+    /// whole and otherwise spreads one element per parameter; a declared object element is unknown.
+    /// </summary>
+    private static ITypeSymbol[]? InferClassTypesFromOwnMemberRowType(INamedTypeSymbol classSymbol, ITypeSymbol rowType, Compilation compilation)
+    {
+        var result = SelectOwnMemberRowConstructor(classSymbol, rowType, compilation);
+        if (!result.IsComplete)
+        {
+            return null;
+        }
+
+        var typeArguments = result.TypeArguments!.Select(static t => t!).ToArray();
+        return typeArguments.Any(static t => t.SpecialType == SpecialType.System_Object || CodeGenerationHelpers.ContainsTypeParameter(t))
+            ? null
+            : typeArguments;
+    }
+}

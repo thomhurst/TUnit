@@ -91,6 +91,46 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
         return conversion is { Exists: true, IsImplicit: true, IsUserDefined: false };
     }
 
+    public bool MayConvertAtRunTime(ITypeSymbol from, ITypeSymbol to)
+    {
+        if (HasImplicitConversion(from, to) || to.SpecialType == SpecialType.System_Object)
+        {
+            return true;
+        }
+
+        if (TryGetNullableUnderlying(to, out var underlyingTo))
+        {
+            return MayConvertAtRunTime(TryGetNullableUnderlying(from, out var underlyingFrom) ? underlyingFrom : from, underlyingTo);
+        }
+
+        if (from.SpecialType == SpecialType.System_String || (IsScalar(from) && IsScalar(to)))
+        {
+            return true;
+        }
+
+        // Explicit reference conversions (a declared object or interface value whose run-time type may fit) and
+        // user-defined operators; tuple conversions have no run-time counterpart.
+        if (from.IsTupleType && to.IsTupleType)
+        {
+            return false;
+        }
+
+        // A declared object, ValueType or interface value may hold any run-time type, including one that unboxes to
+        // the parameter type.
+        if (from.SpecialType is SpecialType.System_Object or SpecialType.System_ValueType || from.TypeKind == TypeKind.Interface)
+        {
+            return true;
+        }
+
+        var conversion = Compilation.ClassifyCommonConversion(from, to);
+        return conversion.Exists && (conversion.IsReference || conversion.IsUserDefined);
+    }
+
+    private static bool IsScalar(ITypeSymbol type)
+        => type.TypeKind == TypeKind.Enum
+           || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_String
+               or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
+
     // Containing types' arguments first, matching Type.GetGenericArguments for nested generic types.
     private static void AddTypeArguments(INamedTypeSymbol type, List<ITypeSymbol> arguments)
     {

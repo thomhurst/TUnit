@@ -1,8 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
-using TUnit.Engine.Helpers;
 using TUnit.Inference;
 
-namespace TUnit.Engine.Discovery;
+namespace TUnit.Core.Helpers;
 
 /// <summary>
 /// Adapts <see cref="Type"/> for the shared inference algorithms (<see cref="GenericTypeUnifier"/>). The generator
@@ -12,6 +12,8 @@ namespace TUnit.Engine.Discovery;
 internal sealed class ReflectionTypeModel : ITypeModel<Type>
 {
     internal static readonly ReflectionTypeModel Instance = new();
+
+    private static readonly ConcurrentDictionary<Type, Type[]> InterfaceCache = new();
 
     private ReflectionTypeModel()
     {
@@ -67,7 +69,7 @@ internal sealed class ReflectionTypeModel : ITypeModel<Type>
             yield return baseType;
         }
 
-        foreach (var @interface in AssemblyReferenceCache.GetInterfaces(type))
+        foreach (var @interface in InterfaceCache.GetOrAdd(type, static t => t.GetInterfaces()))
         {
             yield return @interface;
         }
@@ -94,6 +96,31 @@ internal sealed class ReflectionTypeModel : ITypeModel<Type>
         // Reference and boxing conversions. Open generic parameters never convert.
         return !from.ContainsGenericParameters && !to.ContainsGenericParameters && to.IsAssignableFrom(from);
     }
+
+    public bool MayConvertAtRunTime(Type from, Type to)
+    {
+        if (HasImplicitConversion(from, to) || to == typeof(object))
+        {
+            return true;
+        }
+
+        if (Nullable.GetUnderlyingType(to) is { } underlyingTo)
+        {
+            return MayConvertAtRunTime(Nullable.GetUnderlyingType(from) ?? from, underlyingTo);
+        }
+
+        // Strings parse into any type the binder knows a Parse method for; scalars convert through IConvertible.
+        if (from == typeof(string) || (IsScalar(from) && IsScalar(to)))
+        {
+            return true;
+        }
+
+        // The binder's own operator discovery (disabled in Native AOT, as the binder's operator path is).
+        return CastHelper.HasReflectionConversion(from, to);
+    }
+
+    private static bool IsScalar(Type type)
+        => type.IsPrimitive || type.IsEnum || type == typeof(decimal) || type == typeof(string);
 
     // C# implicit numeric conversions (ECMA-334 §10.2.3).
     private static bool IsImplicitNumeric(Type from, Type to)

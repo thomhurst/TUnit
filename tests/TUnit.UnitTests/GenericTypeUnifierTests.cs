@@ -1,4 +1,4 @@
-using TUnit.Engine.Discovery;
+using TUnit.Core.Helpers;
 using TUnit.Inference;
 
 namespace TUnit.UnitTests;
