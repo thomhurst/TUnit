@@ -282,4 +282,47 @@ public class SharedRowBindingTests : BaseAnalyzerTests
             Verifier.Diagnostic(Rules.PropertyRequiredNotSet).WithSpan(6, 16, 6, 21),
             Verifier.Diagnostic(Rules.PropertyRequiredNotSet).WithSpan(12, 23, 12, 28));
     }
+
+    // #7883 review: an inner Func is invoked only inside a TestDataRow, so a bare Func<Func<int>> row is reported.
+    [Test]
+    public async Task Inner_Func_Without_TestDataRow_Is_Not_Unwrapped()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using System;
+            using System.Collections.Generic;
+            using TUnit.Core;
+            public class C
+            {
+                public static IEnumerable<Func<Func<int>>> Rows() => [() => () => 1];
+                [Test, {|#0:MethodDataSource(nameof(Rows))|}]
+                public void Run(int value, int extra = 0) { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("Func<int>", "int"));
+    }
+
+    // #7883 review: a private property does not hide a public base property.
+    [Test]
+    public async Task Private_Property_Does_Not_Hide_A_Public_Base_Property()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+            public abstract class Base
+            {
+                [{|#0:MethodDataSource("Rows")|}]
+                public int Value { get; init; }
+            }
+            public class Derived : Base
+            {
+                private new string Value { get; init; } = "";
+                public static string Rows() => "a";
+                [Test]
+                public void Test() { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("string", "int"),
+            Verifier.Diagnostic(Rules.PropertyRequiredNotSet).WithSpan(5, 16, 5, 21));
+    }
 }

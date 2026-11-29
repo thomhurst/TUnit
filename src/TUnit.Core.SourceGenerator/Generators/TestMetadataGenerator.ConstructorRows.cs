@@ -53,11 +53,16 @@ public sealed partial class TestMetadataGenerator
 
         var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
         // A trailing array's element type, or a params collection's single type argument (params IEnumerable<T>).
+        // The binders pack loose values only into arrays and interfaces an array is assignable to (ConstructorSelector).
         var trailingElement = !collectsTrailing ? null
             : parameterTypes[parameters.Length - 1] switch
             {
                 IArrayTypeSymbol array => array.ElementType,
-                INamedTypeSymbol { TypeArguments: [var element] } => element,
+                INamedTypeSymbol { TypeKind: TypeKind.Interface, TypeArguments: [var element] } collection
+                    when collection.OriginalDefinition.SpecialType is SpecialType.System_Collections_Generic_IEnumerable_T
+                        or SpecialType.System_Collections_Generic_ICollection_T or SpecialType.System_Collections_Generic_IList_T
+                        or SpecialType.System_Collections_Generic_IReadOnlyCollection_T or SpecialType.System_Collections_Generic_IReadOnlyList_T
+                    => element,
                 _ => null
             };
 
@@ -142,11 +147,7 @@ public sealed partial class TestMetadataGenerator
         var compilation = testMethod.CompilationContext.Compilation;
         var definition = testMethod.TypeSymbol;
         var index = -1;
-        if (DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
-            && attribute.AttributeClass is { IsGenericType: false }
-            && attribute.ConstructorArguments is [{ Value: string memberName }]
-            && ResolveMethodDataSourceMember(definition, memberName, attribute, compilation) is { } member
-            && GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } rowType)
+        if (GetClassMemberSourceRowType(testMethod, attribute) is { } rowType)
         {
             index = SelectOwnMemberRowConstructor(definition, rowType, compilation).ConstructorIndex;
         }
@@ -177,6 +178,20 @@ public sealed partial class TestMetadataGenerator
             return null;
         }
 
+        return GetClassMemberSourceRowType(testMethod, attribute) is { } rowType
+            ? InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, testMethod.CompilationContext.Compilation)
+            : null;
+    }
+
+    /// <summary>The declared row type of a class-level [MethodDataSource] on the class itself or on a typeof(Provider).</summary>
+    private static ITypeSymbol? GetClassMemberSourceRowType(TestMethodMetadata testMethod, AttributeData attribute)
+    {
+        if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
+            || attribute.AttributeClass is not { IsGenericType: false })
+        {
+            return null;
+        }
+
         var (provider, memberName) = attribute.ConstructorArguments switch
         {
             [{ Value: string name }] => ((ITypeSymbol)testMethod.TypeSymbol, name),
@@ -187,9 +202,62 @@ public sealed partial class TestMetadataGenerator
         var compilation = testMethod.CompilationContext.Compilation;
         return memberName is not null
                && ResolveMethodDataSourceMember(provider, memberName, attribute, compilation) is { } member
-               && GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } rowType
-            ? InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation)
+            ? GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation)
             : null;
+    }
+
+    /// <summary>
+    /// The constructor every class row of <paramref name="entry"/> selects at generation time ([Arguments] rows and
+    /// class-level member sources), on the closed class, or null when a row is only known at run time or the rows
+    /// select different constructors. The factory then calls it directly instead of choosing again from the closed
+    /// parameter types, so instance creation uses the constructor that inferred the types (#7883 review).
+    /// </summary>
+    private static IMethodSymbol? GetCompileTimeSelectedConstructor(TestMethodMetadata testMethod, ConcreteInstantiation entry, INamedTypeSymbol constructedType)
+    {
+        if (InstanceFactoryGenerator.GetRowDispatchConstructors(constructedType) is null || !entry.HasClassRows)
+        {
+            return null;
+        }
+
+        // Any class data source whose rows are only known at run time may reach this instantiation, so it keeps the
+        // run-time choice.
+        foreach (var attribute in testMethod.TypeSymbol.GetAttributesIncludingBaseTypes())
+        {
+            if (DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass)
+                && !(attribute.AttributeClass?.Name == "ArgumentsAttribute" && attribute.AttributeClass is { IsGenericType: false })
+                && GetClassMemberSourceRowType(testMethod, attribute) is null)
+            {
+                return null;
+            }
+        }
+
+        var rows = new List<AttributeData>();
+        if (entry.SpecificIsClassRow && entry.SpecificArgumentsAttribute is { } specific)
+        {
+            rows.Add(specific);
+        }
+
+        rows.AddRange(entry.AdditionalClassArgumentsAttributes ?? []);
+        IMethodSymbol? selected = null;
+        foreach (var row in rows)
+        {
+            var isArguments = row.AttributeClass?.Name == "ArgumentsAttribute" && row.AttributeClass is { IsGenericType: false }
+                && HasArgumentsArray(row) && !IsNullArgumentsArray(row);
+            if (!isArguments && GetClassMemberSourceRowType(testMethod, row) is null)
+            {
+                return null;
+            }
+
+            var constructor = GetClassSourceConstructor(constructedType, row, testMethod);
+            if (constructor is null || (selected is not null && !SymbolEqualityComparer.Default.Equals(selected, constructor)))
+            {
+                return null;
+            }
+
+            selected = constructor;
+        }
+
+        return selected;
     }
 
     private static ConstructorRowInference.Result<ITypeSymbol> SelectOwnMemberRowConstructor(INamedTypeSymbol classSymbol, ITypeSymbol rowType, Compilation compilation)

@@ -16,6 +16,8 @@ public class GenericTypeUnifierTests
         public sealed class Shapes<T, U> { public sealed class Inner<V> { } }
         public sealed class ValueShapes<S> where S : struct { }
         public struct Value { }
+        public sealed class Token { public static implicit operator Token(string value) => new(); }
+        public sealed class Plain { }
         """;
 
     private static readonly Compilation Compilation = Fixture.CreateLibrary(Source);
@@ -184,5 +186,12 @@ public class GenericTypeUnifierTests
     public async Task Implicit_Conversions_Follow_The_CSharp_Rules(SpecialType from, SpecialType to, bool expected)
     {
         await Assert.That(Model.HasImplicitConversion(Special(from), Special(to))).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task A_String_Reaches_A_Conversion_Operator_Without_A_Parser()
+    {
+        await Assert.That(Model.MayConvertAtRunTime(Str, Compilation.GetTypeByMetadataName("Probe.Token")!)).IsTrue();
+        await Assert.That(Model.MayConvertAtRunTime(Str, Compilation.GetTypeByMetadataName("Probe.Plain")!)).IsFalse();
     }
 }

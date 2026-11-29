@@ -22,12 +22,28 @@ internal static class SoleTupleInference
     internal static bool TryInfer(Type parameterType, Type argumentType, Dictionary<Type, Type> bindings)
         => TryInfer(parameterType, argumentType, bindings, InferenceMode.Structural);
 
+    // Bindings a base-class or interface candidate inferred come from its invariant type arguments, so they are exact:
+    // a later bare tuple element must not widen them (#7883 review).
+    private static void CommitCandidateBindings(Dictionary<Type, Type> bindings, Dictionary<Type, Type> candidate)
+    {
+        var exactKeys = ExactBindings.GetOrCreateValue(bindings);
+        foreach (var binding in candidate)
+        {
+            if (!bindings.TryGetValue(binding.Key, out var previous) || previous != binding.Value)
+            {
+                exactKeys.Add(binding.Key);
+            }
+
+            bindings[binding.Key] = binding.Value;
+        }
+    }
+
     [RequiresUnreferencedCode("Type mapping inference uses Type.GetInterfaces and reflection")]
     private static bool TryMergeCandidate(Type parameterType, Type candidateType, Dictionary<Type, Type> bindings)
     {
         var candidateBindings = new Dictionary<Type, Type>(bindings);
         if (!TryInfer(parameterType, candidateType, candidateBindings, InferenceMode.Candidate)) return false;
-        foreach (var binding in candidateBindings) bindings[binding.Key] = binding.Value;
+        CommitCandidateBindings(bindings, candidateBindings);
         return true;
     }
 
@@ -196,7 +212,7 @@ internal static class SoleTupleInference
             }
             if (agreedBindings is not null)
             {
-                foreach (var binding in agreedBindings) typeMapping[binding.Key] = binding.Value;
+                CommitCandidateBindings(typeMapping, agreedBindings);
                 return true;
             }
         }

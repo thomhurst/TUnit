@@ -199,7 +199,12 @@ public static class InstanceFactoryGenerator
     /// Used by the per-class helper pipeline where ISymbol is available during the transform step
     /// but not during source output.
     /// </summary>
-    public static string GenerateInstanceFactoryBody(ITypeSymbol typeSymbol, IMethodSymbol? constructor = null, string? requiredConstructorCache = null)
+    /// <param name="selectedAtCompileTime">
+    /// The constructor every class row of this instantiation selected at generation time: the factory calls it rather
+    /// than choosing again from the closed parameter types, which can pick a different one (#7883 review).
+    /// </param>
+    public static string GenerateInstanceFactoryBody(ITypeSymbol typeSymbol, IMethodSymbol? constructor = null, string? requiredConstructorCache = null,
+        IMethodSymbol? selectedAtCompileTime = null)
     {
         var bodyWriter = new CodeWriter(includeHeader: false);
         var className = typeSymbol.GloballyQualified();
@@ -213,7 +218,8 @@ public static class InstanceFactoryGenerator
             constructor ??= GetPrimaryConstructor(typeSymbol);
             if (constructor != null)
             {
-                GenerateConstructorSelectionBody(bodyWriter, className, constructor, requiredConstructorCache);
+                GenerateConstructorSelectionBody(bodyWriter, className, selectedAtCompileTime ?? constructor, requiredConstructorCache,
+                    dispatch: selectedAtCompileTime is null);
             }
             else
             {
@@ -291,6 +297,14 @@ public static class InstanceFactoryGenerator
                 }
             }
 
+            return;
+        }
+
+        // A fixed constructor (a [TestConstructor], or the only candidate) whose closed parameter list matches another
+        // public constructor's cannot be called with `new` alone, so it is cached too.
+        if (constructor is not null && HasIdenticalClosedSignature(constructor))
+        {
+            WriteConstructorCache(writer, type, constructor, cacheName);
             return;
         }
 
@@ -378,11 +392,25 @@ public static class InstanceFactoryGenerator
     /// Builds the instance with <paramref name="constructor"/>, or, when the class has several public constructors and
     /// none is marked <c>[TestConstructor]</c>, with the first one the row's values fit.
     /// </summary>
-    private static void GenerateConstructorSelectionBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null)
+    private static bool HasIdenticalClosedSignature(IMethodSymbol constructor)
+        => constructor.ContainingType.InstanceConstructors
+            .Where(static c => c.DeclaredAccessibility == Accessibility.Public)
+            .Any(other => !SymbolEqualityComparer.Default.Equals(other, constructor)
+                && other.Parameters.Length == constructor.Parameters.Length
+                && other.Parameters.Zip(constructor.Parameters, static (a, b) => SymbolEqualityComparer.Default.Equals(a.Type, b.Type) && a.RefKind == b.RefKind).All(static same => same));
+
+    private static void GenerateConstructorSelectionBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null,
+        bool dispatch = true)
     {
-        if (GetRowDispatchConstructors(constructor.ContainingType) is not { } candidates)
+        var candidates = GetRowDispatchConstructors(constructor.ContainingType);
+        if (!dispatch || candidates is null)
         {
-            GenerateTypedConstructorCallBody(writer, className, constructor, requiredConstructorCache);
+            // With dispatch candidates, each constructor's cache is named by its ordinal among them.
+            var index = candidates is null ? -1 : Array.FindIndex(candidates, c => SymbolEqualityComparer.Default.Equals(c, constructor));
+            var cache = requiredConstructorCache is null ? null
+                : index >= 0 ? (NeedsConstructorCache(constructor.ContainingType, constructor, candidates!) ? $"{requiredConstructorCache}_{index.ToString(CultureInfo.InvariantCulture)}" : null)
+                : requiredConstructorCache;
+            GenerateTypedConstructorCallBody(writer, className, constructor, cache, forceCache: cache is not null && HasIdenticalClosedSignature(constructor));
             return;
         }
 
@@ -416,7 +444,18 @@ public static class InstanceFactoryGenerator
             }
         }
 
-        writer.AppendLine($"throw new global::System.InvalidOperationException(global::TUnit.Core.Helpers.ConstructorSelector.NoFittingConstructorMessage(typeof({className}), args));");
+        // No constructor fits by either pass: use the row-free constructor, as before rows chose one, so a row the fit
+        // check cannot model still reaches a binder that may accept it (or fails with the binder's own message).
+        var fallbackIndex = Array.FindIndex(candidates, c => SymbolEqualityComparer.Default.Equals(c, constructor));
+        var fallbackCache = requiredConstructorCache is not null && fallbackIndex >= 0 && NeedsConstructorCache(constructor.ContainingType, constructor, candidates)
+            ? $"{requiredConstructorCache}_{fallbackIndex.ToString(CultureInfo.InvariantCulture)}"
+            : null;
+        // Its own block, so its locals do not clash with the candidates' blocks.
+        writer.AppendLine("{");
+        writer.Indent();
+        GenerateTypedConstructorCallBody(writer, className, constructor, fallbackCache, forceCache: fallbackCache is not null);
+        writer.Unindent();
+        writer.AppendLine("}");
     }
 
     private static void GenerateTypedConstructorCallBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null, bool forceCache = false)

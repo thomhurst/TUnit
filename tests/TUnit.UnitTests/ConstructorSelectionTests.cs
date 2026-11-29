@@ -10,6 +10,28 @@ public class ConstructorSelectionTests
 {
     public sealed class Plain;
 
+    // A custom IConvertible converts to any target through its own ToType, as Convert.ChangeType calls it.
+    public sealed class CustomConvertible : IConvertible
+    {
+        public TypeCode GetTypeCode() => TypeCode.Object;
+        public object ToType(Type conversionType, IFormatProvider? provider) => new Plain();
+        public bool ToBoolean(IFormatProvider? provider) => throw new InvalidCastException();
+        public byte ToByte(IFormatProvider? provider) => throw new InvalidCastException();
+        public char ToChar(IFormatProvider? provider) => throw new InvalidCastException();
+        public DateTime ToDateTime(IFormatProvider? provider) => throw new InvalidCastException();
+        public decimal ToDecimal(IFormatProvider? provider) => throw new InvalidCastException();
+        public double ToDouble(IFormatProvider? provider) => throw new InvalidCastException();
+        public short ToInt16(IFormatProvider? provider) => throw new InvalidCastException();
+        public int ToInt32(IFormatProvider? provider) => throw new InvalidCastException();
+        public long ToInt64(IFormatProvider? provider) => throw new InvalidCastException();
+        public sbyte ToSByte(IFormatProvider? provider) => throw new InvalidCastException();
+        public float ToSingle(IFormatProvider? provider) => throw new InvalidCastException();
+        public string ToString(IFormatProvider? provider) => "custom";
+        public ushort ToUInt16(IFormatProvider? provider) => throw new InvalidCastException();
+        public uint ToUInt32(IFormatProvider? provider) => throw new InvalidCastException();
+        public ulong ToUInt64(IFormatProvider? provider) => throw new InvalidCastException();
+    }
+
     [Test]
     [Arguments(typeof(string[]), typeof(int[]), true)]
     [Arguments(typeof(int[]), typeof(long[]), true)]
@@ -20,6 +42,11 @@ public class ConstructorSelectionTests
     [Arguments(typeof(Plain), typeof(int), false)]
     [Arguments(typeof(long), typeof(int), true)]
     [Arguments(typeof(int), typeof(DayOfWeek), true)]
+    [Arguments(typeof(object[]), typeof(Plain[]), true)]
+    [Arguments(typeof(CustomConvertible), typeof(Plain), true)]
+    [Arguments(typeof(int?), typeof(short), true)]
+    [Arguments(typeof((int, string)), typeof((long, string)), true)]
+    [Arguments(typeof((int, string)), typeof((Plain, string)), false)]
     public async Task MayCast_Follows_The_Binder(Type from, Type to, bool expected)
     {
         await Assert.That(CastHelper.MayCast(from, to)).IsEqualTo(expected);
@@ -46,5 +73,13 @@ public class ConstructorSelectionTests
     {
         var retained = new TupleArgument(typeof((int, int)), [1, 2]);
         await Assert.That(ConstructorSelector.Fits([retained], 1, false, exact: true, typeof((int, int)))).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Whole_Collection_Value_Fits_A_Params_Collection()
+    {
+        await Assert.That(ConstructorSelector.Fits([new List<int> { 1, 2 }], 0, true, exact: true, typeof(IEnumerable<int>))).IsTrue();
+        // A single array that is not the params array type is one element of it.
+        await Assert.That(ConstructorSelector.Fits([1, new[] { 2 }], 1, true, exact: true, typeof(int), typeof(object[]))).IsTrue();
     }
 }

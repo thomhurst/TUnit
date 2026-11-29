@@ -144,9 +144,10 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
             return true;
         }
 
-        if (from.SpecialType == SpecialType.System_String)
+        // A string parses into parsable targets; otherwise it may still reach a conversion operator below.
+        if (from.SpecialType == SpecialType.System_String && IsParsableFromString(to))
         {
-            return IsParsableFromString(to);
+            return true;
         }
 
         if (to is IArrayTypeSymbol targetArray)
@@ -157,9 +158,11 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
             }
         }
 
-        if (from.IsTupleType && to.IsTupleType)
+        // A tuple is rebuilt element by element for a tuple parameter of the same arity, as the binder reconstructs it.
+        if (from is INamedTypeSymbol { IsTupleType: true } fromTuple && to is INamedTypeSymbol { IsTupleType: true } toTuple)
         {
-            return false;
+            return fromTuple.TupleElements.Length == toTuple.TupleElements.Length
+                   && fromTuple.TupleElements.Zip(toTuple.TupleElements, (a, b) => MayConvertAtRunTime(a.Type, b.Type)).All(static fits => fits);
         }
 
         var conversion = Compilation.ClassifyCommonConversion(from, to);

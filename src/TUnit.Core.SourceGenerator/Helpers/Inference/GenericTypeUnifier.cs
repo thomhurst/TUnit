@@ -89,6 +89,53 @@ internal static class GenericTypeUnifier
 
         internal TType ParameterAt(int index) => _parameters[index];
 
+        internal bool SameAs(Bindings<TType> other)
+        {
+            if (other._parameters.Count != _parameters.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < _parameters.Count; i++)
+            {
+                var j = other.IndexOf(_parameters[i]);
+                if (j < 0 || !SameSet(_candidates[i], other._candidates[j]) || !SameSet(_exact[i], other._exact[j]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SameSet(List<TType> left, List<TType> right)
+        {
+            if (left.Count != right.Count)
+            {
+                return false;
+            }
+
+            foreach (var item in left)
+            {
+                var found = false;
+                foreach (var candidate in right)
+                {
+                    if (_comparer.Equals(item, candidate))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         internal List<TType> LowerBoundsAt(int index) => _candidates[index];
 
         internal List<TType> ExactBoundsAt(int index) => _exact[index];
@@ -168,6 +215,10 @@ internal static class GenericTypeUnifier
             return TryUnifyConstructed(model, parameterDefinition, parameterArguments, argumentType, bindings, isTarget, requireAssignableClosedParts, exact);
         }
 
+        // Every supertype with the parameter's definition must agree, as the generator's and reflection's tuple
+        // candidates require, so the result never depends on enumeration order. Disagreeing supertypes (an object
+        // implementing both ITag<int> and ITag<string>) are ambiguous and do not unify.
+        Bindings<TType>? agreed = null;
         foreach (var supertype in model.GetSupertypes(argumentType))
         {
             // Only a supertype with the parameter's definition can match; skip the others before copying the bindings.
@@ -178,14 +229,26 @@ internal static class GenericTypeUnifier
             }
 
             var attempt = bindings.Clone();
-            if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, supertype, attempt, isTarget, requireAssignableClosedParts, exact))
+            if (!TryUnifyConstructed(model, parameterDefinition, parameterArguments, supertype, attempt, isTarget, requireAssignableClosedParts, exact))
             {
-                bindings.CopyFrom(attempt);
-                return true;
+                continue;
             }
+
+            if (agreed is not null && !agreed.SameAs(attempt))
+            {
+                return false;
+            }
+
+            agreed = attempt;
         }
 
-        return false;
+        if (agreed is null)
+        {
+            return false;
+        }
+
+        bindings.CopyFrom(agreed);
+        return true;
     }
 
     /// <summary>

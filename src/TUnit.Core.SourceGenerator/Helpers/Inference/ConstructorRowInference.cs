@@ -218,11 +218,13 @@ internal static class ConstructorRowInference
             var parameterType = parameters[i < parameters.Count ? i : parameters.Count - 1];
             var value = row[i];
 
-            // Loose trailing values bind to the trailing collection's elements. A single array value in the trailing
-            // position keeps the array shape; several trailing values are always elements, arrays included.
-            if (constructor.CollectsTrailingArguments && i >= parameters.Count - 1
-                && value.Type is not null && (!value.IsArray || row.Count > parameters.Count)
-                && (constructor.TrailingElementType ?? (model.TryGetArray(parameterType, out var arrayElement, out _) ? arrayElement : null)) is { } element)
+            // Loose trailing values bind to the trailing collection's elements. Several trailing values are always
+            // elements, arrays included. A single value is the whole collection when it fits it (an array, a List for
+            // params IEnumerable<T>, a value convertible to the array type), and otherwise one element.
+            if (constructor.CollectsTrailingArguments && i >= parameters.Count - 1 && value.Type is not null
+                && (constructor.TrailingElementType ?? (model.TryGetArray(parameterType, out var arrayElement, out _) ? arrayElement : null)) is { } element
+                && (row.Count > parameters.Count
+                    || !(value.IsArray || FitsWhole(model, value.Type, parameterType, mayConvert, IsClassTypeParameter))))
             {
                 parameterType = element;
             }
@@ -239,7 +241,15 @@ internal static class ConstructorRowInference
 
             if (!GenericTypeUnifier.Mentions(model, parameterType, IsClassTypeParameter))
             {
-                if (mayConvert is not null && !mayConvert(value.Type, parameterType))
+                // A single array value for the trailing collection is converted element by element by the binder
+                // (CastHelper.ToTrailingArray), in Native AOT too, so its elements need only reach the element type.
+                var isWholeTrailingArray = constructor.CollectsTrailingArguments && i == parameters.Count - 1
+                    && row.Count == parameters.Count && value.IsArray;
+                if (mayConvert is not null && !mayConvert(value.Type, parameterType)
+                    && !(isWholeTrailingArray
+                         && model.TryGetArray(value.Type, out var valueElement, out _)
+                         && (constructor.TrailingElementType ?? (model.TryGetArray(parameterType, out var target, out _) ? target : null)) is { } trailingElement
+                         && mayConvert(valueElement, trailingElement)))
                 {
                     fits = false;
                     return typeArguments;
@@ -248,7 +258,9 @@ internal static class ConstructorRowInference
                 continue;
             }
 
-            if (!GenericTypeUnifier.TryUnify(model, parameterType, value.Type, bindings, IsClassTypeParameter))
+            // Closed parts of a constructed parameter type must match too: KeyValuePair<T, string> does not take a
+            // KeyValuePair<int, long> (#7883 review).
+            if (!GenericTypeUnifier.TryUnify(model, parameterType, value.Type, bindings, IsClassTypeParameter, requireAssignableClosedParts: true))
             {
                 fits = false;
                 return typeArguments;
@@ -284,6 +296,14 @@ internal static class ConstructorRowInference
 
         return typeArguments;
     }
+
+    // Whether a single trailing value binds to the whole collection parameter rather than as one element.
+    private static bool FitsWhole<TType>(ITypeModel<TType> model, TType valueType, TType collectionType,
+        System.Func<TType, TType, bool>? mayConvert, System.Func<TType, bool> isClassTypeParameter)
+        where TType : class
+        => GenericTypeUnifier.Mentions(model, collectionType, isClassTypeParameter)
+            ? model.TryGetArray(valueType, out _, out _)
+            : mayConvert is null ? model.TryGetArray(valueType, out _, out _) : mayConvert(valueType, collectionType);
 
     private static bool Contains<TType>(this List<TType> list, TType item, IEqualityComparer<TType> comparer)
     {

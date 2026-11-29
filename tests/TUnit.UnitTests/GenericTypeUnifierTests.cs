@@ -17,6 +17,10 @@ public class GenericTypeUnifierTests
 
     private struct Value;
 
+    private interface ITag<TTag>;
+
+    private sealed class TwoTags : ITag<int>, ITag<string>;
+
     private sealed class ValueShapes<S> where S : struct;
 
     private static readonly Type[] TypeParameters = typeof(Shapes<,>).GetGenericArguments();
@@ -177,5 +181,12 @@ public class GenericTypeUnifierTests
     public async Task Implicit_Conversions_Follow_The_CSharp_Rules(Type from, Type to, bool expected)
     {
         await Assert.That(ReflectionTypeModel.Instance.HasImplicitConversion(from, to)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Supertypes_That_Disagree_Do_Not_Unify()
+    {
+        // TwoTags implements ITag<int> and ITag<string>; the result must not depend on enumeration order.
+        await Assert.That(Infer((typeof(ITag<>).MakeGenericType(T), typeof(TwoTags)))).IsNull();
     }
 }

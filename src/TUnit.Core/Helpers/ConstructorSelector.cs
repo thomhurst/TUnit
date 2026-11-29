@@ -47,23 +47,27 @@ public static class ConstructorSelector
     internal static bool IsVector(Type type)
         => type.IsArray && type.GetArrayRank() == 1 && type.Name.EndsWith("[]", StringComparison.Ordinal);
 
-    /// <summary>The element type of a trailing array or single-argument params collection (IEnumerable&lt;T&gt;, List&lt;T&gt;...).</summary>
+    /// <summary>
+    /// The element type of a trailing array, or of a params collection an array of its element type is assignable to
+    /// (IEnumerable&lt;T&gt;, IList&lt;T&gt;, IReadOnlyList&lt;T&gt;...). The argument binders pack loose values only into those;
+    /// other collections (List&lt;T&gt;) take a whole value only.
+    /// </summary>
     internal static Type? GetTrailingElementType(Type collectionType)
-        => collectionType.IsArray ? collectionType.GetElementType()
-            : collectionType.IsGenericType && collectionType.GetGenericArguments() is [var element] ? element
-            : null;
-
-    /// <summary>The failure for a class row that fits none of the class's public constructors.</summary>
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public static string NoFittingConstructorMessage(Type type, object?[] args)
     {
-        var values = new string[args.Length];
-        for (var i = 0; i < args.Length; i++)
+        if (collectionType.IsArray)
         {
-            values[i] = args[i]?.GetType().Name ?? "null";
+            return collectionType.GetElementType();
         }
 
-        return $"The class data row ({string.Join(", ", values)}) fits no public constructor of {type.Name}. "
-               + "Mark the intended constructor with [TestConstructor] or change the row to match one.";
+        if (!collectionType.IsInterface || !collectionType.IsGenericType || collectionType.GetGenericArguments() is not [var element])
+        {
+            return null;
+        }
+
+        var definition = collectionType.GetGenericTypeDefinition();
+        return definition == typeof(IEnumerable<>) || definition == typeof(ICollection<>) || definition == typeof(IList<>)
+               || definition == typeof(IReadOnlyCollection<>) || definition == typeof(IReadOnlyList<>)
+            ? element
+            : null;
     }
 }

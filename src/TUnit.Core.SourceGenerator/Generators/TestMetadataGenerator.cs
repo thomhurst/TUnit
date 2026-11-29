@@ -2530,12 +2530,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 // Rows of other types may build the instance, converted to the parameter types (#7161)
                 var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache));
+                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
             }
             else
             {
                 var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache));
+                writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
             }
         }
         else if (entry.HasParameterizedConstructor && !entry.HasClassRows && entry.ClassTypeArgs.Length > 0)
@@ -2544,7 +2544,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // sources of any type, such as a [MethodDataSource] or a class row of another type under a
             // [GenerateGenericTest]. Convert them to the parameter types, as reflection mode does (#7161).
             var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache));
+            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
         }
         else if (entry.HasParameterizedConstructor)
         {
@@ -2552,7 +2552,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // convert (notably to decimal). Use the same CastHelper conversions as ordinary factories,
             // with the constructor used to bind and infer the class rows.
             var constructedType = testMethod.TypeSymbol.Construct(entry.ClassTypeArgs);
-            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache));
+            writer.AppendRaw(InstanceFactoryGenerator.GenerateInstanceFactoryBody(constructedType, GetClassRowConstructor(constructedType), requiredConstructorCache, GetCompileTimeSelectedConstructor(testMethod, entry, constructedType)));
         }
         else if (!testMethod.IsGenericType)
         {
@@ -7131,7 +7131,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 if (!SymbolEqualityComparer.Default.Equals(classParameter.OriginalDefinition, baseType.OriginalDefinition)) continue;
                 var candidateBindings = new Dictionary<ITypeSymbol, ITypeSymbol>(bindings, SymbolEqualityComparer.Default);
                 if (!MatchesOpenRowType(parameter, baseType, compilation, candidateBindings, true)) continue;
-                foreach (var binding in candidateBindings) bindings[binding.Key] = binding.Value;
+                CommitCandidateBindings(bindings, candidateBindings);
                 return true;
             }
         }
@@ -7158,7 +7158,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
             if (agreedBindings is not null)
             {
-                foreach (var binding in agreedBindings) bindings[binding.Key] = binding.Value;
+                CommitCandidateBindings(bindings, agreedBindings);
                 return true;
             }
         }
@@ -7167,6 +7167,22 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         // interface/base type may hide a compatible runtime value; let the binder cast it.
         // Candidate validation remains strict because it never overwrites bindings.
         return reconstructTupleElements && overwriteBindings;
+    }
+
+    // Bindings a base-class or interface candidate inferred come from its invariant type arguments, so they are exact:
+    // a later bare value must not widen them (#7883 review).
+    private static void CommitCandidateBindings(Dictionary<ITypeSymbol, ITypeSymbol> bindings, Dictionary<ITypeSymbol, ITypeSymbol> candidate)
+    {
+        var exactKeys = ExactBindings.GetOrCreateValue(bindings);
+        foreach (var binding in candidate)
+        {
+            if (!bindings.TryGetValue(binding.Key, out var previous) || !SymbolEqualityComparer.Default.Equals(previous, binding.Value))
+            {
+                exactKeys.Add(binding.Key.ToDisplayString());
+            }
+
+            bindings[binding.Key] = binding.Value;
+        }
     }
 
     private static ITypeSymbol[]? InferTypesFromMethodDataSourceRowType(TestMethodMetadata testMethod, AttributeData mdsAttr, ITypeSymbol[]? classTypes = null)

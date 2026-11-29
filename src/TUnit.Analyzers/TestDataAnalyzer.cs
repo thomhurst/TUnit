@@ -107,13 +107,17 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
     {
         // A property a more derived type declares again (hidden with `new` or overridden) supplies the data instead,
         // as both runtime modes read it, so the base property is not checked.
-        var declaredNames = new HashSet<string>(namedTypeSymbol.GetMembers().OfType<IPropertySymbol>().Select(static p => p.Name));
+        // Only public declarations replace a base property: runtime metadata reads public properties.
+        static IEnumerable<string> PublicNames(IEnumerable<IPropertySymbol> properties)
+            => properties.Where(static p => p.DeclaredAccessibility == Accessibility.Public).Select(static p => p.Name);
+
+        var declaredNames = new HashSet<string>(PublicNames(namedTypeSymbol.GetMembers().OfType<IPropertySymbol>()));
         for (var baseType = namedTypeSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
             var baseProperties = baseType.GetMembers().OfType<IPropertySymbol>().ToArray();
             if (!baseType.IsAbstract)
             {
-                declaredNames.UnionWith(baseProperties.Select(static p => p.Name));
+                declaredNames.UnionWith(PublicNames(baseProperties));
                 continue;
             }
 
@@ -135,7 +139,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                     namedTypeSymbol, methodDataSourcesOnly: true);
             }
 
-            declaredNames.UnionWith(baseProperties.Select(static p => p.Name));
+            declaredNames.UnionWith(PublicNames(baseProperties));
         }
     }
 

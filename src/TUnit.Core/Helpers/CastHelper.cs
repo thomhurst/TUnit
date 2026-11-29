@@ -572,7 +572,9 @@ public static class CastHelper
             return true;
         }
 
+        // A populated nullable reaches the binder boxed as its underlying value.
         targetType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        sourceType = Nullable.GetUnderlyingType(sourceType) ?? sourceType;
         if (targetType.IsAssignableFrom(sourceType))
         {
             return true;
@@ -592,6 +594,23 @@ public static class CastHelper
         if (targetType.IsEnum && (sourceType.IsEnum || sourceType.IsPrimitive))
         {
             return true;
+        }
+
+        // A tuple is rebuilt element by element for a tuple parameter of the same arity (TupleArgumentHelper, #7883 review).
+        if (TupleHelper.IsTupleType(sourceType) && TupleHelper.IsTupleType(targetType)
+            && sourceType.GetGenericArguments() is var sourceElements && targetType.GetGenericArguments() is var targetElements
+            && sourceElements.Length == targetElements.Length)
+        {
+            var allConvert = true;
+            for (var i = 0; i < sourceElements.Length && allConvert; i++)
+            {
+                allConvert = targetElements[i].IsAssignableFrom(sourceElements[i]) || MayCast(sourceElements[i], targetElements[i]);
+            }
+
+            if (allConvert)
+            {
+                return true;
+            }
         }
 
         // A single-element enumerable binds its first element, whose type is only known at run time.
@@ -626,8 +645,12 @@ public static class CastHelper
             // Arrays convert element by element; a single IConvertible value becomes a one-element array.
             if (targetType.IsArray)
             {
+                // An object or interface element type may hold assignable values at run time.
                 var targetElement = targetType.GetElementType()!;
-                if (sourceType.IsArray ? MayCast(sourceType.GetElementType()!, targetElement) : sourceIsConvertible)
+                var sourceElement = sourceType.IsArray ? sourceType.GetElementType()! : null;
+                if (sourceElement is not null
+                        ? sourceElement == typeof(object) || sourceElement.IsInterface || MayCast(sourceElement, targetElement)
+                        : sourceIsConvertible)
                 {
                     return true;
                 }
@@ -639,8 +662,9 @@ public static class CastHelper
             }
         }
 
-        // IConvertible to other IConvertible types (DateTime, string), and unboxing an object.
-        return (sourceIsConvertible && typeof(IConvertible).IsAssignableFrom(targetType))
+        // IConvertible to other IConvertible types (DateTime, string), a custom IConvertible's own ToType (which
+        // Convert.ChangeType calls for any target), and unboxing an object.
+        return (sourceIsConvertible && (typeof(IConvertible).IsAssignableFrom(targetType) || sourceType.Namespace != "System"))
                || (targetType.IsValueType && sourceType == typeof(object));
     }
 

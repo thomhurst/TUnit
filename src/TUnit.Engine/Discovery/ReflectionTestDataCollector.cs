@@ -2083,18 +2083,38 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
 
         // Several public constructors: each row builds the instance with the first one it fits, the rule class-row
-        // inference and generated factories share (ConstructorRowInference, #7365).
+        // inference and generated factories share (ConstructorRowInference, #7365). On a constructed generic class the
+        // row is matched against the open definition, as discovery inferred the class from it, so the instance uses the
+        // constructor that inferred its types; public constructors keep their metadata order on the closed type.
+        var definitionConstructors = testClass.IsConstructedGenericType
+            ? ReflectionGenericTypeResolver.GetRowConstructors(testClass.GetGenericTypeDefinition())
+            : null;
+        var definitionTypeParameters = testClass.IsConstructedGenericType ? testClass.GetGenericTypeDefinition().GetGenericArguments() : [];
         var factories = new Func<object?[], object>?[constructors.Infos.Length];
         return (_, args) =>
         {
-            var result = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes,
-                ReflectionGenericTypeResolver.DescribeRow(args), [], typeof(object), ReflectionTypeModel.Instance.MayConvertAtRunTime);
-            if (result.ConstructorIndex < 0)
+            var row = ReflectionGenericTypeResolver.DescribeRow(args);
+            var index = -1;
+            if (definitionConstructors is not null && definitionConstructors.Infos.Length == constructors.Infos.Length)
             {
-                throw new InvalidOperationException(ConstructorSelector.NoFittingConstructorMessage(testClass, args));
+                index = ConstructorRowInference.Select(ReflectionTypeModel.Instance, definitionConstructors.Shapes, row,
+                    definitionTypeParameters, typeof(object), ReflectionTypeModel.Instance.MayConvertAtRunTime).ConstructorIndex;
             }
 
-            var selected = factories[result.ConstructorIndex] ??= CreateReflectionInstanceFactory(constructors.Infos[result.ConstructorIndex]);
+            if (index < 0)
+            {
+                index = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes, row, [], typeof(object),
+                    ReflectionTypeModel.Instance.MayConvertAtRunTime).ConstructorIndex;
+            }
+
+            // No constructor fits by either pass: the row-free constructor, as before rows chose one, so a row the fit
+            // check cannot model still reaches a binder that may accept it.
+            if (index < 0)
+            {
+                index = ConstructorRowInference.SelectWithoutRow(constructors.Shapes);
+            }
+
+            var selected = factories[index] ??= CreateReflectionInstanceFactory(constructors.Infos[index]);
             return selected(args);
         };
     }

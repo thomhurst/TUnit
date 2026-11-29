@@ -1244,6 +1244,29 @@ public class GenericClassSourceRuntimeTests
         await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new TestDataRow<(int, string)>((1, "a"))], parameters, [])).IsTrue();
     }
 
+    public class BaseInput;
+
+    public sealed class DerivedInput : BaseInput;
+
+    public sealed class InputBox<TValue>
+    {
+        public static implicit operator InputBox<TValue>(BaseInput input) => new();
+    }
+
+    [Test]
+    public async Task Target_Declared_Operators_Need_The_Exact_Input_Type()
+    {
+        // CastHelper's operator lookup requires the operator's input to be exactly the value's type, so only a BaseInput
+        // reaches InputBox<T>'s operator; a DerivedInput would fail in the binder.
+        IMemberMetadata[] parameters =
+        [
+            new ParameterMetadata(typeof(object)) { Name = "box", TypeInfo = new ConstructedGeneric(typeof(InputBox<>), [new GenericParameter(0, false)]), CachedIsOptional = false, CachedIsParams = false },
+        ];
+
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new BaseInput()], parameters, [typeof(int)])).IsTrue();
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new DerivedInput()], parameters, [typeof(int)])).IsFalse();
+    }
+
     [Test]
     public async Task Wrapped_Tuples_Spread_When_A_Later_Parameter_Is_Required()
     {

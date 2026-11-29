@@ -165,10 +165,10 @@ internal static class MethodRowBinding
             }
         }
 
-        // Outer Func, then TestDataRow, then one inner Func, as the runtime normalizes rows before binding.
+        // Outer Func, then TestDataRow, then one inner Func inside the TestDataRow only, as the runtime normalizes rows.
         type = Unwrap(compilation, type, "System.Func`1");
-        type = Unwrap(compilation, type, "TUnit.Core.TestDataRow`1");
-        return Unwrap(compilation, type, "System.Func`1");
+        var payload = Unwrap(compilation, type, "TUnit.Core.TestDataRow`1");
+        return SymbolEqualityComparer.Default.Equals(payload, type) ? type : Unwrap(compilation, payload, "System.Func`1");
     }
 
     /// <summary>The elements of a value or reference tuple row (flattened past seven), or empty for any other row.</summary>
