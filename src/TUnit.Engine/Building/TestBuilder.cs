@@ -243,12 +243,15 @@ internal sealed class TestBuilder : ITestBuilder
                     // Keep constructor-factory state on its saved row, outside the enumeration baseline.
                     var classFactoryContext = contextAccessor.Current;
                     var classRowEnumerationContext = classFactoryContext.CreateChild(classDataSource, null);
-                    var (classData, firstClassRowMetadata) = DataUnwrapper.UnwrapWithMetadata(await classDataFactory() ?? []);
+                    // Class rows unwrap against the constructor's parameters, as method rows do against the method's,
+                    // so a tuple row stays whole for a sole tuple constructor parameter (#7367, #7680).
+                    var classParameters = metadata.MethodMetadata.Class.Parameters;
+                    var (classData, firstClassRowMetadata) = DataUnwrapper.UnwrapWithTypesAndMetadata(await classDataFactory() ?? [], classParameters);
 
                     // No test holds this first fetch yet. The first test built from this class row takes it
                     // instead of calling the factory again, so a non-shared source does not create an extra
                     // instance that nothing tracks or disposes (#7157).
-                    var unclaimedClassRow = new UnclaimedClassRow(classData, firstClassRowMetadata, contextAccessor.Current, classRowEnumerationContext);
+                    var unclaimedClassRow = new UnclaimedClassRow(classData, firstClassRowMetadata, contextAccessor.Current, classRowEnumerationContext, classParameters);
                     contextAccessor.Current = classRowEnumerationContext;
                     activeClassRow = unclaimedClassRow;
 
@@ -1131,7 +1134,8 @@ internal sealed class TestBuilder : ITestBuilder
     /// receiving them, so they are still disposed. Their cleanup owner is claimed by the session,
     /// keeping constructor scopes alive while later method rows still borrow those objects.
     /// </remarks>
-    internal sealed class UnclaimedClassRow(object?[] data, TestDataRowMetadata? metadata, TestBuilderContext rowContext, TestBuilderContext? enumerationContext = null)
+    internal sealed class UnclaimedClassRow(object?[] data, TestDataRowMetadata? metadata, TestBuilderContext rowContext, TestBuilderContext? enumerationContext = null,
+        ParameterMetadata[]? constructorParameters = null)
     {
         private object?[]? _data = data;
         private TestDataRowMetadata? _metadata = metadata;
@@ -1182,7 +1186,7 @@ internal sealed class TestBuilder : ITestBuilder
             async ValueTask<(object?[] Data, TestDataRowMetadata? Metadata)> FetchAsync(Func<Task<object?[]?>> factory, TestBuilderContext target)
             {
                 var baseline = target.HasStateBag ? new Dictionary<string, object?>(target.StateBag) : null;
-                var row = DataUnwrapper.UnwrapWithMetadata(await factory() ?? []);
+                var row = DataUnwrapper.UnwrapWithTypesAndMetadata(await factory() ?? [], constructorParameters);
                 _constructorState = ConstructorStateReplay.Capture(baseline, target);
                 _lifecycleEvents = LifecycleEvents(target);
                 _cleanup = RowCleanupOwner.Capture(target);

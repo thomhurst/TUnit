@@ -249,7 +249,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.InstanceSourceAttribute("InstanceRows"),
+    new global::TUnit.TestProject.DerivedSources.InstanceSourceAttribute("InstanceRows")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.LookalikeDataSourceTests)instance).InstanceRows() ?? global::System.Array.Empty<object>()),
+    },
     new global::TUnit.Core.MethodDataSourceAttribute("ObjectRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.ObjectRows()),
@@ -367,7 +370,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("TupleRows"),
+    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("TupleRows")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.TupleRows()),
+    },
 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
@@ -592,7 +598,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("DerivedValue"),
+    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("DerivedValue")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.DerivedValue()),
+    },
 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,

@@ -791,11 +791,27 @@ public class HookMetadataGenerator : IIncrementalGenerator
 
     private static void GenerateReflectionBasedInvocation(CodeWriter writer, HookModel hook)
     {
-        writer.AppendLine("var instanceType = instance.GetType();");
-        writer.AppendLine($"var method = instanceType.GetMethod(\"{hook.MethodName}\", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Instance{(hook.IsStatic ? " | global::System.Reflection.BindingFlags.Static" : "")});");
-        writer.AppendLine("if (method != null)");
+        // The hook's class is open generic here, so its closed type is only known from the instance. Look the
+        // method up on the generic definition named by typeof, which trimming and Native AOT can see and preserve
+        // (a lookup on instance.GetType() cannot be analysed: IL2075, #7430), then bind it to the instance's closed
+        // type through its handle. Searching the definition also finds a private hook declared on a base class.
+        // The parameter types pick the hook out from any overloads of the same name.
+        var openType = $"typeof({hook.FullyQualifiedTypeName})";
+        var parameterTypes = hook.Parameters.Length == 0
+            ? "global::System.Type.EmptyTypes"
+            : $"new global::System.Type[] {{ {string.Join(", ", hook.Parameters.Select(p => $"typeof({p.TypeName})"))} }}";
+        writer.AppendLine($"var openMethod = {openType}.GetMethod(\"{hook.MethodName}\", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.DeclaredOnly | {(hook.IsStatic ? "global::System.Reflection.BindingFlags.Static" : "global::System.Reflection.BindingFlags.Instance")}, null, {parameterTypes}, null)!;");
+        writer.AppendLine("global::System.Type? closedType = instance.GetType();");
+        writer.AppendLine($"while (closedType != null && !(closedType.IsGenericType && closedType.GetGenericTypeDefinition() == {openType}))");
         writer.AppendLine("{");
         writer.Indent();
+        writer.AppendLine("closedType = closedType.BaseType;");
+        writer.Unindent();
+        writer.AppendLine("}");
+        writer.AppendLine("if (closedType != null)");
+        writer.AppendLine("{");
+        writer.Indent();
+        writer.AppendLine("var method = (global::System.Reflection.MethodInfo)global::System.Reflection.MethodBase.GetMethodFromHandle(openMethod.MethodHandle, closedType.TypeHandle)!;");
 
         writer.AppendLine("object?[] methodArgs;");
         if (hook.HasCancellationTokenOnly)

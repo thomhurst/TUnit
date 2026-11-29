@@ -379,7 +379,7 @@ public static class CompilationExtensions
     // Keep in step with TestMetadataGenerator.ValidateTypeParameterConstraints in TUnit.Core.SourceGenerator,
     // which validates the same type arguments at generation time. This check fails open: any shape it cannot
     // decide for certain is accepted, so a gap here is a missed diagnostic rather than a false TUnit0001.
-    private static bool CanSatisfyConstraints(this Compilation compilation, ITypeSymbol argumentType,
+    internal static bool CanSatisfyConstraints(this Compilation compilation, ITypeSymbol argumentType,
         ITypeParameterSymbol typeParameter, IReadOnlyDictionary<ITypeParameterSymbol, ITypeSymbol>? inferredTypeArguments)
     {
         // Only report what is certain. Open or unresolved argument types are accepted.

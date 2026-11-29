@@ -88,6 +88,16 @@ public class DataSourceHelpersTests
     }
 
     [Test]
+    public async Task Accepted_ITuple_Keeps_Nested_Row_As_Data()
+    {
+        object tuple = ValueTuple.Create(new TestDataRow<int>(7) { Skip = "payload only" });
+        var container = tuple.ToObjectArrayWithTypes([typeof(System.Runtime.CompilerServices.ITuple)]);
+        var (unwrapped, metadata) = TestDataRowUnwrapper.UnwrapArray(container, typeof(System.Runtime.CompilerServices.ITuple));
+        await Assert.That(ReferenceEquals(unwrapped[0], tuple)).IsTrue();
+        await Assert.That(metadata).IsNull();
+    }
+
+    [Test]
     [Arguments(null, false)]
     [Arguments("text", true)]
     public async Task SingletonReferenceTupleDecision_DoesNotAllocateElementArray(string? element, bool expectedFlatten)
@@ -115,6 +125,70 @@ public class DataSourceHelpersTests
 
         await Assert.That(flattened).IsEqualTo(expectedFlatten);
         await Assert.That(allocated).IsEqualTo(0L);
+    }
+
+    // Indexed so the data source does not spread the tuples it supplies.
+    private static readonly object[] WideTuples =
+    [
+        (1, 2, 3, 4, 5, 6, 7, 8, "9"),
+        (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, "16"),
+        Tuple.Create(1, 2, 3, 4, 5, 6, 7, "8"),
+        new Tuple<int, int, int, int, int, int, int, Tuple<int, int, int, int, int, int, int, Tuple<string>>>(
+            1, 2, 3, 4, 5, 6, 7, new Tuple<int, int, int, int, int, int, int, Tuple<string>>(8, 9, 10, 11, 12, 13, 14, Tuple.Create("15"))),
+    ];
+
+    // Regression for #7740: the netstandard2.0 tuple check omitted the eight-argument
+    // definitions, so rows with more than seven elements were passed as one argument.
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    public async Task NetStandardFallback_RecognisesAndFlattensWideTuples(int index)
+    {
+        var value = WideTuples[index];
+        var tuple = (System.Runtime.CompilerServices.ITuple)value;
+        var expected = Enumerable.Range(0, tuple.Length).Select(i => tuple[i]).ToArray();
+
+        await Assert.That(DataSourceHelpers.IsTupleTypeFallback(value.GetType())).IsTrue();
+        await Assert.That(TupleHelper.UnwrapTupleUsingReflection(value)).IsEquivalentTo(expected);
+        await Assert.That(DataSourceHelpers.UnwrapTupleAot(value)).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task NetStandardFallback_RejectsNonTupleGenerics()
+    {
+        await Assert.That(DataSourceHelpers.IsTupleTypeFallback(typeof(List<int>))).IsFalse();
+        await Assert.That(DataSourceHelpers.IsTupleTypeFallback(typeof(KeyValuePair<int, int>))).IsFalse();
+        await Assert.That(DataSourceHelpers.IsTupleTypeFallback(typeof(int))).IsFalse();
+    }
+
+    [Test]
+    public async Task Typed_Tuple_Rows_Keep_Excess_Columns_For_Binding()
+    {
+        var row = ((object)(1, "two", 3)).ToObjectArrayWithTypes([typeof(int), typeof(string)]);
+        await Assert.That(row).IsEquivalentTo(new object?[] { 1, "two", 3 });
+    }
+
+    [Test]
+    public async Task Reference_Tuple_Rows_Preserve_Whole_And_Spread_Binding()
+    {
+        var tuple = Tuple.Create(1, "two");
+        var whole = tuple.ToObjectArrayWithTypes([typeof(Tuple<int, string>)]);
+        await Assert.That(ReferenceEquals(whole[0], tuple)).IsTrue();
+        var spread = tuple.ToObjectArrayWithTypes([typeof(int), typeof(string)]);
+        await Assert.That(spread).IsEquivalentTo(new object?[] { 1, "two" });
+
+        var nested = Tuple.Create(new TestDataRow<int>(7));
+        var nestedWhole = nested.ToObjectArrayWithTypes([typeof(Tuple<TestDataRow<int>>)]);
+        await Assert.That(ReferenceEquals(nestedWhole[0], nested)).IsTrue();
+        var nestedSpread = nested.ToObjectArrayWithTypes([typeof(TestDataRow<int>)]);
+        await Assert.That(ReferenceEquals(nestedSpread[0], nested.Item1)).IsTrue();
+
+        var wrapper = new TestDataRow<Tuple<TestDataRow<int>>>(nested);
+        var container = ValueTuple.Create(wrapper).ToObjectArrayWithTypes([typeof(Tuple<TestDataRow<int>>)]);
+        var (unwrapped, _) = TestDataRowUnwrapper.UnwrapArray(container, typeof(Tuple<TestDataRow<int>>));
+        await Assert.That(ReferenceEquals(unwrapped[0], nested)).IsTrue();
     }
 
     [Test]

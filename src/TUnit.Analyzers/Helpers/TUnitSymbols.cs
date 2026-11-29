@@ -41,6 +41,7 @@ internal sealed class TUnitSymbols
         PairwiseDataSourceAttribute = compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.PairwiseDataSourceAttribute.WithoutGlobalPrefix);
         CombinedDataSourceAttribute = compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.CombinedDataSourceAttribute.WithoutGlobalPrefix);
         DataSourceAttributeInterface = compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.IDataSourceAttribute.WithoutGlobalPrefix);
+        FuncOfT = compilation.GetTypeByMetadataName("System.Func`1");
     }
 
     public Compilation Compilation { get; }
@@ -66,6 +67,8 @@ internal sealed class TUnitSymbols
     public INamedTypeSymbol? CombinedDataSourceAttribute { get; }
 
     public INamedTypeSymbol? DataSourceAttributeInterface { get; }
+
+    public INamedTypeSymbol? FuncOfT { get; }
 
     public static TUnitSymbols For(Compilation compilation)
     {

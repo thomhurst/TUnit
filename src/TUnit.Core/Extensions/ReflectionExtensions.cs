@@ -1,5 +1,4 @@
-﻿using System.Collections;
-using System.Diagnostics.CodeAnalysis;
+﻿using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace TUnit.Core.Extensions;
@@ -331,49 +330,30 @@ public static class ReflectionExtensions
     {
         var value = arg.Value;
 
-        // In .NET Framework, params arrays come as ReadOnlyCollection<CustomAttributeTypedArgument>
-        if (value != null && value.GetType().FullName?.Contains("CustomAttributeTypedArgument") == true)
+        // Array arguments arrive as ReadOnlyCollection<CustomAttributeTypedArgument>; each
+        // element carries its own type, which matters for object[] (params) arguments.
+        if (value is IReadOnlyList<CustomAttributeTypedArgument> elements)
         {
-            // Handle ReadOnlyCollection<CustomAttributeTypedArgument>
-            if (value is IEnumerable enumerable)
+            var elementType = arg.ArgumentType.GetElementType() ?? typeof(object);
+            var array = elementType == typeof(object)
+                ? new object?[elements.Count]
+                : CreateArgumentArray(elementType, elements.Count);
+            for (var i = 0; i < elements.Count; i++)
             {
-                var items = new List<object?>();
-                foreach (var item in enumerable)
-                {
-                    // Use reflection to get the Value property
-                    var itemType = item.GetType();
-                    var valueProperty = GetValuePropertyForType(itemType);
-                    if (valueProperty != null)
-                    {
-                        items.Add(valueProperty.GetValue(item));
-                    }
-                    else
-                    {
-                        items.Add(item);
-                    }
-                }
-                return items.ToArray();
+                array.SetValue(ExtractArgumentValue(elements[i]), i);
             }
+            return array;
+        }
+
+        // Enum values are stored as their underlying integer; restore the declared enum type.
+        if (value != null && arg.ArgumentType.IsEnum)
+        {
+            return Enum.ToObject(arg.ArgumentType, value);
         }
 
         return value;
     }
 
-    /// <summary>
-    /// Gets the "Value" property from a type in an AOT-safer manner.
-    /// </summary>
-    [RequiresUnreferencedCode("Property access used for unwrapping test data")]
-    private static PropertyInfo? GetValuePropertySafe([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
-    {
-        return type.GetProperty("Value");
-    }
-
-    /// <summary>
-    /// Gets the "Value" property from a runtime type.
-    /// </summary>
-    [RequiresUnreferencedCode("Runtime type property access for attribute argument extraction")]
-    private static PropertyInfo? GetValuePropertyForType(Type type)
-    {
-        return GetValuePropertySafe(type);
-    }
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Attribute argument arrays have primitive, string, Type or enum elements, as the ECMA-335 attribute blob format requires; this fallback runs only on the netstandard2.0 build.")]
+    private static Array CreateArgumentArray(Type elementType, int length) => Array.CreateInstance(elementType, length);
 }
