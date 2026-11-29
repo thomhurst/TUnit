@@ -21,6 +21,8 @@ internal sealed class TestHostSession : IAsyncDisposable
     private readonly NetworkStream _stream;
     private readonly JsonRpc _rpc;
 
+    private static readonly TimeSpan HostStartupTimeout = TimeSpan.FromMinutes(3);
+
     public TestingPlatformClient Client { get; }
 
     private TestHostSession(
@@ -49,11 +51,10 @@ internal sealed class TestHostSession : IAsyncDisposable
 
         var cliProcess = Cli.Wrap(DotNetCli.Path)
             .WithWorkingDirectory(TestProjectBuilds.WorkingDirectory)
+            // Start the built host directly. `dotnet run --no-build` evaluates the project with
+            // MSBuild first, which costs seconds of CPU per session on a busy runner.
             .WithArguments([
-                "run",
-                "--no-build",
-                "-c", TestProjectBuilds.Configuration,
-                "-f", framework,
+                TestProjectBuilds.HostAssemblyPath(framework),
                 "--server",
                 "--client-port", port.ToString()
             ])
@@ -68,7 +69,11 @@ internal sealed class TestHostSession : IAsyncDisposable
             .WithValidation(CommandResultValidation.None)
             .ExecuteAsync(cancellationToken);
 
-        var tcpClient = await AcceptWithTimeoutAsync(listener, cliProcess.Task, TimeSpan.FromSeconds(60), port, cancellationToken);
+        // The host is the full TUnit.TestProject. On a loaded CI runner (macOS at 100% CPU while
+        // other test modules run) it took over 60 seconds to connect, so this budget is generous:
+        // a healthy host connects as soon as it is up, and a host that exits early is still
+        // reported at once.
+        var tcpClient = await AcceptWithTimeoutAsync(listener, cliProcess.Task, HostStartupTimeout, port, cancellationToken);
 
         var stream = tcpClient.GetStream();
         var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(stream, stream, new SystemTextJsonFormatter
@@ -80,7 +85,7 @@ internal sealed class TestHostSession : IAsyncDisposable
 
         using (var initCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
-            initCts.CancelAfter(TimeSpan.FromSeconds(30));
+            initCts.CancelAfter(HostStartupTimeout);
             await client.InitializeAsync(initCts.Token);
         }
 

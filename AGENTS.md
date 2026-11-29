@@ -10,6 +10,19 @@ Use the SDK selected by `global.json`. Shared build settings live in `Directory.
 - Minimize allocations and cache reflection in discovery, execution, and data-generation hot paths. Prefer `ValueTask` for potentially synchronous operations; measure before and after performance changes.
 - Do not block on async. Prefer `[GenerateAssertion]` for new assertions; use existing implementations in `src/TUnit.Assertions` as examples.
 
+## Writing resilient tests
+
+CI runners are small, shared and often saturated: macOS runners have 3 cores and 7 GB, sit at 100% CPU while several test modules run at once, and can take minutes to start a process that starts in a second locally. Write every test so that slowness cannot make it fail. Only a real defect may fail it.
+
+- Wait for events, not for time. Await the signal itself (a `TaskCompletionSource`, a process exit, a log line, a state change). Do not use `Task.Delay` or `Thread.Sleep` to "give it time" and then assert.
+- Do not assert on elapsed time with a tight bound. To prove that something runs in parallel, did not block, or was cancelled, use counters, barriers or ordering of events. If a duration bound is the behavior under test, make the failing side large (seconds, not milliseconds) and keep the passing side unconstrained.
+- Timeouts only bound a hang. Make them generous (minutes for anything that starts a process, a container, Aspire or a browser) and, where possible, end the wait early on the expected outcome. A healthy run must never get close to the timeout.
+- Do not depend on scheduling order, thread-pool timing, `DateTime.Now`, the machine's culture, time zone, or line endings. Inject `TimeProvider` or fixed values, and use invariant culture.
+- Isolate shared state. Tests run in parallel by default: use unique temporary paths, ports from the OS (port 0), and unique names. Use `[NotInParallel]` with a key only for a resource that cannot be isolated.
+- Do not let a child process, network call or external tool turn infrastructure noise into a test failure without a clear message. Report the exit code, output and the step that failed, so a reader can tell a defect from a killed or starved process.
+- `[Retry]` does not fix a flaky test. Find the cause first. Use retry only for a failure outside our code that we cannot prevent, and say why in a comment.
+- Before you finish, ask: would this test still pass if every step took ten times longer, or if the tests ran in a different order?
+
 ## Validation
 
 - Run tests relevant to the change before pushing code.
