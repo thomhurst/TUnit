@@ -3289,6 +3289,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             compilationContext.AttributeWriter.WriteAttribute(writer, attr);
             writer.AppendLine($", {rowMetadataReader}),");
         }
+        else if (DataSourceAttributeHelper.IsMethodSource(attrClass) && DataSourceAttributeHelper.CanReadMethodSourceArguments(attr))
+        {
+            // A custom attribute that only forwards its arguments to a built-in method source keeps its own type
+            // and gets the same generated factory. Without one its reflection fallback reads the test class from
+            // metadata, which is the open generic definition for a generic class (#7654).
+            GenerateMethodDataSourceAttribute(writer, attr, typeSymbol, methodSymbol, compilationContext.Compilation, keepSingleElementTupleWhole, isCustomDerived: true);
+        }
         else
         {
             compilationContext.AttributeWriter.WriteAttribute(writer, attr);
@@ -3581,7 +3588,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static void GenerateMethodDataSourceAttribute(CodeWriter writer, AttributeData attr, INamedTypeSymbol typeSymbol, IMethodSymbol? methodSymbol, Compilation compilation, bool? keepSingleElementTupleWhole)
+    private static void GenerateMethodDataSourceAttribute(CodeWriter writer, AttributeData attr, INamedTypeSymbol typeSymbol, IMethodSymbol? methodSymbol, Compilation compilation, bool? keepSingleElementTupleWhole, bool isCustomDerived = false)
     {
         // Extract method name and target type
         string? methodName = null;
@@ -3655,6 +3662,19 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var usesTestClassInstance = !isStatic && CanUseTestClassInstance(typeSymbol, targetType);
         var canGenerateFactory = isStatic || usesTestClassInstance || CanCreateProviderInstance(targetType);
 
+        // Keep a declared [InstanceMethodDataSource] as one even when its member is static, so the
+        // engine still sees IAccessesInstanceData as it does in reflection mode.
+        var isDeclaredInstanceAttribute = isCustomDerived
+            ? DataSourceAttributeHelper.IsOrInheritsBuiltIn(attr.AttributeClass, "InstanceMethodDataSourceAttribute")
+            : attr.AttributeClass?.GloballyQualifiedNonGeneric() == InstanceMethodDataSourceAttributeName;
+
+        // A custom attribute cannot be swapped for InstanceMethodDataSourceAttribute, so the engine only
+        // supplies the test class instance when the custom type already is one.
+        if (isCustomDerived && usesTestClassInstance && !isDeclaredInstanceAttribute)
+        {
+            canGenerateFactory = false;
+        }
+
         if (!canGenerateFactory)
         {
             var generatedCode = CodeGenerationHelpers.GenerateAttributeInstantiation(attr);
@@ -3662,14 +3682,18 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             return;
         }
 
-        // Keep a declared [InstanceMethodDataSource] as one even when its member is static, so the
-        // engine still sees IAccessesInstanceData as it does in reflection mode.
-        var isDeclaredInstanceAttribute = attr.AttributeClass?.GloballyQualifiedNonGeneric() == InstanceMethodDataSourceAttributeName;
         var attrTypeName = usesTestClassInstance || isDeclaredInstanceAttribute
             ? InstanceMethodDataSourceAttributeName
             : "global::TUnit.Core.MethodDataSourceAttribute";
 
-        if (attr.ConstructorArguments is
+        if (isCustomDerived)
+        {
+            // Construct the custom attribute as declared; CanReadMethodSourceArguments proved that its
+            // constructor arguments are the built-in constructor's and its named arguments built-in options.
+            var constructorArguments = attr.ConstructorArguments.Select(argument => TypedConstantParser.GetRawTypedConstantValue(argument));
+            writer.AppendLine($"new {attr.AttributeClass!.GloballyQualified()}({string.Join(", ", constructorArguments)})");
+        }
+        else if (attr.ConstructorArguments is
             [
                 { Value: ITypeSymbol typeArg } _, _, ..
             ])

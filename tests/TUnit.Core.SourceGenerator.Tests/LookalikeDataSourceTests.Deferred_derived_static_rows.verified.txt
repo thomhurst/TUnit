@@ -64,7 +64,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.DerivedSourceDeferredRowsTests.StringRows()),
     },
-    new global::TUnit.TestProject.DeferredStaticSourceAttribute("ObjectRows"),
+    new global::TUnit.TestProject.DeferredStaticSourceAttribute("ObjectRows")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.DerivedSourceDeferredRowsTests.ObjectRows()),
+    },
 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
