@@ -301,12 +301,6 @@ public class ProcessTreeCpuSamplerTests
             [5005] = 5004,
         };
 
-        // A chain deeper than any real tree, hanging off this process.
-        for (var processId = 7000; processId < 7200; processId++)
-        {
-            parents[processId] = processId == 7000 ? ProcessId : processId - 1;
-        }
-
         var times = new Dictionary<int, (long Created, long Cpu)> { [ProcessId] = (100, 900), [5005] = (300, 5) };
         foreach (var processId in parents.Keys.Where(x => x is not (5004 or 5005) && x != ProcessId))
         {
@@ -317,10 +311,30 @@ public class ProcessTreeCpuSamplerTests
         var read = WindowsReader(parents, times).TryRead(processes, out _);
 
         await Assert.That(read).IsTrue();
-        await Assert.That(processes.Keys.Where(x => x < 7000)).IsEmpty();
+        await Assert.That(processes).IsEmpty();
+    }
 
-        // The walk through a chain deeper than its bound still ends, and finds the chain's start.
-        await Assert.That(processes.Keys).Contains(7000);
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Windows_Reader_Finds_A_Long_Chain_In_Whatever_Order_The_Snapshot_Lists_It(bool deepestFirst)
+    {
+        // 500 processes, each the child of the one before, hanging off this process.
+        var chain = Enumerable.Range(7000, 500);
+        var parents = new Dictionary<int, int> { [ProcessId] = 4 };
+        var times = new Dictionary<int, (long Created, long Cpu)> { [ProcessId] = (100, 900) };
+
+        // A dictionary that nothing was removed from lists its entries in the order they were added.
+        foreach (var processId in deepestFirst ? chain.Reverse() : chain)
+        {
+            parents[processId] = processId == 7000 ? ProcessId : processId - 1;
+            times[processId] = (processId, 1);
+        }
+
+        var processes = new Dictionary<int, ProcessCpuTime>();
+        WindowsReader(parents, times).TryRead(processes, out _);
+
+        await Assert.That(processes.Keys.Order()).IsEquivalentTo(chain);
     }
 
     [Test]
@@ -368,6 +382,36 @@ public class ProcessTreeCpuSamplerTests
             [5000] = new(StartTime: 100, TimeSpan.FromMilliseconds(1500).Ticks),
             [5001] = new(StartTime: 100, TimeSpan.FromMilliseconds(100).Ticks),
         });
+    }
+
+    [Test]
+    public async Task Linux_Reader_Finds_A_Long_Chain_And_Ends_On_A_Loop()
+    {
+        // 500 processes, each the child of the one before, hanging off this process, and
+        // two more that name each other as parent.
+        var chain = Enumerable.Range(7000, 500).ToArray();
+        var files = new Dictionary<string, string>
+        {
+            [$"/proc/{ProcessId}/stat"] = Stat(ProcessId, "MyTests", parent: 1, userTime: 300, systemTime: 50),
+            ["/proc/9001/stat"] = Stat(9001, "a", parent: 9002, userTime: 1, systemTime: 1),
+            ["/proc/9002/stat"] = Stat(9002, "b", parent: 9001, userTime: 1, systemTime: 1),
+        };
+
+        foreach (var processId in chain)
+        {
+            files[$"/proc/{processId}/stat"] = Stat(processId, "child", parent: processId == 7000 ? ProcessId : processId - 1, userTime: 1, systemTime: 0);
+        }
+
+        var reader = new LinuxProcessTreeReader(
+            () => [ProcessId, 9001, 9002, .. chain],
+            (path, buffer) => files.TryGetValue(path, out var text) ? Encoding.ASCII.GetBytes(text, buffer) : -1,
+            ProcessId,
+            clockTicksPerSecond: 100);
+
+        var processes = new Dictionary<int, ProcessCpuTime>();
+        reader.TryRead(processes, out _);
+
+        await Assert.That(processes.Keys.Order()).IsEquivalentTo(chain);
     }
 
     [Test]

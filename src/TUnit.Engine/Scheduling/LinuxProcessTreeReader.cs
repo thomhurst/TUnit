@@ -13,9 +13,6 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
     private const int ClockTicksPerSecondName = 2;
     private const int DefaultClockTicksPerSecond = 100;
 
-    // No process tree is this deep. The bound ends the walk if a reused process ID closes a loop.
-    private const int MaxDepth = 64;
-
     // The fields read end well within this: a line is a few hundred bytes.
     private const int StatBufferLength = 1024;
 
@@ -108,7 +105,9 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
 
     private bool DescendsFromThisProcess(int parent)
     {
-        for (var depth = 0; depth < MaxDepth; depth++)
+        // A chain of parents is no longer than the number of processes, unless a reused
+        // process ID has closed a loop, which this bound ends.
+        for (var depth = 0; depth <= _processes.Count; depth++)
         {
             if (parent == _processId)
             {

@@ -16,9 +16,6 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
     /// </summary>
     internal delegate bool ReadProcessTimes(int processId, out long created, out long cpuTicks);
 
-    // No process tree is this deep. The bound ends the walk if a reused process ID closes a loop.
-    private const int MaxDepth = 64;
-
     private readonly Func<Dictionary<int, int>, bool> _readParents;
     private readonly ReadProcessTimes _readTimes;
     private readonly Func<long> _getTime;
@@ -27,6 +24,9 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
 
     // The creation time of each process visited that descends from this one, and 0 for each that does not.
     private readonly Dictionary<int, long> _created = [];
+
+    // The processes between the one being placed and its nearest ancestor already placed.
+    private readonly List<int> _path = [];
 
     [SupportedOSPlatform("windows")]
     public WindowsProcessTreeReader() : this(new Native())
@@ -68,47 +68,54 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
 
         foreach (var processId in _parents.Keys)
         {
-            Visit(processId, processes, depth: 0);
+            Place(processId, processes);
         }
 
         return true;
     }
 
     /// <summary>
-    /// Returns the creation time of <paramref name="processId"/> when it descends from this
-    /// process, or 0. Adds the CPU time of each descendant it finds on the way.
+    /// Works out whether <paramref name="processId"/> descends from this process, and adds
+    /// it and each of its ancestors below this process that do.
     /// </summary>
-    private long Visit(int processId, Dictionary<int, ProcessCpuTime> processes, int depth)
+    private void Place(int processId, Dictionary<int, ProcessCpuTime> processes)
     {
-        if (_created.TryGetValue(processId, out var known))
+        _path.Clear();
+        long parentCreated;
+
+        // Up through the parents, to the nearest process whose answer is known. A loop, not
+        // recursion, so a long chain costs no stack.
+        while (!_created.TryGetValue(processId, out parentCreated))
         {
-            return known;
+            // Recorded as no descendant until shown otherwise. A chain that comes back to a
+            // process on this path (reused process IDs can close such a loop) ends at this
+            // record, and everything on the path then stays out.
+            _created[processId] = 0;
+
+            if (processId == 0 || !_parents.TryGetValue(processId, out var parent) || parent == processId)
+            {
+                break;
+            }
+
+            _path.Add(processId);
+            processId = parent;
         }
 
-        // Set before the parent is visited, so a loop of reused process IDs ends here.
-        _created[processId] = 0;
-
-        if (depth >= MaxDepth || processId == 0 || !_parents.TryGetValue(processId, out var parent) || parent == processId)
+        // Back down. Each process is a descendant when its parent is one and it was created
+        // after that parent: Windows keeps the parent's ID after the parent has exited, and
+        // gives that ID to a new process later.
+        for (var index = _path.Count - 1; index >= 0 && parentCreated != 0; index--)
         {
-            return 0;
-        }
+            // Fails for a process that has exited, or one this user may not query.
+            if (!_readTimes(_path[index], out var created, out var cpuTicks) || created <= 0 || created < parentCreated)
+            {
+                break;
+            }
 
-        var parentCreated = Visit(parent, processes, depth + 1);
-        if (parentCreated == 0)
-        {
-            return 0;
+            processes[_path[index]] = new ProcessCpuTime(created, cpuTicks);
+            _created[_path[index]] = created;
+            parentCreated = created;
         }
-
-        // Windows keeps the parent's ID after the parent has exited, and gives that ID to a
-        // new process later. A real child was created after its parent.
-        if (!_readTimes(processId, out var created, out var cpuTicks) || created <= 0 || created < parentCreated)
-        {
-            return 0;
-        }
-
-        processes[processId] = new ProcessCpuTime(created, cpuTicks);
-        _created[processId] = created;
-        return created;
     }
 
     [SupportedOSPlatform("windows")]
