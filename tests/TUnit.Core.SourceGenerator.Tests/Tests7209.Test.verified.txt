@@ -1997,7 +1997,7 @@ internal static class TUnit_TestProject_Bugs__7209_MixedTrailingClassValues_T_Ru
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7209.MixedTrailingClassValues<long>.Run",
             filePath: "",
-            lineNumber: 338,
+            lineNumber: 339,
             hasDataSource: true,
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -2075,7 +2075,7 @@ internal static class TUnit_TestProject_Bugs__7209_PrefixedMixedTrailingClassVal
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7209.PrefixedMixedTrailingClassValues<long>.Run",
             filePath: "",
-            lineNumber: 353,
+            lineNumber: 354,
             hasDataSource: true,
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -2157,7 +2157,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<int>.Run",
             filePath: "",
-            lineNumber: 370,
+            lineNumber: 371,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -2205,7 +2205,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
             methodName: "Run",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7209.MixedClassRowsWithNullMethodRow<string>.Run",
             filePath: "",
-            lineNumber: 370,
+            lineNumber: 371,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {

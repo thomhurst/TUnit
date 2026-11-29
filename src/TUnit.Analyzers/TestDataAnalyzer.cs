@@ -316,7 +316,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                     ? ImmutableArray.Create(propertySymbol.Type)
                     : parameters.Select(p => p.Type).ToImmutableArray().WithoutCancellationTokenParameter();
 
-                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol);
+                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol, parameters);
                 continue;
             }
 
@@ -328,7 +328,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 var typesToValidate = propertySymbol != null 
                     ? ImmutableArray.Create(propertySymbol.Type)
                     : parameters.Select(p => p.Type).ToImmutableArray().WithoutCancellationTokenParameter();
-                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol);
+                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol, parameters);
                 continue;
             }
             
@@ -494,7 +494,8 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         AttributeData attribute,
         INamedTypeSymbol testClassType,
         ImmutableArray<ITypeSymbol> testParameterTypes,
-        IPropertySymbol? propertySymbol = null)
+        IPropertySymbol? propertySymbol = null,
+        ImmutableArray<IParameterSymbol> parameterSymbols = default)
     {
         {
             // Guard against missing constructor arguments (can happen during compilation errors)
@@ -736,7 +737,15 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 testParameterTypes = testParameterTypes.Take(1).ToImmutableArray();
             }
 
-            if (isTuples && unwrappedTypes.Length != testParameterTypes.Length)
+            // The row shape both execution modes bind (whole or spread, omitted trailing arrays, collected extra values,
+            // explicit [GenerateGenericTest] types), with types inferred by the unifier shared with them. When it binds,
+            // the older shape checks below must not reject it (#7587, #7622, #7489).
+            var rowBinds = propertySymbol is null && !parameterSymbols.IsDefaultOrEmpty
+                && MethodRowBinding.GetRowType(context.Compilation, dataSourceMethod.ReturnType) is var declaredRowType
+                && MethodRowBinding.Binds(context.Compilation, declaredRowType, MethodRowBinding.GetTupleElements(declaredRowType),
+                    parameterSymbols, context.Symbol);
+
+            if (isTuples && unwrappedTypes.Length != testParameterTypes.Length && !rowBinds)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Rules.WrongArgumentTypeTestData,
@@ -776,7 +785,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                         || context.Compilation.CanBindToTestParameter(argument, parameter, inferredTypeArguments);
                 });
 
-            if (!conversions.All(x => x))
+            if (!conversions.All(x => x) && !rowBinds)
             {
                 // A broad declared type (object, an interface, int?) that a run-time value could still satisfy:
                 // explain that source-generated mode infers the type argument from the declared type (#7116).
@@ -811,6 +820,11 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                         string.Join<ITypeSymbol>(", ", dataSourceMethodParameterTypes),
                         "for the `Arguments` array")
                 );
+                return;
+            }
+
+            if (rowBinds)
+            {
                 return;
             }
 

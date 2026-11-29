@@ -183,8 +183,9 @@ public sealed partial class TestMetadataGenerator
             var row = new ConstructorRowInference.Value<ITypeSymbol>[elements.Length];
             for (var i = 0; i < elements.Length; i++)
             {
-                row[i] = new ConstructorRowInference.Value<ITypeSymbol>(
-                    elements[i].SpecialType == SpecialType.System_Object ? null : elements[i], elements[i] is IArrayTypeSymbol);
+                // A column declared with the class's own type parameters is open until the class is closed.
+                var known = elements[i].SpecialType != SpecialType.System_Object && !CodeGenerationHelpers.ContainsTypeParameter(elements[i]);
+                row[i] = new ConstructorRowInference.Value<ITypeSymbol>(known ? elements[i] : null, elements[i] is IArrayTypeSymbol);
             }
 
             return row;

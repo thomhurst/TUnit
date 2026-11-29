@@ -2323,6 +2323,11 @@ namespace .Helpers
         public static .<object?> TryCreateInstanceWithClassConstructor(.<> attributes, [.(..PublicConstructors)]  testClassType, .TestBuilderContext testBuilderContext, string testSessionId) { }
         public static .<object?> TryCreateInstanceWithClassConstructor(.<> attributes, [.(..PublicConstructors)]  testClassType, string testSessionId, .TestContext testContext) { }
     }
+    public static class ConstructorSelector
+    {
+        public static bool Fits(object?[] args, int requiredCount, bool collectsTrailingArguments, params [] parameterTypes) { }
+        public static string NoFittingConstructorMessage( type, object?[] args) { }
+    }
     [.DebuggerDisplay("Count = {CurrentCount}")]
     public class Counter
     {

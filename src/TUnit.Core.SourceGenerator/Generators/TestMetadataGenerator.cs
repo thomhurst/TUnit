@@ -1714,8 +1714,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
             // An own-class [MethodDataSource] member whose declared rows infer the class types through the constructor
             // they bind to closes the class on its own, as reflection mode closes it at discovery (#7333, #7446):
-            // IEnumerable<(int[], int)> Rows() on C<T>(T[] values, int id) runs on C<int>. Members already joined to an
-            // [Arguments] row's instantiation are skipped by AddRow.
+            // IEnumerable<(int[], int)> Rows() on C<T>(T[] values, int id) runs on C<int>. Members inferring an existing
+            // [Arguments] row's instantiation join it later, through GetOwnClassMethodDataSourcesForInstantiation.
             if (!testMethod.IsGenericMethod)
             {
                 foreach (var attribute in testMethod.TypeSymbol.GetAttributes())
@@ -1726,6 +1726,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                         || ResolveMethodDataSourceMember(testMethod.TypeSymbol, memberName, attribute, compilation) is not { } member
                         || GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is not { } rowType
                         || InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation) is not { Length: > 0 } memberClassTypes)
+                    {
+                        continue;
+                    }
+
+                    if (results.Any(r => r.ClassTypeArgs.Length > 0 && InferredTypesMatch(r.ClassTypeArgs, memberClassTypes))
+                        || rowInstantiations?.Values.Any(r => r.ClassTypeArgs.Length > 0 && InferredTypesMatch(r.ClassTypeArgs, memberClassTypes)) == true)
                     {
                         continue;
                     }
@@ -3061,12 +3067,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         if (classDataSources.Length > 0)
         {
             var dsWriter = new CodeWriter(includeHeader: false);
-            if (classDataSourcePartition is not null)
+            // A partition whose sources are all compile-time rows only filters which sources this instantiation reads.
+            var wrapsPartition = classDataSourcePartition is { PartitionedIndices.Length: > 0 };
+            if (wrapsPartition)
             {
                 // Splits the rows of the sources whose row types the generator cannot see by the class type
                 // arguments they infer, as reflection mode does at discovery (#7210)
                 var typeArguments = string.Join(", ", entry.ClassTypeArgs.Select(t => $"typeof({t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})"));
-                dsWriter.Append($"global::TUnit.Core.GenericClassRowPartition.Create(new global::System.Type[] {{ {typeArguments} }}, global::TUnit.Core.GenericClassRowFallback.{classDataSourcePartition.Fallback}, ");
+                dsWriter.Append($"global::TUnit.Core.GenericClassRowPartition.Create(new global::System.Type[] {{ {typeArguments} }}, global::TUnit.Core.GenericClassRowFallback.{classDataSourcePartition!.Fallback}, ");
             }
             dsWriter.AppendLine("new global::TUnit.Core.IDataSourceAttribute[]");
             dsWriter.AppendLine("{");
@@ -3077,9 +3085,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
             dsWriter.Unindent();
             dsWriter.Append("}");
-            if (classDataSourcePartition is not null)
+            if (wrapsPartition)
             {
-                dsWriter.Append($", {string.Join(", ", classDataSourcePartition.PartitionedIndices.Select(i => i.ToString(CultureInfo.InvariantCulture)))})");
+                dsWriter.Append($", {string.Join(", ", classDataSourcePartition!.PartitionedIndices.Select(i => i.ToString(CultureInfo.InvariantCulture)))})");
             }
             writer.AppendLine($"classDataSources: {dsWriter},");
         }
@@ -3126,8 +3134,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 continue;
             }
 
-            classTypes[i] = InferClassTypesFromTypedClassDataSource(typeSymbol, attributeClass, testMethod.CompilationContext.Compilation)
-                ?? InferClassTypesFromOwnMemberSource(testMethod, allClassDataSources[i]);
+            classTypes[i] = InferClassTypesFromTypedClassDataSource(typeSymbol, attributeClass, testMethod.CompilationContext.Compilation);
             isUntyped[i] = classTypes[i] is null;
         }
 
@@ -3145,8 +3152,25 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // The class rows scoped to this instantiation, with every untyped source, in declaration order
             for (var i = 0; i < allClassDataSources.Length; i++)
             {
-                if (isUntyped[i])
+                // An own-class member whose declared rows infer other class types reads no rows here, as reflection
+                // groups them (#7333).
+                if (isUntyped[i] && InferClassTypesFromOwnMemberSource(testMethod, allClassDataSources[i]) is { } memberTypes
+                    && !InferredTypesMatch(memberTypes, entry.ClassTypeArgs))
                 {
+                    continue;
+                }
+
+                if (isUntyped[i] && entry.SpecificIsClassRow && ReferenceEquals(entry.SpecificArgumentsAttribute, allClassDataSources[i]))
+                {
+                    // An own-class member whose declared rows closed this instantiation through the constructor they fit
+                    // is its class row: its rows are known to bind, so they are not re-partitioned (#7333, #7365).
+                    hasCompileTimeClassRow = true;
+                    dataSources.Add(allClassDataSources[i]);
+                }
+                else if (isUntyped[i])
+                {
+                    // Other untyped sources, joined members included, stay partitioned at run time (a null collection,
+                    // say, yields no row).
                     partitionedIndices.Add(dataSources.Count);
                     dataSources.Add(allClassDataSources[i]);
                 }

@@ -37,3 +37,40 @@ A generic method on a generic class needs a complete pair of class and method ty
 The common `GenericMethodInferencePolicyTests` matrix covers class literal/typed/member sources, repeated class types, method-derived class types, inferred and uninferred rows, type-free and empty constructor rows, explicit class and method types, missing constructor rows, and combined class/method source selection. `ClassAndMethodParameterInference` also checks that parameter inference beside duplicate explicit method types preserves the cross product of constructor and matrix rows.
 
 This refactoring preserves the existing mixed-source type-free-row limitation tracked by #7390: reflection only separates type-free literal class rows when all class sources are argument rows. Runtime-value inference can also discover types unavailable to the generator. The shared policy does not make those extraction capabilities identical.
+
+## Class rows and row shape
+
+Generic type unification and constructor selection are shared code, not mirrored adapters. `src/TUnit.Core.SourceGenerator/Helpers/Inference/` is compiled into the generator (all Roslyn variants), the analyzers and `TUnit.Core`. It sees types only through `ITypeModel<TType>`. The generator and analyzers use `RoslynTypeModel` (`ITypeSymbol`), and the engine and generated factories use `ReflectionTypeModel` (`System.Type`). Both adapters classify implicit conversions the same way: no user-defined or tuple conversions.
+
+`GenericTypeUnifier` follows C# method type inference:
+
+- A bare value, or a value bound to `T?`, gives a lower bound. A type argument of a constructed generic, or an array element, gives an exact bound.
+- A type parameter takes its exact bound when it has one. All exact bounds must agree, and every lower bound must convert to that type.
+- Otherwise a type parameter takes the lower bound every other lower bound converts to: `(T a, T b)` with `(1, 2L)` infers `long` in both modes, whatever the order. Loose `params T[]` values are lower bounds too. An explicitly supplied `T[]` fixes `T` exactly.
+- Without such a type, the row does not unify.
+
+`ConstructorRowInference` selects the constructor a class row binds to:
+
+- The public constructor marked `[TestConstructor]` always wins. A row that does not fit it is reported.
+- Otherwise it is the first public constructor, in declaration order, that the row fits.
+
+A row fits when:
+
+- its value count suits the parameters: optional parameters may be omitted, and a trailing single-dimensional array collects loose trailing values;
+- its values unify with the parameter types;
+- every value bound to a parameter without class type parameters may convert to it at run time (`MayConvertAtRunTime`, which mirrors `CastHelper`).
+
+The same constructor infers the class type arguments, reads the source's rows, and builds the instance:
+
+- **Reflection.** Discovery uses `ReflectionGenericTypeResolver.FindRowConstructor`, and instance creation uses `CreateInstanceFactory`.
+- **Generated instance factories.** A class with several public constructors and no `[TestConstructor]` gets a `ConstructorSelector.Fits` chain in declaration order.
+- **TUnit0001.** A class row is checked against each candidate constructor and is reported only when it fits none of them.
+
+Declared rows (own-class `[MethodDataSource]` members and typed class sources) bind the same way, with two differences:
+
+- A declared `object` element, or one naming the class's own type parameters, is unknown. It neither infers nor rules out a type.
+- A tuple row fills a single tuple parameter whole. Otherwise it spreads one element per parameter.
+
+An own-class member whose declared rows infer a complete class instantiation closes the class in both modes. Its rows are not re-partitioned on that instantiation. A member that joins an instantiation an `[Arguments]` row already closed stays partitioned at run time.
+
+Class rows are unwrapped against the constructor's parameters, as method rows are against the method's. A tuple row therefore stays whole for a sole tuple constructor parameter, including one that generated metadata erases to `object` on an open generic class.

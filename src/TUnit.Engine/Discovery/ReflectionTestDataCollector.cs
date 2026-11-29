@@ -3211,7 +3211,8 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         // The rows bind to the constructor the shared rule selects (ConstructorRowInference, #7365): a [TestConstructor],
         // else the first public constructor the declared row fits. A tuple row fills a single tuple parameter whole, as
         // DataSourceHelpers.ToObjectArrayWithTypes passes it, and otherwise spreads one element per parameter. A
-        // declared object element says nothing about its run-time type, so it neither infers nor rules out a type.
+        // declared object element, or one naming the class's own type parameters, says nothing about its run-time type,
+        // so it neither infers nor rules out a type.
         var result = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes, index =>
         {
             var parameterTypes = constructors.Shapes[index].ParameterTypes;
@@ -3221,7 +3222,9 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             var row = new ConstructorRowInference.Value<Type>[elements.Length];
             for (var i = 0; i < elements.Length; i++)
             {
-                row[i] = new ConstructorRowInference.Value<Type>(elements[i] == typeof(object) ? null : elements[i], elements[i].IsArray);
+                // A column declared with the class's own type parameters is open until the class is closed.
+                var known = elements[i] != typeof(object) && !elements[i].ContainsGenericParameters;
+                row[i] = new ConstructorRowInference.Value<Type>(known ? elements[i] : null, elements[i].IsArray);
             }
 
             return row;
