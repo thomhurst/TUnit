@@ -125,8 +125,183 @@ public static class ReflectionExtensions
 #endif
     }
 
+    /// <summary>
+    /// Returns what <c>GetCustomAttributes(inherit: true)</c> returns for <paramref name="provider"/>, in the
+    /// same order, keeping only attributes whose exact type satisfies <paramref name="include"/>. The types of
+    /// the other attributes are read from metadata, so their constructors never run (#7671).
+    /// </summary>
+    /// <remarks>
+    /// The runtime still applies <see cref="AttributeUsageAttribute"/> inheritance and multiplicity, because
+    /// included types are requested from it with <c>inherit: true</c>. Metadata only supplies the candidate
+    /// types and their declaration order. Each attribute is constructed once, whatever the declaration order: a
+    /// request for a type also returns its subclasses, so only included types with no included base type are
+    /// requested, and included subclasses take their instances from that request. An excluded type that derives from an
+    /// included type is still constructed by the runtime when the included type is requested, then dropped.
+    /// On <c>netstandard2.0</c> the metadata fallback walks the declarations itself and constructs only
+    /// included types.
+    /// </remarks>
+    [UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Base members only supply candidate attribute types; the runtime returns the inherited instances. A missing base member only loses the candidate types declared on it alone.")]
+    internal static Attribute[] GetCustomAttributesWhere(this ICustomAttributeProvider provider, Func<Type, bool> include)
+    {
+#if NETSTANDARD
+        // The fallback constructs each declaration in place, so a skipped (throwing) declaration cannot
+        // shift a later instance of the same type into its position.
+        return GetAttributesViaCustomAttributeData(provider, include, inherit: true);
+#else
+        var declarations = new List<Type>();
+        AddDeclaredAttributeTypes(declarations, provider);
+        if (provider is MemberInfo member)
+        {
+            foreach (var inheritedMember in GetInheritedAttributeMembers(member))
+            {
+                AddDeclaredAttributeTypes(declarations, inheritedMember);
+            }
+        }
+
+        // Decide inclusion from metadata first, so the request order below does not depend on declaration order.
+        List<Type>? includedTypes = null;
+        Dictionary<Type, Queue<Attribute>>? instancesByType = null;
+        HashSet<Type>? excludedTypes = null;
+        foreach (var type in declarations)
+        {
+            if (instancesByType?.ContainsKey(type) == true || excludedTypes?.Contains(type) == true)
+            {
+                continue;
+            }
+
+            if (include(type))
+            {
+                (instancesByType ??= []).Add(type, new Queue<Attribute>());
+                (includedTypes ??= []).Add(type);
+            }
+            else
+            {
+                (excludedTypes ??= []).Add(type);
+            }
+        }
+
+        if (instancesByType is null || includedTypes is null)
+        {
+            return [];
+        }
+
+        // A request for a type also returns its subclasses, so request only the included types with no included
+        // base type. Every included subclass then comes back with its base request and is never requested (or
+        // constructed) again. The runtime applies each concrete type's own usage rules, so these are exactly the
+        // instances a request for the subclass would return. No instance can match two requests: single
+        // inheritance would put both requested types on one chain, and only the broader one is requested.
+        var requestTypes = new List<Type>(includedTypes.Count);
+        foreach (var type in includedTypes)
+        {
+            if (!HasIncludedBaseType(type, instancesByType))
+            {
+                requestTypes.Add(type);
+            }
+        }
+
+        foreach (var type in requestTypes)
+        {
+            foreach (var attribute in provider.GetCustomAttributes(type, inherit: true).Cast<Attribute>())
+            {
+                var attributeType = attribute.GetType();
+                if (!instancesByType.TryGetValue(attributeType, out var instances))
+                {
+                    // A subclass with no declaration seen in metadata (for example, one declared on a base member
+                    // that could not be resolved).
+                    if (excludedTypes?.Contains(attributeType) == true)
+                    {
+                        continue;
+                    }
+
+                    if (!include(attributeType))
+                    {
+                        (excludedTypes ??= []).Add(attributeType);
+                        continue;
+                    }
+
+                    instances = new Queue<Attribute>();
+                    instancesByType.Add(attributeType, instances);
+                    includedTypes.Add(attributeType);
+                }
+
+                instances.Enqueue(attribute);
+            }
+        }
+
+        // The runtime returns declared attributes first, then each base level's, in declaration order.
+        // Replaying the declarations restores the interleaving of different types. Declarations the runtime
+        // dropped (not inherited, or hidden by a single-use attribute lower down) always follow the kept
+        // declarations of their type, so they find their queue empty.
+        var result = new List<Attribute>();
+        foreach (var type in declarations)
+        {
+            if (instancesByType.TryGetValue(type, out var instances) && instances.Count > 0)
+            {
+                result.Add(instances.Dequeue());
+            }
+        }
+
+        foreach (var type in includedTypes)
+        {
+            result.AddRange(instancesByType[type]);
+        }
+
+        return result.ToArray();
+#endif
+    }
+
+#if !NETSTANDARD
+    private static bool HasIncludedBaseType(Type type, Dictionary<Type, Queue<Attribute>> includedTypes)
+    {
+        for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (includedTypes.ContainsKey(baseType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void AddDeclaredAttributeTypes(List<Type> types, ICustomAttributeProvider provider)
+    {
+        var data = provider switch
+        {
+            MemberInfo memberInfo => CustomAttributeData.GetCustomAttributes(memberInfo),
+            Assembly assembly => CustomAttributeData.GetCustomAttributes(assembly),
+            ParameterInfo parameterInfo => CustomAttributeData.GetCustomAttributes(parameterInfo),
+            Module module => CustomAttributeData.GetCustomAttributes(module),
+            _ => []
+        };
+
+        foreach (var attributeData in data)
+        {
+            types.Add(attributeData.AttributeType);
+        }
+    }
+#endif
+
     [RequiresUnreferencedCode("Attribute instantiation uses reflection for .NET Framework compatibility")]
     private static Attribute[] GetAttributesViaCustomAttributeData(ICustomAttributeProvider provider, Type attributeType, bool inherit)
+    {
+        return GetAttributesViaCustomAttributeData(provider,
+            attributeType == typeof(Attribute)
+                ? static _ => true
+                : inherit
+                    ? type => type.IsAssignableTo(attributeType)
+                    : type => type == attributeType,
+            inherit);
+    }
+
+    /// <summary>
+    /// The metadata fallback for <c>netstandard2.0</c>: constructs the declarations whose exact type satisfies
+    /// <paramref name="include"/>, in the order of <c>GetCustomAttributes(inherit)</c>, skipping any whose
+    /// constructor throws. Other declarations are never constructed.
+    /// </summary>
+    [RequiresUnreferencedCode("Attribute instantiation uses reflection for .NET Framework compatibility")]
+    private static Attribute[] GetAttributesViaCustomAttributeData(ICustomAttributeProvider provider, Func<Type, bool> include, bool inherit)
     {
         var attributes = new List<Attribute>();
 
@@ -153,10 +328,7 @@ public static class ReflectionExtensions
             return [];
         }
 
-        var filteredList = customAttributeDataList
-            .Where(x => attributeType == typeof(Attribute) || (inherit
-                ? x.AttributeType.IsAssignableTo(attributeType)
-                : x.AttributeType == attributeType));
+        var filteredList = customAttributeDataList.Where(x => include(x.AttributeType));
 
         foreach (var attributeData in filteredList)
         {
@@ -185,7 +357,7 @@ public static class ReflectionExtensions
                 foreach (var data in CustomAttributeData.GetCustomAttributes(baseMember))
                 {
                     var concreteType = data.AttributeType;
-                    if (!attributeType.IsAssignableFrom(concreteType))
+                    if (!include(concreteType))
                     {
                         continue;
                     }
@@ -250,7 +422,12 @@ public static class ReflectionExtensions
                 {
                     // Slot identity also works for constructed generic bases and excludes overloads/new slots.
                     var candidateDefinition = candidate.GetBaseDefinition();
+#if NET
+                    // Native AOT has no metadata tokens.
+                    if (candidateDefinition.HasSameMetadataDefinitionAs(definition))
+#else
                     if (candidateDefinition.Module == definition.Module && candidateDefinition.MetadataToken == definition.MetadataToken)
+#endif
                     {
                         yield return candidate;
                         break;
@@ -274,36 +451,10 @@ public static class ReflectionExtensions
             .Select(arg => ExtractArgumentValue(arg))
             .ToArray();
 
-        Attribute? attribute;
-
-        if (constructorArgs.Length == 0)
-        {
-            attribute = Activator.CreateInstance(attributeType) as Attribute;
-        }
-        else
-        {
-            // Check if constructor expects params array
-            var constructor = attributeType.GetConstructors()
-                .FirstOrDefault(c => c.GetParameters().Length == constructorArgs.Length);
-
-            if (constructor != null && constructor.GetParameters().Length == 1)
-            {
-                var param = constructor.GetParameters()[0];
-                if (param.GetCustomAttribute(typeof(ParamArrayAttribute)) != null && constructorArgs[0] is object[] array)
-                {
-                    // Expand params array
-                    attribute = Activator.CreateInstance(attributeType, array) as Attribute;
-                }
-                else
-                {
-                    attribute = Activator.CreateInstance(attributeType, constructorArgs) as Attribute;
-                }
-            }
-            else
-            {
-                attribute = Activator.CreateInstance(attributeType, constructorArgs) as Attribute;
-            }
-        }
+        // Invoke the constructor recorded in metadata. Resolving it again from the argument values (as
+        // Activator.CreateInstance does) can pick a different overload, such as (string) for a value
+        // declared through an (object) parameter. A params argument is already a single array argument.
+        var attribute = attributeData.Constructor.Invoke(constructorArgs) as Attribute;
 
         if (attribute == null)
         {

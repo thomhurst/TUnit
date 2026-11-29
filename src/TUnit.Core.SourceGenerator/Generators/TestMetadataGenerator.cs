@@ -809,7 +809,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 {
                     metadataName = attributeType.ContainingNamespace.ToDisplayString() + "." + metadataName;
                 }
-                writer.Append($"global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == {SymbolDisplay.FormatLiteral(metadataName, quote: true)}), {occurrence.ToString(CultureInfo.InvariantCulture)})!");
+                // Only attributes of this type are constructed, so unrelated data sources cannot throw (#7671).
+                writer.Append($"global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, {SymbolDisplay.FormatLiteral(metadataName, quote: true)}, {occurrence.ToString(CultureInfo.InvariantCulture)})!");
             }
         }
     }

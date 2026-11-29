@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
@@ -27,6 +28,56 @@ public static class MetadataExtensions
             ..method.Type.Assembly.GetCustomAttributesSafe()
         ];
     }
+
+    /// <summary>
+    /// Gets the <paramref name="occurrence"/>-th attribute, counting from zero, whose type (or generic type
+    /// definition) has the full name <paramref name="attributeTypeName"/>, in the order of
+    /// <see cref="GetCustomAttributes(MethodMetadata)"/>. Attributes of other types are not constructed.
+    /// </summary>
+    /// <remarks>
+    /// Used by generated code to read filter attributes it cannot name, without running the constructors of
+    /// unrelated attributes such as data sources (#7671). It is not meant to be used directly.
+    /// </remarks>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Attribute? GetCustomAttribute(this MethodMetadata method, string attributeTypeName, int occurrence)
+    {
+        bool Include(Type type) => (type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName == attributeTypeName;
+
+        foreach (var attributes in new[]
+                 {
+                     method.GetReflectionInfo().GetCustomAttributesWhere(Include),
+                     method.Type.GetCustomAttributesWhere(Include),
+                     method.Type.Assembly.GetCustomAttributesWhere(Include)
+                 })
+        {
+            if (occurrence < attributes.Length)
+            {
+                return attributes[occurrence];
+            }
+
+            occurrence -= attributes.Length;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The method, class and assembly attributes of a test, in that order, as
+    /// <see cref="GetCustomAttributes(MethodMetadata)"/> returns them, without data-source attributes.
+    /// Data-source attributes are never constructed, so a throwing data-source constructor cannot fail the
+    /// caller (#7671).
+    /// </summary>
+    internal static Attribute[] GetCustomAttributesExceptDataSources(MethodInfo method, Type type)
+    {
+        return
+        [
+            ..method.GetCustomAttributesWhere(IsNotDataSource),
+            ..type.GetCustomAttributesWhere(IsNotDataSource),
+            ..type.Assembly.GetCustomAttributesWhere(IsNotDataSource)
+        ];
+    }
+
+    private static readonly Func<Type, bool> IsNotDataSource = static type => !typeof(IDataSourceAttribute).IsAssignableFrom(type);
 
     /// <summary>
     /// Gets a method from the specified type with proper AOT attribution
