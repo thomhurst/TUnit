@@ -609,8 +609,14 @@ public static class DataSourceHelpers
     // Fast path for modern .NET: ITuple covers all tuple types
     return obj is ITuple;
 #else
-        // Fallback: check for known tuple types
-        var type = obj.GetType();
+        return IsTupleTypeFallback(obj.GetType());
+#endif
+    }
+
+    // netstandard2.0 has no ITuple. Kept callable in modern builds so tests exercise this path.
+    // Includes the eight-argument definitions, whose TRest holds the elements after the seventh.
+    internal static bool IsTupleTypeFallback(Type type)
+    {
         if (!type.IsGenericType)
         {
             return false;
@@ -624,14 +630,15 @@ public static class DataSourceHelpers
             genericType == typeof(ValueTuple<,,,,>) ||
             genericType == typeof(ValueTuple<,,,,,>) ||
             genericType == typeof(ValueTuple<,,,,,,>) ||
+            genericType == typeof(ValueTuple<,,,,,,,>) ||
             genericType == typeof(Tuple<>) ||
             genericType == typeof(Tuple<,>) ||
             genericType == typeof(Tuple<,,>) ||
             genericType == typeof(Tuple<,,,>) ||
             genericType == typeof(Tuple<,,,,>) ||
             genericType == typeof(Tuple<,,,,,>) ||
-            genericType == typeof(Tuple<,,,,,,>);
-#endif
+            genericType == typeof(Tuple<,,,,,,>) ||
+            genericType == typeof(Tuple<,,,,,,,>);
     }
 
     /// <summary>
