@@ -1,0 +1,308 @@
+using System.Collections.Generic;
+
+namespace TUnit.Inference;
+
+// Linked into the engine, the analyzers and every generator variant (see ITypeModel). This is the one
+// implementation of "which type does each type parameter take when these values bind to these parameters",
+// used by method rows, class rows and constructor rows in both discovery modes and by TUnit0001.
+//
+// Rules (documented in docs/internal/generic-method-inference.md, "Class rows and row shape"):
+// - Structure is matched recursively through arrays (same rank), Nullable<T> (a non-nullable value binds to T?),
+//   and constructed generics with the same definition. A constructed parameter type that the argument type
+//   does not share also matches through the argument's base classes and interfaces (List<int> binds to
+//   IEnumerable<T>), taking the first supertype that unifies.
+// - Parts of the parameter type that mention no target type parameter do not constrain inference. Callers
+//   that need them checked pass requireAssignableClosedParts.
+// - As in C# method type inference, a bare value (or a value bound to T?) gives a lower bound, while a type
+//   argument of a constructed generic or an array element gives an exact bound: List<int> and List<long>
+//   never unify to one List<T>. A type parameter takes its exact bound when it has one (all exact bounds must
+//   agree and every lower bound must convert to it), otherwise the lower bound every other lower bound
+//   converts to implicitly ((T a, T b) with (int, long) infers long). Without such a type the row does not unify.
+internal static class GenericTypeUnifier
+{
+    internal sealed class Bindings<TType> where TType : class
+    {
+        private readonly IEqualityComparer<TType> _comparer;
+        private readonly List<TType> _parameters = [];
+        private readonly List<List<TType>> _candidates = [];
+        private readonly List<List<TType>> _exact = [];
+
+        internal Bindings(IEqualityComparer<TType> comparer) => _comparer = comparer;
+
+        internal int Count => _parameters.Count;
+
+        internal void Add(TType typeParameter, TType candidate, bool exact = false)
+        {
+            var index = IndexOf(typeParameter);
+            if (index < 0)
+            {
+                _parameters.Add(typeParameter);
+                _candidates.Add([]);
+                _exact.Add([]);
+                index = _parameters.Count - 1;
+            }
+
+            AddDistinct(exact ? _exact[index] : _candidates[index], candidate);
+        }
+
+        private void AddDistinct(List<TType> list, TType candidate)
+        {
+            foreach (var existing in list)
+            {
+                if (_comparer.Equals(existing, candidate))
+                {
+                    return;
+                }
+            }
+
+            list.Add(candidate);
+        }
+
+        internal bool Contains(TType typeParameter) => IndexOf(typeParameter) >= 0;
+
+
+        internal Bindings<TType> Clone()
+        {
+            var clone = new Bindings<TType>(_comparer);
+            for (var i = 0; i < _parameters.Count; i++)
+            {
+                clone._parameters.Add(_parameters[i]);
+                clone._candidates.Add([.. _candidates[i]]);
+                clone._exact.Add([.. _exact[i]]);
+            }
+
+            return clone;
+        }
+
+        internal void CopyFrom(Bindings<TType> other)
+        {
+            _parameters.Clear();
+            _candidates.Clear();
+            _exact.Clear();
+            for (var i = 0; i < other._parameters.Count; i++)
+            {
+                _parameters.Add(other._parameters[i]);
+                _candidates.Add([.. other._candidates[i]]);
+                _exact.Add([.. other._exact[i]]);
+            }
+        }
+
+        internal TType ParameterAt(int index) => _parameters[index];
+
+        internal List<TType> LowerBoundsAt(int index) => _candidates[index];
+
+        internal List<TType> ExactBoundsAt(int index) => _exact[index];
+
+        private int IndexOf(TType typeParameter)
+        {
+            for (var i = 0; i < _parameters.Count; i++)
+            {
+                if (_comparer.Equals(_parameters[i], typeParameter))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+    }
+
+    /// <param name="isTarget">
+    /// The type parameters to infer. Others (for example method type parameters while inferring a class)
+    /// are treated as unknown and bind to anything. Null infers every type parameter.
+    /// </param>
+    internal static bool TryUnify<TType>(ITypeModel<TType> model, TType parameterType, TType? argumentType,
+        Bindings<TType> bindings, System.Func<TType, bool>? isTarget = null, bool requireAssignableClosedParts = false)
+        where TType : class
+        => TryUnify(model, parameterType, argumentType, bindings, isTarget, requireAssignableClosedParts, exact: false);
+
+    private static bool TryUnify<TType>(ITypeModel<TType> model, TType parameterType, TType? argumentType,
+        Bindings<TType> bindings, System.Func<TType, bool>? isTarget, bool requireAssignableClosedParts, bool exact)
+        where TType : class
+    {
+        // A null value has no type to infer from; the binder checks that the parameter accepts null.
+        if (argumentType is null)
+        {
+            return true;
+        }
+
+        if (model.IsTypeParameter(parameterType))
+        {
+            if (isTarget is null || isTarget(parameterType))
+            {
+                bindings.Add(parameterType, argumentType, exact);
+            }
+
+            return true;
+        }
+
+        if (!Mentions(model, parameterType, isTarget))
+        {
+            return !requireAssignableClosedParts
+                   || (exact ? model.Comparer.Equals(argumentType, parameterType) : model.HasImplicitConversion(argumentType, parameterType));
+        }
+
+        if (model.TryGetNullableUnderlying(parameterType, out var underlyingParameter)
+            && !model.TryGetNullableUnderlying(argumentType, out _))
+        {
+            return TryUnify(model, underlyingParameter, argumentType, bindings, isTarget, requireAssignableClosedParts, exact);
+        }
+
+        if (model.TryGetArray(parameterType, out var parameterElement, out var parameterRank))
+        {
+            return model.TryGetArray(argumentType, out var argumentElement, out var argumentRank)
+                   && argumentRank == parameterRank
+                   && TryUnify(model, parameterElement, argumentElement, bindings, isTarget, requireAssignableClosedParts, exact: true);
+        }
+
+        if (!model.TryGetConstructed(parameterType, out var parameterDefinition, out var parameterArguments))
+        {
+            return false;
+        }
+
+        if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, argumentType, bindings, isTarget, requireAssignableClosedParts))
+        {
+            return true;
+        }
+
+        foreach (var supertype in model.GetSupertypes(argumentType))
+        {
+            var attempt = bindings.Clone();
+            if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, supertype, attempt, isTarget, requireAssignableClosedParts))
+            {
+                bindings.CopyFrom(attempt);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The type each bound type parameter takes, or false when one of them has candidates with no common type.
+    /// </summary>
+    internal static bool TryResolve<TType>(ITypeModel<TType> model, Bindings<TType> bindings,
+        out Dictionary<TType, TType> resolved)
+        where TType : class
+    {
+        resolved = new Dictionary<TType, TType>(bindings.Count, model.Comparer);
+        for (var i = 0; i < bindings.Count; i++)
+        {
+            if (Resolve(model, bindings.ExactBoundsAt(i), bindings.LowerBoundsAt(i)) is not { } best)
+            {
+                return false;
+            }
+
+            resolved[bindings.ParameterAt(i)] = best;
+        }
+
+        return true;
+    }
+
+    private static TType? Resolve<TType>(ITypeModel<TType> model, List<TType> exactBounds, List<TType> lowerBounds)
+        where TType : class
+    {
+        if (exactBounds.Count == 0)
+        {
+            return BestCommonType(model, lowerBounds);
+        }
+
+        if (exactBounds.Count > 1)
+        {
+            return null;
+        }
+
+        var exact = exactBounds[0];
+        foreach (var lower in lowerBounds)
+        {
+            if (!model.Comparer.Equals(lower, exact) && !model.HasImplicitConversion(lower, exact))
+            {
+                return null;
+            }
+        }
+
+        return exact;
+    }
+
+    /// <summary>The candidate every other candidate converts to implicitly; the first such one when several do.</summary>
+    internal static TType? BestCommonType<TType>(ITypeModel<TType> model, IReadOnlyList<TType> candidates)
+        where TType : class
+    {
+        if (candidates.Count == 1)
+        {
+            return candidates[0];
+        }
+
+        foreach (var candidate in candidates)
+        {
+            var accepted = true;
+            foreach (var other in candidates)
+            {
+                if (!ReferenceEquals(other, candidate) && !model.Comparer.Equals(other, candidate)
+                    && !model.HasImplicitConversion(other, candidate))
+                {
+                    accepted = false;
+                    break;
+                }
+            }
+
+            if (accepted)
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    internal static bool Mentions<TType>(ITypeModel<TType> model, TType type, System.Func<TType, bool>? isTarget)
+        where TType : class
+    {
+        if (model.IsTypeParameter(type))
+        {
+            return isTarget is null || isTarget(type);
+        }
+
+        if (model.TryGetArray(type, out var element, out _))
+        {
+            return Mentions(model, element, isTarget);
+        }
+
+        if (model.TryGetConstructed(type, out _, out var typeArguments))
+        {
+            foreach (var typeArgument in typeArguments)
+            {
+                if (Mentions(model, typeArgument, isTarget))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryUnifyConstructed<TType>(ITypeModel<TType> model, TType parameterDefinition,
+        IReadOnlyList<TType> parameterArguments, TType argumentType, Bindings<TType> bindings,
+        System.Func<TType, bool>? isTarget, bool requireAssignableClosedParts)
+        where TType : class
+    {
+        if (!model.TryGetConstructed(argumentType, out var argumentDefinition, out var argumentArguments)
+            || !model.Comparer.Equals(parameterDefinition, argumentDefinition)
+            || argumentArguments.Count != parameterArguments.Count)
+        {
+            return false;
+        }
+
+        // Type arguments are matched invariantly; covariant interfaces are reached through the supertype search.
+        for (var i = 0; i < parameterArguments.Count; i++)
+        {
+            if (!TryUnify(model, parameterArguments[i], argumentArguments[i], bindings, isTarget, requireAssignableClosedParts, exact: true))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

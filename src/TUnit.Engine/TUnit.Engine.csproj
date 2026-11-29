@@ -48,6 +48,7 @@
   <ItemGroup>
     <Compile Include="..\TUnit.Core.SourceGenerator\Helpers\GenericMethodInferencePolicy.cs" Link="Discovery\GenericMethodInferencePolicy.cs" />
     <Compile Include="..\TUnit.Core.SourceGenerator\Helpers\GenericClassInferencePolicy.cs" Link="Discovery\GenericClassInferencePolicy.cs" />
+    <Compile Include="..\TUnit.Core.SourceGenerator\Helpers\Inference\*.cs" Link="Discovery\Inference\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <Import Project="..\..\eng\Library.targets" />
