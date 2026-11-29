@@ -91,8 +91,45 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
             return;
         }
 
+        // An instance property declared on an abstract class has its data source member resolved on the concrete
+        // class at run time (#7551), so its method data sources are checked from each concrete class instead.
         Analyze(context, attributes, ImmutableArray<IParameterSymbol>.Empty, propertySymbol,
-            propertySymbol.ContainingType);
+            propertySymbol.ContainingType,
+            skipMethodDataSources: IsResolvedOnDerivedClass(propertySymbol));
+    }
+
+    private static bool IsResolvedOnDerivedClass(IPropertySymbol propertySymbol)
+    {
+        return propertySymbol is { IsStatic: false, IsAbstract: false, ContainingType.IsAbstract: true };
+    }
+
+    private void AnalyzeInheritedProperties(SymbolAnalysisContext context, INamedTypeSymbol namedTypeSymbol)
+    {
+        for (var baseType = namedTypeSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (!baseType.IsAbstract)
+            {
+                continue;
+            }
+
+            foreach (var member in baseType.GetMembers())
+            {
+                if (member is not IPropertySymbol propertySymbol || !IsResolvedOnDerivedClass(propertySymbol))
+                {
+                    continue;
+                }
+
+                var attributes = propertySymbol.GetAttributes();
+
+                if (attributes.IsEmpty)
+                {
+                    continue;
+                }
+
+                Analyze(context, attributes, ImmutableArray<IParameterSymbol>.Empty, propertySymbol,
+                    namedTypeSymbol, methodDataSourcesOnly: true);
+            }
+        }
     }
 
 
@@ -107,6 +144,8 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         {
             return;
         }
+
+        AnalyzeInheritedProperties(context, namedTypeSymbol);
 
         var attributes = namedTypeSymbol.GetAttributes();
 
@@ -146,7 +185,9 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         ImmutableArray<AttributeData> attributes,
         ImmutableArray<IParameterSymbol> parameters,
         IPropertySymbol? propertySymbol,
-        INamedTypeSymbol testClassType)
+        INamedTypeSymbol testClassType,
+        bool skipMethodDataSources = false,
+        bool methodDataSourcesOnly = false)
     {
         var dataSourceInterface = context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.IDataSourceAttribute.WithoutGlobalPrefix);
         
@@ -204,10 +245,24 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
 
         var types = GetTypes(parameters, propertySymbol);
 
-        CheckPropertyAccessor(context, propertySymbol);
+        if (!methodDataSourcesOnly)
+        {
+            CheckPropertyAccessor(context, propertySymbol);
+        }
 
         foreach (var attribute in dataAttributes)
         {
+            var isMethodDataSource = SymbolEqualityComparer.Default.Equals(attribute.AttributeClass,
+                    context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.MethodDataSource.WithoutGlobalPrefix))
+                || (attribute.AttributeClass?.IsGenericType is true
+                    && SymbolEqualityComparer.Default.Equals(attribute.AttributeClass.OriginalDefinition,
+                        context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.GenericMethodDataSource.WithoutGlobalPrefix)));
+
+            if (isMethodDataSource ? skipMethodDataSources : methodDataSourcesOnly)
+            {
+                continue;
+            }
+
             if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass,
                     context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.Arguments.WithoutGlobalPrefix)))
             {
@@ -519,7 +574,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
 
             // The test class (or a type it derives from) supplies its own instance. Any other provider is created
             // with Activator.CreateInstance in both modes, which needs a public parameterless constructor (#7505).
-            var canBeInstanceMethod = context.Symbol is IPropertySymbol or IMethodSymbol
+            var canBeInstanceMethod = (propertySymbol != null || context.Symbol is IMethodSymbol)
                 && (IsTestClassOrAncestor(testClassType, type)
                     ? testClassType.InstanceConstructors.Any(c => c.Parameters.IsDefaultOrEmpty)
                     : CanActivateProvider(type));

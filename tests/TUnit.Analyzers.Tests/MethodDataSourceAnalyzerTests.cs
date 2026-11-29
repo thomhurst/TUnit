@@ -1154,6 +1154,95 @@ public class MethodDataSourceAnalyzerTests : BaseAnalyzerTests
     }
 
     [Test]
+    public async Task Inherited_Property_Source_Supplied_By_Derived_Test_Class_Is_Not_Flagged()
+    {
+        // Both modes resolve an abstract base property's source on the concrete test class (#7551).
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+
+            public abstract class Base
+            {
+                [MethodDataSource("Rows")]
+                public required int Value { get; init; }
+            }
+
+            public abstract class Middle : Base
+            {
+                public static int Rows() => 49;
+            }
+
+            public class Tests : Base
+            {
+                public static int Rows() => 49;
+
+                [Test]
+                public void Test() { }
+            }
+
+            public class MiddleTests : Middle
+            {
+                [Test]
+                public void Test() { }
+            }
+            """);
+    }
+
+    [Test]
+    public async Task Inherited_Property_Source_Missing_From_Derived_Test_Class_Is_Flagged()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+
+            public abstract class Base
+            {
+                [{|#0:MethodDataSource("Rows")|}]
+                public required int Value { get; init; }
+            }
+
+            public class Tests : Base
+            {
+                public static int Rows() => 49;
+
+                [Test]
+                public void Test() { }
+            }
+
+            public class MissingTests : Base
+            {
+                [Test]
+                public void Test() { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.NoMethodFound).WithLocation(0));
+    }
+
+    [Test]
+    public async Task Inherited_Property_Source_Supplied_By_Derived_Test_Class_Checks_Its_Type()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+
+            public abstract class Base
+            {
+                [{|#0:MethodDataSource("Rows")|}]
+                public required int Value { get; init; }
+            }
+
+            public class Tests : Base
+            {
+                public static string Rows() => "49";
+
+                [Test]
+                public void Test() { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("string", "int"));
+    }
+
+    [Test]
     public async Task Method_Data_Source_Is_Flagged_When_Does_Not_Match_Property_Type_Enumerable()
     {
         await Verifier
