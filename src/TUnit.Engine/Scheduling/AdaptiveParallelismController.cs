@@ -177,19 +177,21 @@ internal sealed class AdaptiveParallelismController : IDisposable
         try
         {
             var previousTimestamp = Stopwatch.GetTimestamp();
-            var previousSessionLimit = _limiter.CurrentLimit;
+            var previousSlotChanges = _limiter.SlotChanges;
 
             while (!_stopSignal.Wait(SampleInterval))
             {
                 var timestamp = Stopwatch.GetTimestamp();
 
-                // Fixed here, except for this process's part of a budget it shares with
-                // other test processes, which changes as they start and finish.
-                var sessionLimit = _limiter.CurrentLimit;
+                // The number of slots is fixed here, except for this process's part of a
+                // budget it shares with other test processes, which changes as they start
+                // and finish. A count of the changes, not the number itself: a part that
+                // went down and came back between two samples still spoils the measurement.
+                var slotChanges = _limiter.SlotChanges;
 
-                _limiterTrials!.Update(Stopwatch.GetElapsedTime(previousTimestamp, timestamp), sessionLimitBusy: false, sessionLimitChanged: sessionLimit != previousSessionLimit);
+                _limiterTrials!.Update(Stopwatch.GetElapsedTime(previousTimestamp, timestamp), sessionLimitBusy: false, sessionLimitChanged: slotChanges != previousSlotChanges);
                 previousTimestamp = timestamp;
-                previousSessionLimit = sessionLimit;
+                previousSlotChanges = slotChanges;
             }
         }
         catch (Exception ex)
@@ -255,7 +257,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var previousCpuTime = getProcessCpuTime();
         var previousTimestamp = Stopwatch.GetTimestamp();
         var previousReleasedSlots = _limiter.ReleasedSlots;
-        var previousSessionLimit = _limiter.CurrentLimit;
+        var previousSlotChanges = _limiter.SlotChanges;
         var machineCpuUtilization = 0d;
 
         // False until the operating system gives a first reading, and for good without a reader.
@@ -335,16 +337,24 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 memoryLoad = Math.Max(memoryLoad, 1);
             }
 
-            var decision = policy.OnSample(new AdaptiveSample(
-                elapsed,
-                cpuUtilization,
-                processShare,
-                memoryLoad,
-                SampleQueueDelay(timestamp),
-                releasedSlots - previousReleasedSlots,
-                LimitReached: _limiter.AvailableSlots == 0,
-                machineLoad.CpuStalled,
-                TrialsBlocked: _limiterTrials?.IsBusy ?? false));
+            // The last sample ended with this count, after the policy's own change. A
+            // different count now means this process's part of a shared budget changed the
+            // number of slots since, so this sample was measured under more than one limit.
+            // It is discarded, along with the trial and the measurements it would add to.
+            var queueDelay = SampleQueueDelay(timestamp);
+
+            var decision = _limiter.SlotChanges != previousSlotChanges
+                ? policy.Abandon(elapsed)
+                : policy.OnSample(new AdaptiveSample(
+                    elapsed,
+                    cpuUtilization,
+                    processShare,
+                    memoryLoad,
+                    queueDelay,
+                    releasedSlots - previousReleasedSlots,
+                    LimitReached: _limiter.AvailableSlots == 0,
+                    machineLoad.CpuStalled,
+                    TrialsBlocked: _limiterTrials?.IsBusy ?? false));
 
             if (decision.Change != AdaptiveLimitChange.None
                 && TrySetLimit(decision.Limit, IsPutBack(decision.Change), out var previousLimit, out var limit)
@@ -369,9 +379,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // The number of slots, which is what the limiters' tests compete for. It changes
             // with this policy's decisions, and with this process's part of a budget it
             // shares with other test processes.
-            var sessionLimit = _limiter.CurrentLimit;
-            _limiterTrials?.Update(elapsed, policy.IsBusy, sessionLimitChanged: sessionLimit != previousSessionLimit);
-            previousSessionLimit = sessionLimit;
+            // A count of the changes, not the number itself: a part that went down and came
+            // back between two samples still spoils the measurement.
+            var slotChanges = _limiter.SlotChanges;
+            _limiterTrials?.Update(elapsed, policy.IsBusy, sessionLimitChanged: slotChanges != previousSlotChanges);
+            previousSlotChanges = slotChanges;
 
             // Said once: the state can come and go with every sample, and the summary has the total.
             if (policy.HeldForOutsideLoad && !saidHeldForOutsideLoad)
@@ -598,6 +610,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         AdaptiveLimitChange.MemoryPressure => "memory pressure",
         AdaptiveLimitChange.CpuSaturation => "CPUs saturated; checking that fewer tests cost no throughput",
         AdaptiveLimitChange.LowerReverted => "the lower limit cost throughput",
+        AdaptiveLimitChange.TrialAbandoned => "this process's part of the shared parallel budget changed during the measurement",
         _ => change.ToString(),
     };
 

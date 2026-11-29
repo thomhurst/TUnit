@@ -91,6 +91,36 @@ public class AdaptiveLimiterPolicyTests
     }
 
     [Test]
+    public async Task Abandoning_Starts_The_Next_Lowering_From_A_Fresh_Measurement()
+    {
+        // 100 tests per second at 12 and 93 at 9: the first lowering is kept. The lowest
+        // limit is 6, so nothing is tried below it.
+        var simulation = new Simulation(initial: 12, minimum: 6, maximum: 13)
+        {
+            Throughput = limit => limit >= 12 ? 100 : limit >= 9 ? 93 : 87,
+        };
+
+        simulation.RunUntilChanges(3);
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(9);
+
+        // Let the lowering be kept, then the session limit changes, and with it what the
+        // tests can do: 93 at 9 is now the measurement to beat, and 87 at 6 is within 7.5% of it.
+        for (var i = 0; i < 2400 && simulation.Policy.IsBusy; i++)
+        {
+            simulation.Step();
+        }
+
+        simulation.Policy.Abandon();
+        simulation.RunUntilChanges(4);
+
+        // Long enough for its verdict. Judged against the 100 from before the change, it
+        // would be put back.
+        simulation.Run(TimeSpan.FromSeconds(8));
+
+        await Assert.That(simulation.Changes.Skip(3)).IsEquivalentTo([new AdaptiveLimiterDecision(6, AdaptiveLimiterChange.Lower)]);
+    }
+
+    [Test]
     public async Task Does_Not_Lower_Before_A_Raise_Was_Rejected()
     {
         var simulation = new Simulation(initial: 8, minimum: 2, maximum: 8);

@@ -47,6 +47,12 @@ internal enum AdaptiveLimitChange
 
     /// <summary>The last lowering for CPU saturation cost throughput, so it was undone.</summary>
     LowerReverted,
+
+    /// <summary>
+    /// The number of tests the session runs at once changed for another reason while a trial
+    /// was being measured (this process's part of a shared budget), so the trial was dropped.
+    /// </summary>
+    TrialAbandoned,
 }
 
 internal readonly record struct AdaptiveDecision(int Limit, AdaptiveLimitChange Change);
@@ -525,6 +531,39 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         return StartTrial(higher, AdaptiveLimitChange.Probe, _steadyThroughput);
+    }
+
+    /// <summary>
+    /// Drops the measurements in progress because the number of tests the session runs at
+    /// once changed for a reason other than this policy's own decision: this process's part
+    /// of a budget it shares with other test processes. Throughput before and after was
+    /// measured under two different limits, so a trial's limit goes back. Nothing was learned,
+    /// so the next trial does not wait longer.
+    /// </summary>
+    /// <param name="elapsed">Time since the previous sample, which this call stands in for.</param>
+    public AdaptiveDecision Abandon(TimeSpan elapsed)
+    {
+        _clock += elapsed;
+
+        ResetWindow();
+        _lastThroughput = 0;
+        _lastLimit = 0;
+        _steadyThroughput = 0;
+        _steadyLimit = 0;
+        _saturatedSamples = 0;
+        _probeBusySamples = 0;
+        _loweringWindowsPassed = 0;
+
+        // The next lowering is judged against a fresh measurement.
+        _throughputBeforeLowering = 0;
+
+        if (_trial == AdaptiveLimitChange.None)
+        {
+            return NoChange();
+        }
+
+        _trial = AdaptiveLimitChange.None;
+        return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.TrialAbandoned);
     }
 
     // The wait doubles when the last kept lowering was followed by a return to a higher

@@ -172,6 +172,29 @@ public class SharedParallelBudgetTests
     }
 
     [Test]
+    public async Task Slot_Changes_Are_Counted_Even_When_The_Number_Comes_Back()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
+        var start = limiter.SlotChanges;
+
+        // Another process joins and leaves between two samples: 8 slots before and after.
+        limiter.SetCeiling(4);
+        limiter.SetCeiling(8);
+
+        await Assert.That(limiter.CurrentLimit).IsEqualTo(8);
+        await Assert.That(limiter.SlotChanges).IsEqualTo(start + 2);
+
+        // A ceiling above the limit in force changes nothing, and neither does asking for
+        // the same limit again.
+        limiter.SetCeiling(20);
+        limiter.SetLimit(8);
+        await Assert.That(limiter.SlotChanges).IsEqualTo(start + 2);
+
+        limiter.SetLimit(6);
+        await Assert.That(limiter.SlotChanges).IsEqualTo(start + 3);
+    }
+
+    [Test]
     public async Task A_Lowered_Ceiling_Takes_Slots_Back_As_Tests_Finish()
     {
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(4, 4, 4, SharedBudget: 4));

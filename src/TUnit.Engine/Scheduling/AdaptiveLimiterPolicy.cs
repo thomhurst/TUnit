@@ -300,6 +300,10 @@ internal sealed class AdaptiveLimiterPolicy
         _lastLimit = 0;
         _steadyLimit = 0;
 
+        // Measured under the session limit that has just changed. The next lowering starts
+        // from a fresh measurement.
+        _throughputBeforeLowering = 0;
+
         if (_trial == AdaptiveLimiterChange.None)
         {
             return NoChange();
@@ -317,7 +321,6 @@ internal sealed class AdaptiveLimiterPolicy
             return ChangeLimit(_limitBeforeTrial, AdaptiveLimiterChange.RaiseRevertedForFailures);
         }
 
-        EndLoweringRunAt(_limitBeforeTrial);
         return ChangeLimit(_limitBeforeTrial, AdaptiveLimiterChange.TrialAbandoned);
     }
 

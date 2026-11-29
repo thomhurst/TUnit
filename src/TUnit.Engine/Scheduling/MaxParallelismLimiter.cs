@@ -68,6 +68,8 @@ internal sealed class MaxParallelismLimiter
     private int _requestedLimit;
     private int _ceiling = int.MaxValue;
 
+    private long _slotChanges;
+
     /// <summary>
     /// The cap used when nothing configures one, and for "unlimited" (0). A higher cap gains
     /// throughput only when nothing downstream limits concurrency. When a database pool, a
@@ -103,6 +105,12 @@ internal sealed class MaxParallelismLimiter
     /// The number of tests that may run at once right now.
     /// </summary>
     public int CurrentLimit => _semaphore.Value.CurrentLimit;
+
+    /// <summary>
+    /// How many times the number of slots has changed. Two readings that differ mean it
+    /// changed in between, even when it has since come back to what it was.
+    /// </summary>
+    public long SlotChanges => Volatile.Read(ref _slotChanges);
 
     /// <summary>
     /// The number of slots no test holds right now. Zero means the limit is what holds tests back.
@@ -169,6 +177,13 @@ internal sealed class MaxParallelismLimiter
     private int Apply(ResizableSemaphore semaphore)
     {
         var slots = Math.Min(_requestedLimit, _ceiling);
-        return slots == semaphore.CurrentLimit ? slots : semaphore.SetLimit(slots);
+
+        if (slots == semaphore.CurrentLimit)
+        {
+            return slots;
+        }
+
+        Volatile.Write(ref _slotChanges, _slotChanges + 1);
+        return semaphore.SetLimit(slots);
     }
 }
