@@ -29,6 +29,9 @@ internal enum AdaptiveLimitChange
     /// <summary>The last probe did not raise throughput enough, so its raise was undone.</summary>
     ProbeReverted,
 
+    /// <summary>The last probe left the CPUs busy, so its raise was undone without waiting for a verdict.</summary>
+    ProbeAborted,
+
     /// <summary>Raised back toward the starting limit after pressure eased.</summary>
     Recovery,
 
@@ -65,6 +68,13 @@ internal readonly record struct AdaptiveDecision(int Limit, AdaptiveLimitChange 
 /// limit back and makes the next one wait longer.
 /// </para>
 /// <para>
+/// A trial compares two windows, so it means something only while the tests themselves are not
+/// changing. Tests that all wait on one shared fixture and then finish together look like a
+/// gain to whichever trial is running. So a trial starts only after two windows in a row agree
+/// on throughput, and a raise above the starting limit is also held to what it does to the
+/// CPUs: it is undone as soon as they are busy, without waiting for the verdict.
+/// </para>
+/// <para>
 /// There are two exceptions. Memory pressure lowers the limit at once, because swapping or an
 /// out-of-memory kill costs far more than a trial. And the starting limit needs no proof: the
 /// policy returns to it once the machine has headroom again.
@@ -78,6 +88,10 @@ internal sealed class AdaptiveParallelismPolicy
     // A probe needs room to show a gain. Above these the machine is already close to a limit.
     internal const double CpuHeadroomUtilization = 0.8;
     internal const double MemoryHeadroomLoad = 0.85;
+
+    // A raise above the starting limit started with headroom. CPUs this busy mean the extra
+    // tests used it up, and from here they only take CPU time from each other.
+    internal const double ProbeCpuCeiling = 0.9;
 
     internal const double MemoryPressureLoad = 1.0;
 
@@ -101,6 +115,11 @@ internal sealed class AdaptiveParallelismPolicy
     // sends an undecided trial back to the limit it started from.
     internal const double MinimumGainShare = 0.3;
 
+    // Two windows in a row at one limit must agree this closely before a trial starts: the
+    // gain a raise has to show. Windows further apart mean the tests are changing (a shared
+    // fixture starting, a different kind of test coming up), and a verdict would be noise.
+    internal const double SteadyThroughputTolerance = (IncreaseFactor - 1) * MinimumGainShare;
+
     internal static readonly TimeSpan MinimumWindow = TimeSpan.FromSeconds(1);
     internal static readonly TimeSpan MaximumWindow = TimeSpan.FromSeconds(30);
 
@@ -111,8 +130,17 @@ internal sealed class AdaptiveParallelismPolicy
     internal static readonly TimeSpan PressureCooldown = TimeSpan.FromSeconds(3);
 
     // After a failed trial or memory pressure, how long before the next trial. Doubles each time.
-    internal static readonly TimeSpan InitialHold = TimeSpan.FromSeconds(15);
+    // A raise that fails is undone within a sample or two when it overloads the CPUs, so
+    // another may follow soon. A lowering that fails costs throughput until its verdict, and
+    // memory pressure risks the run, so those wait longer.
+    internal static readonly TimeSpan InitialRaiseHold = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan InitialLowerHold = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan MemoryPressureHold = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan MaximumHold = TimeSpan.FromMinutes(2);
+
+    // Failed raises stop doubling here, so a long run still notices within half a minute when
+    // later tests can use more concurrency than earlier ones could.
+    internal static readonly TimeSpan MaximumRaiseHold = TimeSpan.FromSeconds(30);
 
     // After a change, tests admitted under the old limit are still running. Throughput reflects
     // the new limit only once about one test duration has passed.
@@ -137,10 +165,17 @@ internal sealed class AdaptiveParallelismPolicy
     private double _throughputBeforeTrial;
 
     // Throughput of the latest window, and the limit it was measured at: 0 when that window
-    // could not be compared with another. A trial starts only from a measurement at the
-    // current limit.
-    private double _measuredThroughput;
-    private int _measuredLimit;
+    // could not be compared with another.
+    private double _lastThroughput;
+    private int _lastLimit;
+
+    // The mean of the latest two windows when they agree, and the limit both were measured
+    // at: 0 when they do not. A trial starts only from a steady measurement at the current limit.
+    private double _steadyThroughput;
+    private int _steadyLimit;
+
+    // Samples in a row that a raise above the starting limit has left the CPUs busy.
+    private int _probeBusySamples;
 
     // Throughput before the first of a run of lowerings, and the limit it was measured at.
     // Every lowering is judged against it for as long as the limit stays below that one, so
@@ -153,9 +188,9 @@ internal sealed class AdaptiveParallelismPolicy
     private TimeSpan _averageSlotTime = MinimumWindow;
 
     // Raises and lowerings wait separately: a failed raise says nothing against lowering.
-    private TimeSpan _raiseHold = InitialHold;
+    private TimeSpan _raiseHold = InitialRaiseHold;
     private TimeSpan _raiseHoldUntil;
-    private TimeSpan _lowerHold = InitialHold;
+    private TimeSpan _lowerHold = InitialLowerHold;
     private TimeSpan _lowerHoldUntil;
 
     // While pressure is recent, the limit stays below the one that caused it.
@@ -191,6 +226,11 @@ internal sealed class AdaptiveParallelismPolicy
             return relieved;
         }
 
+        if (TryAbortProbe(sample) is { } aborted)
+        {
+            return aborted;
+        }
+
         if (_settling)
         {
             _settleRemaining -= sample.Elapsed;
@@ -217,10 +257,13 @@ internal sealed class AdaptiveParallelismPolicy
         var measurable = _windowCompleted >= MinimumWindowCompletions
             && _windowLimitReachedSamples * 2 >= _windowSamples;
 
+        var cpuUtilization = _windowCpuSeconds / _windowElapsed.TotalSeconds;
+        var cpuStalled = _windowCpuStalledSamples * 4 >= _windowSamples;
+
         var hasMemoryHeadroom = _windowMaxMemoryLoad < MemoryHeadroomLoad;
-        var hasCpuHeadroom = _windowCpuSeconds / _windowElapsed.TotalSeconds < CpuHeadroomUtilization
+        var hasCpuHeadroom = cpuUtilization < CpuHeadroomUtilization
             && _windowMaxQueueDelay < QueueDelayLimit
-            && _windowCpuStalledSamples * 4 < _windowSamples;
+            && !cpuStalled;
 
         ResetWindow();
 
@@ -240,7 +283,14 @@ internal sealed class AdaptiveParallelismPolicy
                 ? _throughputBeforeTrial * (1 + change * MinimumGainShare)
                 : _throughputBeforeLowering * (1 - (1 - CpuDecreaseFactor) * MinimumGainShare);
 
-            if (!measurable || throughput < requiredThroughput)
+            // More completed tests do not justify a raise above the starting limit that
+            // leaves the CPUs busy: the tests may have changed between the two windows, and
+            // the busy CPUs are the cost that is certain.
+            var overloaded = raised
+                && _limit > _limits.Initial
+                && (cpuUtilization >= ProbeCpuCeiling || cpuStalled);
+
+            if (!measurable || throughput < requiredThroughput || overloaded)
             {
                 if (raised)
                 {
@@ -256,20 +306,33 @@ internal sealed class AdaptiveParallelismPolicy
 
             if (raised)
             {
-                _raiseHold = InitialHold;
+                _raiseHold = InitialRaiseHold;
                 EndLoweringRunAt(_limit);
+            }
+            else if (_limitBeforeTrial > _limits.Initial)
+            {
+                // Fewer tests did as well above the starting limit, so the raise that led
+                // there was a mistake, and the next one waits like any failed raise.
+                _lowerHold = InitialLowerHold;
+                HoldRaises();
             }
             else
             {
                 // Fewer tests did as well, so trying more again straight away would only
                 // undo it. The wait does not grow: nothing failed.
-                _lowerHold = InitialHold;
+                _lowerHold = InitialLowerHold;
                 _raiseHoldUntil = _clock + _raiseHold;
             }
         }
 
-        _measuredThroughput = throughput;
-        _measuredLimit = measurable ? _limit : 0;
+        var steady = measurable
+            && _lastLimit == _limit
+            && Math.Abs(throughput - _lastThroughput) <= Math.Max(throughput, _lastThroughput) * SteadyThroughputTolerance;
+
+        _steadyThroughput = steady ? (throughput + _lastThroughput) / 2 : 0;
+        _steadyLimit = steady ? _limit : 0;
+        _lastThroughput = throughput;
+        _lastLimit = measurable ? _limit : 0;
 
         if (!hasMemoryHeadroom)
         {
@@ -306,12 +369,12 @@ internal sealed class AdaptiveParallelismPolicy
             return NoChange();
         }
 
-        if (!measurable || _clock < _raiseHoldUntil)
+        if (_steadyLimit != _limit || _clock < _raiseHoldUntil)
         {
             return NoChange();
         }
 
-        return StartTrial(higher, AdaptiveLimitChange.Probe, throughput);
+        return StartTrial(higher, AdaptiveLimitChange.Probe, _steadyThroughput);
     }
 
     private AdaptiveDecision StartTrial(int limit, AdaptiveLimitChange change, double throughput)
@@ -325,6 +388,7 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         _trial = change;
+        _probeBusySamples = 0;
         _limitBeforeTrial = _limit;
         _throughputBeforeTrial = throughput;
         return ChangeLimit(limit, change);
@@ -333,9 +397,12 @@ internal sealed class AdaptiveParallelismPolicy
     private AdaptiveDecision? TryRelievePressure(AdaptiveSample sample)
     {
         // Either the CPUs are all busy while work queues for a thread, or the operating
-        // system says outright that tasks are waiting for a CPU.
+        // system says outright that tasks are waiting for a CPU. Above the starting limit busy
+        // CPUs are enough: the limit is there on the strength of one trial, the thread pool
+        // grows to keep its queue short, and only Linux reports waiting tasks.
         var saturated = sample.CpuStalled
-            || (sample.CpuUtilization >= SaturatedCpuUtilization && sample.QueueDelay >= QueueDelayLimit);
+            || (sample.CpuUtilization >= SaturatedCpuUtilization
+                && (sample.QueueDelay >= QueueDelayLimit || _limit > _limits.Initial));
         _saturatedSamples = saturated ? _saturatedSamples + 1 : 0;
 
         if (_limit <= _limits.Minimum || _clock < _pressureCooldownUntil)
@@ -348,20 +415,48 @@ internal sealed class AdaptiveParallelismPolicy
             return LowerForMemoryPressure();
         }
 
-        // A lowering for CPU saturation is a trial, so it needs a throughput measurement at
-        // this limit to be judged against, and no other trial in progress.
+        // A lowering for CPU saturation is a trial, so it needs a steady throughput
+        // measurement at this limit to be judged against, and no other trial in progress.
         if (_saturatedSamples >= SaturatedSamplesBeforeDecrease
             && _limit > _cpuSaturationFloor
             && _trial == AdaptiveLimitChange.None
             && !_settling
-            && _measuredLimit == _limit
+            && _steadyLimit == _limit
             && _clock >= _lowerHoldUntil)
         {
             _saturatedSamples = 0;
-            return StartTrial(Math.Max(_cpuSaturationFloor, LowerBy(CpuDecreaseFactor)), AdaptiveLimitChange.CpuSaturation, _measuredThroughput);
+
+            // From above the starting limit, one step goes no further down than back to it.
+            var floor = _limit > _limits.Initial ? Math.Max(_cpuSaturationFloor, _limits.Initial) : _cpuSaturationFloor;
+            return StartTrial(Math.Max(floor, LowerBy(CpuDecreaseFactor)), AdaptiveLimitChange.CpuSaturation, _steadyThroughput);
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Undoes a raise above the starting limit once the CPUs have been busy for two samples in
+    /// a row. Its verdict is a test duration and a window away, and until then every running
+    /// test pays for the extra ones.
+    /// </summary>
+    private AdaptiveDecision? TryAbortProbe(AdaptiveSample sample)
+    {
+        if (_trial != AdaptiveLimitChange.Probe || _limit <= _limits.Initial)
+        {
+            return null;
+        }
+
+        var busy = sample.CpuStalled || sample.CpuUtilization >= ProbeCpuCeiling;
+        _probeBusySamples = busy ? _probeBusySamples + 1 : 0;
+
+        if (_probeBusySamples < SaturatedSamplesBeforeDecrease)
+        {
+            return null;
+        }
+
+        _trial = AdaptiveLimitChange.None;
+        HoldRaises();
+        return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeAborted);
     }
 
     private int LowerBy(double factor) => Math.Max(_limits.Minimum, Math.Min(_limit - 1, (int) (_limit * factor)));
@@ -373,12 +468,13 @@ internal sealed class AdaptiveParallelismPolicy
         // Halfway back is the highest the limit may return to while the pressure is recent, so
         // repeated pressure closes in on a limit the machine can hold.
         _pressureCap = Math.Max(lowered, (_limit + lowered) / 2);
+        _raiseHold = _raiseHold < MemoryPressureHold ? MemoryPressureHold : _raiseHold;
         _pressureCapUntil = _clock + _raiseHold;
         _pressureCooldownUntil = _clock + PressureCooldown;
         _saturatedSamples = 0;
         _trial = AdaptiveLimitChange.None;
         _throughputBeforeLowering = 0;
-        HoldRaises();
+        HoldRaises(MaximumHold);
 
         return ChangeLimit(lowered, AdaptiveLimitChange.MemoryPressure);
     }
@@ -392,10 +488,14 @@ internal sealed class AdaptiveParallelismPolicy
         }
     }
 
-    private void HoldRaises()
+    private void HoldRaises() => HoldRaises(MaximumRaiseHold);
+
+    private void HoldRaises(TimeSpan maximum)
     {
         _raiseHoldUntil = _clock + _raiseHold;
-        _raiseHold = Double(_raiseHold);
+
+        // Never shortens a hold that memory pressure has already grown past this maximum.
+        _raiseHold = TimeSpan.FromTicks(Math.Max(_raiseHold.Ticks, Math.Min(_raiseHold.Ticks * 2, maximum.Ticks)));
     }
 
     private static TimeSpan Double(TimeSpan hold) => TimeSpan.FromTicks(Math.Min(hold.Ticks * 2, MaximumHold.Ticks));
@@ -403,7 +503,8 @@ internal sealed class AdaptiveParallelismPolicy
     private AdaptiveDecision ChangeLimit(int limit, AdaptiveLimitChange change)
     {
         _limit = limit;
-        _measuredLimit = 0;
+        _lastLimit = 0;
+        _steadyLimit = 0;
         _settling = true;
         _settleRemaining = TimeSpan.FromTicks(Math.Min(Math.Max(_averageSlotTime.Ticks, MinimumWindow.Ticks), MaximumSettle.Ticks));
         return new AdaptiveDecision(limit, change);
