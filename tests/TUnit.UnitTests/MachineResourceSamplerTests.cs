@@ -22,6 +22,32 @@ public class MachineResourceSamplerTests
     }
 
     [Test]
+    public async Task Tells_Quota_Throttling_From_Tasks_Waiting_For_A_Cpu()
+    {
+        var reader = new FakeReader
+        {
+            Reading = new MachineResourceReading(800, 1000, 8 * Gigabyte, 2 * Gigabyte, ThrottledMicroseconds: 0, CpuStallMicroseconds: 0, CpuCount: 8, CpuQuota: 0.25),
+        };
+        var sampler = new MachineResourceSampler(reader);
+        sampler.Sample(Seconds(0));
+
+        // Throttled for half of the second.
+        reader.Reading = reader.Reading with { ThrottledMicroseconds = 500_000 };
+        var throttled = sampler.Sample(Seconds(1));
+
+        // Then not throttled, but tasks waited for a CPU for half of the next.
+        reader.Reading = reader.Reading with { CpuStallMicroseconds = 500_000 };
+        var stalled = sampler.Sample(Seconds(2));
+
+        await Assert.That(throttled.CpuThrottled).IsTrue();
+        await Assert.That(throttled.CpuStalled).IsTrue();
+        await Assert.That(stalled.CpuThrottled).IsFalse();
+        await Assert.That(stalled.CpuStalled).IsTrue();
+        await Assert.That(stalled.CpuCount).IsEqualTo(8);
+        await Assert.That(stalled.CpuQuota).IsEqualTo(0.25);
+    }
+
+    [Test]
     public async Task Cpu_Utilization_Is_The_Busy_Share_Since_The_Previous_Sample()
     {
         var reader = new FakeReader { Reading = new MachineResourceReading(800, 1000, 8 * Gigabyte, 2 * Gigabyte) };

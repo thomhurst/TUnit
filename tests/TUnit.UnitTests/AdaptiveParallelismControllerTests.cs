@@ -72,7 +72,7 @@ public class AdaptiveParallelismControllerTests
         await Assert.That(summary).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
             + "The machine's CPUs were 98% busy on average, and this process used 12% of them. "
-            + "For 3m 20s the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered. "
+            + "For 3m 20s the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered for CPU saturation. "
             + "Most common reason for not raising the limit: the CPUs have no headroom");
     }
 
@@ -104,9 +104,32 @@ public class AdaptiveParallelismControllerTests
     [Arguments("")]
     [Arguments("verbose")]
     [Arguments("99")]
+    // Enum.TryParse would accept both of these: a number that names a level, and a list.
+    [Arguments("1")]
+    [Arguments("Error, Debug")]
     public async Task Log_Level_Environment_Variable_Is_Ignored_When_It_Names_No_Level(string? value)
     {
         await Assert.That(TUnit.Engine.CommandLineProviders.LogLevelCommandProvider.ParseEnvironmentLogLevel(value)).IsNull();
+    }
+
+    [Test]
+    // One process on an 8-processor machine: both capacities are the same.
+    [Arguments(2.0, 8.0, 8, 0.99, false, 0.25)]
+    [Arguments(6.0, 8.0, 8, 0.99, false, 0.75)]
+    // A quota of a quarter of a processor that throttles: the process is the whole cause.
+    [Arguments(0.25, 0.25, 8, 0.05, true, 1.0)]
+    // A quota of two processors on a host that other tenants saturate.
+    [Arguments(1.5, 2.0, 8, 0.99, false, 0.1875)]
+    // Bound to two of eight processors and using both, on a host that is otherwise idle.
+    [Arguments(2.0, 2.0, 8, 0.25, false, 1.0)]
+    // Throttled along with other processes that share the quota.
+    [Arguments(0.5, 2.0, 8, 0.3, true, 0.25)]
+    public async Task Process_Share_Is_Of_The_Capacity_That_Ran_Out(
+        double cores, double ownCapacity, int machineCpuCount, double machineCpuUtilization, bool throttled, double expected)
+    {
+        var share = AdaptiveParallelismController.GetProcessShare(cores, ownCapacity, machineCpuCount, machineCpuUtilization, throttled);
+
+        await Assert.That(share).IsEqualTo(expected).Within(0.0001);
     }
 
     [Test]

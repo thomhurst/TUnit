@@ -20,7 +20,7 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
     private readonly Func<string, string?> _readFile;
     private readonly int _processId;
     private readonly long _ticksPerClockTick;
-    private readonly Dictionary<int, (int Parent, long CpuClockTicks)> _processes = [];
+    private readonly Dictionary<int, (int Parent, long CpuClockTicks, long StartTime)> _processes = [];
 
     public LinuxProcessTreeReader()
         : this(ListProcessIds, File.ReadAllText, Environment.ProcessId, ReadClockTicksPerSecond())
@@ -35,16 +35,16 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
         _ticksPerClockTick = TimeSpan.TicksPerSecond / Math.Max(1, clockTicksPerSecond);
     }
 
-    public bool TryRead(Dictionary<int, long> cpuTicksByProcess)
+    public bool TryRead(Dictionary<int, ProcessCpuTime> processes)
     {
         _processes.Clear();
 
         foreach (var processId in _listProcessIds())
         {
             // A process that exits between the listing and the read is simply left out.
-            if (TryParseStat(Read($"/proc/{processId.ToString(CultureInfo.InvariantCulture)}/stat"), out var parent, out var cpuClockTicks))
+            if (TryParseStat(Read($"/proc/{processId.ToString(CultureInfo.InvariantCulture)}/stat"), out var parent, out var cpuClockTicks, out var startTime))
             {
-                _processes[processId] = (parent, cpuClockTicks);
+                _processes[processId] = (parent, cpuClockTicks, startTime);
             }
         }
 
@@ -57,7 +57,7 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
         {
             if (processId != _processId && DescendsFromThisProcess(process.Parent))
             {
-                cpuTicksByProcess[processId] = process.CpuClockTicks * _ticksPerClockTick;
+                processes[processId] = new ProcessCpuTime(process.StartTime, process.CpuClockTicks * _ticksPerClockTick);
             }
         }
 
@@ -85,13 +85,14 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
     }
 
     /// <summary>
-    /// Reads the parent process ID (field 4) and the user and system CPU time (fields 14 and
-    /// 15) from the text of <c>/proc/[pid]/stat</c>.
+    /// Reads the parent process ID (field 4), the user and system CPU time (fields 14 and 15)
+    /// and the start time (field 22) from the text of <c>/proc/[pid]/stat</c>.
     /// </summary>
-    internal static bool TryParseStat(string? stat, out int parent, out long cpuClockTicks)
+    internal static bool TryParseStat(string? stat, out int parent, out long cpuClockTicks, out long startTime)
     {
         parent = 0;
         cpuClockTicks = 0;
+        startTime = 0;
 
         if (stat is null)
         {
@@ -133,15 +134,15 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
                 return false;
             }
 
-            if (field == 15)
+            if (field == 15 && !long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out systemTime))
             {
-                if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out systemTime))
-                {
-                    return false;
-                }
+                return false;
+            }
 
+            if (field == 22)
+            {
                 cpuClockTicks = userTime + systemTime;
-                return true;
+                return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out startTime);
             }
         }
 

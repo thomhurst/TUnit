@@ -32,7 +32,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
     // Whether each process descends from this one, with its creation time: 0 when it does not.
     private readonly Dictionary<int, long> _created = [];
 
-    public bool TryRead(Dictionary<int, long> cpuTicksByProcess)
+    public bool TryRead(Dictionary<int, ProcessCpuTime> processes)
     {
         if (!TryReadParents() || !GetProcessTimes(GetCurrentProcess(), out var created, out _, out _, out _))
         {
@@ -44,7 +44,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
 
         foreach (var processId in _parents.Keys)
         {
-            Visit(processId, cpuTicksByProcess, depth: 0);
+            Visit(processId, processes, depth: 0);
         }
 
         return true;
@@ -88,7 +88,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
     /// Returns the creation time of <paramref name="processId"/> when it descends from this
     /// process, or 0. Adds the CPU time of each descendant it finds on the way.
     /// </summary>
-    private long Visit(int processId, Dictionary<int, long> cpuTicksByProcess, int depth)
+    private long Visit(int processId, Dictionary<int, ProcessCpuTime> processes, int depth)
     {
         if (_created.TryGetValue(processId, out var known))
         {
@@ -103,7 +103,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
             return 0;
         }
 
-        var parentCreated = Visit(parent, cpuTicksByProcess, depth + 1);
+        var parentCreated = Visit(parent, processes, depth + 1);
         if (parentCreated == 0)
         {
             return 0;
@@ -126,7 +126,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
             }
 
             // FILETIME is in 100 ns units, like TimeSpan ticks.
-            cpuTicksByProcess[processId] = kernelTime + userTime;
+            processes[processId] = new ProcessCpuTime(created, kernelTime + userTime);
             _created[processId] = created;
             return created;
         }

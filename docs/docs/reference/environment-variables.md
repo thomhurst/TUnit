@@ -200,7 +200,7 @@ export TUNIT_EXECUTION_MODE=reflection
 
 ### TUNIT_LOG_LEVEL
 
-Sets the minimum log level when `--log-level` is not passed: `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical` or `None`. Case does not matter. A value that is not one of these is ignored.
+Sets the minimum log level when `--log-level` is not passed: `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical` or `None`. Case does not matter. A value that is not one of these names, including a number or a list of names, is ignored.
 
 ```bash
 export TUNIT_LOG_LEVEL=Debug

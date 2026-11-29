@@ -1,5 +1,14 @@
 #if NET
+using System.Diagnostics;
+
 namespace TUnit.Engine.Scheduling;
+
+/// <summary>
+/// One process's CPU time so far.
+/// </summary>
+/// <param name="StartTime">When the process started, in a unit of the reader's choosing. With the process ID it identifies the process.</param>
+/// <param name="CpuTicks">The CPU time the process has used since it started, in 100 ns ticks.</param>
+internal readonly record struct ProcessCpuTime(long StartTime, long CpuTicks);
 
 /// <summary>
 /// Reads the CPU time of the processes that descend from this one: the browsers, tools and
@@ -8,15 +17,14 @@ namespace TUnit.Engine.Scheduling;
 internal interface IProcessTreeReader
 {
     /// <summary>
-    /// Adds every live descendant to <paramref name="cpuTicksByProcess"/>: its process ID and
-    /// the CPU time it has used since it started, in 100 ns ticks.
+    /// Adds every live descendant to <paramref name="processes"/> by its process ID.
     /// </summary>
-    bool TryRead(Dictionary<int, long> cpuTicksByProcess);
+    bool TryRead(Dictionary<int, ProcessCpuTime> processes);
 }
 
 /// <summary>
-/// Turns the cumulative CPU times of an <see cref="IProcessTreeReader"/> into the CPU time this
-/// process's descendants used since the previous sample.
+/// Turns the cumulative CPU times of an <see cref="IProcessTreeReader"/> into how many
+/// processors' worth of CPU time this process's descendants used since the previous sample.
 /// </summary>
 /// <remarks>
 /// A descendant is found through its parent, so two kinds of work are not counted: a process
@@ -27,9 +35,17 @@ internal interface IProcessTreeReader
 /// </remarks>
 internal sealed class ProcessTreeCpuSampler
 {
+    // A read can miss a live process: its file, or its parent's, could not be read at that
+    // moment. It is remembered for this many samples, so that when it shows up again only the
+    // time it used in between counts, not all the time since it started.
+    internal const int SamplesBeforeForgetting = 8;
+
     private readonly IProcessTreeReader _reader;
-    private Dictionary<int, long> _previous = [];
-    private Dictionary<int, long> _current = [];
+    private readonly Dictionary<int, ProcessCpuTime> _current = [];
+    private readonly Dictionary<int, (ProcessCpuTime Time, int LastSeen)> _known = [];
+    private readonly List<int> _forgotten = [];
+    private int _sample;
+    private long _previousTimestamp;
     private bool _hasPrevious;
     private bool _failed;
 
@@ -64,11 +80,14 @@ internal sealed class ProcessTreeCpuSampler
         return null;
     }
 
+    public double? Sample() => Sample(Stopwatch.GetTimestamp());
+
     /// <summary>
-    /// The CPU time the descendants used since the previous call, or <c>null</c> when this is
-    /// the first call, the first after <see cref="Reset"/>, or the tree could not be read.
+    /// How many processors' worth of CPU time the descendants used since the previous call, or
+    /// <c>null</c> when this is the first call, the first after <see cref="Reset"/>, or the
+    /// tree could not be read.
     /// </summary>
-    public TimeSpan? Sample()
+    internal double? Sample(long timestamp)
     {
         if (_failed)
         {
@@ -93,38 +112,55 @@ internal sealed class ProcessTreeCpuSampler
             return null;
         }
 
-        TimeSpan? used = null;
+        _sample++;
+        long ticks = 0;
 
-        if (_hasPrevious)
+        foreach (var (processId, time) in _current)
         {
-            long ticks = 0;
+            // A process not seen before started since the previous sample, so all of its time
+            // counts. One with another start time is a new process with a reused ID.
+            ticks += _known.TryGetValue(processId, out var known) && known.Time.StartTime == time.StartTime
+                ? Math.Max(0, time.CpuTicks - known.Time.CpuTicks)
+                : time.CpuTicks;
 
-            foreach (var (processId, cpuTicks) in _current)
-            {
-                // A process seen for the first time started since the previous sample, so all
-                // of its time counts. So does that of one whose time went backwards: its ID
-                // has been given to a new process.
-                ticks += _previous.TryGetValue(processId, out var before) && cpuTicks >= before
-                    ? cpuTicks - before
-                    : cpuTicks;
-            }
-
-            used = TimeSpan.FromTicks(ticks);
+            _known[processId] = (time, _sample);
         }
 
-        (_previous, _current) = (_current, _previous);
+        foreach (var (processId, known) in _known)
+        {
+            if (_sample - known.LastSeen >= SamplesBeforeForgetting)
+            {
+                _forgotten.Add(processId);
+            }
+        }
+
+        foreach (var processId in _forgotten)
+        {
+            _known.Remove(processId);
+        }
+
+        _forgotten.Clear();
+
+        var elapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
+        var hadPrevious = _hasPrevious;
+
+        _previousTimestamp = timestamp;
         _hasPrevious = true;
-        return used;
+
+        // Without a previous sample every process counted as new, which says nothing about now.
+        return hadPrevious && elapsed > TimeSpan.Zero
+            ? TimeSpan.FromTicks(ticks) / elapsed
+            : null;
     }
 
     /// <summary>
     /// Forgets the previous sample, so the next one starts a new measurement. Call it when
-    /// samples stop being taken at every interval.
+    /// samples stop being taken regularly.
     /// </summary>
     public void Reset()
     {
         _hasPrevious = false;
-        _previous.Clear();
+        _known.Clear();
     }
 }
 #endif

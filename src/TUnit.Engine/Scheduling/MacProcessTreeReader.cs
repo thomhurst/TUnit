@@ -22,6 +22,7 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
     private const int RusageInfoV0Length = 12;
     private const int UserTimeIndex = 2;
     private const int SystemTimeIndex = 3;
+    private const int StartTimeIndex = 10;
 
     private const int MaxChildren = 1 << 16;
 
@@ -33,7 +34,7 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
     private readonly Queue<int> _parents = new();
     private int[] _children = new int[64];
 
-    public bool TryRead(Dictionary<int, long> cpuTicksByProcess)
+    public bool TryRead(Dictionary<int, ProcessCpuTime> processes)
     {
         _parents.Clear();
         _parents.Enqueue(_processId);
@@ -47,7 +48,7 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
                 var child = _children[index];
 
                 // Already seen means a reused process ID has closed a loop.
-                if (child <= 0 || child == _processId || cpuTicksByProcess.ContainsKey(child))
+                if (child <= 0 || child == _processId || processes.ContainsKey(child))
                 {
                     continue;
                 }
@@ -58,7 +59,9 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
                     continue;
                 }
 
-                cpuTicksByProcess[child] = (long) ((_usage[UserTimeIndex] + _usage[SystemTimeIndex]) * TicksPerTimeUnit);
+                processes[child] = new ProcessCpuTime(
+                    (long) _usage[StartTimeIndex],
+                    (long) ((_usage[UserTimeIndex] + _usage[SystemTimeIndex]) * TicksPerTimeUnit));
                 _parents.Enqueue(child);
             }
         }
