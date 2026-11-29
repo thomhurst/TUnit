@@ -98,9 +98,19 @@ internal static class ReflectionGenericTypeResolver
         {
             var infos = t.GetConstructors();
             var shapes = new ConstructorRowInference.Constructor<Type>[infos.Length];
+            // A closed generic class keeps its declared shape: closing T over an array does not make a parameter
+            // collect loose values, as the generated factories read it from the open definition.
+            var definitionConstructors = t.IsConstructedGenericType ? t.GetGenericTypeDefinition().GetConstructors() : null;
             for (var i = 0; i < infos.Length; i++)
             {
                 shapes[i] = Describe(infos[i]);
+                if (definitionConstructors?.FirstOrDefault(c => c.MetadataToken == infos[i].MetadataToken) is { } definition)
+                {
+                    var declared = Describe(definition);
+                    shapes[i] = new ConstructorRowInference.Constructor<Type>(shapes[i].ParameterTypes, declared.RequiredCount,
+                        declared.CollectsTrailingArguments, shapes[i].IsPublic, shapes[i].IsTestConstructor,
+                        declared.CollectsTrailingArguments ? shapes[i].TrailingElementType : null);
+                }
             }
 
             return new RowConstructors(infos, shapes);

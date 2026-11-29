@@ -409,11 +409,12 @@ public static class InstanceFactoryGenerator
         }
 
         // The first public constructor whose parameters suit the row's value count, as reflection mode and class-row
-        // inference select it (ConstructorRowInference); the values' types never change the choice.
+        // inference select it (ConstructorRowInference.FitsCount); the values' types never change the choice. The shape
+        // comes from the declared parameters, so closing T over an array does not make a parameter collect values.
         for (var k = 0; k < candidates.Length; k++)
         {
             var candidate = candidates[k];
-            var parameters = candidate.Parameters;
+            var parameters = candidate.OriginalDefinition.Parameters;
             var requiredCount = 0;
             for (var i = 0; i < parameters.Length; i++)
             {
@@ -423,10 +424,12 @@ public static class InstanceFactoryGenerator
                 }
             }
 
+            // A trailing array or params collection also accepts no values and any number of loose ones.
             var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
+            var minimum = collectsTrailing ? System.Math.Min(requiredCount, parameters.Length - 1) : requiredCount;
             var countCheck = collectsTrailing
-                ? $"args.Length >= {requiredCount.ToString(CultureInfo.InvariantCulture)}"
-                : $"args.Length >= {requiredCount.ToString(CultureInfo.InvariantCulture)} && args.Length <= {parameters.Length.ToString(CultureInfo.InvariantCulture)}";
+                ? $"args.Length >= {minimum.ToString(CultureInfo.InvariantCulture)}"
+                : $"args.Length >= {minimum.ToString(CultureInfo.InvariantCulture)} && args.Length <= {parameters.Length.ToString(CultureInfo.InvariantCulture)}";
             writer.AppendLine($"if ({countCheck})");
             writer.AppendLine("{");
             writer.Indent();

@@ -181,3 +181,54 @@ public class SameCountUsesFirstDeclaredConstructor<T>
         await Assert.That(_built is "pair" or "triple").IsTrue();
     }
 }
+
+// A plain trailing array may be omitted: (1) builds C(T value, int[] rest) with an empty array, before C(T value).
+[EngineTest(ExpectedResult.Pass)]
+[Arguments(1)]
+public class OmittedTrailingArraySelectsFirstConstructor<T>
+{
+    private readonly string _built;
+
+    public OmittedTrailingArraySelectsFirstConstructor(T value, int[] rest) => _built = $"array:{rest.Length}";
+
+    public OmittedTrailingArraySelectsFirstConstructor(T value) => _built = "scalar";
+
+    [Test]
+    public async Task Run() => await Assert.That(_built).IsEqualTo("array:0");
+}
+
+[EngineTest(ExpectedResult.Pass)]
+[Arguments(1)]
+public class OmittedTrailingArrayBesideParameterless
+{
+    private readonly string _built;
+
+    public OmittedTrailingArrayBesideParameterless(int id, int[] values) => _built = $"array:{id}:{values.Length}";
+
+    public OmittedTrailingArrayBesideParameterless() => _built = "none";
+
+    [Test]
+    public async Task Run() => await Assert.That(_built).IsEqualTo("array:1:0");
+}
+
+// Closing T over an array does not make C(T value) collect values: the two-value row infers T = int[] through
+// C(T[] values, int id) and is built with it.
+[EngineTest(ExpectedResult.Pass)]
+[MethodDataSource(nameof(Rows))]
+public class ArrayTypeArgumentKeepsDeclaredShape<T>
+{
+    private readonly string _built;
+
+    public ArrayTypeArgumentKeepsDeclaredShape(T value) => _built = "scalar";
+
+    public ArrayTypeArgumentKeepsDeclaredShape(T[] values, int id) => _built = $"array:{values.Length}:{id}";
+
+    public static IEnumerable<(int[][], int)> Rows() => [([[1], [2]], 3)];
+
+    [Test]
+    public async Task Run()
+    {
+        await Assert.That(typeof(T)).IsEqualTo(typeof(int[]));
+        await Assert.That(_built).IsEqualTo("array:2:3");
+    }
+}
