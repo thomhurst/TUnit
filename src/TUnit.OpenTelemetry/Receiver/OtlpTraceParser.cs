@@ -436,7 +436,7 @@ internal static class OtlpTraceParser
                     return reader.ReadString();
 
                 case 5 when wireType == WireType.LengthDelimited:
-                    return ParseArrayValue(reader.ReadEmbeddedMessage(), depth: 0);
+                    return ParseArrayValue(reader.ReadEmbeddedMessage(), depth: 1);
 
                 case 2 when wireType == WireType.Varint:
                     return reader.ReadVarint() != 0 ? "true" : "false";
@@ -460,6 +460,7 @@ internal static class OtlpTraceParser
 
     // OTLP arrays from instrumentation are flat. The receiver accepts bytes from any local
     // sender, so nesting is capped to keep a crafted payload from exhausting the stack.
+    // depth is 1 for the outermost array; same convention and limit as ActivityCollector.FormatArray.
     private const int MaxArrayDepth = 8;
 
     private static string ParseArrayValue(ProtobufReader reader, int depth)
@@ -502,7 +503,7 @@ internal static class OtlpTraceParser
 
                 case 5 when wireType == WireType.LengthDelimited:
                     var nested = reader.ReadEmbeddedMessage();
-                    sb.Append(depth + 1 >= MaxArrayDepth ? "null" : ParseArrayValue(nested, depth + 1));
+                    sb.Append(depth >= MaxArrayDepth ? "null" : ParseArrayValue(nested, depth + 1));
                     return;
 
                 case 2 or 3 or 4:

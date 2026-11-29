@@ -177,9 +177,7 @@ public class OtlpTraceParserTests
 
         await Assert.That(spans).Count().IsEqualTo(1);
         var deep = spans[0].Attributes.First(kv => kv.Key == "deep").Value;
-        await Assert.That(deep).StartsWith("[[[");
-        await Assert.That(deep).Contains("null");
-        await Assert.That(deep.Length).IsLessThan(100);
+        await Assert.That(deep).IsEqualTo(new string('[', 8) + "null" + new string(']', 8));
     }
 
     private static byte[] AnyValueString(string s) => Field(1, Utf8(s));

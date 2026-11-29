@@ -1605,7 +1605,7 @@ function generateSampleData() {
       stdout: '', stderr: spec.status === 'fail' ? '[Error] Expected escalation but the agent replied directly' : '',
       error: spec.status === 'fail' ? { type: 'TUnit.Assertions.Exceptions.AssertionException', message: 'Expected response to contain "escalated to a human"', expected: 'contains "escalated to a human"', actual: '"I understand your frustration. Your refund has been processed."' } : null,
       source: { path: '/home/runner/work/TUnit/TUnit/examples/CloudShop/CloudShop.Tests/Tests/AI/SupportAgentEvalTests.cs', line: 40 + i * 22 },
-      spans: buildAiSpans(spec.name, duration, i),
+      spans: buildAiSpans(spec.name, duration, i, `ai${i}-`),
     });
   });
 
@@ -1771,7 +1771,7 @@ function buildSpans(rootName, totalMs, failed, rnd) {
   spans.push({ id: 's' + (next++), parent: 's0', name: 'hook: TestHooks.LogTestResult(context)', service: 'hook', start: totalMs * 0.95, dur: totalMs * 0.04, attrs: { 'hook.type': 'after' } });
   return spans;
 }
-function buildAiSpans(rootName, totalMs, variant) {
+function buildAiSpans(rootName, totalMs, variant, idPrefix) {
   const user = [
     'Can I get a refund for order #1042? It arrived damaged.',
     'Where is my order #2210?',
@@ -1797,11 +1797,11 @@ function buildAiSpans(rootName, totalMs, variant) {
   const common = { 'gen_ai.provider.name': 'openai', 'gen_ai.request.model': 'gpt-4.1-mini', 'gen_ai.response.model': 'gpt-4.1-mini-2025-04-14', 'gen_ai.system_instructions': JSON.stringify(system, null, 2), 'gen_ai.tool.definitions': JSON.stringify(tools, null, 2), 'server.address': 'api.openai.com' };
   const t1 = totalMs * 0.08, d1 = totalMs * 0.38, t2 = t1 + d1 + 5, d2 = totalMs * 0.06, t3 = t2 + d2 + 5, d3 = totalMs * 0.42;
   return [
-    { id: 's0', parent: null, name: rootName, service: 'test', start: 0, dur: totalMs, attrs: { 'test.framework': 'TUnit' } },
-    { id: 's1', parent: 's0', name: 'invoke_agent SupportAgent', service: 'gen_ai', start: t1 - 4, dur: t3 + d3 - t1 + 8, attrs: { 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.agent.name': 'SupportAgent', 'gen_ai.provider.name': 'openai' } },
-    { id: 's2', parent: 's1', name: 'chat gpt-4.1-mini', service: 'gen_ai', start: t1, dur: d1, attrs: { ...common, 'gen_ai.operation.name': 'chat', 'gen_ai.request.temperature': '0.2', 'gen_ai.input.messages': JSON.stringify([u], null, 2), 'gen_ai.output.messages': JSON.stringify([{ ...call, finish_reason: 'tool_call' }], null, 2), 'gen_ai.response.finish_reasons': '["tool_calls"]', 'gen_ai.usage.input_tokens': String(412 + variant * 31), 'gen_ai.usage.output_tokens': '24', 'gen_ai.usage.cache_read.input_tokens': '256' } },
-    { id: 's3', parent: 's1', name: 'execute_tool ' + toolName, service: 'gen_ai', start: t2, dur: d2, attrs: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': toolName, 'gen_ai.tool.type': 'function', 'gen_ai.tool.call.id': 'call_' + (100 + variant), 'gen_ai.tool.call.arguments': JSON.stringify(toolArgs, null, 2), 'gen_ai.tool.call.result': JSON.stringify(toolResult) } },
-    { id: 's4', parent: 's1', name: 'chat gpt-4.1-mini', service: 'gen_ai', start: t3, dur: d3, attrs: { ...common, 'gen_ai.operation.name': 'chat', 'gen_ai.request.temperature': '0.2', 'gen_ai.input.messages': JSON.stringify([u, call, toolMsg], null, 2), 'gen_ai.output.messages': JSON.stringify([answer], null, 2), 'gen_ai.response.finish_reasons': '["stop"]', 'gen_ai.usage.input_tokens': String(498 + variant * 31), 'gen_ai.usage.output_tokens': String(38 + variant * 7) } },
+    { id: idPrefix + 's0', parent: null, name: rootName, service: 'test', start: 0, dur: totalMs, attrs: { 'test.framework': 'TUnit' } },
+    { id: idPrefix + 's1', parent: idPrefix + 's0', name: 'invoke_agent SupportAgent', service: 'gen_ai', start: t1 - 4, dur: t3 + d3 - t1 + 8, attrs: { 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.agent.name': 'SupportAgent', 'gen_ai.provider.name': 'openai' } },
+    { id: idPrefix + 's2', parent: idPrefix + 's1', name: 'chat gpt-4.1-mini', service: 'gen_ai', start: t1, dur: d1, attrs: { ...common, 'gen_ai.operation.name': 'chat', 'gen_ai.request.temperature': '0.2', 'gen_ai.input.messages': JSON.stringify([u], null, 2), 'gen_ai.output.messages': JSON.stringify([{ ...call, finish_reason: 'tool_call' }], null, 2), 'gen_ai.response.finish_reasons': '["tool_calls"]', 'gen_ai.usage.input_tokens': String(412 + variant * 31), 'gen_ai.usage.output_tokens': '24', 'gen_ai.usage.cache_read.input_tokens': '256' } },
+    { id: idPrefix + 's3', parent: idPrefix + 's1', name: 'execute_tool ' + toolName, service: 'gen_ai', start: t2, dur: d2, attrs: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': toolName, 'gen_ai.tool.type': 'function', 'gen_ai.tool.call.id': 'call_' + (100 + variant), 'gen_ai.tool.call.arguments': JSON.stringify(toolArgs, null, 2), 'gen_ai.tool.call.result': JSON.stringify(toolResult) } },
+    { id: idPrefix + 's4', parent: idPrefix + 's1', name: 'chat gpt-4.1-mini', service: 'gen_ai', start: t3, dur: d3, attrs: { ...common, 'gen_ai.operation.name': 'chat', 'gen_ai.request.temperature': '0.2', 'gen_ai.input.messages': JSON.stringify([u, call, toolMsg], null, 2), 'gen_ai.output.messages': JSON.stringify([answer], null, 2), 'gen_ai.response.finish_reasons': '["stop"]', 'gen_ai.usage.input_tokens': String(498 + variant * 31), 'gen_ai.usage.output_tokens': String(38 + variant * 7) } },
   ];
 }
 function pickRnd(rnd, arr) { return arr[Math.floor(rnd() * arr.length)]; }
@@ -3032,7 +3032,16 @@ function tryParseJson(v) {
   if (typeof v !== 'string') return { ok: false };
   const s = v.trim();
   if (!s || (s[0] !== '{' && s[0] !== '[' && s[0] !== '"')) return { ok: false };
-  try { return { ok: true, value: JSON.parse(s) }; } catch { return { ok: false }; }
+  let value;
+  try { value = JSON.parse(s); } catch { return { ok: false }; }
+  // JSON.parse rounds integers beyond 2^53 (e.g. 9007199254740993); show the original text then.
+  return hasLossyNumber(value) ? { ok: false } : { ok: true, value };
+}
+function hasLossyNumber(v, depth = 0) {
+  if (typeof v === 'number') return Number.isInteger(v) && !Number.isSafeInteger(v);
+  if (v === null || typeof v !== 'object' || depth > 64) return false;
+  for (const k in v) if (hasLossyNumber(v[k], depth + 1)) return true;
+  return false;
 }
 function prettyValue(v) {
   const p = tryParseJson(v);
@@ -3164,17 +3173,23 @@ function fmtInt(n) { return Math.round(n).toLocaleString('en-US'); }
 function aiSummary(spans, allSpans) {
   let calls = 0, tools = 0, agents = 0, inTok = 0, outTok = 0, aiMs = 0, errors = 0, cacheRead = 0, reasoning = 0;
   const models = new Set();
-  const hasUsage = (s) => { const a = s.attrs || {}; return aiAttr(a, 'inputTokens') != null || aiAttr(a, 'outputTokens') != null; };
-  // Agent and wrapper spans roll up the usage of the spans beneath them. A span's usage
-  // counts only when no AI span below it reported usage, so nested agents, workflows and
-  // model calls are never added together, while an agent with no reporting children still counts.
+  // Agent and wrapper spans roll up the usage of the spans beneath them. Per token category,
+  // a span's value counts only when no AI span beneath it reported that category, so nested
+  // agents, workflows and model calls are never added together, while a category only an
+  // ancestor reports (or an agent with no reporting children) still counts.
+  const categories = ['inputTokens', 'outputTokens', 'cacheRead', 'reasoning'];
   const byId = new Map((allSpans || spans).map(s => [s.id, s]));
-  const covered = new Set();
+  const covered = Object.fromEntries(categories.map(c => [c, new Set()]));
   for (const s of spans) {
-    if (!hasUsage(s)) continue;
-    let p = s.parent, guard = 0;
-    while (p && !covered.has(p) && guard++ < 256) { covered.add(p); p = byId.get(p)?.parent; }
+    const a = s.attrs || {};
+    for (const c of categories) {
+      if (aiAttr(a, c) == null) continue;
+      const set = covered[c];
+      let p = s.parent, guard = 0;
+      while (p && !set.has(p) && guard++ < 256) { set.add(p); p = byId.get(p)?.parent; }
+    }
   }
+  const usage = (s, a, c) => covered[c].has(s.id) ? 0 : aiNum(aiAttr(a, c));
   for (const s of spans) {
     const a = s.attrs || {};
     const op = aiOp(s);
@@ -3188,11 +3203,10 @@ function aiSummary(spans, allSpans) {
       aiMs += s.dur;
       const m = aiModel(s); if (m) models.add(m);
     }
-    if (covered.has(s.id)) continue;
-    inTok += aiNum(aiAttr(a, 'inputTokens'));
-    outTok += aiNum(aiAttr(a, 'outputTokens'));
-    cacheRead += aiNum(aiAttr(a, 'cacheRead'));
-    reasoning += aiNum(aiAttr(a, 'reasoning'));
+    inTok += usage(s, a, 'inputTokens');
+    outTok += usage(s, a, 'outputTokens');
+    cacheRead += usage(s, a, 'cacheRead');
+    reasoning += usage(s, a, 'reasoning');
   }
   return { calls, tools, agents, inTok, outTok, cacheRead, reasoning, aiMs, errors, models: [...models] };
 }

@@ -67,6 +67,21 @@ public class HtmlReportSpanAttributeTests
     }
 
     [Test]
+    public async Task FormatTagValue_NestingCap_MatchesOtlpReceiver()
+    {
+        // Eight array levels are kept; the ninth collapses to null (same limit as OtlpTraceParser).
+        object value = "leaf";
+        for (var i = 0; i < 9; i++)
+        {
+            value = new[] { value };
+        }
+
+        var result = ActivityCollector.FormatTagValue(value);
+
+        await Assert.That(result).IsEqualTo(new string('[', 8) + "null" + new string(']', 8));
+    }
+
+    [Test]
     public async Task FormatTagValue_Scalars_Unchanged()
     {
         await Assert.That(ActivityCollector.FormatTagValue(null)).IsEqualTo("");
