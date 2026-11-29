@@ -132,9 +132,10 @@ public static class ReflectionExtensions
     /// </summary>
     /// <remarks>
     /// The runtime still applies <see cref="AttributeUsageAttribute"/> inheritance and multiplicity, because
-    /// each included type is requested from it with <c>inherit: true</c>. Metadata only supplies the candidate
-    /// types and their declaration order. Each attribute is constructed once: a request for a type also returns
-    /// its subclasses, and included subclasses keep those instances. An excluded type that derives from an
+    /// included types are requested from it with <c>inherit: true</c>. Metadata only supplies the candidate
+    /// types and their declaration order. Each attribute is constructed once, whatever the declaration order: a
+    /// request for a type also returns its subclasses, so only included types with no included base type are
+    /// requested, and included subclasses take their instances from that request. An excluded type that derives from an
     /// included type is still constructed by the runtime when the included type is requested, then dropped.
     /// On <c>netstandard2.0</c> the metadata fallback walks the declarations itself and constructs only
     /// included types.
@@ -158,6 +159,7 @@ public static class ReflectionExtensions
             }
         }
 
+        // Decide inclusion from metadata first, so the request order below does not depend on declaration order.
         List<Type>? includedTypes = null;
         Dictionary<Type, Queue<Attribute>>? instancesByType = null;
         HashSet<Type>? excludedTypes = null;
@@ -168,30 +170,51 @@ public static class ReflectionExtensions
                 continue;
             }
 
-            if (!include(type))
+            if (include(type))
+            {
+                (instancesByType ??= []).Add(type, new Queue<Attribute>());
+                (includedTypes ??= []).Add(type);
+            }
+            else
             {
                 (excludedTypes ??= []).Add(type);
-                continue;
             }
+        }
 
-            instancesByType ??= [];
-            includedTypes ??= [];
-            List<Type>? requestTypes = null;
+        if (instancesByType is null || includedTypes is null)
+        {
+            return [];
+        }
+
+        // A request for a type also returns its subclasses, so request only the included types with no included
+        // base type. Every included subclass then comes back with its base request and is never requested (or
+        // constructed) again. The runtime applies each concrete type's own usage rules, so these are exactly the
+        // instances a request for the subclass would return. No instance can match two requests: single
+        // inheritance would put both requested types on one chain, and only the broader one is requested.
+        var requestTypes = new List<Type>(includedTypes.Count);
+        foreach (var type in includedTypes)
+        {
+            if (!HasIncludedBaseType(type, instancesByType))
+            {
+                requestTypes.Add(type);
+            }
+        }
+
+        foreach (var type in requestTypes)
+        {
             foreach (var attribute in provider.GetCustomAttributes(type, inherit: true).Cast<Attribute>())
             {
-                // A request for a type also returns its subclasses. The runtime applies each concrete type's
-                // own usage rules, so these are exactly the instances a request for the subclass would return:
-                // keep them for an included subclass that has not been requested yet, rather than construct
-                // them again later.
                 var attributeType = attribute.GetType();
                 if (!instancesByType.TryGetValue(attributeType, out var instances))
                 {
+                    // A subclass with no declaration seen in metadata (for example, one declared on a base member
+                    // that could not be resolved).
                     if (excludedTypes?.Contains(attributeType) == true)
                     {
                         continue;
                     }
 
-                    if (attributeType != type && !include(attributeType))
+                    if (!include(attributeType))
                     {
                         (excludedTypes ??= []).Add(attributeType);
                         continue;
@@ -200,27 +223,10 @@ public static class ReflectionExtensions
                     instances = new Queue<Attribute>();
                     instancesByType.Add(attributeType, instances);
                     includedTypes.Add(attributeType);
-                    (requestTypes ??= []).Add(attributeType);
-                }
-                else if (requestTypes?.Contains(attributeType) != true)
-                {
-                    // Already filled by an earlier request.
-                    continue;
                 }
 
                 instances.Enqueue(attribute);
             }
-
-            if (!instancesByType.ContainsKey(type))
-            {
-                instancesByType.Add(type, new Queue<Attribute>());
-                includedTypes.Add(type);
-            }
-        }
-
-        if (instancesByType is null)
-        {
-            return [];
         }
 
         // The runtime returns declared attributes first, then each base level's, in declaration order.
@@ -236,7 +242,7 @@ public static class ReflectionExtensions
             }
         }
 
-        foreach (var type in includedTypes!)
+        foreach (var type in includedTypes)
         {
             result.AddRange(instancesByType[type]);
         }
@@ -246,6 +252,19 @@ public static class ReflectionExtensions
     }
 
 #if !NETSTANDARD
+    private static bool HasIncludedBaseType(Type type, Dictionary<Type, Queue<Attribute>> includedTypes)
+    {
+        for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (includedTypes.ContainsKey(baseType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void AddDeclaredAttributeTypes(List<Type> types, ICustomAttributeProvider provider)
     {
         var data = provider switch

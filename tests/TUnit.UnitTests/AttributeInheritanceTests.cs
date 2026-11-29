@@ -114,6 +114,16 @@ public class AttributeInheritanceTests
     }
 
     [Test]
+    public async Task Filtered_read_constructs_included_subclasses_declared_before_their_base_once()
+    {
+        // The subclass is declared first; requesting it on its own and then LabelAttribute would construct it twice.
+        var before = SubclassFirstCountedLabelAttribute.Constructions;
+        var actual = typeof(SubclassFirstUser).GetCustomAttributesWhere(static _ => true);
+        await Assert.That(SubclassFirstCountedLabelAttribute.Constructions - before).IsEqualTo(1);
+        await Assert.That(Labels(actual)).IsEqualTo("counted,plain,other");
+    }
+
+    [Test]
     public async Task Filtered_read_drops_excluded_subclasses_of_included_types()
     {
         // Known limitation: on .NET the runtime constructs an excluded subclass when its included base type is
@@ -188,6 +198,19 @@ public class AttributeInheritanceTests
     [CountedLabel("counted")]
     [OtherLabel("other")]
     public class CountedSubclassUser;
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    private sealed class SubclassFirstCountedLabelAttribute : LabelAttribute
+    {
+        private static int _constructions;
+        public static int Constructions => Volatile.Read(ref _constructions);
+        public SubclassFirstCountedLabelAttribute(string label) : base(label) => Interlocked.Increment(ref _constructions);
+    }
+
+    [SubclassFirstCountedLabel("counted")]
+    [Label("plain")]
+    [OtherLabel("other")]
+    public class SubclassFirstUser;
 
     [Label("plain")]
     [ExcludedCountedLabel("excluded")]
