@@ -554,6 +554,96 @@ public static class CastHelper
         return false;
     }
 
+    /// <summary>
+    /// Whether <see cref="Cast(Type, object?)"/> can convert some value of <paramref name="sourceType"/> to
+    /// <paramref name="targetType"/>, decided from the types alone and never running user code or enumerating data.
+    /// It follows Cast's layers in order: assignment, registered AOT converters, decimal and IConvertible primitives,
+    /// enums, the first element of a non-array enumerable, string parsing, element-wise arrays, conversion operators,
+    /// [TypeConverter] strings, IConvertible and unboxing. Constructor selection uses it so a constructor is passed
+    /// over only when its binder could never accept the value (#7365). Keep it in step with Cast.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Parse and TypeConverter lookups only probe the target type; Cast performs the same lookups with the same annotations when it binds.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "As above.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "As above.")]
+    internal static bool MayCast(Type sourceType, Type targetType)
+    {
+        if (targetType.IsGenericParameter || targetType == typeof(object))
+        {
+            return true;
+        }
+
+        targetType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (targetType.IsAssignableFrom(sourceType))
+        {
+            return true;
+        }
+
+        if (AotConverterRegistry.TryGetConverter(sourceType, targetType, out _))
+        {
+            return true;
+        }
+
+        var sourceIsConvertible = typeof(IConvertible).IsAssignableFrom(sourceType);
+        if (sourceIsConvertible && (targetType.IsPrimitive || targetType == typeof(decimal)))
+        {
+            return true;
+        }
+
+        if (targetType.IsEnum && (sourceType.IsEnum || sourceType.IsPrimitive))
+        {
+            return true;
+        }
+
+        // A single-element enumerable binds its first element, whose type is only known at run time.
+        if (sourceType != typeof(string) && !sourceType.IsArray && typeof(IEnumerable).IsAssignableFrom(sourceType)
+            && !typeof(IEnumerable).IsAssignableFrom(targetType))
+        {
+            return true;
+        }
+
+        if (sourceType == typeof(string))
+        {
+            if (targetType == typeof(DateTime) || targetType == typeof(DateTimeOffset) || targetType == typeof(TimeSpan)
+                || targetType == typeof(Guid) || targetType.IsPrimitive || targetType == typeof(decimal) || targetType.IsEnum)
+            {
+                return true;
+            }
+#if NET
+            if (FindParseMethod(targetType) is not null)
+            {
+                return true;
+            }
+#endif
+            if (!IsAotMode() && (targetType.IsDefined(typeof(System.ComponentModel.TypeConverterAttribute), inherit: true)
+                    || targetType == typeof(System.Globalization.CultureInfo) || targetType == typeof(Uri) || targetType == typeof(Version)))
+            {
+                return true;
+            }
+        }
+
+        if (!IsAotMode())
+        {
+            // Arrays convert element by element; a single IConvertible value becomes a one-element array.
+            if (targetType.IsArray)
+            {
+                var targetElement = targetType.GetElementType()!;
+                if (sourceType.IsArray ? MayCast(sourceType.GetElementType()!, targetElement) : sourceIsConvertible)
+                {
+                    return true;
+                }
+            }
+
+            if (GetConversionMethodCached(sourceType, targetType) is not null)
+            {
+                return true;
+            }
+        }
+
+        // IConvertible to other IConvertible types (DateTime, string), and unboxing an object.
+        return (sourceIsConvertible && typeof(IConvertible).IsAssignableFrom(targetType))
+               || (targetType.IsValueType && sourceType == typeof(object));
+    }
+
     // Share the binder's cached operator discovery without executing user code.
     internal static bool HasReflectionConversion(Type sourceType, Type targetType)
         => !IsAotMode() && GetConversionMethodCached(sourceType, targetType) is not null;
@@ -647,6 +737,8 @@ public static class CastHelper
         var parameters = method.GetParameters();
         return parameters.Length == 1 && parameters[0].ParameterType == expectedType;
     }
+
+    internal static bool IsAotModeInternal => IsAotMode();
 
     private static bool IsAotMode()
     {

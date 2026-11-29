@@ -280,6 +280,20 @@ public static class InstanceFactoryGenerator
 
     public static void GenerateRequiredConstructorCache(CodeWriter writer, ITypeSymbol type, IMethodSymbol? constructor, string cacheName)
     {
+        // With row-dispatched constructors, each candidate that must not be called through `new` gets its own cache.
+        if (GetRowDispatchConstructors(type) is { } candidates)
+        {
+            for (var k = 0; k < candidates.Length; k++)
+            {
+                if (NeedsConstructorCache(type, candidates[k], candidates))
+                {
+                    WriteConstructorCache(writer, type, candidates[k], $"{cacheName}_{k.ToString(CultureInfo.InvariantCulture)}");
+                }
+            }
+
+            return;
+        }
+
         if (constructor == null ||
             constructor.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute") ||
             (!RequiredPropertyHelper.GetAllRequiredProperties(type).Any() && !RequiredPropertyHelper.GetAllRequiredFields(type).Any()))
@@ -294,12 +308,36 @@ public static class InstanceFactoryGenerator
         // when T is int). Preserve the selected declaration's ordinal instead of rebinding its
         // closed signature. GetConstructors returns public instance constructors in metadata
         // order, matching the declaration order used by GetClassRowConstructor.
+        WriteConstructorCache(writer, type, constructor, cacheName);
+    }
+
+    private static void WriteConstructorCache(CodeWriter writer, ITypeSymbol type, IMethodSymbol constructor, string cacheName)
+    {
         var publicConstructors = constructor.ContainingType.InstanceConstructors
             .Where(static c => c.DeclaredAccessibility == Accessibility.Public)
             .ToArray();
         var constructorIndex = Array.FindIndex(publicConstructors,
             candidate => SymbolEqualityComparer.Default.Equals(candidate, constructor));
         writer.AppendLine($"private static readonly global::System.Reflection.ConstructorInfo {cacheName} = typeof({type.GloballyQualified()}).GetConstructors()[{constructorIndex.ToString(CultureInfo.InvariantCulture)}];");
+    }
+
+    /// <summary>
+    /// Whether a dispatched constructor is invoked through its cached ConstructorInfo: it must keep values that required
+    /// members are initialized with (a `new` expression would overwrite them), or another candidate has the same closed
+    /// parameter list, so `new` could not bind to it alone (#7883 review).
+    /// </summary>
+    internal static bool NeedsConstructorCache(ITypeSymbol type, IMethodSymbol candidate, IMethodSymbol[] candidates)
+    {
+        var setsRequiredMembers = candidate.GetAttributes().Any(static a =>
+            a.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute");
+        if (!setsRequiredMembers && (RequiredPropertyHelper.GetAllRequiredProperties(type).Any() || RequiredPropertyHelper.GetAllRequiredFields(type).Any()))
+        {
+            return true;
+        }
+
+        return candidates.Any(other => !SymbolEqualityComparer.Default.Equals(other, candidate)
+            && other.Parameters.Length == candidate.Parameters.Length
+            && other.Parameters.Zip(candidate.Parameters, static (a, b) => SymbolEqualityComparer.Default.Equals(a.Type, b.Type) && a.RefKind == b.RefKind).All(static same => same));
     }
 
     private static void GenerateTypedConstructorCall(CodeWriter writer, string className, IMethodSymbol constructor)
@@ -348,34 +386,40 @@ public static class InstanceFactoryGenerator
             return;
         }
 
-        foreach (var candidate in candidates)
+        // Exact fits first, then fits through the binder's conversions, as reflection mode selects (ConstructorRowInference).
+        foreach (var exact in new[] { "true", "false" })
         {
-            var parameters = candidate.Parameters;
-            var requiredCount = 0;
-            for (var i = 0; i < parameters.Length; i++)
+            for (var k = 0; k < candidates.Length; k++)
             {
-                if (!parameters[i].IsOptional && !parameters[i].IsParams)
+                var candidate = candidates[k];
+                var parameters = candidate.Parameters;
+                var requiredCount = 0;
+                for (var i = 0; i < parameters.Length; i++)
                 {
-                    requiredCount = i + 1;
+                    if (!parameters[i].IsOptional && !parameters[i].IsParams)
+                    {
+                        requiredCount = i + 1;
+                    }
                 }
-            }
 
-            var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
-            var types = string.Concat(parameters.Select(static p => $", typeof({p.Type.GloballyQualified()})"));
-            writer.AppendLine($"if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, {requiredCount.ToString(CultureInfo.InvariantCulture)}, {(collectsTrailing ? "true" : "false")}{types}))");
-            writer.AppendLine("{");
-            writer.Indent();
-            // The required-member constructor cache is built for one constructor only.
-            GenerateTypedConstructorCallBody(writer, className, candidate,
-                SymbolEqualityComparer.Default.Equals(candidate, constructor) ? requiredConstructorCache : null);
-            writer.Unindent();
-            writer.AppendLine("}");
+                var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
+                var types = string.Concat(parameters.Select(static p => $", typeof({p.Type.GloballyQualified()})"));
+                writer.AppendLine($"if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, {requiredCount.ToString(CultureInfo.InvariantCulture)}, {(collectsTrailing ? "true" : "false")}, {exact}{types}))");
+                writer.AppendLine("{");
+                writer.Indent();
+                var cache = requiredConstructorCache is not null && NeedsConstructorCache(constructor.ContainingType, candidate, candidates)
+                    ? $"{requiredConstructorCache}_{k.ToString(CultureInfo.InvariantCulture)}"
+                    : null;
+                GenerateTypedConstructorCallBody(writer, className, candidate, cache, forceCache: cache is not null);
+                writer.Unindent();
+                writer.AppendLine("}");
+            }
         }
 
         writer.AppendLine($"throw new global::System.InvalidOperationException(global::TUnit.Core.Helpers.ConstructorSelector.NoFittingConstructorMessage(typeof({className}), args));");
     }
 
-    private static void GenerateTypedConstructorCallBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null)
+    private static void GenerateTypedConstructorCallBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null, bool forceCache = false)
     {
         // Constructors that promise to initialize required members must retain their values.
         var setsRequiredMembers = constructor.GetAttributes().Any(attribute =>
@@ -394,7 +438,7 @@ public static class InstanceFactoryGenerator
         }
         else
         {
-            var useCachedConstructor = requiredConstructorCache != null && (requiredProperties.Any() || requiredFields.Any());
+            var useCachedConstructor = requiredConstructorCache != null && (forceCache || requiredProperties.Any() || requiredFields.Any());
             // Preserve an explicitly supplied trailing array, while packing loose row values.
             var parameters = constructor.Parameters.ToArray();
             var arguments = TupleArgumentHelper.GenerateArgumentAccessWithParams(parameters, "args", "args.Length");

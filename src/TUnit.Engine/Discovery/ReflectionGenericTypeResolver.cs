@@ -113,21 +113,27 @@ internal static class ReflectionGenericTypeResolver
         var requiredCount = 0;
         for (var i = 0; i < parameters.Length; i++)
         {
-            parameterTypes[i] = parameters[i].ParameterType;
-            if (!parameters[i].IsOptional && !parameters[i].IsDefined(typeof(ParamArrayAttribute), inherit: false))
+            // An in/ref parameter binds a value of its element type, as Roslyn's IParameterSymbol.Type reports it.
+            var parameterType = parameters[i].ParameterType;
+            parameterTypes[i] = parameterType.IsByRef ? parameterType.GetElementType()! : parameterType;
+            if (!parameters[i].IsOptional && !IsParams(parameters[i]))
             {
                 requiredCount = i + 1;
             }
         }
 
-        // Any trailing vector collects loose trailing values, as the argument binder spreads them.
+        // A trailing vector or params collection collects loose trailing values, as the argument binder packs them.
         var collectsTrailing = parameters.Length > 0
-            && parameterTypes[parameters.Length - 1] is { IsArray: true } trailing
-            && trailing.GetArrayRank() == 1
-            && trailing == trailing.GetElementType()!.MakeArrayType();
+            && (IsParams(parameters[parameters.Length - 1]) || ConstructorSelector.IsVector(parameterTypes[parameters.Length - 1]));
+        var trailingElement = collectsTrailing ? ConstructorSelector.GetTrailingElementType(parameterTypes[parameters.Length - 1]) : null;
 
         return new ConstructorRowInference.Constructor<Type>(parameterTypes, requiredCount, collectsTrailing,
-            isPublic: constructor.IsPublic, isTestConstructor: constructor.IsDefined(typeof(TestConstructorAttribute), inherit: false));
+            isPublic: constructor.IsPublic, isTestConstructor: constructor.IsDefined(typeof(TestConstructorAttribute), inherit: false),
+            trailingElementType: trailingElement);
+
+        static bool IsParams(ParameterInfo parameter)
+            => parameter.IsDefined(typeof(ParamArrayAttribute), inherit: false)
+               || parameter.CustomAttributes.Any(static a => a.AttributeType.FullName == "System.Runtime.CompilerServices.ParamCollectionAttribute");
     }
 
     internal static ConstructorRowInference.Value<Type>[] DescribeRow(object?[] dataRow)
@@ -135,7 +141,7 @@ internal static class ReflectionGenericTypeResolver
         var values = new ConstructorRowInference.Value<Type>[dataRow.Length];
         for (var i = 0; i < dataRow.Length; i++)
         {
-            var type = dataRow[i] is { } value ? ReflectionTestDataCollector.GetArgumentInferenceType(value) : null;
+            var type = dataRow[i] is { } value ? ConstructorSelector.DescribeValue(value) : null;
             values[i] = new ConstructorRowInference.Value<Type>(type, type?.IsArray == true);
         }
 

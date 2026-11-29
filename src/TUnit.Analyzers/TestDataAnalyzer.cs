@@ -105,16 +105,21 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
 
     private void AnalyzeInheritedProperties(SymbolAnalysisContext context, INamedTypeSymbol namedTypeSymbol)
     {
+        // A property a more derived type declares again (hidden with `new` or overridden) supplies the data instead,
+        // as both runtime modes read it, so the base property is not checked.
+        var declaredNames = new HashSet<string>(namedTypeSymbol.GetMembers().OfType<IPropertySymbol>().Select(static p => p.Name));
         for (var baseType = namedTypeSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
+            var baseProperties = baseType.GetMembers().OfType<IPropertySymbol>().ToArray();
             if (!baseType.IsAbstract)
             {
+                declaredNames.UnionWith(baseProperties.Select(static p => p.Name));
                 continue;
             }
 
-            foreach (var member in baseType.GetMembers())
+            foreach (var propertySymbol in baseProperties)
             {
-                if (member is not IPropertySymbol propertySymbol || !IsResolvedOnDerivedClass(propertySymbol))
+                if (declaredNames.Contains(propertySymbol.Name) || !IsResolvedOnDerivedClass(propertySymbol))
                 {
                     continue;
                 }
@@ -129,6 +134,8 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 Analyze(context, attributes, ImmutableArray<IParameterSymbol>.Empty, propertySymbol,
                     namedTypeSymbol, methodDataSourcesOnly: true);
             }
+
+            declaredNames.UnionWith(baseProperties.Select(static p => p.Name));
         }
     }
 
@@ -757,7 +764,8 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                     parameterSymbols, context.Symbol);
 
             // A nested type parameter whose certain inference breaks its constraints (#7520).
-            if (propertySymbol is null && !parameterSymbols.IsDefaultOrEmpty
+            // A row another reading binds (whole rather than spread) is not reported.
+            if (propertySymbol is null && !parameterSymbols.IsDefaultOrEmpty && !rowBinds
                 && MethodRowBinding.GetRowType(context.Compilation, dataSourceMethod.ReturnType) is var constrainedRowType
                 && MethodRowBinding.FindNestedConstraintViolation(context.Compilation, constrainedRowType,
                     MethodRowBinding.GetTupleElements(constrainedRowType), parameterSymbols, context.Symbol) is { } violation)
@@ -770,6 +778,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 );
                 return;
             }
+
 
             if (isTuples && unwrappedTypes.Length != testParameterTypes.Length && !rowBinds)
             {

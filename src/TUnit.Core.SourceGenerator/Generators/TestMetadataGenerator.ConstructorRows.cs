@@ -51,10 +51,21 @@ public sealed partial class TestMetadataGenerator
             }
         }
 
+        var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
+        // A trailing array's element type, or a params collection's single type argument (params IEnumerable<T>).
+        var trailingElement = !collectsTrailing ? null
+            : parameterTypes[parameters.Length - 1] switch
+            {
+                IArrayTypeSymbol array => array.ElementType,
+                INamedTypeSymbol { TypeArguments: [var element] } => element,
+                _ => null
+            };
+
         return new ConstructorRowInference.Constructor<ITypeSymbol>(parameterTypes, requiredCount,
-            collectsTrailingArguments: parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments(),
+            collectsTrailingArguments: collectsTrailing,
             isPublic: constructor.DeclaredAccessibility == Accessibility.Public,
-            isTestConstructor: IsTestConstructor(constructor));
+            isTestConstructor: IsTestConstructor(constructor),
+            trailingElementType: trailingElement);
     }
 
     private static bool IsTestConstructor(IMethodSymbol constructor)

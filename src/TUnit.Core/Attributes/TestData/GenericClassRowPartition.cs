@@ -392,7 +392,7 @@ public static class GenericClassRowPartition
     private static object? GetWholeTuple(object?[] row, IMemberMetadata[] parameters, Type[] classTypeArguments)
     {
         if (row is not [ITestDataRow wrapped] || wrapped.GetData() is not { } data || !DataSourceHelpers.IsTuple(data)
-            || TestDataRowUnwrapper.GetSoleRequiredDataParameter(parameters) is not { } parameter)
+            || GetWholeTupleParameter(parameters) is not { } parameter)
         {
             return null;
         }
@@ -404,6 +404,41 @@ public static class GenericClassRowPartition
         return isTupleParameter && MatchesConstructorParameterType(description, data.GetType(), classTypeArguments, direction: 1)
             ? data
             : null;
+    }
+
+    // The first data parameter, when every later one can be omitted as the binder omits it: optional, params, or a
+    // plain trailing vector, which receives an empty array.
+    private static ParameterMetadata? GetWholeTupleParameter(IMemberMetadata[] parameters)
+    {
+        ParameterMetadata? first = null;
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            if (parameters[i] is not ParameterMetadata parameter)
+            {
+                return null;
+            }
+
+            if (parameter.Type == typeof(CancellationToken))
+            {
+                continue;
+            }
+
+            if (first is null)
+            {
+                first = parameter;
+                continue;
+            }
+
+            var isTrailingVector = i == parameters.Length - 1
+                && (parameter.TypeInfo is ArrayType || parameter.Type is { IsArray: true } array && array.GetArrayRank() == 1
+                    && array.Name.EndsWith("[]", StringComparison.Ordinal));
+            if (!parameter.IsOptional && !parameter.IsParams && !isTrailingVector)
+            {
+                return null;
+            }
+        }
+
+        return first;
     }
 
     // The element type the CLR compares when assigning one array to another (ECMA-335 I.8.7.1):
@@ -556,7 +591,8 @@ public static class GenericClassRowPartition
                 && target.Name.EndsWith("[]", StringComparison.Ordinal) => new ConcreteType(target.GetElementType()!),
             _ => null
         };
-        if (arrayElement is not null)
+        // That fallback is disabled in Native AOT, where only direct assignment and registered converters apply.
+        if (arrayElement is not null && !Helpers.CastHelper.IsAotModeInternal)
         {
             if (value is Array { Rank: 1 } array && array.GetLowerBound(0) == 0
                 && MayConvertArrayElements(array, arrayElement, classTypeArguments))
@@ -685,8 +721,9 @@ public static class GenericClassRowPartition
     private static bool MatchesStructuralOperator(ConstructedGeneric target, Type result, Type input,
         Type valueType, Type[] classTypeArguments)
     {
+        // CastHelper's operator lookup requires the operator's input to be exactly the value's type.
         return SameType(Substitute(result), target)
-            && MatchesConstructorParameterType(Substitute(input), valueType, classTypeArguments, direction: 1);
+            && MatchesConstructorParameterType(Substitute(input), valueType, classTypeArguments, direction: 0);
 
         TypeInfo Substitute(Type type)
         {

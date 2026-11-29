@@ -101,30 +101,8 @@ internal sealed class ReflectionTypeModel : ITypeModel<Type>
         return !from.ContainsGenericParameters && !to.ContainsGenericParameters && to.IsAssignableFrom(from);
     }
 
-    public bool MayConvertAtRunTime(Type from, Type to)
-    {
-        if (HasImplicitConversion(from, to) || to == typeof(object))
-        {
-            return true;
-        }
-
-        if (Nullable.GetUnderlyingType(to) is { } underlyingTo)
-        {
-            return MayConvertAtRunTime(Nullable.GetUnderlyingType(from) ?? from, underlyingTo);
-        }
-
-        // Strings parse into any type the binder knows a Parse method for; scalars convert through IConvertible.
-        if (from == typeof(string) || (IsScalar(from) && IsScalar(to)))
-        {
-            return true;
-        }
-
-        // The binder's own operator discovery (disabled in Native AOT, as the binder's operator path is).
-        return CastHelper.HasReflectionConversion(from, to);
-    }
-
-    private static bool IsScalar(Type type)
-        => type.IsPrimitive || type.IsEnum || type == typeof(decimal) || type == typeof(string);
+    /// <summary>The binder's own conversions (<see cref="CastHelper.MayCast"/>), decided from the types.</summary>
+    public bool MayConvertAtRunTime(Type from, Type to) => HasImplicitConversion(from, to) || CastHelper.MayCast(from, to);
 
     // C# implicit numeric conversions (ECMA-334 §10.2.3).
     private static bool IsImplicitNumeric(Type from, Type to)

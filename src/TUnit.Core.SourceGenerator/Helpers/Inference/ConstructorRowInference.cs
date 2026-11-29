@@ -8,16 +8,21 @@ namespace TUnit.Inference;
 // discovery modes (#7365, #7366, #7377).
 //
 // Selection: a public constructor marked [TestConstructor] always wins (a row that does not fit it is
-// reported). Otherwise the first public constructor in declaration order that the row fits. A row fits when
-// its value count suits the parameters (optional parameters may be omitted, a trailing array collects
-// trailing values), its values unify with the parameter types, and every value bound to a parameter that
-// mentions no class type parameter may convert to it.
+// reported). Otherwise, in declaration order, the first public constructor the row fits exactly (every value
+// bound to a parameter that mentions no class type parameter converts to it implicitly), else the first one it
+// fits through the argument binder's conversions (parsing, element-wise arrays, operators...). A row fits when
+// its value count suits the parameters (optional parameters may be omitted, a trailing array or params
+// collection collects trailing values) and its values unify with the parameter types. Preferring exact fits
+// keeps [Arguments(1, "2")] on C(T a, T b) and C(T a, string b) on the second constructor in every mode (#7365).
 internal static class ConstructorRowInference
 {
     internal readonly struct Constructor<TType>(IReadOnlyList<TType> parameterTypes, int requiredCount,
-        bool collectsTrailingArguments, bool isPublic, bool isTestConstructor)
+        bool collectsTrailingArguments, bool isPublic, bool isTestConstructor, TType? trailingElementType = null)
         where TType : class
     {
+        /// <summary>The element type loose trailing values bind to: a trailing array's or a params collection's.</summary>
+        internal TType? TrailingElementType { get; } = trailingElementType;
+
         internal IReadOnlyList<TType> ParameterTypes { get; } = parameterTypes;
         internal int RequiredCount { get; } = requiredCount;
         internal bool CollectsTrailingArguments { get; } = collectsTrailingArguments;
@@ -141,17 +146,22 @@ internal static class ConstructorRowInference
             return new Result<TType>(testConstructor, forced, fits);
         }
 
-        for (var i = 0; i < constructors.Count; i++)
+        // Exact fits first, then fits through the binder's conversions. Without a conversion probe every value fits.
+        System.Func<TType, TType, bool>? exact = mayConvert is null ? null : model.HasImplicitConversion;
+        foreach (var probe in mayConvert is null ? [null] : new[] { exact, mayConvert })
         {
-            if (!constructors[i].IsPublic || rowFor(i) is not { } row)
+            for (var i = 0; i < constructors.Count; i++)
             {
-                continue;
-            }
+                if (!constructors[i].IsPublic || rowFor(i) is not { } row)
+                {
+                    continue;
+                }
 
-            var typeArguments = Infer(model, constructors[i], row, classTypeParameters, objectType, mayConvert, out var fits);
-            if (fits)
-            {
-                return new Result<TType>(i, typeArguments, unified: true);
+                var typeArguments = Infer(model, constructors[i], row, classTypeParameters, objectType, probe, out var fits);
+                if (fits)
+                {
+                    return new Result<TType>(i, typeArguments, unified: true);
+                }
             }
         }
 
@@ -208,10 +218,11 @@ internal static class ConstructorRowInference
             var parameterType = parameters[i < parameters.Count ? i : parameters.Count - 1];
             var value = row[i];
 
-            // Loose trailing values bind to the trailing array's elements; an explicit array keeps the array shape.
+            // Loose trailing values bind to the trailing collection's elements. A single array value in the trailing
+            // position keeps the array shape; several trailing values are always elements, arrays included.
             if (constructor.CollectsTrailingArguments && i >= parameters.Count - 1
-                && value.Type is not null && !value.IsArray
-                && model.TryGetArray(parameterType, out var element, out _))
+                && value.Type is not null && (!value.IsArray || row.Count > parameters.Count)
+                && (constructor.TrailingElementType ?? (model.TryGetArray(parameterType, out var arrayElement, out _) ? arrayElement : null)) is { } element)
             {
                 parameterType = element;
             }

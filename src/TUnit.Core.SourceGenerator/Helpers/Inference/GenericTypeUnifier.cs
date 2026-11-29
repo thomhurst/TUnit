@@ -160,13 +160,23 @@ internal static class GenericTypeUnifier
             return false;
         }
 
-        if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, argumentType, bindings, isTarget, requireAssignableClosedParts, exact))
+        // The same definition either unifies here or nowhere: a type's base classes and interfaces never share its own
+        // definition. Returning keeps a partial match from leaking bindings into a supertype search.
+        if (model.TryGetConstructed(argumentType, out var argumentDefinition, out _)
+            && model.Comparer.Equals(argumentDefinition, parameterDefinition))
         {
-            return true;
+            return TryUnifyConstructed(model, parameterDefinition, parameterArguments, argumentType, bindings, isTarget, requireAssignableClosedParts, exact);
         }
 
         foreach (var supertype in model.GetSupertypes(argumentType))
         {
+            // Only a supertype with the parameter's definition can match; skip the others before copying the bindings.
+            if (!model.TryGetConstructed(supertype, out var supertypeDefinition, out _)
+                || !model.Comparer.Equals(supertypeDefinition, parameterDefinition))
+            {
+                continue;
+            }
+
             var attempt = bindings.Clone();
             if (TryUnifyConstructed(model, parameterDefinition, parameterArguments, supertype, attempt, isTarget, requireAssignableClosedParts, exact))
             {

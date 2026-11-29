@@ -630,11 +630,19 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
 }));
     private static global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, typeof(int)))
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, true, typeof(int)))
         {
             return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
         }
-        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, typeof(int), typeof(string)))
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, true, typeof(int), typeof(string)))
+        {
+            return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, false, typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, false, typeof(int), typeof(string)))
         {
             return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
         }
@@ -726,11 +734,19 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
 }));
     private static global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, typeof(int)))
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, true, typeof(int)))
         {
             return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
         }
-        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, typeof(int), typeof(string)))
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, true, typeof(int), typeof(string)))
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, false, typeof(int)))
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, false, typeof(int), typeof(string)))
         {
             return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
         }
@@ -782,11 +798,19 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
     };
     private static global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
-        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, typeof(string)))
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, true, typeof(string)))
         {
             return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
         }
-        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, typeof(string), typeof(string)))
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, true, typeof(string), typeof(string)))
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 1, false, false, typeof(string)))
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
+        }
+        if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, 2, false, false, typeof(string), typeof(string)))
         {
             return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
         }

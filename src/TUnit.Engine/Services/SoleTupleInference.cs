@@ -31,17 +31,21 @@ internal static class SoleTupleInference
         return true;
     }
 
+    // Type parameters bound from an exact position (an array element or a non-tuple type argument) in a mapping; a
+    // bare tuple element never widens them, as in the shared unifier and the generator (#7883 review).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<Type, Type>, HashSet<Type>> ExactBindings = new();
+
     [RequiresUnreferencedCode("Type mapping inference uses Type.GetInterfaces and reflection")]
     private static bool TryInfer(
         Type parameterType,
         Type argumentType,
-        Dictionary<Type, Type> typeMapping, InferenceMode mode)
+        Dictionary<Type, Type> typeMapping, InferenceMode mode, bool exact = false)
     {
         // A populated Nullable<T> boxes as T, including flattened tuple elements.
         if (Nullable.GetUnderlyingType(parameterType) is { } underlyingParameter
             && argumentType.IsValueType && Nullable.GetUnderlyingType(argumentType) is null)
         {
-            return TryInfer(underlyingParameter, argumentType, typeMapping, mode);
+            return TryInfer(underlyingParameter, argumentType, typeMapping, mode, exact);
         }
 
         // Direct generic parameter
@@ -51,8 +55,15 @@ internal static class SoleTupleInference
             // other converts to (#7481), otherwise the last occurrence wins.
             if (mode == InferenceMode.Structural)
             {
-                if (!(typeMapping.TryGetValue(parameterType, out var earlier) && earlier != argumentType
-                      && TUnit.Core.Helpers.ReflectionTypeModel.Instance.HasImplicitConversion(argumentType, earlier)))
+                var exactKeys = ExactBindings.GetOrCreateValue(typeMapping);
+                if (exact)
+                {
+                    exactKeys.Add(parameterType);
+                    typeMapping[parameterType] = argumentType;
+                }
+                else if (!(typeMapping.TryGetValue(parameterType, out var earlier) && earlier != argumentType
+                           && (exactKeys.Contains(parameterType)
+                               || TUnit.Core.Helpers.ReflectionTypeModel.Instance.HasImplicitConversion(argumentType, earlier))))
                 {
                     typeMapping[parameterType] = argumentType;
                 }
@@ -81,7 +92,7 @@ internal static class SoleTupleInference
             return TryInfer(
                 parameterType.GetElementType()!,
                 argumentType.GetElementType()!,
-                typeMapping, mode);
+                typeMapping, mode, exact: true);
         }
 
         // Generic types (e.g., List<T>, Dictionary<K,V>)
@@ -124,12 +135,13 @@ internal static class SoleTupleInference
                             if (parameterElement.IsGenericParameter)
                             {
                                 if (!TryInfer(parameterElement, argumentElement, typeMapping,
-                                        mode)) return false;
+                                        mode, exact)) return false;
                                 continue;
                             }
                         }
+                        // A tuple's elements keep its bound kind; other type arguments are exact.
                         if (!TryInfer(paramGenericArgs[i], argGenericArgs[i], typeMapping,
-                            mode))
+                            mode, exact || !TupleHelper.IsTupleType(parameterType)))
                         {
                             return false;
                         }

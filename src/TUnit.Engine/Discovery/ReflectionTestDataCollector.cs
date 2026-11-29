@@ -3275,17 +3275,30 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     }
 
     /// <summary>Mirrors the generator's <c>ProcessTypeForGenerics</c>.</summary>
-    private static void MapGenericParameters(Type parameterType, Type actualType, Type?[] typeArguments)
+    // Type arguments bound from an exact position (an array element or a non-tuple type argument) in a binding
+    // array; a bare value never widens them, as in the shared unifier and the generator (#7883 review).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type?[], bool[]> ExactTypeArguments = new();
+
+    private static void MapGenericParameters(Type parameterType, Type actualType, Type?[] typeArguments, bool exact = false)
     {
         if (parameterType.IsGenericParameter)
         {
-            // A repeated type parameter keeps the candidate the other converts to, as the generator's
-            // ProcessTypeForGenerics does (#7481); otherwise the last column wins.
-            if (parameterType.DeclaringMethod is not null
-                && !(typeArguments[parameterType.GenericParameterPosition] is { } existing && existing != actualType
-                     && TUnit.Core.Helpers.ReflectionTypeModel.Instance.HasImplicitConversion(actualType, existing)))
+            if (parameterType.DeclaringMethod is not null)
             {
-                typeArguments[parameterType.GenericParameterPosition] = actualType;
+                var position = parameterType.GenericParameterPosition;
+                var exactPositions = ExactTypeArguments.GetValue(typeArguments, static array => new bool[array.Length]);
+                // A repeated bare type parameter keeps the candidate the other converts to, as the generator's
+                // ProcessTypeForGenerics does (#7481); an exact binding stays; otherwise the last column wins.
+                if (exact)
+                {
+                    exactPositions[position] = true;
+                    typeArguments[position] = actualType;
+                }
+                else if (!(typeArguments[position] is { } existing && existing != actualType
+                           && (exactPositions[position] || ReflectionTypeModel.Instance.HasImplicitConversion(actualType, existing))))
+                {
+                    typeArguments[position] = actualType;
+                }
             }
 
             return;
@@ -3295,12 +3308,12 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         if (Nullable.GetUnderlyingType(parameterType) is { } nullableParameter
             && actualType.IsValueType && Nullable.GetUnderlyingType(actualType) is null)
         {
-            MapGenericParameters(nullableParameter, actualType, typeArguments);
+            MapGenericParameters(nullableParameter, actualType, typeArguments, exact);
             return;
         }
         if (parameterType.IsArray && actualType.IsArray && parameterType.GetArrayRank() == actualType.GetArrayRank())
         {
-            MapGenericParameters(parameterType.GetElementType()!, actualType.GetElementType()!, typeArguments);
+            MapGenericParameters(parameterType.GetElementType()!, actualType.GetElementType()!, typeArguments, exact: true);
             return;
         }
 
@@ -3308,11 +3321,12 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             && actualType.IsGenericType
             && parameterType.GetGenericTypeDefinition() == actualType.GetGenericTypeDefinition())
         {
+            var elementExact = !TupleHelper.IsTupleType(parameterType) || exact;
             var parameterArguments = parameterType.GetGenericArguments();
             var actualArguments = actualType.GetGenericArguments();
             for (var i = 0; i < parameterArguments.Length && i < actualArguments.Length; i++)
             {
-                MapGenericParameters(parameterArguments[i], actualArguments[i], typeArguments);
+                MapGenericParameters(parameterArguments[i], actualArguments[i], typeArguments, elementExact);
             }
         }
     }
@@ -3791,6 +3805,16 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                     {
                         // Otherwise use CastHelper for conversions
                         castedArgs[i] = CastHelper.Cast(paramType, arg);
+                    }
+                }
+
+                // A class row may omit optional parameters; they keep their declared defaults, as the generated
+                // factory and the method invokers supply them (#7883 review).
+                for (var i = args.Length; i < regularParameterCount; i++)
+                {
+                    if (parameters[i].IsOptional)
+                    {
+                        castedArgs[i] = Type.Missing;
                     }
                 }
 

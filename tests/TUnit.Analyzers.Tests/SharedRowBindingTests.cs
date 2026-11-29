@@ -219,4 +219,67 @@ public class SharedRowBindingTests : BaseAnalyzerTests
             """,
             Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("Box", "int"));
     }
+
+    // #7883 review: a row the whole reading binds is not reported by the nested-constraint check.
+    [Test]
+    public async Task Nested_Constraint_Check_Respects_A_Whole_Row_Reading()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using System.Collections.Generic;
+            using TUnit.Core;
+            public class C
+            {
+                public static IEnumerable<((string, int), int)> Rows() => [(("a", 1), 2)];
+                [Test, MethodDataSource(nameof(Rows))]
+                public void Run<T>((T, int) row, int extra = 0) where T : struct { }
+            }
+            """);
+    }
+
+    // #7883 review: an inner Func inside TestDataRow is removed before the row's shape is read.
+    [Test]
+    public async Task Inner_Func_Inside_TestDataRow_Is_Unwrapped()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using System;
+            using System.Collections.Generic;
+            using TUnit.Core;
+            public class C
+            {
+                public static IEnumerable<TestDataRow<Func<(int, int, int)>>> Rows() => [new(() => (1, 2, 3))];
+                [Test, MethodDataSource(nameof(Rows))]
+                public void Run(params int[] values) { }
+            }
+            """);
+    }
+
+    // #7883 review: a property a derived class hides is not checked against the derived class's members.
+    [Test]
+    public async Task Hidden_Base_Property_Is_Not_Checked()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using System.Collections.Generic;
+            using TUnit.Core;
+            public abstract class Base
+            {
+                [MethodDataSource(nameof(Rows))]
+                public int Value { get; init; }
+                public static int Rows() => 1;
+            }
+            public class Derived : Base
+            {
+                [MethodDataSource(nameof(Rows))]
+                public new string Value { get; init; } = "";
+                public static new string Rows() => "a";
+                [Test]
+                public void Test() { }
+            }
+            """,
+            // Only the advice to mark the properties required; no TUnit0001 for the hidden base property.
+            Verifier.Diagnostic(Rules.PropertyRequiredNotSet).WithSpan(6, 16, 6, 21),
+            Verifier.Diagnostic(Rules.PropertyRequiredNotSet).WithSpan(12, 23, 12, 28));
+    }
 }

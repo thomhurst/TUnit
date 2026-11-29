@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.CodeAnalysis;
 using TUnit.Inference;
@@ -91,13 +92,27 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
             return false;
         }
 
+        // The CLR also assigns arrays whose elements reduce to one type (int[] to uint[], an int-backed enum array),
+        // which reflection's IsAssignableFrom reports.
+        if (from is IArrayTypeSymbol fromArray && to is IArrayTypeSymbol toArray && fromArray.Rank == toArray.Rank
+            && ReduceArrayElement(fromArray.ElementType) is { } reduced
+            && SymbolEqualityComparer.Default.Equals(reduced, ReduceArrayElement(toArray.ElementType)))
+        {
+            return true;
+        }
+
         var conversion = Compilation.ClassifyCommonConversion(from, to);
         return conversion is { Exists: true, IsImplicit: true, IsUserDefined: false };
     }
 
+    /// <summary>
+    /// Whether a value declared as <paramref name="from"/> may reach a parameter of <paramref name="to"/> through the
+    /// run-time binder. Mirrors <c>CastHelper.MayCast</c>, which reflection mode and generated factories use, on
+    /// symbols; a declared object, ValueType or interface may hold any run-time type, so it is accepted.
+    /// </summary>
     public bool MayConvertAtRunTime(ITypeSymbol from, ITypeSymbol to)
     {
-        if (HasImplicitConversion(from, to) || to.SpecialType == SpecialType.System_Object)
+        if (HasImplicitConversion(from, to) || to.SpecialType == SpecialType.System_Object || to is ITypeParameterSymbol)
         {
             return true;
         }
@@ -107,33 +122,101 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
             return MayConvertAtRunTime(TryGetNullableUnderlying(from, out var underlyingFrom) ? underlyingFrom : from, underlyingTo);
         }
 
-        if (from.SpecialType == SpecialType.System_String || (IsScalar(from) && IsScalar(to)))
+        if (from.SpecialType is SpecialType.System_Object or SpecialType.System_ValueType || from.TypeKind is TypeKind.Interface or TypeKind.TypeParameter or TypeKind.Dynamic)
         {
             return true;
         }
 
-        // Explicit reference conversions (a declared object or interface value whose run-time type may fit) and
-        // user-defined operators; tuple conversions have no run-time counterpart.
+        var fromConvertible = IsConvertible(from);
+        if (fromConvertible && (IsPrimitiveOrDecimal(to) || to.TypeKind == TypeKind.Enum))
+        {
+            return true;
+        }
+
+        if (to.TypeKind == TypeKind.Enum && from.TypeKind == TypeKind.Enum)
+        {
+            return true;
+        }
+
+        // A single-element enumerable binds its first element.
+        if (from.SpecialType != SpecialType.System_String && from is not IArrayTypeSymbol && IsEnumerable(from) && !IsEnumerable(to))
+        {
+            return true;
+        }
+
+        if (from.SpecialType == SpecialType.System_String)
+        {
+            return IsParsableFromString(to);
+        }
+
+        if (to is IArrayTypeSymbol targetArray)
+        {
+            if (from is IArrayTypeSymbol sourceArray ? MayConvertAtRunTime(sourceArray.ElementType, targetArray.ElementType) : fromConvertible)
+            {
+                return true;
+            }
+        }
+
         if (from.IsTupleType && to.IsTupleType)
         {
             return false;
         }
 
-        // A declared object, ValueType or interface value may hold any run-time type, including one that unboxes to
-        // the parameter type.
-        if (from.SpecialType is SpecialType.System_Object or SpecialType.System_ValueType || from.TypeKind == TypeKind.Interface)
+        var conversion = Compilation.ClassifyCommonConversion(from, to);
+        return (conversion.Exists && (conversion.IsReference || conversion.IsUserDefined))
+               || (fromConvertible && IsConvertible(to));
+    }
+
+    private bool IsParsableFromString(ITypeSymbol type)
+    {
+        if (IsPrimitiveOrDecimal(type) || type.TypeKind == TypeKind.Enum || type.SpecialType == SpecialType.System_DateTime)
         {
             return true;
         }
 
-        var conversion = Compilation.ClassifyCommonConversion(from, to);
-        return conversion.Exists && (conversion.IsReference || conversion.IsUserDefined);
+        var name = type.ToDisplayString();
+        if (name is "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" or "System.Globalization.CultureInfo" or "System.Uri" or "System.Version")
+        {
+            return true;
+        }
+
+        // IParsable<TSelf> types parse; [TypeConverter] types convert outside Native AOT.
+        return type.AllInterfaces.Any(i => i is { Name: "IParsable", TypeArguments: [var self] } && SymbolEqualityComparer.Default.Equals(self, type))
+               || type.GetAttributes().Any(static a => a.AttributeClass?.ToDisplayString() == "System.ComponentModel.TypeConverterAttribute");
     }
 
-    private static bool IsScalar(ITypeSymbol type)
+    private bool IsEnumerable(ITypeSymbol type)
+        => type.SpecialType == SpecialType.System_Collections_IEnumerable
+           || type.AllInterfaces.Any(static i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+
+    private static bool IsConvertible(ITypeSymbol type)
         => type.TypeKind == TypeKind.Enum
-           || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_String
+           || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_String or SpecialType.System_DateTime;
+
+    private static bool IsPrimitiveOrDecimal(ITypeSymbol type)
+        => type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_Double
                or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
+
+    // The element type the CLR compares when assigning arrays: enums reduce to their underlying type and unsigned
+    // integers to the signed type of the same size. Null for types that only match themselves.
+    private ITypeSymbol? ReduceArrayElement(ITypeSymbol element)
+    {
+        if (element is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
+        {
+            element = underlying;
+        }
+
+        var reduced = element.SpecialType switch
+        {
+            SpecialType.System_Byte or SpecialType.System_SByte => SpecialType.System_SByte,
+            SpecialType.System_UInt16 or SpecialType.System_Int16 => SpecialType.System_Int16,
+            SpecialType.System_UInt32 or SpecialType.System_Int32 => SpecialType.System_Int32,
+            SpecialType.System_UInt64 or SpecialType.System_Int64 => SpecialType.System_Int64,
+            SpecialType.System_UIntPtr or SpecialType.System_IntPtr => SpecialType.System_IntPtr,
+            _ => SpecialType.None
+        };
+        return reduced == SpecialType.None ? null : Compilation.GetSpecialType(reduced);
+    }
 
     // Containing types' arguments first, matching Type.GetGenericArguments for nested generic types.
     private static void AddTypeArguments(INamedTypeSymbol type, List<ITypeSymbol> arguments)

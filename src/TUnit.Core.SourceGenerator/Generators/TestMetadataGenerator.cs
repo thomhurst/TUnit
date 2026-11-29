@@ -7014,7 +7014,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     }
 
     private static bool MatchesOpenRowType(ITypeSymbol parameter, ITypeSymbol row, Compilation compilation,
-        Dictionary<ITypeSymbol, ITypeSymbol> bindings, bool reconstructTupleElements, bool overwriteBindings = false)
+        Dictionary<ITypeSymbol, ITypeSymbol> bindings, bool reconstructTupleElements, bool overwriteBindings = false, bool exact = false)
     {
         if (parameter is ITypeParameterSymbol)
         {
@@ -7023,9 +7023,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // deliberately use strict bindings.
             if (overwriteBindings)
             {
-                if (!(bindings.TryGetValue(parameter, out var earlier)
-                      && !SymbolEqualityComparer.Default.Equals(earlier, row)
-                      && new RoslynTypeModel(compilation).HasImplicitConversion(row, earlier)))
+                var hasEarlier = bindings.TryGetValue(parameter, out var earlier) && !SymbolEqualityComparer.Default.Equals(earlier, row);
+                if (BindWidening(bindings, parameter.ToDisplayString(), exact, hasEarlier,
+                        () => new RoslynTypeModel(compilation).HasImplicitConversion(row, earlier!)))
                 {
                     bindings[parameter] = row;
                 }
@@ -7054,7 +7054,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             && row.IsValueType
             && row is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
         {
-            return MatchesOpenRowType(nullableParameter.TypeArguments[0], row, compilation, bindings, true, overwriteBindings);
+            return MatchesOpenRowType(nullableParameter.TypeArguments[0], row, compilation, bindings, true, overwriteBindings, exact);
         }
 
         // A single tuple argument is reconstructed by the generated binder, including across
@@ -7081,10 +7081,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 }
                 if (parameterElement is ITypeParameterSymbol)
                 {
-                    if (!MatchesOpenRowType(parameterElement, rowElement, compilation, bindings, true, overwriteBindings)) return false;
+                    if (!MatchesOpenRowType(parameterElement, rowElement, compilation, bindings, true, overwriteBindings, exact)) return false;
                     continue;
                 }
-                if (!MatchesOpenRowType(parameterElements[i], rowElements[i], compilation, bindings, true, overwriteBindings)) return false;
+                if (!MatchesOpenRowType(parameterElements[i], rowElements[i], compilation, bindings, true, overwriteBindings, exact)) return false;
             }
             return true;
         }
@@ -7092,7 +7092,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         if (parameter is IArrayTypeSymbol array
             && row is IArrayTypeSymbol rowArray && array.Rank == rowArray.Rank)
         {
-            return MatchesOpenRowType(array.ElementType, rowArray.ElementType, compilation, bindings, reconstructTupleElements, overwriteBindings);
+            return MatchesOpenRowType(array.ElementType, rowArray.ElementType, compilation, bindings, reconstructTupleElements, overwriteBindings, exact: true);
         }
 
         if (parameter is INamedTypeSymbol { IsGenericType: true } named
@@ -7104,13 +7104,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             if (named.ContainingType is { } containingType
                 && rowNamed.ContainingType is { } rowContainingType
                 && !MatchesOpenRowType(containingType, rowContainingType, compilation, bindings,
-                    reconstructTupleElements, overwriteBindings)) return false;
+                    reconstructTupleElements, overwriteBindings, exact: true)) return false;
             for (var i = 0; i < named.TypeArguments.Length; i++)
             {
                 // Infer the open arguments first. Closed arguments are checked on the completed
                 // candidate below, where interface variance has its correct direction and scope.
                 if (validateCandidate && !CodeGenerationHelpers.ContainsTypeParameter(named.TypeArguments[i])) continue;
-                if (!MatchesOpenRowType(named.TypeArguments[i], rowNamed.TypeArguments[i], compilation, bindings, reconstructTupleElements, overwriteBindings)) return false;
+                if (!MatchesOpenRowType(named.TypeArguments[i], rowNamed.TypeArguments[i], compilation, bindings, reconstructTupleElements, overwriteBindings, exact: true)) return false;
             }
             if (validateCandidate)
             {
@@ -7886,22 +7886,38 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         _ => false
     };
 
-    private static void ProcessTypeForGenerics(ITypeSymbol paramType, ITypeSymbol actualType, ImmutableArray<ITypeParameterSymbol> genericParams, Dictionary<string, ITypeSymbol> genericParamMap, Compilation? compilation = null)
+    // Type parameters bound from an exact position (an array element or a type argument other than a tuple's) in a
+    // binding table; such a binding is never widened by a bare value, as in the shared unifier (#7883 review).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, HashSet<string>> ExactBindings = new();
+
+    private static bool BindWidening(object table, string key, bool exact, bool hasEarlier, Func<bool> laterConvertsToEarlier)
     {
-        // Direct type parameter match. A repeated type parameter keeps the candidate the other converts to, the
-        // unifier's lower-bound rule, so (T, T) with (long, int) infers long in either order (#7481); without such a
-        // candidate the last column still wins. Reflection's MapGenericParameters applies the same rule.
+        var exactKeys = ExactBindings.GetOrCreateValue(table);
+        if (exact)
+        {
+            exactKeys.Add(key);
+            return true;
+        }
+
+        // A repeated bare type parameter keeps the candidate the other converts to (#7481); an exact binding stays.
+        return !(hasEarlier && (exactKeys.Contains(key) || laterConvertsToEarlier()));
+    }
+
+    private static void ProcessTypeForGenerics(ITypeSymbol paramType, ITypeSymbol actualType, ImmutableArray<ITypeParameterSymbol> genericParams, Dictionary<string, ITypeSymbol> genericParamMap, Compilation? compilation = null, bool exact = false)
+    {
+        // Direct type parameter match. Repeated bare occurrences widen to the type the others convert to; a binding
+        // from an exact position wins. Reflection's MapGenericParameters applies the same rule.
         if (paramType is ITypeParameterSymbol typeParam && genericParams.Contains(typeParam))
         {
-            if (compilation is not null
-                && genericParamMap.TryGetValue(typeParam.Name, out var existing)
-                && !SymbolEqualityComparer.Default.Equals(existing, actualType)
-                && new RoslynTypeModel(compilation).HasImplicitConversion(actualType, existing))
+            var hasEarlier = genericParamMap.TryGetValue(typeParam.Name, out var existing)
+                && !SymbolEqualityComparer.Default.Equals(existing, actualType);
+            if (compilation is null
+                || BindWidening(genericParamMap, typeParam.Name, exact, hasEarlier,
+                    () => new RoslynTypeModel(compilation).HasImplicitConversion(actualType, existing!)))
             {
-                return;
+                genericParamMap[typeParam.Name] = actualType;
             }
 
-            genericParamMap[typeParam.Name] = actualType;
             return;
         }
 
@@ -7911,7 +7927,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             && actualType.IsValueType
             && actualType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
         {
-            ProcessTypeForGenerics(nullableParameter.TypeArguments[0], actualType, genericParams, genericParamMap, compilation);
+            ProcessTypeForGenerics(nullableParameter.TypeArguments[0], actualType, genericParams, genericParamMap, compilation, exact);
             return;
         }
 
@@ -7920,22 +7936,25 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             && actualType is IArrayTypeSymbol actualArray
             && paramArray.Rank == actualArray.Rank)
         {
-            ProcessTypeForGenerics(paramArray.ElementType, actualArray.ElementType, genericParams, genericParamMap, compilation);
+            ProcessTypeForGenerics(paramArray.ElementType, actualArray.ElementType, genericParams, genericParamMap, compilation, exact: true);
             return;
         }
 
-        // Check for generic types like IEnumerable<T>, Func<T1, T2>, etc.
+        // Check for generic types like IEnumerable<T>, Func<T1, T2>, etc. A tuple's elements keep its bound kind.
         if (paramType is INamedTypeSymbol { IsGenericType: true } namedParamType &&
             actualType is INamedTypeSymbol { IsGenericType: true } namedActualType &&
             namedParamType.OriginalDefinition.Equals(namedActualType.OriginalDefinition, SymbolEqualityComparer.Default))
         {
-            // Recursively process type arguments
+            var elementExact = !namedParamType.IsTupleType && !IsReferenceTupleDefinition(namedParamType) || exact;
             for (var i = 0; i < namedParamType.TypeArguments.Length && i < namedActualType.TypeArguments.Length; i++)
             {
-                ProcessTypeForGenerics(namedParamType.TypeArguments[i], namedActualType.TypeArguments[i], genericParams, genericParamMap, compilation);
+                ProcessTypeForGenerics(namedParamType.TypeArguments[i], namedActualType.TypeArguments[i], genericParams, genericParamMap, compilation, elementExact);
             }
         }
     }
+
+    private static bool IsReferenceTupleDefinition(INamedTypeSymbol type)
+        => type is { Name: "Tuple", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
     /// <summary>
     /// Validates the method's own type arguments. Class type parameters are validated separately by

@@ -1232,6 +1232,19 @@ public class GenericClassSourceRuntimeTests
     }
 
     [Test]
+    public async Task Wrapped_Tuples_Stay_Whole_Beside_An_Omittable_Array_Tail()
+    {
+        // C((int, string) pair, int[] rest): the plain trailing array may be omitted, so the wrapped pair stays whole.
+        IMemberMetadata[] parameters =
+        [
+            new ParameterMetadata(typeof((int, string))) { Name = "pair", TypeInfo = new ConcreteType(typeof((int, string))), CachedIsOptional = false, CachedIsParams = false },
+            new ParameterMetadata(typeof(int[])) { Name = "rest", TypeInfo = new ConcreteType(typeof(int[])), CachedIsOptional = false, CachedIsParams = false },
+        ];
+
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new TestDataRow<(int, string)>((1, "a"))], parameters, [])).IsTrue();
+    }
+
+    [Test]
     public async Task Wrapped_Tuples_Spread_When_A_Later_Parameter_Is_Required()
     {
         IMemberMetadata[] parameters =

@@ -2253,7 +2253,7 @@ namespace .Helpers
     }
     public static class ConstructorSelector
     {
-        public static bool Fits(object?[] args, int requiredCount, bool collectsTrailingArguments, params [] parameterTypes) { }
+        public static bool Fits(object?[] args, int requiredCount, bool collectsTrailingArguments, bool exact, params [] parameterTypes) { }
         public static string NoFittingConstructorMessage( type, object?[] args) { }
     }
     [.DebuggerDisplay("Count = {CurrentCount}")]
