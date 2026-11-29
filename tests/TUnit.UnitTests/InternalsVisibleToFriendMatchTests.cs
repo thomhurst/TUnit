@@ -13,49 +13,49 @@ public class InternalsVisibleToFriendMatchTests
     [Test]
     public async Task Name_Only_Declaration_Matches_Unsigned_Assembly()
     {
-        var result = ReflectionTestDataCollector.IsFriendAssembly("My.Tests", Candidate("My.Tests", null));
+        var result = FriendAssemblyAccess.IsFriendAssembly("My.Tests", Candidate("My.Tests", null));
         await Assert.That(result).IsTrue();
     }
 
     [Test]
     public async Task Name_Only_Declaration_Matches_Signed_Assembly()
     {
-        var result = ReflectionTestDataCollector.IsFriendAssembly("My.Tests", Candidate("My.Tests", Key));
+        var result = FriendAssemblyAccess.IsFriendAssembly("My.Tests", Candidate("My.Tests", Key));
         await Assert.That(result).IsTrue();
     }
 
     [Test]
     public async Task Name_Only_Declaration_Rejects_Different_Name()
     {
-        var result = ReflectionTestDataCollector.IsFriendAssembly("My.Tests", Candidate("Other.Tests", null));
+        var result = FriendAssemblyAccess.IsFriendAssembly("My.Tests", Candidate("Other.Tests", null));
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task Declaration_With_Key_Matches_Same_Key()
     {
-        var result = ReflectionTestDataCollector.IsFriendAssembly(Declaration("My.Tests", Key), Candidate("My.Tests", Key));
+        var result = FriendAssemblyAccess.IsFriendAssembly(Declaration("My.Tests", Key), Candidate("My.Tests", Key));
         await Assert.That(result).IsTrue();
     }
 
     [Test]
     public async Task Declaration_With_Key_Rejects_Different_Key()
     {
-        var result = ReflectionTestDataCollector.IsFriendAssembly(Declaration("My.Tests", Key), Candidate("My.Tests", OtherKey));
+        var result = FriendAssemblyAccess.IsFriendAssembly(Declaration("My.Tests", Key), Candidate("My.Tests", OtherKey));
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task Declaration_With_Key_Rejects_Unsigned_Assembly()
     {
-        var result = ReflectionTestDataCollector.IsFriendAssembly(Declaration("My.Tests", Key), Candidate("My.Tests", null));
+        var result = FriendAssemblyAccess.IsFriendAssembly(Declaration("My.Tests", Key), Candidate("My.Tests", null));
         await Assert.That(result).IsFalse();
     }
 
     [Test]
     public async Task Malformed_Declaration_Does_Not_Match()
     {
-        var result = ReflectionTestDataCollector.IsFriendAssembly("My.Tests, PublicKey=xyz", Candidate("My.Tests", Key));
+        var result = FriendAssemblyAccess.IsFriendAssembly("My.Tests, PublicKey=xyz", Candidate("My.Tests", Key));
         await Assert.That(result).IsFalse();
     }
 

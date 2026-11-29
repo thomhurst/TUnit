@@ -159,8 +159,6 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     // private protected test methods do not compile there, so reflection never treats them as tests (#7677).
     private const BindingFlags TestMethodBindingFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-    private static readonly ConcurrentDictionary<(Assembly Declaring, Assembly Friend), bool> _internalsVisibleCache = new();
-
     private static bool HasSupportedTestMethodAccessibility(MethodInfo method, Type testClass)
     {
         if (method.IsPublic)
@@ -175,67 +173,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
         var declaringAssembly = method.DeclaringType?.Assembly;
         return declaringAssembly != null
-            && (declaringAssembly == testClass.Assembly || AreInternalsVisibleTo(declaringAssembly, testClass.Assembly));
-    }
-
-    private static bool AreInternalsVisibleTo(Assembly declaringAssembly, Assembly friendAssembly)
-    {
-        return _internalsVisibleCache.GetOrAdd((declaringAssembly, friendAssembly), static key =>
-        {
-            var friendName = key.Friend.GetName();
-            foreach (var attribute in key.Declaring.GetCustomAttributes<InternalsVisibleToAttribute>())
-            {
-                if (IsFriendAssembly(attribute.AssemblyName, friendName))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        });
-    }
-
-    // Matches the compiler's friend check: the simple name must match, and a declaration that names a
-    // public key only grants access to an assembly signed with that key. Without this, generated code in
-    // a differently signed assembly would not compile, so reflection must not treat its methods as tests.
-    internal static bool IsFriendAssembly(string friendDeclaration, AssemblyName candidate)
-    {
-        AssemblyName declared;
-        try
-        {
-            declared = new AssemblyName(friendDeclaration);
-        }
-        catch (Exception e) when (e is ArgumentException or FileLoadException)
-        {
-            return false;
-        }
-
-        if (!string.Equals(declared.Name, candidate.Name, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        var declaredKey = declared.GetPublicKey();
-        if (declaredKey is not { Length: > 0 })
-        {
-            return true;
-        }
-
-        var candidateKey = candidate.GetPublicKey();
-        if (candidateKey is null || candidateKey.Length != declaredKey.Length)
-        {
-            return false;
-        }
-
-        for (var i = 0; i < declaredKey.Length; i++)
-        {
-            if (declaredKey[i] != candidateKey[i])
-            {
-                return false;
-            }
-        }
-
-        return true;
+            && FriendAssemblyAccess.GrantsInternalsTo(declaringAssembly, testClass.Assembly);
     }
 
     private static MethodInfo[] GetAllTestMethods([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type type)
