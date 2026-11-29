@@ -50,11 +50,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private long _limitSince = Stopwatch.GetTimestamp();
 
     // What the samples added up to, for the summary.
-    private TimeSpan _sampledTime;
-    private double _machineCpuSeconds;
-    private double _processCpuSeconds;
-    private TimeSpan _heldForOutsideLoad;
-    private readonly TimeSpan[] _timeNotRaising = new TimeSpan[Enum.GetValues<AdaptiveRaiseBlocker>().Length];
+    private readonly AdaptiveRunTotals _totals = new();
 
     private AdaptiveParallelismController(MaxParallelismLimiter limiter, ILogger logger)
     {
@@ -165,7 +161,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
 #endif
         var machine = MachineResourceSampler.Create();
         machine?.Sample();
-        var childProcesses = ProcessTreeCpuSampler.Create();
+        var childProcesses = new ChildProcessLoadTracker(ProcessTreeCpuSampler.Create(), SamplesPerChildProcessSample);
+        var saidChildProcessesUnavailable = false;
 
         var processorCount = Environment.ProcessorCount;
         var policy = new AdaptiveParallelismPolicy(limits, processorCount);
@@ -179,8 +176,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var memoryStalledSamples = 0;
         var raiseBlocker = AdaptiveRaiseBlocker.None;
         var saidHeldForOutsideLoad = false;
-        var childProcessCores = 0d;
-        var samplesSinceChildProcesses = SamplesPerChildProcessSample;
+
+        // What the machine's reading covers and what this process may use, as of the latest
+        // reading. Kept with it, so a sample without a reading compares like with like.
+        var machineCpuCount = processorCount;
+        double? cpuQuota = null;
 
         while (!_stopSignal.Wait(SampleInterval))
         {
@@ -199,11 +199,17 @@ internal sealed class AdaptiveParallelismController : IDisposable
             machineCpuUtilization = machineLoad.CpuUtilization ?? machineCpuUtilization;
             hasMachineCpuReading |= machineLoad.CpuUtilization is not null;
 
-            // What this process may use, and what the machine's reading covers. They differ
-            // under a container CPU quota, and when the process is bound to some of the
-            // processors: Environment.ProcessorCount follows both, rounding a quota up.
-            var ownCapacity = machineLoad.CpuQuota is { } quota ? Math.Min(quota, processorCount) : processorCount;
-            var machineCpuCount = machineLoad.CpuCount > 0 ? machineLoad.CpuCount : processorCount;
+            // Every reader reports the count with each successful reading.
+            if (machineLoad.CpuCount > 0)
+            {
+                machineCpuCount = machineLoad.CpuCount;
+                cpuQuota = machineLoad.CpuQuota;
+            }
+
+            // What this process may use differs from what the machine's reading covers under a
+            // container CPU quota, and when the process is bound to some of the processors:
+            // Environment.ProcessorCount follows both, rounding a quota up.
+            var ownCapacity = cpuQuota is { } quota ? Math.Min(quota, processorCount) : processorCount;
 
             // Under a container CPU quota the process can be at its limit while the host is
             // mostly idle, so take the higher of the two.
@@ -211,24 +217,15 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             // Tests that drive browsers or other programs use most of their CPU time there.
             // It is this process's load all the same: fewer tests would start fewer of them.
-            if (GetProcessShare(processCores, ownCapacity, machineCpuCount, machineCpuUtilization, machineLoad.CpuThrottled) < AdaptiveParallelismPolicy.OwnSaturationShare
-                && (machineLoad.CpuStalled || cpuUtilization >= ChildProcessSamplingCpuUtilization))
-            {
-                if (++samplesSinceChildProcesses >= SamplesPerChildProcessSample)
-                {
-                    samplesSinceChildProcesses = 0;
+            var childProcessCores = childProcesses.Update(
+                timestamp,
+                wanted: GetProcessShare(processCores, ownCapacity, machineCpuCount, machineCpuUtilization, machineLoad.CpuThrottled) < AdaptiveParallelismPolicy.OwnSaturationShare
+                    && (machineLoad.CpuStalled || cpuUtilization >= ChildProcessSamplingCpuUtilization));
 
-                    // No reading on the first sample, which only sets what the next is measured
-                    // from, or when the tree could not be read. An earlier reading is not kept
-                    // then: children that have since stopped would go on counting.
-                    childProcessCores = childProcesses?.Sample(timestamp) ?? 0;
-                }
-            }
-            else
+            if (childProcesses.Unavailable && !saidChildProcessesUnavailable)
             {
-                childProcesses?.Reset();
-                childProcessCores = 0;
-                samplesSinceChildProcesses = SamplesPerChildProcessSample;
+                saidChildProcessesUnavailable = true;
+                _logger.LogDebug("Adaptive parallelism: the CPU time of child processes cannot be read on this machine, so only the test process's own CPU time counts as its load");
             }
 
             var processShare = GetProcessShare(processCores + childProcessCores, ownCapacity, machineCpuCount, machineCpuUtilization, machineLoad.CpuThrottled);
@@ -270,15 +267,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             lock (_stateLock)
             {
-                _sampledTime += elapsed;
-                _machineCpuSeconds += (hasMachineCpuReading ? machineCpuUtilization : cpuUtilization) * elapsed.TotalSeconds;
-                _processCpuSeconds += processCpu * elapsed.TotalSeconds;
-                _timeNotRaising[(int) policy.RaiseBlocker] += elapsed;
-
-                if (policy.HeldForOutsideLoad)
-                {
-                    _heldForOutsideLoad += elapsed;
-                }
+                _totals.Add(elapsed, hasMachineCpuReading ? machineCpuUtilization : cpuUtilization, processCpu, policy.RaiseBlocker, policy.HeldForOutsideLoad);
             }
 
             // Said once: the state can come and go with every sample, and the summary has the total.
@@ -288,7 +277,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
                 if (_logger.IsEnabled(LogLevel.Debug))
                 {
-                    _logger.LogDebug($"Adaptive parallelism: not lowering the limit of {decision.Limit} for CPU saturation: the CPUs are saturated, but this process and its child processes use only {processShare * 100:0}% of them, so running fewer tests would not relieve them");
+                    _logger.LogDebug($"Adaptive parallelism: not lowering the limit of {decision.Limit} for CPU saturation: the CPUs are saturated, but this process and its child processes use only {processShare * 100:0}% of them, so running fewer tests would not relieve them. Containers, and processes whose parent has exited, are not counted as child processes");
                 }
             }
 
@@ -375,31 +364,6 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var now = Stopwatch.GetTimestamp();
         _timeAtLimit[limit] = _timeAtLimit.GetValueOrDefault(limit) + Stopwatch.GetElapsedTime(_limitSince, now);
         _limitSince = now;
-    }
-
-    // Called with _stateLock held. Null when the run ended before the first sample.
-    private AdaptiveRunStatistics? GetStatistics()
-    {
-        if (_sampledTime <= TimeSpan.Zero)
-        {
-            return null;
-        }
-
-        // From 1: index 0 is the time when nothing stood in the way of a raise.
-        var mostCommon = 0;
-        for (var i = 1; i < _timeNotRaising.Length; i++)
-        {
-            if (_timeNotRaising[i] > (mostCommon == 0 ? TimeSpan.Zero : _timeNotRaising[mostCommon]))
-            {
-                mostCommon = i;
-            }
-        }
-
-        return new AdaptiveRunStatistics(
-            _machineCpuSeconds / _sampledTime.TotalSeconds,
-            _processCpuSeconds / _sampledTime.TotalSeconds,
-            _heldForOutsideLoad,
-            (AdaptiveRaiseBlocker) mostCommon);
     }
 
     private static bool IsPutBack(AdaptiveLimitChange change)
@@ -594,7 +558,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             _stopped = true;
 
             AddTimeAtLimit(_limiter.CurrentLimit);
-            summary = FormatSummary(_limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, _timeAtLimit, GetStatistics());
+            summary = FormatSummary(_limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, _timeAtLimit, _totals.ToStatistics());
 
             if (_failed)
             {
@@ -606,6 +570,63 @@ internal sealed class AdaptiveParallelismController : IDisposable
         // only be understood from a log that says how many did.
         _logger.LogInformation(summary);
 #endif
+    }
+}
+
+/// <summary>
+/// Adds up what each sample measured. Not thread-safe.
+/// </summary>
+internal sealed class AdaptiveRunTotals
+{
+    private readonly TimeSpan[] _timeNotRaising = new TimeSpan[Enum.GetValues<AdaptiveRaiseBlocker>().Length];
+    private TimeSpan _sampledTime;
+    private double _machineCpuSeconds;
+    private double _processCpuSeconds;
+    private TimeSpan _heldForOutsideLoad;
+
+    /// <param name="elapsed">How long the sample covers.</param>
+    /// <param name="machineCpuUtilization">Share of the machine's CPU capacity in use, 0 to 1.</param>
+    /// <param name="processCpuUtilization">Share of the machine's CPU capacity that this process used, 0 to 1.</param>
+    /// <param name="raiseBlocker">Why the limit was not being raised, if anything stood in the way.</param>
+    /// <param name="heldForOutsideLoad">Whether saturated CPUs were left alone because other processes caused the load.</param>
+    public void Add(TimeSpan elapsed, double machineCpuUtilization, double processCpuUtilization, AdaptiveRaiseBlocker raiseBlocker, bool heldForOutsideLoad)
+    {
+        _sampledTime += elapsed;
+        _machineCpuSeconds += machineCpuUtilization * elapsed.TotalSeconds;
+        _processCpuSeconds += processCpuUtilization * elapsed.TotalSeconds;
+        _timeNotRaising[(int) raiseBlocker] += elapsed;
+
+        if (heldForOutsideLoad)
+        {
+            _heldForOutsideLoad += elapsed;
+        }
+    }
+
+    /// <summary>
+    /// The averages and totals so far, or <c>null</c> before the first sample.
+    /// </summary>
+    public AdaptiveRunStatistics? ToStatistics()
+    {
+        if (_sampledTime <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        // From 1: index 0 is the time when nothing stood in the way of a raise.
+        var mostCommon = 0;
+        for (var i = 1; i < _timeNotRaising.Length; i++)
+        {
+            if (_timeNotRaising[i] > (mostCommon == 0 ? TimeSpan.Zero : _timeNotRaising[mostCommon]))
+            {
+                mostCommon = i;
+            }
+        }
+
+        return new AdaptiveRunStatistics(
+            _machineCpuSeconds / _sampledTime.TotalSeconds,
+            _processCpuSeconds / _sampledTime.TotalSeconds,
+            _heldForOutsideLoad,
+            (AdaptiveRaiseBlocker) mostCommon);
     }
 }
 

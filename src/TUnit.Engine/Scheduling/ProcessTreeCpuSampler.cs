@@ -30,24 +30,20 @@ internal interface IProcessTreeReader
 /// A descendant is found through its parent, so two kinds of work are not counted: a process
 /// whose parent has exited, which the operating system hands to another parent, and a
 /// container, which is a child of the container runtime. The CPU time a descendant uses between
-/// the last sample it was seen in and its exit is not counted either. All three make the figure
-/// too low, never too high.
+/// the last sample it was seen in and its exit is not counted either, nor is the time of a
+/// process that one sample missed. All of these make the figure too low, never too high.
 /// </remarks>
 internal sealed class ProcessTreeCpuSampler
 {
-    // A read can miss a live process: its file, or its parent's, could not be read at that
-    // moment. It is remembered for this many samples, so that when it shows up again only the
-    // time it used in between counts, not all the time since it started.
-    internal const int SamplesBeforeForgetting = 8;
-
     private readonly IProcessTreeReader _reader;
-    private readonly Dictionary<int, ProcessCpuTime> _current = [];
-    private readonly Dictionary<int, (ProcessCpuTime Time, int LastSeen)> _known = [];
-    private readonly List<int> _forgotten = [];
-    private int _sample;
+    private Dictionary<int, ProcessCpuTime> _previous = [];
+    private Dictionary<int, ProcessCpuTime> _current = [];
+
+    // The latest start time among the processes seen up to the previous sample. A process
+    // that started later is new. One that did not was there before and was missed.
+    private long _latestStartTime = long.MinValue;
     private long _previousTimestamp;
     private bool _hasPrevious;
-    private bool _failed;
 
     public ProcessTreeCpuSampler(IProcessTreeReader reader)
     {
@@ -80,6 +76,11 @@ internal sealed class ProcessTreeCpuSampler
         return null;
     }
 
+    /// <summary>
+    /// Whether the reader cannot work on this machine, so no sample will ever give a reading.
+    /// </summary>
+    public bool Unavailable { get; private set; }
+
     public double? Sample() => Sample(Stopwatch.GetTimestamp());
 
     /// <summary>
@@ -89,7 +90,7 @@ internal sealed class ProcessTreeCpuSampler
     /// </summary>
     internal double? Sample(long timestamp)
     {
-        if (_failed)
+        if (Unavailable)
         {
             return null;
         }
@@ -104,50 +105,55 @@ internal sealed class ProcessTreeCpuSampler
                 return null;
             }
         }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException)
+        {
+            // Fails the same way every time. The caller then judges the process by its own
+            // CPU time alone.
+            Unavailable = true;
+            Reset();
+            return null;
+        }
         catch (Exception)
         {
-            // A missing library or entry point fails the same way every time. The caller
-            // then judges the process by its own CPU time alone.
-            _failed = true;
+            // Anything else may pass, so the next sample starts a new measurement.
+            Reset();
             return null;
         }
 
-        _sample++;
         long ticks = 0;
+        var latestStartTime = _latestStartTime;
 
         foreach (var (processId, time) in _current)
         {
-            // A process not seen before started since the previous sample, so all of its time
-            // counts. One with another start time is a new process with a reused ID.
-            ticks += _known.TryGetValue(processId, out var known) && known.Time.StartTime == time.StartTime
-                ? Math.Max(0, time.CpuTicks - known.Time.CpuTicks)
-                : time.CpuTicks;
-
-            _known[processId] = (time, _sample);
-        }
-
-        foreach (var (processId, known) in _known)
-        {
-            if (_sample - known.LastSeen >= SamplesBeforeForgetting)
+            if (_previous.TryGetValue(processId, out var before) && before.StartTime == time.StartTime)
             {
-                _forgotten.Add(processId);
+                ticks += Math.Max(0, time.CpuTicks - before.CpuTicks);
             }
+            else if (time.StartTime > _latestStartTime)
+            {
+                // Started since the previous sample, so all of its time falls in this one.
+                // That includes a new process that was given an ID seen before.
+                ticks += time.CpuTicks;
+            }
+
+            // Otherwise the process is older than the previous sample, which missed it: its
+            // file, or its parent's, could not be read at that moment. How much of its time
+            // falls in this sample is not known, so none is counted and the next sample
+            // measures from here. Counting all of it would charge minutes of CPU time to one sample.
+
+            latestStartTime = Math.Max(latestStartTime, time.StartTime);
         }
 
-        foreach (var processId in _forgotten)
-        {
-            _known.Remove(processId);
-        }
-
-        _forgotten.Clear();
+        _latestStartTime = latestStartTime;
 
         var elapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
         var hadPrevious = _hasPrevious;
 
+        (_previous, _current) = (_current, _previous);
         _previousTimestamp = timestamp;
         _hasPrevious = true;
 
-        // Without a previous sample every process counted as new, which says nothing about now.
+        // Without a previous sample there is nothing to measure from.
         return hadPrevious && elapsed > TimeSpan.Zero
             ? TimeSpan.FromTicks(ticks) / elapsed
             : null;
@@ -160,7 +166,62 @@ internal sealed class ProcessTreeCpuSampler
     public void Reset()
     {
         _hasPrevious = false;
-        _known.Clear();
+        _previous.Clear();
+    }
+}
+
+/// <summary>
+/// Keeps the latest reading of the CPU time this process's descendants use, reading the
+/// process tree only while asked to and only every few samples.
+/// </summary>
+internal sealed class ChildProcessLoadTracker
+{
+    private readonly ProcessTreeCpuSampler? _sampler;
+    private readonly int _samplesPerRead;
+    private int _samplesSinceRead;
+    private double _cores;
+
+    public ChildProcessLoadTracker(ProcessTreeCpuSampler? sampler, int samplesPerRead)
+    {
+        _sampler = sampler;
+        _samplesPerRead = samplesPerRead;
+        _samplesSinceRead = samplesPerRead;
+    }
+
+    /// <summary>
+    /// Whether the process tree cannot be read on this machine.
+    /// </summary>
+    public bool Unavailable => _sampler?.Unavailable ?? true;
+
+    /// <summary>
+    /// Returns how many processors' worth of CPU time the descendants use, as of the latest
+    /// read. Call it once per sample.
+    /// </summary>
+    /// <param name="timestamp">The time of this sample, from <see cref="Stopwatch.GetTimestamp"/>.</param>
+    /// <param name="wanted">Whether the figure can change a decision now. While it cannot, the tree is not read and the figure is 0.</param>
+    public double Update(long timestamp, bool wanted)
+    {
+        if (!wanted)
+        {
+            _sampler?.Reset();
+            _cores = 0;
+
+            // So that the first sample that wants the figure reads at once.
+            _samplesSinceRead = _samplesPerRead;
+            return 0;
+        }
+
+        if (++_samplesSinceRead >= _samplesPerRead)
+        {
+            _samplesSinceRead = 0;
+
+            // No reading on the first read, which only sets what the next is measured from,
+            // or when the tree could not be read. An earlier reading is not kept then:
+            // children that have since stopped would go on counting.
+            _cores = _sampler?.Sample(timestamp) ?? 0;
+        }
+
+        return _cores;
     }
 }
 #endif

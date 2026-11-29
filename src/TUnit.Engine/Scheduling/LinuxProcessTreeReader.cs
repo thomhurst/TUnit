@@ -16,18 +16,31 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
     // No process tree is this deep. The bound ends the walk if a reused process ID closes a loop.
     private const int MaxDepth = 64;
 
+    // The fields read end well within this: a line is a few hundred bytes.
+    private const int StatBufferLength = 1024;
+
+    /// <summary>
+    /// Reads the start of a file into <paramref name="buffer"/> and returns how many bytes it
+    /// read, or -1 when the file could not be read.
+    /// </summary>
+    internal delegate int ReadFile(string path, Span<byte> buffer);
+
     private readonly Func<IEnumerable<int>> _listProcessIds;
-    private readonly Func<string, string?> _readFile;
+    private readonly ReadFile _readFile;
+
+    // One buffer for every file of every walk: a walk reads one file for each process on
+    // the machine, at a time when the machine is short of CPU.
+    private readonly byte[] _stat = new byte[StatBufferLength];
     private readonly int _processId;
     private readonly long _ticksPerClockTick;
     private readonly Dictionary<int, (int Parent, long CpuClockTicks, long StartTime)> _processes = [];
 
     public LinuxProcessTreeReader()
-        : this(ListProcessIds, File.ReadAllText, Environment.ProcessId, ReadClockTicksPerSecond())
+        : this(ListProcessIds, ReadStart, Environment.ProcessId, ReadClockTicksPerSecond())
     {
     }
 
-    internal LinuxProcessTreeReader(Func<IEnumerable<int>> listProcessIds, Func<string, string?> readFile, int processId, int clockTicksPerSecond)
+    internal LinuxProcessTreeReader(Func<IEnumerable<int>> listProcessIds, ReadFile readFile, int processId, int clockTicksPerSecond)
     {
         _listProcessIds = listProcessIds;
         _readFile = readFile;
@@ -42,7 +55,9 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
         foreach (var processId in _listProcessIds())
         {
             // A process that exits between the listing and the read is simply left out.
-            if (TryParseStat(Read($"/proc/{processId.ToString(CultureInfo.InvariantCulture)}/stat"), out var parent, out var cpuClockTicks, out var startTime))
+            var length = _readFile(string.Create(CultureInfo.InvariantCulture, $"/proc/{processId}/stat"), _stat);
+
+            if (length > 0 && TryParseStat(_stat.AsSpan(0, length), out var parent, out var cpuClockTicks, out var startTime))
             {
                 _processes[processId] = (parent, cpuClockTicks, startTime);
             }
@@ -88,35 +103,32 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
     /// Reads the parent process ID (field 4), the user and system CPU time (fields 14 and 15)
     /// and the start time (field 22) from the text of <c>/proc/[pid]/stat</c>.
     /// </summary>
-    internal static bool TryParseStat(string? stat, out int parent, out long cpuClockTicks, out long startTime)
+    internal static bool TryParseStat(ReadOnlySpan<byte> stat, out int parent, out long cpuClockTicks, out long startTime)
     {
         parent = 0;
         cpuClockTicks = 0;
         startTime = 0;
 
-        if (stat is null)
-        {
-            return false;
-        }
-
         // Field 2 is the program name in parentheses, and the name may itself contain
         // spaces and parentheses. The fields after it start behind the last ')'.
-        var nameEnd = stat.LastIndexOf(')');
+        var nameEnd = stat.LastIndexOf((byte) ')');
         if (nameEnd < 0)
         {
             return false;
         }
 
-        var fields = stat.AsSpan(nameEnd + 1);
+        var fields = stat[(nameEnd + 1)..];
         long userTime = 0;
-        long systemTime = 0;
 
         // The first field after the name is field 3.
         var field = 2;
 
-        foreach (var range in fields.Split(' '))
+        while (!fields.IsEmpty)
         {
-            var value = fields[range];
+            var separator = fields.IndexOfAny((byte) ' ', (byte) '\n');
+            var value = separator < 0 ? fields : fields[..separator];
+            fields = separator < 0 ? [] : fields[(separator + 1)..];
+
             if (value.IsEmpty)
             {
                 continue;
@@ -124,40 +136,53 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
 
             field++;
 
-            if (field == 4 && !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parent))
+            if (field is not (4 or 14 or 15 or 22))
+            {
+                continue;
+            }
+
+            if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number))
             {
                 return false;
             }
 
-            if (field == 14 && !long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out userTime))
+            switch (field)
             {
-                return false;
-            }
+                case 4:
+                    if (number is < int.MinValue or > int.MaxValue)
+                    {
+                        return false;
+                    }
 
-            if (field == 15 && !long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out systemTime))
-            {
-                return false;
-            }
-
-            if (field == 22)
-            {
-                cpuClockTicks = userTime + systemTime;
-                return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out startTime);
+                    parent = (int) number;
+                    break;
+                case 14:
+                    userTime = number;
+                    break;
+                case 15:
+                    cpuClockTicks = userTime + number;
+                    break;
+                default:
+                    startTime = number;
+                    return true;
             }
         }
 
         return false;
     }
 
-    private string? Read(string path)
+    // No string for the content. A process that exited between the listing and the read
+    // fails the open, which is rare enough to leave to the exception.
+    private static int ReadStart(string path, Span<byte> buffer)
     {
         try
         {
-            return _readFile(path);
+            using var handle = File.OpenHandle(path);
+            return RandomAccess.Read(handle, buffer, 0);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return -1;
         }
     }
 

@@ -1,5 +1,6 @@
 #if NET
 using System.Diagnostics;
+using System.Text;
 using TUnit.Engine.Scheduling;
 
 namespace TUnit.UnitTests;
@@ -72,43 +73,31 @@ public class ProcessTreeCpuSamplerTests
     }
 
     [Test]
-    public async Task A_Process_Missed_By_One_Read_Counts_Only_The_Time_In_Between()
+    [Arguments(1)]
+    [Arguments(20)]
+    public async Task A_Process_That_Reads_Missed_Is_Not_Charged_Its_Lifetime_When_It_Returns(int samplesMissed)
     {
         var reader = new FakeReader { Processes = { [1] = Cpu(10_000), [2] = Cpu(100) } };
         var sampler = new ProcessTreeCpuSampler(reader);
         sampler.Sample(Seconds(0));
 
-        // Its file could not be read at that moment.
+        // Its file could not be read for a while.
         var missed = reader.Processes[1];
         reader.Processes.Remove(1);
-        await AssertProcessors(sampler.Sample(Seconds(1)), 0);
 
-        // Back with 10 ms more: not the ten seconds it has used since it started.
-        reader.Processes[1] = missed with { CpuTicks = missed.CpuTicks + TimeSpan.FromMilliseconds(10).Ticks };
-
-        await AssertProcessors(sampler.Sample(Seconds(2)), 0.01);
-    }
-
-    [Test]
-    public async Task Forgets_A_Process_That_Stays_Away()
-    {
-        var reader = new FakeReader { Processes = { [1] = Cpu(500), [2] = Cpu(100) } };
-        var sampler = new ProcessTreeCpuSampler(reader);
-        sampler.Sample(Seconds(0));
-
-        var gone = reader.Processes[1];
-        reader.Processes.Remove(1);
-
-        for (var sample = 1; sample <= ProcessTreeCpuSampler.SamplesBeforeForgetting; sample++)
+        for (var sample = 1; sample <= samplesMissed; sample++)
         {
-            sampler.Sample(Seconds(sample));
+            await AssertProcessors(sampler.Sample(Seconds(sample)), 0);
         }
 
-        // Forgotten, so it counts as new again. Remembering every process that ever ran
-        // would grow without bound over a long run.
-        reader.Processes[1] = gone;
+        // Back, having used 300 ms more. It is older than the previous sample, so it is not
+        // a new process, and how much of that time falls in this sample is not known.
+        reader.Processes[1] = missed with { CpuTicks = missed.CpuTicks + TimeSpan.FromMilliseconds(300).Ticks };
+        await AssertProcessors(sampler.Sample(Seconds(samplesMissed + 1)), 0);
 
-        await AssertProcessors(sampler.Sample(Seconds(ProcessTreeCpuSampler.SamplesBeforeForgetting + 1)), 0.5);
+        // From then on it is measured as before.
+        reader.Processes[1] = reader.Processes[1] with { CpuTicks = reader.Processes[1].CpuTicks + TimeSpan.FromMilliseconds(200).Ticks };
+        await AssertProcessors(sampler.Sample(Seconds(samplesMissed + 2)), 0.2);
     }
 
     [Test]
@@ -134,19 +123,199 @@ public class ProcessTreeCpuSamplerTests
     }
 
     [Test]
-    public async Task Stops_Reading_After_The_Reader_Throws()
+    public async Task Stops_Reading_When_The_Reader_Cannot_Work_On_This_Machine()
     {
-        var reader = new FakeReader { Processes = { [1] = Cpu(500) }, Throws = true };
+        var reader = new FakeReader { Processes = { [1] = Cpu(500) }, Throws = new DllNotFoundException() };
         var sampler = new ProcessTreeCpuSampler(reader);
 
         await Assert.That(sampler.Sample(Seconds(0))).IsNull();
+        await Assert.That(sampler.Unavailable).IsTrue();
 
-        reader.Throws = false;
+        reader.Throws = null;
         sampler.Sample(Seconds(1));
         reader.Processes[1] = Cpu(900);
 
         await Assert.That(sampler.Sample(Seconds(2))).IsNull();
         await Assert.That(reader.Reads).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Starts_Again_After_An_Error_That_May_Pass()
+    {
+        var reader = new FakeReader { Processes = { [1] = Cpu(500) } };
+        var sampler = new ProcessTreeCpuSampler(reader);
+        sampler.Sample(Seconds(0));
+
+        reader.Throws = new InvalidOperationException();
+        await Assert.That(sampler.Sample(Seconds(1))).IsNull();
+        await Assert.That(sampler.Unavailable).IsFalse();
+
+        reader.Throws = null;
+        reader.Processes[1] = Cpu(900);
+        await Assert.That(sampler.Sample(Seconds(2))).IsNull();
+
+        reader.Processes[1] = Cpu(1000);
+        await AssertProcessors(sampler.Sample(Seconds(3)), 0.1);
+    }
+
+    [Test]
+    public async Task Tracker_Reads_The_Tree_Only_While_Wanted_And_Every_Few_Samples()
+    {
+        var reader = new FakeReader { Processes = { [1] = Cpu(0) } };
+        var tracker = new ChildProcessLoadTracker(new ProcessTreeCpuSampler(reader), samplesPerRead: 4);
+
+        // Not wanted: no reads at all.
+        for (var sample = 0; sample < 10; sample++)
+        {
+            await Assert.That(tracker.Update(Seconds(sample), wanted: false)).IsEqualTo(0);
+        }
+
+        await Assert.That(reader.Reads).IsEqualTo(0);
+
+        // The first wanted sample reads at once, to have something to measure from.
+        await Assert.That(tracker.Update(Seconds(10), wanted: true)).IsEqualTo(0);
+        await Assert.That(reader.Reads).IsEqualTo(1);
+
+        // Then every fourth sample. Two seconds of CPU time over four seconds: half a processor.
+        reader.Processes[1] = Cpu(2000);
+        await Assert.That(tracker.Update(Seconds(11), wanted: true)).IsEqualTo(0);
+        await Assert.That(tracker.Update(Seconds(12), wanted: true)).IsEqualTo(0);
+        await Assert.That(tracker.Update(Seconds(13), wanted: true)).IsEqualTo(0);
+        await Assert.That(reader.Reads).IsEqualTo(1);
+
+        await Assert.That(tracker.Update(Seconds(14), wanted: true)).IsEqualTo(0.5).Within(0.000001);
+        await Assert.That(reader.Reads).IsEqualTo(2);
+
+        // The reading is kept between reads.
+        await Assert.That(tracker.Update(Seconds(15), wanted: true)).IsEqualTo(0.5).Within(0.000001);
+        await Assert.That(reader.Reads).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Tracker_Drops_Its_Reading_When_A_Read_Fails_Or_It_Is_No_Longer_Wanted()
+    {
+        var reader = new FakeReader { Processes = { [1] = Cpu(0) } };
+        var tracker = new ChildProcessLoadTracker(new ProcessTreeCpuSampler(reader), samplesPerRead: 1);
+        tracker.Update(Seconds(0), wanted: true);
+
+        reader.Processes[1] = Cpu(1000);
+        await Assert.That(tracker.Update(Seconds(1), wanted: true)).IsEqualTo(1).Within(0.000001);
+
+        // Children that have stopped must not go on counting.
+        reader.Fails = true;
+        await Assert.That(tracker.Update(Seconds(2), wanted: true)).IsEqualTo(0);
+
+        reader.Fails = false;
+        tracker.Update(Seconds(3), wanted: true);
+        reader.Processes[1] = Cpu(2000);
+        await Assert.That(tracker.Update(Seconds(4), wanted: true)).IsEqualTo(1).Within(0.000001);
+
+        await Assert.That(tracker.Update(Seconds(5), wanted: false)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Tracker_Without_A_Reader_Reports_Nothing()
+    {
+        var tracker = new ChildProcessLoadTracker(null, samplesPerRead: 1);
+
+        await Assert.That(tracker.Update(Seconds(0), wanted: true)).IsEqualTo(0);
+        await Assert.That(tracker.Unavailable).IsTrue();
+    }
+
+    [Test]
+    public async Task Windows_Reader_Finds_Children_And_Their_Children()
+    {
+        var reader = WindowsReader(
+            parents: new() { [0] = 0, [4] = 0, [ProcessId] = 4, [5000] = ProcessId, [5001] = 5000, [6000] = 4, [6001] = 6000 },
+            times: new()
+            {
+                [ProcessId] = (Created: 100, Cpu: 900),
+                [5000] = (200, 150),
+                [5001] = (300, 10),
+                [6000] = (150, 400),
+                [6001] = (250, 400),
+            });
+
+        var processes = new Dictionary<int, ProcessCpuTime>();
+        var read = reader.TryRead(processes);
+
+        await Assert.That(read).IsTrue();
+        await Assert.That(processes).IsEquivalentTo(new Dictionary<int, ProcessCpuTime>
+        {
+            [5000] = new(200, 150),
+            [5001] = new(300, 10),
+        });
+    }
+
+    [Test]
+    public async Task Windows_Reader_Rejects_A_Process_Older_Than_The_Parent_It_Names()
+    {
+        // 5000 names this process as its parent, but was created before it: its real parent
+        // exited, and this process was later given that parent's ID. Its own child goes with it.
+        var reader = WindowsReader(
+            parents: new() { [ProcessId] = 4, [5000] = ProcessId, [5001] = 5000, [5002] = ProcessId },
+            times: new()
+            {
+                [ProcessId] = (Created: 100, Cpu: 900),
+                [5000] = (50, 150),
+                [5001] = (60, 10),
+                [5002] = (120, 7),
+            });
+
+        var processes = new Dictionary<int, ProcessCpuTime>();
+        reader.TryRead(processes);
+
+        await Assert.That(processes.Keys).IsEquivalentTo([5002]);
+    }
+
+    [Test]
+    public async Task Windows_Reader_Leaves_Out_Processes_It_Cannot_Place()
+    {
+        var parents = new Dictionary<int, int>
+        {
+            [ProcessId] = 4,
+            // Its parent has exited and is not in the snapshot.
+            [5000] = 9999,
+            // Two processes that name each other, through reused IDs.
+            [5001] = 5002,
+            [5002] = 5001,
+            // A process that names itself.
+            [5003] = 5003,
+            // A child that exited before its times could be read, and the child it left.
+            [5004] = ProcessId,
+            [5005] = 5004,
+        };
+
+        // A chain deeper than any real tree, hanging off this process.
+        for (var processId = 7000; processId < 7200; processId++)
+        {
+            parents[processId] = processId == 7000 ? ProcessId : processId - 1;
+        }
+
+        var times = new Dictionary<int, (long Created, long Cpu)> { [ProcessId] = (100, 900), [5005] = (300, 5) };
+        foreach (var processId in parents.Keys.Where(x => x is not (5004 or 5005) && x != ProcessId))
+        {
+            times[processId] = (processId, 1);
+        }
+
+        var processes = new Dictionary<int, ProcessCpuTime>();
+        var read = WindowsReader(parents, times).TryRead(processes);
+
+        await Assert.That(read).IsTrue();
+        await Assert.That(processes.Keys.Where(x => x < 7000)).IsEmpty();
+
+        // The walk through a chain deeper than its bound still ends, and finds the chain's start.
+        await Assert.That(processes.Keys).Contains(7000);
+    }
+
+    [Test]
+    public async Task Windows_Reader_Fails_Without_A_Snapshot_Or_Its_Own_Times()
+    {
+        var noSnapshot = new WindowsProcessTreeReader(_ => false, (int _, out long created, out long cpu) => { created = 1; cpu = 1; return true; }, ProcessId);
+        var noTimes = WindowsReader(parents: new() { [ProcessId] = 4 }, times: []);
+
+        await Assert.That(noSnapshot.TryRead([])).IsFalse();
+        await Assert.That(noTimes.TryRead([])).IsFalse();
     }
 
     [Test]
@@ -167,7 +336,7 @@ public class ProcessTreeCpuSamplerTests
         // 7000 exited between the listing and the read.
         var reader = new LinuxProcessTreeReader(
             () => [1, ProcessId, 5000, 5001, 6000, 6001, 7000],
-            path => files.TryGetValue(path, out var text) ? text : throw new FileNotFoundException(path),
+            (path, buffer) => files.TryGetValue(path, out var text) ? Encoding.ASCII.GetBytes(text, buffer) : -1,
             ProcessId,
             clockTicksPerSecond: 100);
 
@@ -185,7 +354,7 @@ public class ProcessTreeCpuSamplerTests
     [Test]
     public async Task Linux_Reader_Fails_When_It_Cannot_See_Its_Own_Process()
     {
-        var reader = new LinuxProcessTreeReader(() => [1], _ => null, ProcessId, clockTicksPerSecond: 100);
+        var reader = new LinuxProcessTreeReader(() => [1], (_, _) => -1, ProcessId, clockTicksPerSecond: 100);
 
         await Assert.That(reader.TryRead([])).IsFalse();
     }
@@ -199,7 +368,7 @@ public class ProcessTreeCpuSamplerTests
     [Arguments("5000 (chrome) S 4242 1 1 0 -1 0 0 0 0 0 12 3 0 0 20 0 1 0")]
     public async Task Linux_Reader_Rejects_A_Malformed_Stat_File(string stat)
     {
-        await Assert.That(LinuxProcessTreeReader.TryParseStat(stat, out _, out _, out _)).IsFalse();
+        await Assert.That(LinuxProcessTreeReader.TryParseStat(Encoding.ASCII.GetBytes(stat), out _, out _, out _)).IsFalse();
     }
 
     [Test]
@@ -259,13 +428,32 @@ public class ProcessTreeCpuSamplerTests
     private static string Stat(int processId, string name, int parent, long userTime, long systemTime)
         => $"{processId} ({name}) S {parent} {processId} {processId} 0 -1 4194560 100 0 0 0 {userTime} {systemTime} 0 0 20 0 1 0 100 1000000 200 18446744073709551615\n";
 
+    private static WindowsProcessTreeReader WindowsReader(Dictionary<int, int> parents, Dictionary<int, (long Created, long Cpu)> times)
+        => new(
+            snapshot =>
+            {
+                foreach (var (processId, parent) in parents)
+                {
+                    snapshot[processId] = parent;
+                }
+
+                return true;
+            },
+            (int processId, out long created, out long cpuTicks) =>
+            {
+                var found = times.TryGetValue(processId, out var time);
+                (created, cpuTicks) = time;
+                return found;
+            },
+            ProcessId);
+
     private sealed class FakeReader : IProcessTreeReader
     {
         public Dictionary<int, ProcessCpuTime> Processes { get; } = [];
 
         public bool Fails { get; set; }
 
-        public bool Throws { get; set; }
+        public Exception? Throws { get; set; }
 
         public int Reads { get; private set; }
 
@@ -273,9 +461,9 @@ public class ProcessTreeCpuSamplerTests
         {
             Reads++;
 
-            if (Throws)
+            if (Throws is not null)
             {
-                throw new DllNotFoundException();
+                throw Throws;
             }
 
             if (Fails)

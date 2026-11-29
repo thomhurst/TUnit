@@ -133,6 +133,33 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Totals_Average_Cpu_Use_And_Find_The_Most_Common_Reason()
+    {
+        var totals = new AdaptiveRunTotals();
+        await Assert.That(totals.ToStatistics()).IsNull();
+
+        totals.Add(TimeSpan.FromSeconds(1), 1.0, 0.2, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false);
+        totals.Add(TimeSpan.FromSeconds(2), 0.7, 0.1, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: true);
+        totals.Add(TimeSpan.FromSeconds(1), 0.6, 0.4, AdaptiveRaiseBlocker.TooFewTests, heldForOutsideLoad: false);
+
+        var statistics = totals.ToStatistics()!.Value;
+
+        await Assert.That(statistics.MachineCpuUtilization).IsEqualTo(0.75).Within(0.0001);
+        await Assert.That(statistics.ProcessCpuUtilization).IsEqualTo(0.2).Within(0.0001);
+        await Assert.That(statistics.HeldForOutsideLoad).IsEqualTo(TimeSpan.FromSeconds(2));
+        await Assert.That(statistics.MostCommonRaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.CpuBusy);
+    }
+
+    [Test]
+    public async Task Totals_Report_No_Reason_When_Nothing_Stood_In_The_Way_Of_A_Raise()
+    {
+        var totals = new AdaptiveRunTotals();
+        totals.Add(TimeSpan.FromSeconds(5), 0.3, 0.2, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false);
+
+        await Assert.That(totals.ToStatistics()!.Value.MostCommonRaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.None);
+    }
+
+    [Test]
     public async Task Runtime_Memory_Load_Is_A_Sane_Ratio()
     {
         // The runtime fills these numbers in at the first garbage collection.
