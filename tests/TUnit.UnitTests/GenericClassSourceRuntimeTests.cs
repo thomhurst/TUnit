@@ -1311,6 +1311,69 @@ public class GenericClassSourceRuntimeTests
     }
 
     [Test]
+    [Arguments(typeof(ArrayConstructor<,>), typeof(ArrayConstructor<uint, string>))]
+    [Arguments(typeof(NestedArrayConstructor<,>), typeof(NestedArrayConstructor<uint, string>))]
+    [Arguments(typeof(NestedGenericConstructor<,>), typeof(NestedGenericConstructor<uint, string>))]
+    [Arguments(typeof(InvariantArrayConstructor<,>), typeof(InvariantArrayConstructor<uint, string>))]
+    public async Task Recovered_Generic_Arrays_Follow_Clr_Signed_Unsigned_Array_Assignment(Type open, Type closed)
+    {
+        var shape = open == typeof(ArrayConstructor<,>) ? 0
+            : open == typeof(NestedArrayConstructor<,>) ? 1
+            : open == typeof(NestedGenericConstructor<,>) ? 2 : 3;
+        TypeInfo array = new ArrayType(new GenericParameter(0, false));
+        var generated = ParameterMetadataFactory.ForConstructor(open, true,
+            new ParameterMetadata(typeof(object))
+            {
+                Name = "first", CachedIsOptional = false, TypeInfo = shape switch
+                {
+                    0 => array,
+                    1 => new ArrayType(array),
+                    2 => new ConstructedGeneric(typeof(IEnumerable<>), [array]),
+                    _ => new ConstructedGeneric(typeof(List<>), [array]),
+                }
+            },
+            new ParameterMetadata(typeof(object)) { Name = "second", TypeInfo = new GenericParameter(1, false), CachedIsOptional = true });
+        var reflected = closed.GetConstructors()[0].GetParameters().Select(p => (IMemberMetadata)new ParameterMetadata(p.ParameterType)
+        {
+            Name = p.Name!, TypeInfo = new ConcreteType(p.ParameterType), ReflectionInfo = p
+        }).ToArray();
+        object signed = shape switch { 0 => new[] { 1 }, 1 => new[] { new[] { 1 } }, _ => new List<int[]>() };
+        // A long that fits converts element by element; one that does not fit must be rejected.
+        object wider = shape switch { 0 => new[] { long.MaxValue }, 1 => new[] { new[] { long.MaxValue } }, _ => new List<long[]>() };
+        // The CLR assigns int[] to uint[] (and IEnumerable<T> is covariant over it), but List<int[]> stays
+        // distinct from List<uint[]>, and long[] never becomes uint[].
+        var acceptsSigned = shape != 3;
+        Type[] arguments = [typeof(uint), typeof(string)];
+
+        await Assert.That(closed.GetConstructors()[0].GetParameters()[0].ParameterType.IsInstanceOfType(signed)).IsEqualTo(acceptsSigned);
+        foreach (var parameters in new[] { generated, reflected })
+        {
+            await Assert.That(GenericClassRowPartition.MatchesConstructorRow([signed], parameters, arguments)).IsEqualTo(acceptsSigned);
+            await Assert.That(GenericClassRowPartition.MatchesConstructorRow([wider], parameters, arguments)).IsFalse();
+
+            // A null row turns filtering on, which must not cost the compatible row.
+            var rows = await ReadPartition(arguments, GenericClassRowFallback.AllRows, parameters, [[null], [signed]]);
+            await Assert.That(rows.Count).IsEqualTo(acceptsSigned ? 2 : 1);
+        }
+    }
+
+    [Test]
+    public async Task Bool_And_Char_Arrays_Match_Only_Themselves()
+    {
+        await Assert.That(typeof(byte[]).IsInstanceOfType(new bool[1])).IsFalse();
+        await Assert.That(typeof(ushort[]).IsInstanceOfType(new char[1])).IsFalse();
+        await Assert.That(typeof(byte[]).IsInstanceOfType(new sbyte[1])).IsTrue();
+
+        // Values that cannot convert element by element, so only CLR array assignment could accept them.
+        var parameters = ParameterMetadataFactory.ForConstructor(typeof(NestedArrayConstructor<,>), true,
+            new ParameterMetadata(typeof(object)) { Name = "first", TypeInfo = new ArrayType(new ArrayType(new GenericParameter(0, false))), CachedIsOptional = false },
+            new ParameterMetadata(typeof(object)) { Name = "second", TypeInfo = new GenericParameter(1, false), CachedIsOptional = true });
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new[] { new bool[] { true } }], parameters, [typeof(byte), typeof(string)])).IsFalse();
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new[] { new char[] { 'a' } }], parameters, [typeof(ushort), typeof(string)])).IsFalse();
+        await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new[] { new sbyte[] { -1 } }], parameters, [typeof(byte), typeof(string)])).IsTrue();
+    }
+
+    [Test]
     public async Task Trailing_Arrays_Keep_Their_Cast_Element_Rule()
     {
         IMemberMetadata[] parameters = [new ParameterMetadata(typeof(object)) { Name = "items", TypeInfo = new ConcreteType(typeof(Guid[])), CachedIsOptional = false, CachedIsParams = true }];

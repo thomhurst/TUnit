@@ -406,6 +406,25 @@ public static class GenericClassRowPartition
             : null;
     }
 
+    // The element type the CLR compares when assigning one array to another (ECMA-335 I.8.7.1):
+    // enums reduce to their underlying type, unsigned integers to the signed type of the same size.
+    // Null for types that only match themselves (bool and char included).
+    private static Type? ReduceArrayElementType(Type element)
+    {
+        if (element.IsEnum)
+        {
+            element = Enum.GetUnderlyingType(element);
+        }
+
+        if (element == typeof(byte)) return typeof(sbyte);
+        if (element == typeof(ushort)) return typeof(short);
+        if (element == typeof(uint)) return typeof(int);
+        if (element == typeof(ulong)) return typeof(long);
+        if (element == typeof(nuint)) return typeof(nint);
+        return element == typeof(sbyte) || element == typeof(short) || element == typeof(int)
+            || element == typeof(long) || element == typeof(nint) ? element : null;
+    }
+
     private static Type? ResolveClosedType(TypeInfo description, Type[] classTypeArguments) => description switch
     {
         GenericParameter { IsMethodParameter: false } generic => classTypeArguments[generic.Position],
@@ -772,12 +791,13 @@ public static class GenericClassRowPartition
                 return false;
             }
             var element = actual.GetElementType()!;
-            // The CLR also assigns arrays whose enum elements share an underlying type (int[] to an
-            // int-backed enum array). Invariant generic arguments (direction 0) must still be equal.
+            // The CLR also assigns arrays whose elements reduce to the same type: an enum reduces to its
+            // underlying type, and signed and unsigned integers of one size are interchangeable (int[] to
+            // uint[] or to an int-backed enum array). Invariant generic arguments (direction 0) must still be equal.
             if (direction != 0 && ResolveClosedType(array.Element, classTypeArguments) is { } expectedElement
-                && (expectedElement.IsEnum || element.IsEnum)
-                && (expectedElement.IsEnum ? Enum.GetUnderlyingType(expectedElement) : expectedElement)
-                    == (element.IsEnum ? Enum.GetUnderlyingType(element) : element))
+                && expectedElement != element
+                && ReduceArrayElementType(expectedElement) is { } reducedExpected
+                && reducedExpected == ReduceArrayElementType(element))
             {
                 return true;
             }
