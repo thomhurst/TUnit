@@ -804,9 +804,12 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
         foreach (var method in testMethods)
         {
+            // Only declared-row sources: other sources' class types are resolved from their values at run time.
+            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(method);
             if (method.IsGenericMethodDefinition
                 || !Array.Exists(method.GetParameters(), static p => p.ParameterType.ContainsGenericParameters)
-                || ReflectionAttributeExtractor.ExtractDataSources(method).Length == 0
+                || methodDataSources.Length == 0
+                || !Array.TrueForAll(methodDataSources, static source => source is MethodDataSourceAttribute or ArgumentsAttribute)
                 || discoveredTests.Exists(test => test.TestMethodName == method.Name
                     && (test.TestClassType == genericTypeDefinition
                         || test.TestClassType is { IsConstructedGenericType: true } closed && closed.GetGenericTypeDefinition() == genericTypeDefinition)))
@@ -1254,15 +1257,20 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             // The group whose type arguments each data source's row inferred, or -1 when it inferred none
             var groupOfSource = new int[methodDataSources.Length];
 
+            // Parameter attributes implementing IInfersType<T> type the method's other sources, as in the generator.
+            var parameterInferredTypes = InferClassTypesFromTypeInferringAttributes(parameters, classGenericParameters);
+
             for (var i = 0; i < methodDataSources.Length; i++)
             {
                 groupOfSource[i] = -1;
 
+                // A typed source (ClassDataSource<int>, DataSourceGeneratorAttribute<int>) declares the class types, as the
+                // generator's InferTypesFromDataSourceAttribute reads them; reflection used to drop the test (#7390).
                 var typeArguments = methodDataSources[i] switch
                 {
                     ArgumentsAttribute arguments => InferClassTypeArgumentsFromMethodRow(classGenericParameters, parameters, arguments, nullValuesArrayInfersObject),
                     MethodDataSourceAttribute methodDataSource => InferClassTypesFromMethodDataSource(genericTypeDefinition, methodDataSource, parameters, classGenericParameters),
-                    _ => null
+                    _ => InferClassTypesFromTypedMethodSource(methodDataSources[i], classGenericParameters.Length) ?? parameterInferredTypes
                 };
                 if (typeArguments == null)
                 {
@@ -4676,7 +4684,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
                 // A row with more values than a signature without a collecting parameter takes is rejected, as the
                 // generated invoker rejects it, rather than losing the extra values (#7463).
-                if (!isParamsArray && tupleElements is null && dataArgumentCount > dataParameterCount)
+                if (!testMethod.IsGenericMethod && !isParamsArray && tupleElements is null && dataArgumentCount > dataParameterCount)
                 {
                     throw new ArgumentException($"Expected exactly {dataParameterCount} argument{(dataParameterCount == 1 ? "" : "s")}, but got {dataArgumentCount}");
                 }

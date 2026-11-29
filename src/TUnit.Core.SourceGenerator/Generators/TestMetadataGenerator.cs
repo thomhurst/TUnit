@@ -1119,6 +1119,17 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 a.AttributeClass is { } attributeClass && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
                 && !(ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true)));
 
+        // Whether every class source that supplies class types declares them at compile time (a literal row, a typed
+        // source, or an own-class member whose declared rows infer them). Then method sources join those instantiations
+        // and create none of their own, as reflection mode (#7543). A source whose rows only run time reveals is
+        // partitioned on every instantiation instead, so method sources still create theirs.
+        var classSourcesKnownAtCompileTime = testMethod.IsGenericType && testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().All(a =>
+            a.AttributeClass is not { } attributeClass || !DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
+            || ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true)
+            || DataSourceAttributeHelper.IsArguments(attributeClass)
+            || InferClassTypesFromTypedClassDataSource(testMethod.TypeSymbol, attributeClass, testMethod.CompilationContext.Compilation) is not null
+            || InferClassTypesFromOwnMemberSource(testMethod, a) is not null);
+
         // A generic class whose widest public constructor takes arguments
         var hasParameterizedConstructor = testMethod.IsGenericType
             && testMethod.TypeSymbol.Constructors
@@ -1619,7 +1630,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 case GenericMethodInferencePolicy.Source.TypedDataSource:
                     // Class sources that supply complete class types keep a non-generic method's typed sources on their
                     // instantiations, creating none of their own, as for member sources and reflection mode (#7543).
-                    if (testMethod is { IsGenericType: true, IsGenericMethod: false } && !scopesClassMethodSources)
+                    if (testMethod is { IsGenericType: true, IsGenericMethod: false } && !scopesClassMethodSources && classSourcesKnownAtCompileTime)
                     {
                         break;
                     }
@@ -1666,7 +1677,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         {
             foreach (var mdsAttr in methodDataSourceBucket ?? Enumerable.Empty<AttributeData>())
             {
-                if (scopesClassMethodSources && InferClassTypesFromMethodDataSource(testMethod, mdsAttr) is { Length: > 0 } inferredTypes)
+                if (!scopesClassMethodSources && !classSourcesKnownAtCompileTime
+                    && InferClassTypesFromMethodDataSource(testMethod, mdsAttr) is { Length: > 0 } runtimeClassInferredTypes)
+                {
+                    // Class sources whose rows only run time reveals are partitioned on each instantiation, so a method
+                    // source's declared rows still create one; the source also joins the class sources' instantiations.
+                    TryAddInstantiation(runtimeClassInferredTypes);
+                    (uninferredMethodDataSources ??= []).Add(mdsAttr);
+                }
+                else if (scopesClassMethodSources && InferClassTypesFromMethodDataSource(testMethod, mdsAttr) is { Length: > 0 } inferredTypes)
                 {
                     // As in reflection discovery, each source belongs to the class types its row infers.
                     // Sources inferring the same types join the existing instantiation.

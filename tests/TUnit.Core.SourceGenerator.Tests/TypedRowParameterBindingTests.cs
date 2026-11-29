@@ -20,13 +20,14 @@ internal class TypedRowParameterBindingTests
         yield return ["T[] seed, params object[] rest", "(int[], int[])", "new int[] { 1 }, new int[] { 2, 3 }", "seed, rest", "int[];object", "[1];[[2,3]]", true, "int"];
         yield return ["T[] seed, params int[][] rest", "(int[], int[])", "new int[] { 1 }, new int[] { 2, 3 }", "seed, rest", "int[];int[]", "[1];[[2,3]]", true, "int"];
         yield return ["T[] seed, long[] rest", "(int[], long[])", "new int[] { 1 }, new long[] { 2, 3 }", "seed, rest", "int[];long[]", "[1];[2,3]", true, "int"];
-        yield return ["T[] seed, params long[] rest", "(int[], int, int)", "new int[] { 1 }, 2, 3", "seed, rest", "int[];long;long", "[1];[2,3]", false, "int"];
+        // Expanded trailing values bind to the collection's element type, so T is inferred from the leading array (#7463).
+        yield return ["T[] seed, params long[] rest", "(int[], int, int)", "new int[] { 1 }, 2, 3", "seed, rest", "int[];long;long", "[1];[2,3]", true, "int"];
         yield return ["CancellationToken token, T value, T[] seed", "(CancellationToken, CancellationToken[])", "RowToken, new CancellationToken[] { ElementToken }", "token, value, seed", "System.Threading.CancellationToken;System.Threading.CancellationToken[]", "injected;row;[element]", true, "System.Threading.CancellationToken"];
         yield return ["T value, CancellationToken token, T[] seed", "(CancellationToken, CancellationToken[])", "RowToken, new CancellationToken[] { ElementToken }", "value, token, seed", "System.Threading.CancellationToken;System.Threading.CancellationToken[]", "row;injected;[element]", true, "System.Threading.CancellationToken"];
 #if NET9_0_OR_GREATER
         foreach (var collection in new[] { "IEnumerable", "ICollection", "IList", "IReadOnlyCollection", "IReadOnlyList" })
         {
-            yield return [$"T[] seed, params {collection}<long> rest", "(int[], int, int)", "new int[] { 1 }, 2, 3", "seed, rest", "int[];long;long", "[1];[2,3]", false, "int"];
+            yield return [$"T[] seed, params {collection}<long> rest", "(int[], int, int)", "new int[] { 1 }, 2, 3", "seed, rest", "int[];long;long", "[1];[2,3]", true, "int"];
             yield return [$"T[] seed, params {collection}<long> rest", "int[]", "new int[] { 1 }", "seed, rest", "int[]", "[1];[]", true, "int"];
         }
 #endif
