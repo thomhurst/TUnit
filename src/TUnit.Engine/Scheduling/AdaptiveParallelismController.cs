@@ -173,6 +173,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var previousTimestamp = Stopwatch.GetTimestamp();
         var previousReleasedSlots = _limiter.ReleasedSlots;
         var machineCpuUtilization = 0d;
+
+        // False until the operating system gives a first reading, and for good without a reader.
+        var hasMachineCpuReading = false;
         var memoryStalledSamples = 0;
         var raiseBlocker = AdaptiveRaiseBlocker.None;
         var saidHeldForOutsideLoad = false;
@@ -194,6 +197,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // The operating system does not advance its counters on every sample (macOS can
             // go a second without), so keep the last reading until the next one arrives.
             machineCpuUtilization = machineLoad.CpuUtilization ?? machineCpuUtilization;
+            hasMachineCpuReading |= machineLoad.CpuUtilization is not null;
 
             // What this process may use, and what the machine's reading covers. They differ
             // under a container CPU quota, and when the process is bound to some of the
@@ -214,8 +218,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 {
                     samplesSinceChildProcesses = 0;
 
-                    // No reading on the first sample, which only sets what the next is measured from.
-                    childProcessCores = childProcesses?.Sample(timestamp) ?? childProcessCores;
+                    // No reading on the first sample, which only sets what the next is measured
+                    // from, or when the tree could not be read. An earlier reading is not kept
+                    // then: children that have since stopped would go on counting.
+                    childProcessCores = childProcesses?.Sample(timestamp) ?? 0;
                 }
             }
             else
@@ -265,7 +271,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             lock (_stateLock)
             {
                 _sampledTime += elapsed;
-                _machineCpuSeconds += (machine is null ? cpuUtilization : machineCpuUtilization) * elapsed.TotalSeconds;
+                _machineCpuSeconds += (hasMachineCpuReading ? machineCpuUtilization : cpuUtilization) * elapsed.TotalSeconds;
                 _processCpuSeconds += processCpu * elapsed.TotalSeconds;
                 _timeNotRaising[(int) policy.RaiseBlocker] += elapsed;
 
