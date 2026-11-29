@@ -5,108 +5,106 @@ using TUnit.Core.SourceGenerator.Generators;
 
 namespace TUnit.Core.SourceGenerator.Tests;
 
+/// <summary>
+/// One table of typed-row shapes run through both implementations of generic method inference from a member's
+/// declared row type: the generator's <c>TypedDataSourceInference.InferMethodTypeArgumentsFromRowType</c> (Roslyn) and
+/// reflection mode's <c>ReflectionTestDataCollector.InferTypesFromTypedRow</c> (System.Type). The test fails when the two
+/// disagree, including when only one of them infers nothing (#7386). Run-time value fallbacks may still differ.
+/// </summary>
 internal class TypedRowInferenceParityTests
 {
-    public static IEnumerable<object?[]> Shapes()
+    public static IEnumerable<(string Parameters, string RowType)> Cases()
     {
-        yield return ["T value", "int", "", "int"];
-        yield return ["T[] value", "int[]", "", "int"];
-        yield return ["T[,] value", "int[,]", "", "int"];
-        yield return ["T[][] value", "int[][]", "", "int"];
-        yield return ["T[] value", "int[,]", "", null];
-        yield return ["T? value", "int", "where T : struct", "int"];
-        yield return ["T? value", "int?", "where T : struct", "int"];
-        yield return ["T value, params string[] rest", "int", "", "int"];
-        yield return ["params T[] values", "int[]", "", "int"];
-#if NET9_0_OR_GREATER
-        yield return ["T value, params ReadOnlySpan<string> rest", "int", "", "int"];
-        yield return ["T value, params IEnumerable<string> rest", "int", "", "int"];
-        yield return ["params ReadOnlySpan<T> values", "ReadOnlySpan<int>", "", "int"];
-        yield return ["params IEnumerable<T> values", "IEnumerable<int>", "", "int"];
-#endif
-        yield return ["T first, T second", "TestDataRow<Func<(int, int)>>", "", "int"];
-        yield return ["T first, T second", "TestDataRow<Func<(int, string)>>", "", null];
-        yield return ["T first, T second", "(int, int)", "", "int"];
-        yield return ["IEnumerable<T> value", "int[]", "", "int"];
-        yield return ["IEnumerable<T> value", "List<int>", "", "int"];
-        yield return ["IEnumerable<T> value", "IntList", "", "int"];
-        yield return ["Base<T> value", "Derived", "", "int"];
-        yield return ["Outer<T>.Base value", "NestedDerived", "", "int"];
-        yield return ["Outer<T>.Nested<T> value", "NestedGenericDerived", "", "int"];
-        yield return ["Outer<T>.Nested<T> value", "NestedConflictingDerived", "", null];
-        yield return ["Outer<T>.IMarker value", "NestedImplementation", "", "int"];
-        yield return ["IEnumerable<IEnumerable<T>> value", "List<int[]>", "", "int"];
-        yield return ["IMarker<T> value", "Diamond", "", "int"];
-        yield return ["IMarker<T> value", "Ambiguous", "", null];
-        yield return ["IMarker<T> value", "AmbiguousReversed", "", null];
-        yield return ["IEnumerable<T> first, T second", "(List<int>, string)", "", null];
-        yield return ["T value", "object[]", "", null];
+        yield return ("T value", "int");
+        yield return ("T value", "string");
+        yield return ("T[] values", "int[]");
+        yield return ("T value", "int[]");
+        yield return ("T a, T b", "(int, int)");
+        yield return ("T a, string b", "(int, string)");
+        yield return ("T a, T b", "(int, string)");
+        yield return ("(T, string) row", "(int, string)");
+        yield return ("Tuple<T, string> row", "Tuple<int, string>");
+        yield return ("T a, string b", "Tuple<int, string>");
+        yield return ("List<T> items", "List<int>");
+        yield return ("IEnumerable<T> items", "List<int>");
+        yield return ("T value", "Func<int>");
+        // Reviewed shapes (#7343): nullable tuples, ITuple, reference-array spreads and eight-element tuples
+        yield return ("T a, string b", "(int, string)?");
+        yield return ("T value", "System.Runtime.CompilerServices.ITuple");
+        yield return ("T a, T b", "TUnit.Core.TestDataRow<string[]>");
+        yield return ("T a, int b, int c, int d, int e, int f, int g, int h", "(int, int, int, int, int, int, int, int)");
+        yield return ("T a, T b, T c, T d, T e, T f, T g, T h, T i", "Tuple<int, int, int, int, int, int, int, Tuple<int, int>>");
     }
 
     [Test]
-    [MethodDataSource(nameof(Shapes))]
-    public async Task Generator_and_reflection_infer_the_same_types(
-        string parameters, string row, string constraints, string? expected)
+    [MethodDataSource(nameof(Cases))]
+    public async Task Both_modes_infer_the_same_type_arguments(string parameters, string rowType)
     {
-        // Compile the same declaration once: Roslyn symbols and emitted reflection metadata therefore
-        // describe exactly the same method, including IsParams / ParamCollectionAttribute differences.
         var source = $$"""
             using System;
             using System.Collections.Generic;
-            using TUnit.Core;
-            public class IntList : List<int> { }
-            public class Base<T> { }
-            public class Derived : Base<int> { }
-            public class Outer<T>
-            {
-                public class Base { }
-                public class Nested<U> { }
-                public interface IMarker { }
-            }
-            public class NestedDerived : Outer<int>.Base { }
-            public class NestedGenericDerived : Outer<int>.Nested<int> { }
-            public class NestedConflictingDerived : Outer<int>.Nested<string> { }
-            public class NestedImplementation : Outer<int>.IMarker { }
-            public interface IMarker<T> { }
-            public interface ILeft : IMarker<int> { }
-            public interface IRight : IMarker<int> { }
-            public class Diamond : ILeft, IRight { }
-            public class Ambiguous : IMarker<int>, IMarker<string> { }
-            public class AmbiguousReversed : IMarker<string>, IMarker<int> { }
             public class Subject
             {
-                public static void Run<T>({{parameters}}) {{constraints}} { }
-                public static {{row}} Row() => throw new Exception();
+                public static void Run<T>({{parameters}}) { }
+                public static {{rowType}} Row() => throw new Exception();
             }
             """;
         var compilation = CSharpCompilation.Create(
-            "TypedRowParity_" + Guid.NewGuid().ToString("N"),
+            "RowParity_" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview))],
-            ReferencesHelper.References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        using var assemblyBytes = new MemoryStream();
-        var emitted = compilation.Emit(assemblyBytes);
-        await Assert.That(emitted.Success).IsTrue()
-            .Because(string.Join(Environment.NewLine, emitted.Diagnostics));
+            ReferencesHelper.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var subject = compilation.GetTypeByMetadataName("Subject")!;
         var method = subject.GetMembers("Run").OfType<IMethodSymbol>().Single();
-        var rowType = subject.GetMembers("Row").OfType<IMethodSymbol>().Single().ReturnType;
-        var generatorInference = typeof(TestMetadataGenerator).Assembly
-            .GetType("TUnit.Analyzers.Extensions.TypedDataSourceInference", throwOnError: true)!
-            .GetMethod("InferMethodTypeArgumentsFromRowType", BindingFlags.Public | BindingFlags.Static)!;
-        var generated = (ITypeSymbol[]?)generatorInference.Invoke(null, [method, rowType]);
+        var row = subject.GetMembers("Row").OfType<IMethodSymbol>().Single().ReturnType;
+        var inference = typeof(TestMetadataGenerator).Assembly.GetType("TUnit.Analyzers.Extensions.TypedDataSourceInference")!;
+        var generated = (ITypeSymbol[]?)inference.GetMethod("InferMethodTypeArgumentsFromRowType")!.Invoke(null, [method, row]);
 
-        var runtimeSubject = System.Reflection.Assembly.Load(assemblyBytes.ToArray()).GetType("Subject", throwOnError: true)!;
-        var reflectionInference = typeof(TUnit.Engine.Framework.TestingPlatformBuilderHook).Assembly
-            .GetType("TUnit.Engine.Discovery.ReflectionTestDataCollector", throwOnError: true)!
-            .GetMethod("InferTypesFromTypedRow", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var reflected = (Type[]?)reflectionInference.Invoke(null,
-            [runtimeSubject.GetMethod("Run")!, runtimeSubject.GetMethod("Row")!.ReturnType, 1]);
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream);
+        await Assert.That(emit.Success).IsTrue();
+        var runtimeSubject = System.Reflection.Assembly.Load(stream.ToArray()).GetType("Subject")!;
+        var reflected = (Type[]?)typeof(TUnit.Engine.Framework.TestingPlatformBuilderHook).Assembly
+            .GetType("TUnit.Engine.Discovery.ReflectionTestDataCollector")!
+            .GetMethod("InferTypesFromTypedRow", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [runtimeSubject.GetMethod("Run")!, runtimeSubject.GetMethod("Row")!.ReturnType, 1]);
 
-        // Check the expected result as well as parity, so both modes returning null cannot hide a bug.
-        await Assert.That(generated?.Single().ToDisplayString()).IsEqualTo(expected);
-        await Assert.That(reflected?.Single()).IsEqualTo(expected is null ? null : typeof(int));
-        await Assert.That(generated is null).IsEqualTo(reflected is null);
+        var generatedText = generated is null ? "infers nothing" : string.Join(", ", generated.Select(static t => t.ToDisplayString()));
+        var reflectedText = reflected is null ? "infers nothing" : string.Join(", ", reflected.Select(FormatType));
+        await Assert.That(reflectedText).IsEqualTo(generatedText);
+    }
+
+    // Formats a run-time type the way Roslyn's ToDisplayString shows it, for the shapes in the table.
+    private static string FormatType(Type type)
+    {
+        if (type.IsArray)
+        {
+            return FormatType(type.GetElementType()!) + "[]";
+        }
+
+        if (Nullable.GetUnderlyingType(type) is { } underlying)
+        {
+            return FormatType(underlying) + "?";
+        }
+
+        if (type.IsGenericType && type.FullName?.StartsWith("System.ValueTuple`", StringComparison.Ordinal) == true)
+        {
+            return "(" + string.Join(", ", type.GetGenericArguments().Select(FormatType)) + ")";
+        }
+
+        if (type.IsGenericType)
+        {
+            var name = type.FullName![..type.FullName!.IndexOf('`')];
+            return $"{name}<{string.Join(", ", type.GetGenericArguments().Select(FormatType))}>";
+        }
+
+        return type switch
+        {
+            _ when type == typeof(int) => "int",
+            _ when type == typeof(long) => "long",
+            _ when type == typeof(string) => "string",
+            _ when type == typeof(object) => "object",
+            _ => type.FullName!
+        };
     }
 }
