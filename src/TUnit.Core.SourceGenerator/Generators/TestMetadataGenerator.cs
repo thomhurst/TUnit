@@ -1066,6 +1066,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var compilation = testMethod.CompilationContext.Compilation;
         var methodName = testMethod.MethodSymbol.Name;
         var results = new List<ConcreteInstantiation>();
+        // The violation entry of each concrete class; all of a class's violations share one entry (#7352).
+        var violationEntries = new Dictionary<string, ConcreteInstantiation>(StringComparer.Ordinal);
         // A class source can determine its types even when missing method types prevent a full instantiation.
         var classTypeArgumentsInferred = false;
         var processedTypeCombinations = new HashSet<string>();
@@ -1291,7 +1293,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                 // All violations of one concrete class share one entry, so that each failing row gets
                 // its own data source index, and so its own test id.
-                var existing = results.FirstOrDefault(r => r.MethodConstraintViolations != null && r.ConcreteClassName == concreteClassName);
+                violationEntries.TryGetValue(concreteClassName, out var existing);
                 if (existing != null)
                 {
                     existing.MethodConstraintViolations!.Add(violation);
@@ -1325,6 +1327,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             };
 
             results.Add(instantiation);
+            if (instantiation.MethodConstraintViolations is not null)
+            {
+                violationEntries[concreteClassName] = instantiation;
+            }
 
             if (violation == null && specificAttr is not null)
             {
@@ -1741,14 +1747,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         // violations of one concrete class share one entry, so each gets its own data source index and test id.
         void AddMethodViolation(string concreteClassName, ITypeSymbol[] concreteClassTypeArgs, MethodConstraintViolation violation, AttributeData? specificMethodSource = null)
         {
-            var existing = results.FirstOrDefault(r => r.MethodConstraintViolations != null && r.ConcreteClassName == concreteClassName);
+            violationEntries.TryGetValue(concreteClassName, out var existing);
             if (existing != null)
             {
                 existing.MethodConstraintViolations!.Add(violation);
                 return;
             }
 
-            results.Add(new ConcreteInstantiation
+            var entry = new ConcreteInstantiation
             {
                 ConcreteClassName = concreteClassName,
                 TypeArguments = concreteClassTypeArgs,
@@ -1759,7 +1765,9 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 HasParameterizedConstructor = hasParameterizedConstructor,
                 MethodConstraintViolations = [violation],
                 SpecificArgumentsAttribute = specificMethodSource,
-            });
+            };
+            results.Add(entry);
+            violationEntries[concreteClassName] = entry;
         }
 
         // Process GenerateGenericTest attributes
@@ -2011,11 +2019,20 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                         AddConcreteClass(classGenericTest.TypeArgs!);
                     }
 
+                    // The same class rows the pairing above reads: [Arguments] rows and class-level member sources (#7352).
                     foreach (var classAttr in classArgumentsAttributes)
                     {
                         if (InferTypesFromClassArgumentsAttribute(testMethod.TypeSymbol, classAttr, compilation) is { } classTypes)
                         {
                             AddConcreteClass(classTypes);
+                        }
+                    }
+
+                    foreach (var attribute in testMethod.TypeSymbol.GetAttributes())
+                    {
+                        if (InferClassTypesFromOwnMemberSource(testMethod, attribute) is { Length: > 0 } memberClassTypes)
+                        {
+                            AddConcreteClass(memberClassTypes);
                         }
                     }
 
@@ -2031,7 +2048,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                         // The constraint failures of correctly sized ones were added first. Put every
                         // [GenerateGenericTest] failure in declaration order, as reflection mode reports them.
-                        if (results.FirstOrDefault(r => r.MethodConstraintViolations != null && r.ConcreteClassName == concreteClassName) is { MethodConstraintViolations: { } violations })
+                        if (violationEntries.TryGetValue(concreteClassName, out var violationEntry) && violationEntry.MethodConstraintViolations is { } violations)
                         {
                             SortByGenerateGenericTestOrder(violations, generateGenericTestBucket);
                         }
@@ -2401,35 +2418,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// <see cref="TUnit.Core.Helpers.GenerateGenericTestArityMessages"/> (#7222).
     /// </summary>
     private static string? DescribeGenerateGenericTestArityError(string methodName, ITypeSymbol?[]? typeArguments, int methodTypeParameterCount)
-    {
-        if (typeArguments is not { Length: > 0 })
-        {
-            return TUnit.Core.Helpers.GenerateGenericTestArityMessages.NoTypeArguments(methodName);
-        }
-
-        if (typeArguments.Length != methodTypeParameterCount)
-        {
-            return TUnit.Core.Helpers.GenerateGenericTestArityMessages.WrongCount(
-                methodName, typeArguments.Length, methodTypeParameterCount,
-                typeArguments.Select(static t => t is null ? TUnit.Core.Helpers.GenerateGenericTestArityMessages.NullTypeName : GetRuntimeTypeName(t)));
-        }
-
-        // A null or a pointer cannot be a type argument: a call to M<int*>() would not compile
-        foreach (var typeArgument in typeArguments)
-        {
-            if (typeArgument is null)
-            {
-                return TUnit.Core.Helpers.GenerateGenericTestArityMessages.InvalidTypeArgument(methodName, TUnit.Core.Helpers.GenerateGenericTestArityMessages.NullTypeName);
-            }
-
-            if (typeArgument.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
-            {
-                return TUnit.Core.Helpers.GenerateGenericTestArityMessages.InvalidTypeArgument(methodName, GetRuntimeTypeName(typeArgument));
-            }
-        }
-
-        return null;
-    }
+        // A null or a pointer cannot be a type argument: a call to M<int*>() would not compile. The rule itself is
+        // shared with reflection mode.
+        => TUnit.Core.Helpers.GenerateGenericTestArityMessages.Validate(methodName,
+            typeArguments?.Select(static t => t is null
+                ? (TUnit.Core.Helpers.GenerateGenericTestArityMessages.NullTypeName, true)
+                : (GetRuntimeTypeName(t), t.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)).ToArray(),
+            methodTypeParameterCount);
 
     /// <summary>
     /// Puts the failures that came from a method-level [GenerateGenericTest] in the attributes' declaration

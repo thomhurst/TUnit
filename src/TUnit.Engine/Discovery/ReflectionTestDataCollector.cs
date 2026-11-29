@@ -2410,36 +2410,21 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     /// </summary>
     private static string? GetGenerateGenericTestArityError(string methodName, Type[] typeArguments, int methodTypeParameterCount)
     {
-        if (typeArguments.Length == 0)
+        // [GenerateGenericTest((Type)null!)] stores a null element; pointers cannot be type arguments either.
+        var described = new (string Name, bool IsInvalid)[typeArguments.Length];
+        for (var i = 0; i < typeArguments.Length; i++)
         {
-            return GenerateGenericTestArityMessages.NoTypeArguments(methodName);
-        }
-
-        if (typeArguments.Length != methodTypeParameterCount)
-        {
-            return GenerateGenericTestArityMessages.WrongCount(
-                methodName, typeArguments.Length, methodTypeParameterCount, typeArguments.Select(static t => t?.Name ?? GenerateGenericTestArityMessages.NullTypeName));
-        }
-
-        foreach (var typeArgument in typeArguments)
-        {
-            // [GenerateGenericTest((Type)null!)] stores a null element
-            if (typeArgument is null)
-            {
-                return GenerateGenericTestArityMessages.InvalidTypeArgument(methodName, GenerateGenericTestArityMessages.NullTypeName);
-            }
-
-            if (typeArgument.IsPointer
+            var typeArgument = typeArguments[i];
+            described[i] = typeArgument is null
+                ? (GenerateGenericTestArityMessages.NullTypeName, true)
+                : (typeArgument.Name, typeArgument.IsPointer
 #if NET8_0_OR_GREATER
-                || typeArgument.IsFunctionPointer
+                    || typeArgument.IsFunctionPointer
 #endif
-               )
-            {
-                return GenerateGenericTestArityMessages.InvalidTypeArgument(methodName, typeArgument.Name);
-            }
+                );
         }
 
-        return null;
+        return GenerateGenericTestArityMessages.Validate(methodName, described, methodTypeParameterCount);
     }
 
     /// <summary>
