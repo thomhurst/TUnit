@@ -31,7 +31,8 @@ The HTML report assumes test sessions in the same process do not overlap when co
 * **Search** — Type-ahead search to quickly filter tests by name, class, or category
 * **Status Filters** — Filter by All, Passed, Failed, Skipped, or Cancelled
 * **Class Grouping** — Tests are grouped by class with collapsible sections. Groups with failures auto-expand.
-* **OpenTelemetry Trace Timeline** — When your tests use `System.Diagnostics.Activity`, a waterfall timeline shows nested spans with durations
+* **OpenTelemetry Trace Timeline** — When your tests use `System.Diagnostics.Activity`, a waterfall timeline shows nested spans with durations. Click a span to pin its attributes and events; JSON values are pretty-printed and long values fold behind a preview
+* **AI Tab** — Tests that call an LLM through OpenTelemetry-instrumented clients get an extra tab showing each model call, tool call and agent run, with token usage. See [AI and LLM Calls](#ai-and-llm-calls)
 * **Retry Support** — Tests with retries show the final result with a retry badge
 
 ## Configuration[​](#configuration "Direct link to Configuration")
@@ -282,6 +283,25 @@ This is useful when calling libraries that don't automatically propagate `Activi
 | EF Core (`Microsoft.EntityFrameworkCore`) | Yes                     | Database query spans                                  |
 | Other instrumented libraries              | Yes                     | Any library using `System.Diagnostics.Activity`       |
 | External processes                        | No                      | Use `TestContext.RegisterTrace()` to link             |
+
+### AI and LLM Calls[​](#ai-and-llm-calls "Direct link to AI and LLM Calls")
+
+When a test's trace contains spans that follow the [OpenTelemetry GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai), the test gets an **AI** tab. It only appears for tests that have that data. It shows:
+
+* each model call with its model, provider, duration and token usage (input, output, cached and reasoning tokens)
+* the conversation, rendered as messages: system instructions, user and assistant turns, tool calls and tool results. Messages a call shares with the previous call fold under **Earlier messages**, so each card highlights what is new
+* tool executions with their arguments and results, and agent runs with the calls nested beneath them
+* evaluation results (`gen_ai.evaluation.*`) and any other `gen_ai.*` attributes
+
+The run overview gains an **AI usage** card with totals across the run and the tests that used the most tokens.
+
+Any library that emits these spans works, including Microsoft.Extensions.AI, Semantic Kernel and the OpenAI and Azure AI SDKs. Older instrumentation is also recognised: deprecated attribute names such as `gen_ai.system` and `gen_ai.usage.prompt_tokens`, and messages recorded as span events. With Microsoft.Extensions.AI, add `UseOpenTelemetry()` to the chat client pipeline. Prompts and responses are recorded only when sensitive data is enabled, either with `.UseOpenTelemetry(configure: c => c.EnableSensitiveData = true)` or by setting `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`. Without it, the tab still shows models, timings and token counts.
+
+As with other libraries, make the call from the test's async flow so its spans join the test's trace.
+
+warning
+
+Recorded prompts and responses are embedded in the report. Enable sensitive data capture only when the report won't be shared beyond people who may see that content.
 
 ### Overhead[​](#overhead "Direct link to Overhead")
 
