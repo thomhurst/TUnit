@@ -70,6 +70,82 @@ internal static class MethodRowBinding
     }
 
     /// <summary>
+    /// A method type parameter that the row infers with certainty, only through a nested position such as
+    /// <c>(int, T[])</c>, and whose constraints that type breaks (#7520). Bare type parameters are checked by the
+    /// existing constraint path. Uncertain inference, explicit <c>[GenerateGenericTest]</c> types and class type
+    /// parameters are never reported.
+    /// </summary>
+    internal static (ITypeParameterSymbol TypeParameter, ITypeSymbol TypeArgument)? FindNestedConstraintViolation(
+        Compilation compilation, ITypeSymbol rowType, IReadOnlyList<ITypeSymbol> spreadElements,
+        ImmutableArray<IParameterSymbol> parameters, ISymbol testSymbol)
+    {
+        if (testSymbol is not IMethodSymbol { IsGenericMethod: true } method || GetExplicitMethodTypeSets(testSymbol).Count > 0)
+        {
+            return null;
+        }
+
+        var dataParameters = parameters.Where(static p => p.Type is not INamedTypeSymbol
+        {
+            Name: "CancellationToken",
+            ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+        }).ToArray();
+
+        // The one-to-one reading the existing checks use: a sole parameter takes the whole row, otherwise the row's
+        // elements spread across the parameters.
+        IReadOnlyList<ITypeSymbol> row = dataParameters.Length == 1 ? [rowType]
+            : spreadElements.Count == dataParameters.Length ? spreadElements
+            : [];
+        if (row.Count == 0 || row.Count != dataParameters.Length)
+        {
+            return null;
+        }
+
+        bool IsMethodTypeParameter(ITypeSymbol type)
+            => type is ITypeParameterSymbol { DeclaringMethod: { } declaring }
+               && SymbolEqualityComparer.Default.Equals(declaring.OriginalDefinition, method.OriginalDefinition);
+
+        var model = new RoslynTypeModel(compilation);
+        var bindings = new GenericTypeUnifier.Bindings<ITypeSymbol>(model.Comparer);
+        for (var i = 0; i < row.Count; i++)
+        {
+            if (!GenericTypeUnifier.TryUnify(model, dataParameters[i].Type, row[i], bindings, IsMethodTypeParameter))
+            {
+                return null;
+            }
+        }
+
+        if (!GenericTypeUnifier.TryResolve(model, bindings, out var resolved))
+        {
+            return null;
+        }
+
+        var inferred = new Dictionary<ITypeParameterSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var pair in resolved)
+        {
+            inferred[(ITypeParameterSymbol)pair.Key] = pair.Value;
+        }
+
+        foreach (var pair in inferred)
+        {
+            // Declared object or interface elements may hold anything at run time: not certain.
+            if (pair.Value.SpecialType == SpecialType.System_Object || pair.Value.TypeKind is TypeKind.Interface or TypeKind.TypeParameter or TypeKind.Error)
+            {
+                continue;
+            }
+
+            var appearsBare = dataParameters.Any(p => SymbolEqualityComparer.Default.Equals(p.Type, pair.Key)
+                || p.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] }
+                   && SymbolEqualityComparer.Default.Equals(underlying, pair.Key));
+            if (!appearsBare && !compilation.CanSatisfyConstraints(pair.Value, pair.Key, inferred))
+            {
+                return (pair.Key, pair.Value);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The declared type of one row of a data source member returning <paramref name="returnType"/>: Task and ValueTask
     /// are awaited, a sequence (but not a string) yields its elements, and Func and TestDataRow wrappers are removed.
     /// </summary>

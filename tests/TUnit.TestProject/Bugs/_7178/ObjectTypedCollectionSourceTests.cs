@@ -34,8 +34,6 @@ public class ObjectTypedCollectionSourceTests
         await Assert.That(value).IsBetween(53, 54);
     }
 
-    // TUnit0001 cannot check an object-typed method's rows at compile time; they bind at run time.
-#pragma warning disable TUnit0001
     [Test]
     [MethodDataSource(nameof(MethodRows))]
     public async Task Method(int value)
@@ -49,7 +47,6 @@ public class ObjectTypedCollectionSourceTests
     {
         await Assert.That(value).IsBetween(57, 58);
     }
-#pragma warning restore TUnit0001
 
     [Test]
     [MethodDataSource(nameof(InterfaceRows))]

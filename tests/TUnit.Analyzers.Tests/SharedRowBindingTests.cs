@@ -139,4 +139,84 @@ public class SharedRowBindingTests : BaseAnalyzerTests
             }
             """);
     }
+
+    // #7520: a type parameter inferred only inside a tuple or array element must satisfy its constraints.
+    [Test]
+    public async Task Nested_Inferred_Type_Breaking_A_Constraint_Is_Reported()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+            public class C
+            {
+                public static (int, string[]) Row() => default;
+                [Test, {|#0:MethodDataSource(nameof(Row))|}]
+                public void Test<T>((int, T[]) row) where T : struct { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("(int, string[])", "(int, T[])"));
+    }
+
+    [Test]
+    public async Task Nested_Inferred_Type_Meeting_A_Constraint_Is_Accepted()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+            public class C
+            {
+                public static (int, int[]) Row() => default;
+                [Test, MethodDataSource(nameof(Row))]
+                public void Test<T>((int, T[]) row) where T : struct { }
+            }
+            """);
+    }
+
+    [Test]
+    public async Task Nested_Constraint_Is_Not_Checked_Beside_Explicit_Generic_Types()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+            public class C
+            {
+                public static (int, object[]) Row() => default;
+                [Test, GenerateGenericTest(typeof(int)), MethodDataSource(nameof(Row))]
+                public void Test<T>((int, T[]) row) where T : struct { }
+            }
+            """);
+    }
+
+    // A member declared as object may hold an enumerable that both modes read as one row per element (#7178).
+    [Test]
+    public async Task Object_Declared_Method_Source_Is_Checked_At_Run_Time()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+            public class C
+            {
+                public static object MethodRows() => new[] { 55, 56 };
+                [Test, MethodDataSource(nameof(MethodRows))]
+                public void Method(int value) { }
+            }
+            """);
+    }
+
+    [Test]
+    public async Task Sealed_Declared_Method_Source_Is_Still_Checked()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+            public sealed class Box { }
+            public class C
+            {
+                public static Box MethodRows() => new();
+                [Test, {|#0:MethodDataSource(nameof(MethodRows))|}]
+                public void Method(int value) { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("Box", "int"));
+    }
 }

@@ -720,6 +720,17 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 // object[] can contain any types - skip compile-time type checking
                 return;
             }
+
+            // A member declared as object, an interface, dynamic, a type parameter or an unsealed class may hold an
+            // enumerable or a task at run time, which both modes read as rows (#7178), so its rows are only known then.
+            // Generic tests keep the declared-type inference checks below.
+            if (unwrappedTypes is [var declaredRow]
+                && SymbolEqualityComparer.Default.Equals(declaredRow, dataSourceMethod.ReturnType)
+                && CanHoldRuntimeRowShape(declaredRow)
+                && !testParameterTypes.Any(ContainsMethodTypeParameter))
+            {
+                return;
+            }
             
             // A scalar row can bind the first parameter while optional test parameters keep
             // their defaults and params tails are empty. Typed tuple rows use their separate
@@ -744,6 +755,21 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 && MethodRowBinding.GetRowType(context.Compilation, dataSourceMethod.ReturnType) is var declaredRowType
                 && MethodRowBinding.Binds(context.Compilation, declaredRowType, MethodRowBinding.GetTupleElements(declaredRowType),
                     parameterSymbols, context.Symbol);
+
+            // A nested type parameter whose certain inference breaks its constraints (#7520).
+            if (propertySymbol is null && !parameterSymbols.IsDefaultOrEmpty
+                && MethodRowBinding.GetRowType(context.Compilation, dataSourceMethod.ReturnType) is var constrainedRowType
+                && MethodRowBinding.FindNestedConstraintViolation(context.Compilation, constrainedRowType,
+                    MethodRowBinding.GetTupleElements(constrainedRowType), parameterSymbols, context.Symbol) is { } violation)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Rules.WrongArgumentTypeTestData,
+                    attribute.GetLocation(),
+                    string.Join(", ", unwrappedTypes.Select(t => t?.ToDisplayString(TestDataTypeDisplayFormat) ?? "null")),
+                    string.Join(", ", testParameterTypes.Select(t => t?.ToDisplayString(TestDataTypeDisplayFormat) ?? "null")))
+                );
+                return;
+            }
 
             if (isTuples && unwrappedTypes.Length != testParameterTypes.Length && !rowBinds)
             {
@@ -890,6 +916,25 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
             );
         }
     }
+
+    // Mirrors TestMetadataGenerator.CanHoldRuntimeRowShape, which routes such members through run-time row reading.
+    private static bool CanHoldRuntimeRowShape(ITypeSymbol type)
+        => type switch
+        {
+            ITypeParameterSymbol => true,
+            { TypeKind: TypeKind.Interface or TypeKind.Dynamic } => true,
+            INamedTypeSymbol { IsGenericType: true, Name: "Tuple", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } => false,
+            { TypeKind: TypeKind.Class, IsSealed: false } => true,
+            _ => false
+        };
+
+    private static bool ContainsMethodTypeParameter(ITypeSymbol type) => type switch
+    {
+        ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } => true,
+        IArrayTypeSymbol array => ContainsMethodTypeParameter(array.ElementType),
+        INamedTypeSymbol named => named.TypeArguments.Any(ContainsMethodTypeParameter),
+        _ => false
+    };
 
     private static IMethodSymbol? FindOptionalDataSource(SymbolAnalysisContext context, TypedConstant[] arguments,
         IMethodSymbol[] methods, string name, ITypeSymbol targetType)
