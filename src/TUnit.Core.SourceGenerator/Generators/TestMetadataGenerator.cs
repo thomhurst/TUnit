@@ -506,13 +506,29 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                 // An open generic template without data is not a runnable test. A class with data,
                 // however, must not silently disappear when only its runtime rows reveal the types.
-                if (!hadClassTypeArguments && !testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().Any(a =>
-                        a.AttributeClass is { } attributeClass && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)))
+                var hasClassData = testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().Any(a =>
+                    a.AttributeClass is { } attributeClass && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass));
+                // Nor may a non-generic method of a generic class whose own data sources leave the class types unknown
+                // (#7885); reflection mode reports the same failure.
+                var classDataIsTypeFree = !testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().Any(a =>
+                    a.AttributeClass is { } attributeClass && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
+                    && !ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true));
+                var hasUninferredMethodData = classDataIsTypeFree && !hadClassTypeArguments && testMethod is { IsGenericType: true, IsGenericMethod: false }
+                    && !testMethod.TypeSymbol.GetAttributes().Any(a => a.AttributeClass?.IsOrInherits("global::TUnit.Core.GenerateGenericTestAttribute") is true)
+                    && MethodParametersReferenceTypeParameters(testMethod)
+                    // Declared member rows only, as reflection mode reports them: literal rows and other sources keep
+                    // their own handling (a by-ref [Arguments(null)] row registers no test, #7141).
+                    && testMethod.MethodAttributes.Any(a => DataSourceAttributeHelper.IsOrInheritsBuiltIn(a.AttributeClass, "MethodDataSourceAttribute"))
+                    && testMethod.MethodAttributes.All(a => a.AttributeClass is not { } attributeClass || !DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
+                        || DataSourceAttributeHelper.IsArguments(attributeClass) || DataSourceAttributeHelper.IsOrInheritsBuiltIn(attributeClass, "MethodDataSourceAttribute"));
+                if (!hadClassTypeArguments && !hasClassData && !hasUninferredMethodData)
                 {
                     return;
                 }
 
-                classConstraintViolations.Add(hadClassTypeArguments && testMethod.IsGenericMethod
+                classConstraintViolations.Add(hasUninferredMethodData
+                    ? GenericClassInferencePolicy.UninferredClassTypesMessage
+                    : hadClassTypeArguments && testMethod.IsGenericMethod
                     ? $"The type arguments of generic test method '{testMethod.MethodSymbol.Name}' cannot be inferred at compile time from its data sources. " +
                       "Use [GenerateGenericTest] on the method to specify its type arguments."
                     : "The generic test class type arguments cannot be inferred at compile time from its data sources. " +
@@ -1106,7 +1122,18 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var scopesClassMethodSources = testMethod is { IsGenericType: true, IsGenericMethod: false }
             && !testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().Any(a =>
                 a.AttributeClass is { } attributeClass && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
-                && !(DataSourceAttributeHelper.IsArguments(attributeClass) && ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true)));
+                && !(ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true)));
+
+        // Whether every class source that supplies class types declares them at compile time (a literal row, a typed
+        // source, or an own-class member whose declared rows infer them). Then method sources join those instantiations
+        // and create none of their own, as reflection mode (#7543). A source whose rows only run time reveals is
+        // partitioned on every instantiation instead, so method sources still create theirs.
+        var classSourcesKnownAtCompileTime = testMethod.IsGenericType && testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().All(a =>
+            a.AttributeClass is not { } attributeClass || !DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
+            || ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true)
+            || DataSourceAttributeHelper.IsArguments(attributeClass)
+            || InferClassTypesFromTypedClassDataSource(testMethod.TypeSymbol, attributeClass, testMethod.CompilationContext.Compilation) is not null
+            || IsClassPhaseMemberSource(testMethod, a) && InferClassTypesFromOwnMemberSource(testMethod, a) is not null);
 
         // A generic class whose widest public constructor takes arguments
         var hasParameterizedConstructor = testMethod.IsGenericType
@@ -1566,7 +1593,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 || testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().Any(a =>
                     a.AttributeClass is { } attributeClass
                     && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
-                    && !(DataSourceAttributeHelper.IsArguments(attributeClass) && ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true)));
+                    && !(ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true)));
 
             // classTypeArgumentsSupplied already includes explicit [GenerateGenericTest] class types.
             foreach (var methodArgAttr in methodArgumentsAttributes)
@@ -1606,12 +1633,25 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             switch (rule.Source)
             {
                 case GenericMethodInferencePolicy.Source.TypedDataSource:
+                    // Class sources that supply complete class types keep a non-generic method's typed sources on their
+                    // instantiations, creating none of their own, as for member sources and reflection mode (#7543).
+                    if (testMethod is { IsGenericType: true, IsGenericMethod: false } && !scopesClassMethodSources && classSourcesKnownAtCompileTime)
+                    {
+                        break;
+                    }
+
+                    // A typed source on a non-generic method that closes the class reports class types breaking the class's
+                    // constraints, as reflection mode does, unless explicit class types are given (#7904 review).
+                    var reportTypedClassViolation = testMethod is { IsGenericType: true, IsGenericMethod: false } && scopesClassMethodSources
+                        && !testMethod.TypeSymbol.GetAttributes().Any(a => a.AttributeClass?.IsOrInherits("global::TUnit.Core.GenerateGenericTestAttribute") is true);
                     foreach (var dataSourceAttr in typedDataSourceBucket ?? Enumerable.Empty<AttributeData>())
                     {
                         var inferredTypes = InferTypesFromDataSourceAttribute(testMethod.MethodSymbol, dataSourceAttr);
                         if (inferredTypes is { Length: > 0 })
                         {
                             TryAddInstantiation(inferredTypes, rule.ScopesRows ? dataSourceAttr : null, reportMethodConstraintViolation: reportDataSourceConstraintViolations,
+                                reportClassViolationAs: reportTypedClassViolation ? ClassViolationSource.MethodArguments : null,
+                                violationSource: reportTypedClassViolation ? dataSourceAttr : null,
                                 deferToGenerateGenericTest: !reportDataSourceConstraintViolations);
                         }
                     }
@@ -1648,21 +1688,32 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         {
             foreach (var mdsAttr in methodDataSourceBucket ?? Enumerable.Empty<AttributeData>())
             {
-                if (InferClassTypesFromMethodDataSource(testMethod, mdsAttr) is { Length: > 0 } inferredTypes)
+                if (!scopesClassMethodSources && !classSourcesKnownAtCompileTime
+                    && InferClassTypesFromMethodDataSource(testMethod, mdsAttr) is { Length: > 0 } runtimeClassInferredTypes)
+                {
+                    // Class sources whose rows only run time reveals are partitioned on each instantiation, so a method
+                    // source's declared rows still create one; the source also joins the class sources' instantiations.
+                    TryAddInstantiation(runtimeClassInferredTypes);
+                    (uninferredMethodDataSources ??= []).Add(mdsAttr);
+                }
+                else if (scopesClassMethodSources && InferClassTypesFromMethodDataSource(testMethod, mdsAttr) is { Length: > 0 } inferredTypes)
                 {
                     // As in reflection discovery, each source belongs to the class types its row infers.
                     // Sources inferring the same types join the existing instantiation.
-                    TryAddInstantiation(inferredTypes, scopesClassMethodSources ? mdsAttr : null);
-                    if (scopesClassMethodSources)
-                    {
-                        uninferredMethodDataSources?.Remove(mdsAttr);
-                    }
-                    else
-                    {
-                        // Constructor-supplied types keep every method source, including one whose
-                        // declared rows infer the same class. It must join the constructor's entry.
-                        (uninferredMethodDataSources ??= []).Add(mdsAttr);
-                    }
+                    // Types breaking the class's constraints are reported, as for a literal row, unless explicit class
+                    // types are given; reflection mode reports them the same way (#7885).
+                    TryAddInstantiation(inferredTypes, mdsAttr,
+                        reportClassViolationAs: testMethod.TypeSymbol.GetAttributes().Any(a => a.AttributeClass?.IsOrInherits("global::TUnit.Core.GenerateGenericTestAttribute") is true)
+                            ? null
+                            : ClassViolationSource.MethodArguments);
+                    uninferredMethodDataSources?.Remove(mdsAttr);
+                }
+                else if (!scopesClassMethodSources)
+                {
+                    // Constructor-supplied types keep every method source, including one whose declared rows infer
+                    // the same class or another one: they join the constructor's instantiations and create none of
+                    // their own, as reflection mode reads them (#7543).
+                    (uninferredMethodDataSources ??= []).Add(mdsAttr);
                 }
                 else
                 {
@@ -1725,8 +1776,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // [Arguments] row's instantiation join it later, through GetOwnClassMethodDataSourcesForInstantiation.
             if (!testMethod.IsGenericMethod)
             {
-                foreach (var attribute in testMethod.TypeSymbol.GetAttributes())
+                // Inherited own-class members included, as reflection mode's ExtractDataSources reads them (#7543). An
+                // inherited typeof(Provider) source is partitioned by its rows' values instead, as reflection reads it.
+                foreach (var attribute in testMethod.TypeSymbol.GetAttributesIncludingBaseTypes())
                 {
+                    if (!IsClassPhaseMemberSource(testMethod, attribute))
+                    {
+                        continue;
+                    }
+
                     if (InferClassTypesFromOwnMemberSource(testMethod, attribute) is not { Length: > 0 } memberClassTypes)
                     {
                         continue;
@@ -1740,6 +1798,25 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                     classTypeArgumentsInferred |= ValidateClassTypeConstraints(testMethod.TypeSymbol, memberClassTypes, compilation);
                     TryAddInstantiation(memberClassTypes, attribute, reportClassViolationAs: ClassViolationSource.ClassArguments, isClassRow: true);
+                }
+
+                // A typed class source (DataSourceGeneratorAttribute<string, int>), declared or inherited, closes the class
+                // through the constructor its declared types bind to, as reflection mode closes it at discovery (#7543):
+                // ("source", 42) on C<T>(object first, T second) runs on C<int>. One inferring an instantiation another
+                // row already made joins it below (#7335).
+                foreach (var attribute in testMethod.TypeSymbol.GetAttributesIncludingBaseTypes())
+                {
+                    if (attribute.AttributeClass is not { } attributeClass
+                        || !DataSourceAttributeHelper.IsTypedDataSourceAttribute(attributeClass)
+                        || InferClassTypesFromTypedClassDataSource(testMethod.TypeSymbol, attributeClass, compilation) is not { Length: > 0 } typedClassTypes
+                        || results.Any(r => r.ClassTypeArgs.Length > 0 && InferredTypesMatch(r.ClassTypeArgs, typedClassTypes))
+                        || rowInstantiations?.Values.Any(r => r.ClassTypeArgs.Length > 0 && InferredTypesMatch(r.ClassTypeArgs, typedClassTypes)) == true)
+                    {
+                        continue;
+                    }
+
+                    classTypeArgumentsInferred |= ValidateClassTypeConstraints(testMethod.TypeSymbol, typedClassTypes, compilation);
+                    TryAddInstantiation(typedClassTypes, attribute, reportClassViolationAs: ClassViolationSource.ClassArguments, isClassRow: true);
                 }
             }
         }
@@ -2116,7 +2193,48 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
         }
 
-        hadConcreteInstantiations = results.Count > 0;
+        // Without a class data source that supplies class types (none, or only type-free ones such as an external source for
+        // C<T>(int number)), a method source whose declared rows infer no class types (IEnumerable<object>) joins each
+        // instantiation the method's own rows infer, as reflection mode runs it there, instead of running on none (#7362).
+        // Its rows are converted on that instantiation like any other method row.
+        if (uninferredMethodDataSources is not null && rowInstantiations is not null
+            && testMethod is { IsGenericType: true, IsGenericMethod: false }
+            && testMethod.TypeSymbol.GetAttributesIncludingBaseTypes().All(a => a.AttributeClass is not { } attributeClass
+                || !DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
+                || !DataSourceAttributeHelper.IsArguments(attributeClass)
+                    && ClassRowSuppliesNoTypeArguments(testMethod.TypeSymbol, a, testMethod.CompilationContext.Compilation, includePartialRows: true))
+            && MethodParametersReferenceTypeParameters(testMethod))
+        {
+            foreach (var instantiation in rowInstantiations.Values)
+            {
+                if (instantiation is { HasMethodRows: true, HasClassRows: false })
+                {
+                    foreach (var uninferred in uninferredMethodDataSources)
+                    {
+                        if (DataSourceAttributeHelper.IsOrInheritsBuiltIn(uninferred.AttributeClass, "MethodDataSourceAttribute"))
+                        {
+                            instantiation.AddRow(uninferred, isClassRow: false);
+                        }
+                    }
+                }
+            }
+        }
+
+        var removedWithoutMethodRows = false;
+        // When every data source of a non-generic method is a literal row that infers its own class instantiation, an
+        // instantiation none of them infers (a class row's or a [GenerateGenericTest]'s) has no method row to run, so it
+        // yields no test, as reflection mode skips it, instead of one invoked without arguments (#7543).
+        if (testMethod is { IsGenericType: true, IsGenericMethod: false } && inferringRows is { Count: > 0 }
+            && testMethod.MethodAttributes.All(a => a.AttributeClass is not { } attributeClass
+                || !DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
+                || inferringRows.Any(row => AreSameAttribute(row, a))))
+        {
+            // An explicit instantiation without class rows still runs every method row, as reflection mode runs it.
+            removedWithoutMethodRows = results.RemoveAll(instantiation => instantiation is { HasClassRows: true, HasMethodRows: false, MethodConstraintViolations: null, ClassTypeArgs.Length: > 0 }) > 0;
+        }
+
+        // Types that were inferred but whose instantiations run no method row are not an inference failure.
+        hadConcreteInstantiations = results.Count > 0 || removedWithoutMethodRows;
         hadClassTypeArguments = classTypeArgumentsInferred;
 
         // A method row runs only on the class instantiation its values infer, and reflection mode applies the
@@ -2180,7 +2298,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                     var hasClassDataSource = hadClassRows;
                     // Uninferred method rows (for example null) were attached to every class above.
                     // They do not establish class types and must not bring in optional constructor rows.
-                    var hasInferringMethodRow = (instantiation.SpecificArgumentsAttribute is { } methodRow
+                    // An instantiation no class row made was inferred by whatever method source created it (a typed
+                    // source, a parameter attribute or a declared member row), so the type-free rows build its instance (#7390).
+                    var hasInferringMethodRow = !hadClassRows
+                        || (instantiation.SpecificArgumentsAttribute is { } methodRow
                             && !instantiation.SpecificIsClassRow && InfersClassTypes(methodRow))
                         || instantiation.AdditionalArgumentsAttributes?.Any(InfersClassTypes) == true;
                     if (hasInferringMethodRow)
@@ -2206,10 +2327,20 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
                     // The class data source makes this a class row instantiation after the pass above gave
                     // those the method rows that infer no type, so they join it here, as in reflection mode
+                    // As in the policy table (generic-method-inference.md): an instantiation a typed or member source
+                    // inferred runs that source alone, and a literal row's runs its rows with the sources that infer no
+                    // class types. A typed source that infers other types belongs to its own instantiation, as reflection
+                    // mode scopes it (#7390).
                     if (!hadClassRows && hasClassDataSource && addUninferredMethodDataSources)
                     {
                         foreach (var uninferred in uninferredMethodDataSources!)
                         {
+                            if (InferClassTypesOfOtherMethodSource(testMethod, uninferred) is { } sourceTypes
+                                && !InferredTypesMatch(sourceTypes, instantiation.ClassTypeArgs))
+                            {
+                                continue;
+                            }
+
                             instantiation.AddRow(uninferred, isClassRow: false);
                         }
                     }
@@ -2229,8 +2360,11 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // infers class type arguments only from class data sources and method [Arguments] rows, so it
             // has no such instantiation. A [GenerateGenericTest] or a class data source of those types still
             // supplies one.
+            // Parameter attributes implementing IInfersType<T> still supply theirs, as reflection mode infers them (#7390).
+            var parameterInferredClassTypes = InferTypesFromTypedDataSourceForClass(testMethod.TypeSymbol, testMethod.MethodSymbol);
             results.RemoveAll(instantiation =>
                 instantiation is { SpecificArgumentsAttribute: null, MethodConstraintViolations: null, ClassTypeArgs.Length: > 0 }
+                && (parameterInferredClassTypes is null || !InferredTypesMatch(parameterInferredClassTypes, instantiation.ClassTypeArgs))
                 && (generateGenericTestTypes is null || !generateGenericTestTypes.Any(types => InferredTypesMatch(types, instantiation.ClassTypeArgs)))
                 && (otherClassDataSources is null || !otherClassDataSources.Any(source => source.ClassTypes is null || InferredTypesMatch(source.ClassTypes, instantiation.ClassTypeArgs))));
         }
@@ -3135,6 +3269,18 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             isUntyped[i] = classTypes[i] is null;
         }
 
+        // A source no constructor parameter can take a class type from supplies only constructor values: every
+        // instantiation reads all of its rows, unpartitioned, as reflection mode's type-free rows (#7358).
+        var isTypeFree = new bool[allClassDataSources.Length];
+        for (var i = 0; i < allClassDataSources.Length; i++)
+        {
+            if (isUntyped[i] && ClassRowSuppliesNoTypeArguments(typeSymbol, allClassDataSources[i], testMethod.CompilationContext.Compilation))
+            {
+                isTypeFree[i] = true;
+                isUntyped[i] = false;
+            }
+        }
+
         if (Array.IndexOf(isUntyped, true) < 0)
         {
             return null;
@@ -3171,7 +3317,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                     partitionedIndices.Add(dataSources.Count);
                     dataSources.Add(allClassDataSources[i]);
                 }
-                else if (entry.IsSpecificClassDataSource(allClassDataSources[i]))
+                else if (entry.IsSpecificClassDataSource(allClassDataSources[i]) || isTypeFree[i])
                 {
                     hasCompileTimeClassRow = true;
                     dataSources.Add(allClassDataSources[i]);
@@ -3196,7 +3342,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                     partitionedIndices.Add(dataSources.Count);
                     dataSources.Add(allClassDataSources[i]);
                 }
-                else if (!hasCompileTimeClassRow || matchesTypedSource[i])
+                else if (!hasCompileTimeClassRow || matchesTypedSource[i] || isTypeFree[i])
                 {
                     dataSources.Add(allClassDataSources[i]);
                 }
@@ -6279,6 +6425,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// classes; only complete constructor sets take precedence over method-source inference.</param>
     private static bool ClassRowSuppliesNoTypeArguments(INamedTypeSymbol classSymbol, AttributeData argAttr, Compilation compilation, bool includePartialRows = false)
     {
+        // Any other class source's rows bind a public constructor chosen by their value count, which is known only at run
+        // time. When no public constructor parameter mentions a class type parameter, none of its rows can supply one, so
+        // the source only supplies constructor values, like a type-free [Arguments] row (#7358).
+        if (argAttr.AttributeClass is not { } attributeClass || !DataSourceAttributeHelper.IsArguments(attributeClass))
+        {
+            return NoPublicConstructorMentionsClassTypeParameter(classSymbol);
+        }
+
         int valueCount;
         if (argAttr.AttributeClass is { IsGenericType: true, TypeArguments.Length: 1 })
         {
@@ -6318,6 +6472,27 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
         return GenericClassInferencePolicy.ClassRowSuppliesNoTypeArguments(
             valueCount: valueCount, boundCount: boundCount, hasClassTypeParameter: hasClassTypeParameter);
+    }
+
+    /// <summary>Mirrors reflection's <c>NoPublicConstructorMentionsClassTypeParameter</c>.</summary>
+    private static bool NoPublicConstructorMentionsClassTypeParameter(INamedTypeSymbol classSymbol)
+    {
+        var anyPublic = false;
+        foreach (var constructor in classSymbol.InstanceConstructors)
+        {
+            if (constructor.DeclaredAccessibility != Accessibility.Public)
+            {
+                continue;
+            }
+
+            anyPublic = true;
+            if (constructor.Parameters.Any(parameter => ContainsClassTypeParameter(parameter.Type, classSymbol)))
+            {
+                return false;
+            }
+        }
+
+        return anyPublic;
     }
 
     // Reflection's row-value fallback can close a partial constructor row when each class
@@ -6971,10 +7146,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             // every [GenerateGenericTest] instantiation, whatever the row's shape: IEnumerable<T>, object[], or a
             // tuple whose generic constructor column is declared as object, such as (object, string). A row that
             // names T in one column can still infer it from another: (int, T) on C<T>(T first, T second) infers int.
-            var rowType = GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation);
-            var inferred = rowType == null
+            var row = GetDeclaredMethodDataSourceRow(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation);
+            var inferred = row is not { } declaredRow
                 ? null
-                : InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation);
+                : InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, declaredRow, compilation);
             if (GenericClassInferencePolicy.IncludesRow(inferred is null ? null : inferred.SequenceEqual(classTypeArgs, SymbolEqualityComparer.Default), includeUninferred))
             {
                 yield return attribute;
@@ -7228,6 +7403,26 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var testMethodParams = GetDataParameters(testMethod.MethodSymbol);
         ITypeSymbol CloseClassType(ITypeSymbol type) => classTypes is null || classTypes.Length != testMethod.TypeSymbol.TypeParameters.Length ? type
             : SubstituteTypeParameters(type, testMethod.TypeSymbol.TypeParameters, classTypes, compilation);
+
+        // Rows the row reader reshapes (#7597) go through the shared declared-row reading, as in reflection mode: when it infers every method type,
+        // both modes agree by construction. The shapes it leaves open fall through to the matching below.
+        if (GetDeclaredMethodDataSourceRow(dataSourceMember!, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } declaredRow
+            && DeclaredRowInference.IsReshapedByRowReader(new RoslynTypeModel(compilation), declaredRow))
+        {
+            var shape = DescribeDataParameters(testMethod.MethodSymbol);
+            var closedShape = new ConstructorRowInference.Constructor<ITypeSymbol>(shape.ParameterTypes.Select(CloseClassType).ToArray(),
+                shape.RequiredCount, shape.CollectsTrailingArguments, shape.IsPublic, shape.IsTestConstructor,
+                shape.TrailingElementType is { } trailing ? CloseClassType(trailing) : null);
+            var methodTypeParameters = testMethod.MethodSymbol.TypeParameters;
+            var shared = DeclaredRowInference.Infer(new RoslynTypeModel(compilation), closedShape,
+                new DeclaredRowInference.DeclaredRow<ITypeSymbol>(CloseClassType(declaredRow.Type), declaredRow.WrapperRemoved, declaredRow.SpreadsReferenceArray),
+                methodTypeParameters, type => type.SpecialType == SpecialType.System_Object || ContainsMethodTypeParameter(type, methodTypeParameters));
+            if (DeclaredRowInference.IsComplete(shared))
+            {
+                return shared!.Select(static t => t!).ToArray();
+            }
+        }
+
         rowType = CloseClassType(rowType);
         var genericParams = testMethod.MethodSymbol.TypeParameters;
         var genericParamMap = new Dictionary<string, ITypeSymbol>();
@@ -7657,7 +7852,23 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     /// those are only known at runtime.
     /// </summary>
     private static ITypeSymbol? GetMethodDataSourceRowType(ISymbol dataSourceMember, MethodDataSourceRowTypes wellKnown, Compilation compilation)
+        => GetMethodDataSourceRowType(dataSourceMember, wellKnown, compilation, normalizeReferenceArray: false, out _, out _);
+
+    /// <summary>
+    /// The declared row as the shared <see cref="DeclaredRowInference"/> reads it: the row type, whether a TestDataRow
+    /// wrapper was removed, and whether that wrapper holds a reference array that UnwrapArray spreads into its elements
+    /// (the row type is then the element type). Mirrors reflection's <c>MethodDataSourceAttribute.GetDeclaredRowType</c>.
+    /// </summary>
+    private static DeclaredRowInference.DeclaredRow<ITypeSymbol>? GetDeclaredMethodDataSourceRow(ISymbol dataSourceMember, MethodDataSourceRowTypes wellKnown, Compilation compilation)
+        => GetMethodDataSourceRowType(dataSourceMember, wellKnown, compilation, normalizeReferenceArray: true, out var wrapperRemoved, out var spreads) is { } rowType
+            ? new DeclaredRowInference.DeclaredRow<ITypeSymbol>(rowType, wrapperRemoved, spreads)
+            : null;
+
+    private static ITypeSymbol? GetMethodDataSourceRowType(ISymbol dataSourceMember, MethodDataSourceRowTypes wellKnown, Compilation compilation,
+        bool normalizeReferenceArray, out bool wrapperRemoved, out bool spreadsReferenceArray)
     {
+        wrapperRemoved = false;
+        spreadsReferenceArray = false;
         var type = dataSourceMember switch
         {
             IMethodSymbol method => method.ReturnType,
@@ -7720,12 +7931,20 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             if (TryUnwrap(candidate, testDataRowType, out var rowData))
             {
                 type = Unwrap(rowData, funcType);
+                wrapperRemoved = true;
+                // UnwrapArray spreads an object?[] payload, which a reference array is through covariance.
+                if (normalizeReferenceArray && type is IArrayTypeSymbol { IsSZArray: true, ElementType: { IsReferenceType: true } and not ITypeParameterSymbol } referenceArray)
+                {
+                    type = referenceArray.ElementType;
+                    spreadsReferenceArray = true;
+                }
+
                 break;
             }
         }
 
         if (type.SpecialType == SpecialType.System_Object
-            || type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Object })
+            || !spreadsReferenceArray && type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Object })
         {
             return null;
         }
@@ -7793,53 +8012,26 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         return null;
     }
 
+    /// <summary>
+    /// The class type arguments a method-level [MethodDataSource] on a non-generic test method of a generic class infers
+    /// from its member's declared rows (#7224, #7597). The member is resolved as invocation resolves it: on the test
+    /// class, on a <c>typeof(Provider)</c> or <c>[MethodDataSource&lt;Provider&gt;]</c>, by overload for its
+    /// <c>Arguments</c>, and may be a method, property or field returning rows directly, through Task/ValueTask, as an
+    /// array, IEnumerable or IAsyncEnumerable, with Func and TestDataRow wrappers. The rows are read against the test
+    /// method's data parameters by the shared <see cref="DeclaredRowInference"/>, as reflection mode reads them.
+    /// </summary>
     private static ITypeSymbol[]? InferClassTypesFromMethodDataSource(TestMethodMetadata testMethod, AttributeData mdsAttr)
     {
+        // An instance source reads the closed class's instance, as in reflection mode it never infers the class.
         if (!DataSourceAttributeHelper.CanReadMethodSourceArguments(mdsAttr)
-            || mdsAttr.AttributeClass is { IsGenericType: true }
-            || mdsAttr.ConstructorArguments.Length == 0
-            || mdsAttr.NamedArguments.Any(a => a.Key == "Arguments" && a.Value.Kind == TypedConstantKind.Array
-                && !a.Value.IsNull && a.Value.Values.Length > 0))
+            || DataSourceAttributeHelper.IsOrInheritsBuiltIn(mdsAttr.AttributeClass, "InstanceMethodDataSourceAttribute")
+            || GetMethodDataSourceProvider(testMethod, mdsAttr) is not var (providerType, methodName))
         {
             return null;
         }
 
-        // Get the method name from the attribute
-        if (mdsAttr.ConstructorArguments[0].Value is not string methodName)
-        {
-            return null;
-        }
-
-        // Only members declared on this class participate in inference, matching reflection
-        // discovery's DeclaredOnly lookup. Inherited sources can still run on explicitly supplied types.
         var testClass = testMethod.TypeSymbol;
-        var dataMethod = testClass.GetMembers(methodName)
-            .OfType<IMethodSymbol>()
-            .FirstOrDefault(m => m.IsStatic && !m.IsGenericMethod && m.Parameters.Length == 0);
-
-        if (dataMethod == null)
-        {
-            return null;
-        }
-
-        // Check if the method returns IEnumerable<Func<T>> where T is a tuple or a single type
-        var returnType = dataMethod.ReturnType;
-        if (returnType is not INamedTypeSymbol namedReturnType)
-        {
-            return null;
-        }
-
-        // Navigate through IEnumerable<Func<...>> or IEnumerable<...>
-        if (!namedReturnType.IsGenericType || namedReturnType.Name != "IEnumerable")
-        {
-            return null;
-        }
-
-        var innerType = namedReturnType.TypeArguments[0];
-        // Rows can be arrays as well as named types, including inside a factory.
-        var dataType = innerType is INamedTypeSymbol { Name: "Func", TypeArguments.Length: 1 } funcType
-            ? funcType.TypeArguments[0]
-            : innerType;
+        var compilation = testMethod.CompilationContext.Compilation;
 
         // Constructor data that supplies every class type takes precedence over nullable method rows.
         // Incomplete constructor arguments still need their class types inferred from the method.
@@ -7847,51 +8039,83 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         if (GetDataParameters(testMethod.MethodSymbol).Any(p => ContainsNullableClassParameter(p.Type))
             && testClass.GetAttributesIncludingBaseTypes().Any(a =>
                 a.AttributeClass is { } attributeClass && DataSourceAttributeHelper.IsDataSourceAttribute(attributeClass)
-                && !(DataSourceAttributeHelper.IsArguments(attributeClass) && ClassRowSuppliesNoTypeArguments(testClass, a, testMethod.CompilationContext.Compilation, includePartialRows: true))))
+                && !(ClassRowSuppliesNoTypeArguments(testClass, a, compilation, includePartialRows: true))))
         {
             return null;
         }
 
-        // Get class type parameters
-        var classTypeParams = testMethod.TypeSymbol.TypeParameters;
-        var genericParamMap = new Dictionary<string, ITypeSymbol>();
-        // CancellationToken parameters are supplied by the engine, not by the row.
-        var testMethodParams = GetDataParameters(testMethod.MethodSymbol);
-
-        // If it's a tuple, map tuple elements to method parameters
-        if (dataType is INamedTypeSymbol { IsTupleType: true } tupleType)
+        if (ResolveMethodDataSourceMember(providerType, methodName, mdsAttr, compilation) is not { } member
+            || GetDeclaredMethodDataSourceRow(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is not { } row)
         {
-            var tupleElements = tupleType.TupleElements;
-
-            for (var i = 0; i < testMethodParams.Length && i < tupleElements.Length; i++)
-            {
-                var paramType = testMethodParams[i].Type;
-                var tupleElementType = tupleElements[i].Type;
-
-                // Process the parameter type to find class generic references
-                ProcessTypeForGenerics(paramType, tupleElementType, classTypeParams, genericParamMap, testMethod.CompilationContext.Compilation);
-            }
-        }
-        // If it's a single type that matches a class type parameter
-        else if (testMethodParams.Length > 0 && testMethodParams.Skip(1).All(parameter => parameter.IsOptional))
-        {
-            var paramType = testMethodParams[0].Type;
-            ProcessTypeForGenerics(paramType, dataType, classTypeParams, genericParamMap, testMethod.CompilationContext.Compilation);
+            return null;
         }
 
-        // Build the result array in the correct order
-        var inferredTypes = new ITypeSymbol[classTypeParams.Length];
-        for (var i = 0; i < classTypeParams.Length; i++)
+        var model = new RoslynTypeModel(compilation);
+        var inferred = DeclaredRowInference.Infer(model, DescribeDataParameters(testMethod.MethodSymbol), row,
+            testClass.TypeParameters, IsUnknownDeclaredType);
+        if (!DeclaredRowInference.IsComplete(inferred))
         {
-            if (!genericParamMap.TryGetValue(classTypeParams[i].Name, out var inferredType)
-                || CodeGenerationHelpers.ContainsTypeParameter(inferredType))
-            {
-                return null;
-            }
-            inferredTypes[i] = inferredType;
+            return null;
         }
 
-        return inferredTypes;
+        // Generated code must be able to name the inferred types, as on the method-level path (FindInaccessibleType).
+        var result = inferred!.Select(static t => t!).ToArray();
+        return result.Any(CodeGenerationHelpers.ContainsTypeParameter) || FindInaccessibleType(result, compilation) is not null ? null : result;
+    }
+
+    /// <summary>
+    /// The class types a method source other than [Arguments] and [MethodDataSource] infers of its own: through its
+    /// typed generator base (ClassDataSource&lt;int&gt;), or through a parameter attribute implementing IInfersType&lt;T&gt;
+    /// (Matrix&lt;int&gt;). Such a source runs only on the instantiation it infers. Mirrors reflection's
+    /// <c>InferClassTypesFromTypedMethodSource</c> beside type-free class rows (#7390).
+    /// </summary>
+    private static ITypeSymbol[]? InferClassTypesOfOtherMethodSource(TestMethodMetadata testMethod, AttributeData source)
+        => DataSourceAttributeHelper.IsArguments(source.AttributeClass)
+           || DataSourceAttributeHelper.IsOrInheritsBuiltIn(source.AttributeClass, "MethodDataSourceAttribute")
+            ? null
+            : InferTypesFromDataSourceAttribute(testMethod.MethodSymbol, source) is { Length: > 0 } typed
+                ? typed
+                : InferTypesFromTypedDataSourceForClass(testMethod.TypeSymbol, testMethod.MethodSymbol) is { Length: > 0 } parameterTypes
+                    ? parameterTypes
+                    : null;
+
+    /// <summary>
+    /// Whether a class source's declared member rows close the class in the class phase: one declared on the class itself,
+    /// or an inherited own-class member. An inherited typeof(Provider) source is partitioned by its rows' values instead, as
+    /// reflection mode reads it (#7543). Used both to create those instantiations and to decide whether class sources supply
+    /// compile-time types, so the two cannot disagree.
+    /// </summary>
+    private static bool IsClassPhaseMemberSource(TestMethodMetadata testMethod, AttributeData attribute)
+        => testMethod.TypeSymbol.GetAttributes().Contains(attribute)
+           || attribute.ConstructorArguments is [{ Kind: TypedConstantKind.Primitive, Value: string }];
+
+    private static bool ContainsMethodTypeParameter(ITypeSymbol type, ImmutableArray<ITypeParameterSymbol> typeParameters) => type switch
+    {
+        ITypeParameterSymbol parameter => typeParameters.Contains(parameter, SymbolEqualityComparer.Default),
+        IArrayTypeSymbol array => ContainsMethodTypeParameter(array.ElementType, typeParameters),
+        INamedTypeSymbol named => named.TypeArguments.Any(argument => ContainsMethodTypeParameter(argument, typeParameters)),
+        _ => false
+    };
+
+    /// <summary>
+    /// The type a [MethodDataSource] reads its member from and the member's name: the test class, a
+    /// <c>typeof(Provider)</c> argument, or the type argument of <c>[MethodDataSource&lt;Provider&gt;]</c>.
+    /// </summary>
+    private static (ITypeSymbol Provider, string Name)? GetMethodDataSourceProvider(TestMethodMetadata testMethod, AttributeData mdsAttr)
+    {
+        if (mdsAttr.ConstructorArguments is [{ Value: INamedTypeSymbol typeArgument }, { Value: string typedMethodName }])
+        {
+            return (typeArgument, typedMethodName);
+        }
+
+        if (mdsAttr.ConstructorArguments is [{ Value: string methodName }, ..])
+        {
+            return (mdsAttr.AttributeClass is { IsGenericType: true, TypeArguments: [INamedTypeSymbol genericProvider] }
+                ? genericProvider
+                : testMethod.TypeSymbol, methodName);
+        }
+
+        return null;
     }
 
     // Match the recursive shapes visited by ProcessTypeForGenerics so constructor precedence also

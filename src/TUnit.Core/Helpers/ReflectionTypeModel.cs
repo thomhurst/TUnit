@@ -64,6 +64,12 @@ internal sealed class ReflectionTypeModel : ITypeModel<Type>
         => definition.Namespace == "System"
            && (definition.Name.StartsWith("ValueTuple`", StringComparison.Ordinal) || definition.Name.StartsWith("Tuple`", StringComparison.Ordinal));
 
+    public bool IsTestDataRowDefinition(Type definition) => definition == typeof(TestDataRow<>);
+
+    public bool IsFuncDefinition(Type definition) => definition == typeof(Func<>);
+
+    public bool IsReferenceType(Type type) => !type.IsValueType && !type.IsPointer && !type.IsGenericParameter;
+
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Interfaces of a test data value's runtime type are preserved with the value; inference only matches the ones that survive.")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "As above.")]
     public IEnumerable<Type> GetSupertypes(Type type)

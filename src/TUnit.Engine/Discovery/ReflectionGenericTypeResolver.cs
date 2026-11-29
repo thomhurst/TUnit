@@ -117,8 +117,30 @@ internal static class ReflectionGenericTypeResolver
         });
 
     internal static ConstructorRowInference.Constructor<Type> Describe(ConstructorInfo constructor)
+        => Describe(constructor.GetParameters(), isPublic: constructor.IsPublic,
+            isTestConstructor: constructor.IsDefined(typeof(TestConstructorAttribute), inherit: false));
+
+    /// <summary>
+    /// A test method's data parameters (without injected CancellationTokens) as the shape a row binds to, for inference
+    /// through the shared row rules. Mirrors the generator's <c>DescribeDataParameters</c>.
+    /// </summary>
+    internal static ConstructorRowInference.Constructor<Type> DescribeDataParameters(ParameterInfo[] parameters)
     {
-        var parameters = constructor.GetParameters();
+        var dataParameters = parameters;
+        foreach (var parameter in parameters)
+        {
+            if (parameter.ParameterType == typeof(CancellationToken))
+            {
+                dataParameters = parameters.Where(static p => p.ParameterType != typeof(CancellationToken)).ToArray();
+                break;
+            }
+        }
+
+        return Describe(dataParameters, isPublic: true, isTestConstructor: false);
+    }
+
+    private static ConstructorRowInference.Constructor<Type> Describe(ParameterInfo[] parameters, bool isPublic, bool isTestConstructor)
+    {
         var parameterTypes = new Type[parameters.Length];
         var requiredCount = 0;
         for (var i = 0; i < parameters.Length; i++)
@@ -138,7 +160,7 @@ internal static class ReflectionGenericTypeResolver
         var trailingElement = collectsTrailing ? ConstructorSelector.GetTrailingElementType(parameterTypes[parameters.Length - 1]) : null;
 
         return new ConstructorRowInference.Constructor<Type>(parameterTypes, requiredCount, collectsTrailing,
-            isPublic: constructor.IsPublic, isTestConstructor: constructor.IsDefined(typeof(TestConstructorAttribute), inherit: false),
+            isPublic: isPublic, isTestConstructor: isTestConstructor,
             trailingElementType: trailingElement);
 
         static bool IsParams(ParameterInfo parameter)

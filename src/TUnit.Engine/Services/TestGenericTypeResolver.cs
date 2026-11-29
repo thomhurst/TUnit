@@ -1,3 +1,4 @@
+using TUnit.Inference;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using TUnit.Core;
@@ -457,6 +458,7 @@ internal sealed class TestGenericTypeResolver
                 // A lone array value may be the array itself (normal form) or one element of it
                 // (expanded form, e.g. T = int[] from a leading argument). Use it for inference only
                 // when the normal form agrees with what the other arguments inferred.
+                var normalForm = false;
                 if (paramType.ContainsGenericParameters
                     && methodArguments.Length == dataParameterCount
                     && argValue?.GetType() is { IsArray: true } lastArgType)
@@ -465,6 +467,55 @@ internal sealed class TestGenericTypeResolver
                     if (TryInferTypeMapping(paramType, lastArgType, normalFormMapping))
                     {
                         typeMapping = normalFormMapping;
+                        normalForm = true;
+                    }
+                }
+
+                // Otherwise the trailing values are the array's elements (expanded form), and infer its element type as
+                // C# does for params T[] and the generator does for a spread TestDataRow<string[]> (#7597). Types the
+                // leading arguments already inferred stay.
+                if (!normalForm && paramType.IsArray && paramType.GetArrayRank() == 1
+                    && paramType.GetElementType() is { ContainsGenericParameters: true } elementType)
+                {
+                    var elementMapping = new Dictionary<Type, Type>(typeMapping);
+                    var inferred = false;
+                    List<Type>? bareCandidates = null;
+                    var receivesNull = false;
+                    for (var j = i; j < methodArguments.Length; j++)
+                    {
+                        if (methodArguments[j] is not { } element)
+                        {
+                            receivesNull = true;
+                            continue;
+                        }
+
+                        var elementValueType = GetInferenceType(element);
+                        if (elementType.IsGenericParameter)
+                        {
+                            (bareCandidates ??= []).Add(elementValueType);
+                        }
+                        else if (TryInferTypeMapping(elementType, elementValueType, elementMapping))
+                        {
+                            inferred = true;
+                        }
+                    }
+
+                    // Loose values are lower bounds: the element type is the one every value converts to, whatever their
+                    // order ((1, 2147483648L) infers long), as the shared unifier resolves them. A type the leading
+                    // arguments already fixed stays. A null among them needs a type that can hold it (#7904 review).
+                    // Only nulls (a lone null may be the array itself) keep their existing resolution. Values with no
+                    // common type ([1, "x"]) infer nothing, so the method's type arguments fail to resolve, as the shared
+                    // unifier's rule requires (#7904 review).
+                    if (elementType.IsGenericParameter && !elementMapping.ContainsKey(elementType) && bareCandidates is not null
+                        && GenericTypeUnifier.BestCommonType(ReflectionTypeModel.Instance, bareCandidates) is { } common)
+                    {
+                        elementMapping[elementType] = receivesNull && CannotHoldNull(common) ? typeof(object) : common;
+                        inferred = true;
+                    }
+
+                    if (inferred)
+                    {
+                        typeMapping = elementMapping;
                     }
                 }
 
