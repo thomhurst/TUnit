@@ -1307,14 +1307,16 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             }
 
             var parameters = genericMethod.GetParameters();
-            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(genericMethod);
             // A typed source closes the class even when no parameter uses its type parameters, as in the generator
-            // (Run(int value) with ClassDataSource<int>, #7904 review).
+            // (Run(int value) with ClassDataSource<int>, #7904 review). Decided from attribute metadata, so a method
+            // this skips never constructs its data sources: a throwing one would replace a constraint failure (#7671).
             if (!Array.Exists(parameters, static p => p.ParameterType.ContainsGenericParameters)
-                && !Array.Exists(methodDataSources, source => InferClassTypesFromTypedMethodSource(source, classGenericParameters.Length) is not null))
+                && !DeclaresTypedClassSource(genericMethod, classGenericParameters.Length))
             {
                 continue;
             }
+
+            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(genericMethod);
 
             var typeArgumentGroups = new List<Type[]>();
 
@@ -1452,12 +1454,13 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
             var parameters = testMethod.GetParameters();
             classGenericParameters ??= genericTypeDefinition.GetGenericArguments();
-            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(testMethod);
             if (!Array.Exists(parameters, static p => p.ParameterType.ContainsGenericParameters)
-                && !(inferMethodSources && Array.Exists(methodDataSources, source => InferClassTypesFromTypedMethodSource(source, classGenericParameters.Length) is not null)))
+                && !(inferMethodSources && DeclaresTypedClassSource(testMethod, classGenericParameters.Length)))
             {
                 continue;
             }
+
+            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(testMethod);
 
             // Beside type-free class rows, a parameter attribute implementing IInfersType<T> supplies the class types for
             // every other source of the method, as the generator's InferTypesFromTypedDataSourceForClass (#7390).
@@ -1505,8 +1508,31 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     /// <c>InferTypesFromDataSourceAttribute</c> for class inference (#7390).
     /// </summary>
     internal static Type[]? InferClassTypesFromTypedMethodSource(IDataSourceAttribute dataSource, int classTypeParameterCount)
+        => InferClassTypesFromTypedMethodSourceType(dataSource.GetType(), classTypeParameterCount);
+
+    /// <summary>
+    /// Whether a data source the method declares is typed and closes the class (see
+    /// <see cref="InferClassTypesFromTypedMethodSource"/>). Reads attribute types from metadata, with the same
+    /// <c>inherit: false</c> as <see cref="ReflectionAttributeExtractor.ExtractDataSources"/> for methods, so no
+    /// attribute is constructed (#7671).
+    /// </summary>
+    private static bool DeclaresTypedClassSource(MethodInfo method, int classTypeParameterCount)
     {
-        for (var baseType = dataSource.GetType().BaseType; baseType is not null; baseType = baseType.BaseType)
+        foreach (var attributeData in method.GetCustomAttributesData())
+        {
+            if (typeof(IDataSourceAttribute).IsAssignableFrom(attributeData.AttributeType)
+                && InferClassTypesFromTypedMethodSourceType(attributeData.AttributeType, classTypeParameterCount) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static Type[]? InferClassTypesFromTypedMethodSourceType(Type dataSourceType, int classTypeParameterCount)
+    {
+        for (var baseType = dataSourceType.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
             if (!baseType.IsGenericType)
             {
