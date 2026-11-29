@@ -41,6 +41,66 @@ public class AttributeInheritanceTests
             .IsEqualTo(expected);
     }
 
+    [Test]
+    [Arguments(typeof(Derived), "derived,base")]
+    [Arguments(typeof(ImplicitDerived), "derived")]
+    [Arguments(typeof(Interleaved), "first,second,third,base-second")]
+    public async Task Filtered_read_matches_runtime_type_inheritance_and_order(Type type, string expected)
+    {
+        var actual = type.GetCustomAttributesWhere(static attributeType => attributeType != typeof(ThrowingAttribute));
+#if NET
+        if (type != typeof(Interleaved))
+        {
+            await Assert.That(Labels(actual)).IsEqualTo(Labels(type.GetCustomAttributes(true)));
+        }
+#endif
+        await Assert.That(Labels(actual)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(typeof(MethodDerived), "derived,middle-repeat,base,base-repeat")]
+    [Arguments(typeof(MethodHidden), "hidden")]
+    [Arguments(typeof(GenericMethodDerived), "generic-derived,generic-base")]
+    public async Task Filtered_read_matches_runtime_method_inheritance(Type type, string expected)
+    {
+        var method = type.GetMethod("Run", [typeof(int)])!;
+        var actual = method.GetCustomAttributesWhere(static _ => true);
+#if NET
+        await Assert.That(Labels(actual)).IsEqualTo(Labels(method.GetCustomAttributes(true)));
+#endif
+        await Assert.That(Labels(actual)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Filtered_read_does_not_construct_excluded_attributes()
+    {
+        // GetCustomAttributes(true) would throw from ThrowingAttribute's constructor.
+        var actual = typeof(Interleaved).GetCustomAttributesWhere(static type => type != typeof(ThrowingAttribute));
+        await Assert.That(actual.OfType<ThrowingAttribute>().Any()).IsFalse();
+        await Assert.That(actual.Length).IsEqualTo(4);
+    }
+
+    private static string Labels(IEnumerable<object> attributes) =>
+        string.Join(",", attributes.OfType<LabelAttribute>().Select(x => x.Label));
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    private sealed class ThrowingAttribute : Attribute
+    {
+        public ThrowingAttribute() => throw new InvalidOperationException("Excluded attribute constructed");
+    }
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+    private sealed class OtherLabelAttribute(string label) : LabelAttribute(label);
+
+    [OtherLabel("base-second")]
+    public class InterleavedBase;
+
+    [Label("first")]
+    [Throwing]
+    [OtherLabel("second")]
+    [Label("third")]
+    public class Interleaved : InterleavedBase;
+
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
     private sealed class MethodSingleAttribute<T>(string label) : LabelAttribute(label);
 

@@ -2265,6 +2265,7 @@ namespace .Extensions
     {
         public static  DeclaringType(this .MethodMetadata method) { }
         public static string DisplayName(this .MethodMetadata method) { }
+        public static ? GetCustomAttribute(this .MethodMetadata method, string attributeTypeName, int occurrence) { }
         public static .<> GetCustomAttributes(this .MethodMetadata method) { }
         public static .MethodInfo GetReflectionInfo(this .MethodMetadata method) { }
         public static bool IsGenericMethodDefinition(this .MethodMetadata method) { }

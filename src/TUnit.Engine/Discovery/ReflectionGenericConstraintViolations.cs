@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using TUnit.Core;
+using TUnit.Core.Extensions;
 using TUnit.Engine.Building;
 
 namespace TUnit.Engine.Discovery;
@@ -124,8 +125,9 @@ internal sealed class ReflectionGenericConstraintViolations(
                 testAttribute?.Line ?? 0,
                 messages,
                 () => TestBuilder.ScopeRowAttributesToTest(
-                    ReflectionAttributeExtractor.GetAllAttributes(genericTypeDefinition, testMethod)
-                        .Where(attribute => attribute is not IDataSourceAttribute).ToArray(),
+                    // Data sources are excluded before construction, so a throwing data-source
+                    // constructor cannot replace the constraint failure (#7671).
+                    MetadataExtensions.GetCustomAttributesExceptDataSources(testMethod, genericTypeDefinition),
                     null, null));
         }
     }
