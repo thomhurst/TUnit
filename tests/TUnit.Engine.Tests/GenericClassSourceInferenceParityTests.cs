@@ -117,7 +117,7 @@ public class GenericClassSourceInferenceParityTests(TestMode testMode) : Invokab
     /// The remaining #7543 differences, pinned per mode so a change to either is noticed. None fails: source-generated
     /// mode shows an empty SkipIfEmpty own-class member's inferred instantiation as a skipped test, and reflection mode
     /// also runs an explicit [GenerateGenericTest] instantiation built from an assignable literal class row or a
-    /// private base-class member. Tracked as a follow-up to #7543.
+    /// private base-class member. Tracked in #7903.
     /// </summary>
     [Test]
     [Arguments("DirectEmptyDeclaredRowPartition", 2, 1, 0, 1, 1, 1, 0, 0)]
