@@ -3850,11 +3850,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         // A declared type such as object does not say whether the value is one row or many. Reflection mode, and the
         // attribute's reflection fallback that read every field and every private or protected property before the
         // generator could, decide from the runtime value, so these factories hand the value to that same logic
-        // instead of FromValue. Accessible properties and methods of [MethodDataSource] keep FromValue, as their
-        // generated code always has (https://github.com/thomhurst/TUnit/issues/7178). [InstanceMethodDataSource] had no
-        // generated factory before #7225, so every member it names keeps the runtime-value behavior it always had.
+        // instead of FromValue. So do accessible properties and methods of [MethodDataSource] whose declared type
+        // could hold a collection at run time, such as object (https://github.com/thomhurst/TUnit/issues/7178); one whose
+        // type rules that out keeps FromValue. [InstanceMethodDataSource] had no generated factory before #7225, so
+        // every member it names keeps the runtime-value behavior it always had.
         var isAccessibleMember = IsAccessibleDataSourceMember(dataSourceMember, compilation);
-        if (kind == "Value" && (isNonGenericTask || decidesRowsFromRuntimeValue || dataSourceMember is IFieldSymbol || !isAccessibleMember))
+        if (kind == "Value" && (isNonGenericTask || decidesRowsFromRuntimeValue || dataSourceMember is IFieldSymbol || !isAccessibleMember
+                || CanHoldRuntimeRowShape(returnType)))
         {
             helper = isStatic || !usesTestClassInstance
                 ? "global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue"
@@ -3925,6 +3927,22 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 : $"{helper}({metadataArgument}{lambdaHeader} (object?){call}{nullAsEmpty})");
         }
     }
+
+    /// <summary>
+    /// Whether a value of a non-enumerable declared type could still be an enumerable or a task at run time,
+    /// which reflection mode reads as several rows or awaits: <c>object</c>, an interface, a type parameter or
+    /// any other class that is not sealed. A struct, a sealed class or a <c>System.Tuple</c> fixes the value as a
+    /// single row; the tuple keeps FromValue's tuple binding.
+    /// </summary>
+    private static bool CanHoldRuntimeRowShape(ITypeSymbol type)
+        => type switch
+        {
+            ITypeParameterSymbol => true,
+            { TypeKind: TypeKind.Interface or TypeKind.Dynamic } => true,
+            INamedTypeSymbol { IsGenericType: true, Name: "Tuple", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } => false,
+            { TypeKind: TypeKind.Class, IsSealed: false } => true,
+            _ => false
+        };
 
     /// <summary>
     /// Builds the complete reflection read for an inaccessible data source member. Constant
