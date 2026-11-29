@@ -121,6 +121,40 @@ public class OtlpTraceParserTests
     }
 
     [Test]
+    public async Task Parse_ArrayAttributes_RenderedAsJsonArrays()
+    {
+        await using var server = new OtlpTraceCaptureServer();
+        server.Start();
+
+        var sourceName = $"TUnit.Tests.Parser.{Guid.NewGuid():N}";
+        var endpoint = $"http://127.0.0.1:{server.Port}/v1/traces";
+
+        using (var source = new ActivitySource(sourceName))
+        using (var provider = Sdk.CreateTracerProviderBuilder()
+                   .AddSource(sourceName)
+                   .AddOtlpExporter(o =>
+                   {
+                       o.Endpoint = new Uri(endpoint);
+                       o.Protocol = OtlpExportProtocol.HttpProtobuf;
+                   })
+                   .Build())
+        {
+            using var activity = source.StartActivity("chat", ActivityKind.Client);
+            activity!.SetTag("gen_ai.response.finish_reasons", new[] { "stop", "say \"hi\"" });
+            activity.SetTag("int.array", new long[] { 1, 2, 3 });
+            activity.SetTag("bool.array", new[] { true, false });
+        }
+
+        var request = await server.WaitForRequestAsync("/v1/traces");
+        var span = OtlpTraceParser.Parse(request.Body)[0];
+
+        await Assert.That(span.Attributes.First(kv => kv.Key == "gen_ai.response.finish_reasons").Value)
+            .IsEqualTo("[\"stop\",\"say \\\"hi\\\"\"]");
+        await Assert.That(span.Attributes.First(kv => kv.Key == "int.array").Value).IsEqualTo("[1,2,3]");
+        await Assert.That(span.Attributes.First(kv => kv.Key == "bool.array").Value).IsEqualTo("[true,false]");
+    }
+
+    [Test]
     public async Task Parse_Empty_ReturnsEmptyList()
     {
         var spans = OtlpTraceParser.Parse(Array.Empty<byte>());

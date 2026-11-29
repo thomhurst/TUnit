@@ -554,6 +554,99 @@
   .span-bar.err { background: var(--fail) !important; }
   .span-dur { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-dim); text-align: right; }
   .trace-axis { display: flex; justify-content: space-between; font-size: 10px; font-family: 'JetBrains Mono', monospace; color: var(--text-dim); padding: 6px 0 8px 290px; border-bottom: 1px dashed var(--border); margin-bottom: 8px; }
+  .trace .span-row { cursor: pointer; border-radius: 4px; }
+  .trace .span-row:hover { background: var(--surface-2); }
+  .trace .span-row.selected { background: var(--accent-soft); }
+  .trace .span-row.selected .span-label { color: var(--accent); }
+  .trace-hint { margin-left: auto; font-size: 10px; color: var(--text-dim); }
+
+  /* span detail (click a span row in the trace) */
+  .span-detail {
+    margin: 6px 0 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden;
+  }
+  .span-detail-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 9px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+    font-size: 11px; color: var(--text-dim);
+  }
+  .span-detail-head .nm { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--text); font-size: 12px; word-break: break-all; }
+  .span-detail-head .svc-pill { display: inline-flex; align-items: center; gap: 5px; font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+  .span-detail-head .svc-pill .sw { width: 8px; height: 8px; border-radius: 2px; }
+  .span-detail-head .st-err { color: var(--fail); font-weight: 600; }
+  .span-detail-head .close { margin-left: auto; }
+  .span-detail-body { padding: 4px 12px 12px; }
+  .span-detail-section { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); font-weight: 600; margin: 12px 0 4px; }
+  .kv-row { display: grid; grid-template-columns: minmax(140px, 32%) 1fr auto; gap: 10px; align-items: start; padding: 5px 0; border-top: 1px solid var(--border); font-size: 11px; }
+  .kv-row:first-of-type { border-top: none; }
+  .kv-key { font-family: 'JetBrains Mono', monospace; color: var(--text-muted); word-break: break-all; }
+  .kv-val { font-family: 'JetBrains Mono', monospace; color: var(--text); white-space: pre-wrap; word-break: break-word; min-width: 0; }
+  .kv-row .copy-btn { opacity: 0; transition: opacity 100ms; }
+  .kv-row:hover .copy-btn, .kv-row .copy-btn:focus-visible { opacity: 1; }
+  .code-block {
+    margin: 0; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.5;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--text);
+  }
+  details.long-val > summary { cursor: pointer; list-style: none; color: var(--text); }
+  details.long-val > summary::-webkit-details-marker { display: none; }
+  details.long-val > summary .more { color: var(--accent); margin-left: 6px; font-size: 10px; }
+  details.long-val[open] > summary .preview { display: none; }
+  details.long-val[open] > summary .more::after { content: 'collapse'; }
+  details.long-val:not([open]) > summary .more::after { content: 'expand'; }
+  .evt-block { border-top: 1px solid var(--border); padding: 6px 0; }
+  .evt-block .evt-name { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text); }
+  .evt-block .evt-time { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--text-dim); margin-left: 8px; }
+  .evt-block .kv-row { padding-left: 14px; }
+
+  /* AI (OpenTelemetry GenAI semantic conventions) */
+  .ai-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .ai-stat { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); min-width: 92px; }
+  .ai-stat .l { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); font-weight: 600; }
+  .ai-stat .v { font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 600; color: var(--text); margin-top: 2px; word-break: break-all; }
+  .ai-stat .v.sm { font-size: 12px; }
+  .ai-stat .v .sub { font-size: 11px; color: var(--text-dim); font-weight: 400; }
+  .ai-call { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); margin-bottom: 10px; overflow: hidden; }
+  .ai-call.err { border-color: var(--fail-border); }
+  .ai-call-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text-dim); }
+  .ai-call-head .op { font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+  .ai-call-head .op.tool { background: var(--skip-soft); color: var(--skip); border-color: var(--skip-border); }
+  .ai-call-head .op.agent { background: var(--pass-soft); color: var(--pass); border-color: var(--pass-border); }
+  .ai-call-head .ttl { font-family: 'JetBrains Mono', monospace; color: var(--text); font-weight: 600; font-size: 12px; word-break: break-all; }
+  .ai-call-head .meta { font-family: 'JetBrains Mono', monospace; font-size: 10px; }
+  .ai-call-head .meta b { color: var(--text-muted); font-weight: 600; }
+  .ai-call-head .err-txt { color: var(--fail); font-weight: 600; }
+  .ai-call-head .view-span { margin-left: auto; }
+  .ai-call-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .ai-note { font-size: 11px; color: var(--text-dim); }
+  .ai-note code { font-family: 'JetBrains Mono', monospace; font-size: 10px; background: var(--surface-2); padding: 1px 4px; border-radius: 3px; }
+  details.ai-fold > summary { cursor: pointer; font-size: 11px; color: var(--text-muted); padding: 2px 0; }
+  details.ai-fold > summary .n { font-family: 'JetBrains Mono', monospace; color: var(--text-dim); }
+  details.ai-fold > .ai-fold-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .ai-msg { border: 1px solid var(--border); border-left: 3px solid var(--text-dim); border-radius: 6px; padding: 7px 10px; background: var(--surface); }
+  .ai-msg.role-system { border-left-color: var(--cancel); background: var(--surface-2); }
+  .ai-msg.role-user { border-left-color: oklch(0.62 0.18 235); }
+  .ai-msg.role-assistant { border-left-color: var(--accent); }
+  .ai-msg.role-tool { border-left-color: var(--skip); }
+  .ai-msg.output { box-shadow: inset 0 0 0 1px var(--accent-border); }
+  .ai-role { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; color: var(--text-dim); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+  .ai-role .tag { text-transform: none; letter-spacing: 0; font-weight: 500; font-family: 'JetBrains Mono', monospace; color: var(--accent); }
+  .ai-text { font-size: 12.5px; line-height: 1.55; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+  .ai-text.reasoning { color: var(--text-muted); font-style: italic; }
+  .ai-part + .ai-part { margin-top: 6px; }
+  .ai-part-label { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted); margin-bottom: 3px; }
+  .ai-part-label b { color: var(--text); }
+  .ai-tooldefs { display: flex; flex-direction: column; gap: 6px; }
+  .ai-tooldef .nm { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; color: var(--text); }
+  .ai-tooldef .ds { font-size: 11px; color: var(--text-muted); margin-left: 6px; }
+  .ai-nest { margin-left: 18px; }
+  .ai-top-row { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 12px; }
+  .ai-top-row:hover { background: var(--surface-2); }
+  .ai-top-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ai-top-row .cl { color: var(--text-dim); font-size: 11px; margin-left: 6px; }
+  .ai-top-row .num { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted); text-align: right; }
+  .ai-run-body { padding: 4px 16px 14px; }
+  .ai-run-body .ai-stats { margin-bottom: 6px; }
 
   /* class timelines (run view) — extends the .collapsible details pattern */
   details.collapsible.class-timeline { border-top: 1px solid var(--border); padding: 10px 0; background: transparent; border-left: none; border-right: none; border-bottom: none; border-radius: 0; }
@@ -1297,6 +1390,18 @@
       <div class="panel-body" id="flakyList"></div>
     </div>
 
+    <div class="card" id="aiPanel" style="display:none; margin-bottom: 16px;">
+      <div class="panel-head">
+        <h2>AI usage</h2>
+        <span class="count" id="aiTestCount">0</span>
+      </div>
+      <div class="ai-run-body">
+        <div class="ai-stats" id="aiRunStats"></div>
+        <div class="insight-title" style="margin: 10px 0 4px;">Most tokens</div>
+        <div id="aiTopList"></div>
+      </div>
+    </div>
+
     <div class="card" id="insightsPanel" style="display:none; margin-bottom: 16px;">
       <div class="panel-head">
         <h2>Time spent</h2>
@@ -1478,6 +1583,28 @@ function generateSampleData() {
     }
   });
 
+  // ---------- AI eval tests (OpenTelemetry GenAI spans) ----------
+  [
+    { name: 'Support_Agent_Answers_Refund_Question', status: 'pass', city: null },
+    { name: 'Support_Agent_Looks_Up_Order_Status', status: 'pass', city: null },
+    { name: 'Support_Agent_Escalates_Angry_Customer', status: 'fail', city: null },
+  ].forEach((spec, i) => {
+    const duration = range(1400, 3200);
+    const w = workerEnds.indexOf(Math.min(...workerEnds));
+    const start = workerEnds[w];
+    workerEnds[w] = start + duration;
+    tests.push({
+      id: 't' + (testIdx++),
+      name: spec.name, cls: 'SupportAgentEvalTests', ns: 'CloudShop.Tests.AI',
+      status: spec.status, start, duration, worker: 'worker-' + (w + 1),
+      properties: { Owner: 'ai-platform' }, categories: ['AI', 'Eval'],
+      stdout: '', stderr: spec.status === 'fail' ? '[Error] Expected escalation but the agent replied directly' : '',
+      error: spec.status === 'fail' ? { type: 'TUnit.Assertions.Exceptions.AssertionException', message: 'Expected response to contain "escalated to a human"', expected: 'contains "escalated to a human"', actual: '"I understand your frustration. Your refund has been processed."' } : null,
+      source: { path: '/home/runner/work/TUnit/TUnit/examples/CloudShop/CloudShop.Tests/Tests/AI/SupportAgentEvalTests.cs', line: 40 + i * 22 },
+      spans: buildAiSpans(spec.name, duration, i),
+    });
+  });
+
   // ---------- inject failure scenarios (clusters + singletons) ----------
   const dbDownErr = {
     type: 'System.Net.Http.HttpRequestException',
@@ -1639,6 +1766,39 @@ function buildSpans(rootName, totalMs, failed, rnd) {
   }
   spans.push({ id: 's' + (next++), parent: 's0', name: 'hook: TestHooks.LogTestResult(context)', service: 'hook', start: totalMs * 0.95, dur: totalMs * 0.04, attrs: { 'hook.type': 'after' } });
   return spans;
+}
+function buildAiSpans(rootName, totalMs, variant) {
+  const user = [
+    'Can I get a refund for order #1042? It arrived damaged.',
+    'Where is my order #2210?',
+    'This is the THIRD time my order is late. I want to speak to a manager NOW.',
+  ][variant];
+  const toolName = variant === 1 ? 'GetOrderStatus' : 'IssueRefund';
+  const toolArgs = variant === 1 ? { orderId: 2210 } : { orderId: 1042, reason: 'damaged' };
+  const toolResult = variant === 1 ? { status: 'shipped', eta: '2026-05-19' } : { refunded: true, amount: 24.99 };
+  const finalText = [
+    'I\'m sorry your order arrived damaged. I\'ve issued a full refund of $24.99 — you\'ll see it in 3–5 business days.',
+    'Your order #2210 has shipped and should arrive on 19 May.',
+    'I understand your frustration. Your refund has been processed.',
+  ][variant];
+  const system = [{ type: 'text', content: 'You are CloudShop\'s support agent. Be concise. Escalate to a human when the customer asks for a manager.' }];
+  const tools = [
+    { type: 'function', name: 'GetOrderStatus', description: 'Looks up the shipping status of an order', parameters: { type: 'object', properties: { orderId: { type: 'integer' } }, required: ['orderId'] } },
+    { type: 'function', name: 'IssueRefund', description: 'Refunds an order', parameters: { type: 'object', properties: { orderId: { type: 'integer' }, reason: { type: 'string' } }, required: ['orderId'] } },
+  ];
+  const u = { role: 'user', parts: [{ type: 'text', content: user }] };
+  const call = { role: 'assistant', parts: [{ type: 'tool_call', id: 'call_' + (100 + variant), name: toolName, arguments: toolArgs }] };
+  const toolMsg = { role: 'tool', parts: [{ type: 'tool_call_response', id: 'call_' + (100 + variant), response: toolResult }] };
+  const answer = { role: 'assistant', parts: [{ type: 'text', content: finalText }], finish_reason: 'stop' };
+  const common = { 'gen_ai.provider.name': 'openai', 'gen_ai.request.model': 'gpt-4.1-mini', 'gen_ai.response.model': 'gpt-4.1-mini-2025-04-14', 'gen_ai.system_instructions': JSON.stringify(system, null, 2), 'gen_ai.tool.definitions': JSON.stringify(tools, null, 2), 'server.address': 'api.openai.com' };
+  const t1 = totalMs * 0.08, d1 = totalMs * 0.38, t2 = t1 + d1 + 5, d2 = totalMs * 0.06, t3 = t2 + d2 + 5, d3 = totalMs * 0.42;
+  return [
+    { id: 's0', parent: null, name: rootName, service: 'test', start: 0, dur: totalMs, attrs: { 'test.framework': 'TUnit' } },
+    { id: 's1', parent: 's0', name: 'invoke_agent SupportAgent', service: 'gen_ai', start: t1 - 4, dur: t3 + d3 - t1 + 8, attrs: { 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.agent.name': 'SupportAgent', 'gen_ai.provider.name': 'openai' } },
+    { id: 's2', parent: 's1', name: 'chat gpt-4.1-mini', service: 'gen_ai', start: t1, dur: d1, attrs: { ...common, 'gen_ai.operation.name': 'chat', 'gen_ai.request.temperature': '0.2', 'gen_ai.input.messages': JSON.stringify([u], null, 2), 'gen_ai.output.messages': JSON.stringify([{ ...call, finish_reason: 'tool_call' }], null, 2), 'gen_ai.response.finish_reasons': '["tool_calls"]', 'gen_ai.usage.input_tokens': String(412 + variant * 31), 'gen_ai.usage.output_tokens': '24', 'gen_ai.usage.cache_read.input_tokens': '256' } },
+    { id: 's3', parent: 's1', name: 'execute_tool ' + toolName, service: 'gen_ai', start: t2, dur: d2, attrs: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': toolName, 'gen_ai.tool.type': 'function', 'gen_ai.tool.call.id': 'call_' + (100 + variant), 'gen_ai.tool.call.arguments': JSON.stringify(toolArgs, null, 2), 'gen_ai.tool.call.result': JSON.stringify(toolResult) } },
+    { id: 's4', parent: 's1', name: 'chat gpt-4.1-mini', service: 'gen_ai', start: t3, dur: d3, attrs: { ...common, 'gen_ai.operation.name': 'chat', 'gen_ai.request.temperature': '0.2', 'gen_ai.input.messages': JSON.stringify([u, call, toolMsg], null, 2), 'gen_ai.output.messages': JSON.stringify([answer], null, 2), 'gen_ai.response.finish_reasons': '["stop"]', 'gen_ai.usage.input_tokens': String(498 + variant * 31), 'gen_ai.usage.output_tokens': String(38 + variant * 7) } },
+  ];
 }
 function pickRnd(rnd, arr) { return arr[Math.floor(rnd() * arr.length)]; }
 /* SAMPLE_DATA_END */
@@ -1911,6 +2071,7 @@ const SERVICE_COLORS = {
   'cache':       'oklch(0.65 0.22 340)',
   'rabbitmq':    'oklch(0.68 0.18 50)',
   'hook':        'oklch(0.60 0.02 270)',
+  'gen_ai':      'oklch(0.62 0.19 305)',
 };
 
 const tests = REPORT.tests;
@@ -2480,6 +2641,7 @@ function renderDetail() {
       <div class="tabs">
         <button class="tab active" data-tab="output">Output${stderrLines?` <span class="badge fail">${stderrLines} err</span>`:''}</button>
         <button class="tab" data-tab="trace">Trace</button>
+        ${aiSpansOf(t).length ? `<button class="tab" data-tab="ai">AI <span class="badge">${aiSummary(aiSpansOf(t)).calls || aiSpansOf(t).length}</span></button>` : ''}
         <button class="tab" data-tab="props">Properties</button>
         <button class="tab" data-tab="source">Source</button>
       </div>
@@ -2509,6 +2671,7 @@ function renderDetail() {
       </div>
 
       <div class="tab-panel" data-panel="trace">${traceHTML(t)}</div>
+      ${aiSpansOf(t).length ? `<div class="tab-panel" data-panel="ai">${aiTabHTML(t)}</div>` : ''}
 
       <div class="tab-panel" data-panel="props">
         <div class="prop-cols">
@@ -2550,15 +2713,41 @@ function renderDetail() {
   if (back) back.addEventListener('click', () => { document.body.dataset.pane = 'rail'; });
 
   // tab switching
-  detail.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
-    detail.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === b));
-    const tn = b.dataset.tab;
+  const activateTab = (tn) => {
+    detail.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab === tn));
     detail.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.dataset.panel === tn));
     if (tn === 'source') loadSourceSnippet(detail);
-  }));
+  };
+  detail.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => activateTab(b.dataset.tab)));
+  if (PENDING_DETAIL_TAB && detail.querySelector(`.tab[data-tab="${PENDING_DETAIL_TAB}"]`)) activateTab(PENDING_DETAIL_TAB);
+  PENDING_DETAIL_TAB = null;
+
+  // span rows: click (or Enter/Space) pins the span's attributes and events inline
+  const tracePanel = detail.querySelector('.tab-panel[data-panel="trace"] .trace');
+  if (tracePanel) {
+    tracePanel.querySelectorAll('.span-row[data-id]').forEach(row => {
+      row.addEventListener('click', () => toggleSpanDetail(tracePanel, t.spans, row.dataset.id));
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSpanDetail(tracePanel, t.spans, row.dataset.id); }
+        else if (e.key === 'Escape') { e.stopPropagation(); toggleSpanDetail(tracePanel, t.spans, row.dataset.id, false); }
+      });
+    });
+  }
+
+  // AI tab: copy buttons and "View span" jumps to the pinned span in the Trace tab
+  const aiPanel = detail.querySelector('.tab-panel[data-panel="ai"]');
+  if (aiPanel) {
+    wireCopyValueButtons(aiPanel);
+    aiPanel.querySelectorAll('[data-view-span]').forEach(b => b.addEventListener('click', () => {
+      activateTab('trace');
+      if (!tracePanel) return;
+      const panel = toggleSpanDetail(tracePanel, t.spans, b.dataset.viewSpan, true);
+      if (panel) panel.previousElementSibling.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }));
+  }
 
   // copy
-  detail.querySelectorAll('.copy-btn').forEach(b => b.addEventListener('click', (e) => {
+  detail.querySelectorAll('.copy-btn[data-copy]').forEach(b => b.addEventListener('click', (e) => {
     e.stopPropagation();
     let text = '';
     if (b.dataset.copy === 'stdout') text = t.stdout;
@@ -2600,13 +2789,13 @@ function renderDetail() {
   detail.querySelectorAll('.span-bar').forEach(el => {
     const span = t.spans.find(s => s.id === el.dataset.id);
     el.addEventListener('mouseenter', (e) => {
-      const attrLines = Object.entries(span.attrs || {}).map(([k,v]) => `<div class="row"><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('');
+      const attrLines = Object.entries(span.attrs || {}).map(([k,v]) => `<div class="row"><span>${esc(k)}</span><b>${esc(tooltipValue(v))}</b></div>`).join('');
       const events = span.events || [];
       const eventsBlock = events.length ? `
         <div class="evt-head">Events <span class="evt-count">${events.length}</span></div>
         ${events.map(ev => `
           <div class="row evt-row"><span>${esc(ev.name)}</span><b>+${fmtDur(Math.max(0, ev.time - span.start))}</b></div>
-          ${ev.attrs ? Object.entries(ev.attrs).map(([k,v]) => `<div class="row evt-attr"><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join('') : ''}
+          ${ev.attrs ? Object.entries(ev.attrs).map(([k,v]) => `<div class="row evt-attr"><span>${esc(k)}</span><b>${esc(tooltipValue(v))}</b></div>`).join('') : ''}
         `).join('')}` : '';
       showTooltip(e, `
         <div class="title">${esc(span.name)}</div>
@@ -2822,6 +3011,445 @@ function renderDetailEmpty() {
     </div>`;
 }
 
+// Detail tab to open on the next renderDetail() (e.g. the run view's AI list opens the AI tab).
+let PENDING_DETAIL_TAB = null;
+function tooltipValue(v) {
+  const str = String(v ?? '');
+  const nl = str.indexOf('\n');
+  const first = nl >= 0 ? str.slice(0, nl) + ' …' : str;
+  return first.length > 120 ? first.slice(0, 120) + '…' : first;
+}
+
+/* ---------- span attribute rendering (shared by the trace detail panel and the AI tab) ---------- */
+// Attribute values arrive as strings. JSON payloads (request bodies, GenAI messages, array
+// attributes) are pretty-printed; long values fold behind a one-line preview so a multi-KB
+// prompt never blows up the layout.
+function tryParseJson(v) {
+  if (typeof v !== 'string') return { ok: false };
+  const s = v.trim();
+  if (!s || (s[0] !== '{' && s[0] !== '[' && s[0] !== '"')) return { ok: false };
+  try { return { ok: true, value: JSON.parse(s) }; } catch { return { ok: false }; }
+}
+function prettyValue(v) {
+  const p = tryParseJson(v);
+  if (p.ok && p.value !== null && typeof p.value === 'object') return JSON.stringify(p.value, null, 2);
+  return String(v ?? '');
+}
+function longValueHTML(text) {
+  const lines = text.split('\n');
+  const isLong = text.length > 160 || lines.length > 1;
+  if (!isLong) return `<span class="kv-val">${esc(text)}</span>`;
+  const firstLine = lines[0].length > 120 ? lines[0].slice(0, 120) + '…' : lines[0] + (lines.length > 1 ? ' …' : '');
+  // Short multi-line values (≤ 12 lines) open by default; longer ones start folded.
+  const open = lines.length <= 12 && text.length <= 1200;
+  return `<details class="long-val kv-val"${open ? ' open' : ''}><summary><span class="preview">${esc(firstLine)}</span><span class="more"></span></summary><pre class="code-block">${esc(text)}</pre></details>`;
+}
+function kvRowsHTML(attrs) {
+  return Object.entries(attrs || {}).map(([k, v]) => `
+    <div class="kv-row"><span class="kv-key">${esc(k)}</span>${longValueHTML(prettyValue(v))}<button class="copy-btn" data-copy-value="${esc(String(v ?? ''))}" title="Copy value">Copy</button></div>`).join('');
+}
+function spanDetailHTML(span) {
+  const color = SERVICE_COLORS[span.service] || 'var(--text-muted)';
+  const attrs = span.attrs || {};
+  const events = span.events || [];
+  const evts = events.map(ev => `
+    <div class="evt-block">
+      <span class="evt-name">${esc(ev.name)}</span><span class="evt-time">+${fmtDur(Math.max(0, ev.time - span.start))}</span>
+      ${ev.attrs ? kvRowsHTML(ev.attrs) : ''}
+    </div>`).join('');
+  return `
+    <div class="span-detail" data-detail-for="${esc(span.id)}">
+      <div class="span-detail-head">
+        <span class="nm">${esc(span.name)}</span>
+        <span class="svc-pill"><span class="sw" style="background:${color}"></span>${esc(span.service)}</span>
+        <span>${fmtDur(span.dur)}</span>
+        ${span.status === 'Error' ? '<span class="st-err">Error</span>' : ''}
+        ${span.linked ? '<span>linked trace</span>' : ''}
+        <button class="copy-btn close" data-close-span title="Close (Esc)">Close</button>
+      </div>
+      <div class="span-detail-body">
+        <div class="span-detail-section">Attributes <span style="font-family:'JetBrains Mono',monospace;">${Object.keys(attrs).length}</span></div>
+        ${Object.keys(attrs).length ? kvRowsHTML(attrs) : '<div class="ai-note">No attributes recorded.</div>'}
+        ${events.length ? `<div class="span-detail-section">Events <span style="font-family:'JetBrains Mono',monospace;">${events.length}</span></div>${evts}` : ''}
+      </div>
+    </div>`;
+}
+function wireCopyValueButtons(root) {
+  root.querySelectorAll('.copy-btn[data-copy-value]').forEach(b => {
+    if (b.dataset.wired) return;
+    b.dataset.wired = '1';
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      navigator.clipboard.writeText(b.dataset.copyValue).then(() => {
+        const old = b.textContent; b.textContent = 'Copied';
+        setTimeout(() => b.textContent = old, 1100);
+      });
+    });
+  });
+}
+// Toggles the inline detail panel under a trace row. Returns the opened panel (or null).
+function toggleSpanDetail(traceRoot, spans, spanId, forceOpen) {
+  const row = traceRoot.querySelector(`.span-row[data-id="${CSS.escape(spanId)}"]`);
+  if (!row) return null;
+  const wasOpen = row.classList.contains('selected');
+  traceRoot.querySelectorAll('.span-detail').forEach(el => el.remove());
+  traceRoot.querySelectorAll('.span-row.selected').forEach(el => el.classList.remove('selected'));
+  if (wasOpen && !forceOpen) return null;
+  const span = spans.find(s => s.id === spanId);
+  if (!span) return null;
+  row.classList.add('selected');
+  row.insertAdjacentHTML('afterend', spanDetailHTML(span));
+  const panel = row.nextElementSibling;
+  wireCopyValueButtons(panel);
+  panel.querySelector('[data-close-span]').addEventListener('click', () => toggleSpanDetail(traceRoot, spans, spanId));
+  return panel;
+}
+
+/* ---------- AI (OpenTelemetry GenAI semantic conventions) ---------- */
+// Spans following https://opentelemetry.io/docs/specs/semconv/gen-ai/ — as emitted by
+// Microsoft.Extensions.AI's UseOpenTelemetry(), Semantic Kernel, the OpenAI/Azure SDKs and others.
+// The AI tab only appears for tests that have at least one such span.
+// Current conventions live in https://github.com/open-telemetry/semantic-conventions-genai;
+// deprecated names are still read so older instrumentation renders too.
+const AI_CHAT_OPS = new Set(['chat', 'text_completion', 'generate_content', 'realtime_inference']);
+const AI_AGENT_OPS = new Set(['invoke_agent', 'create_agent', 'invoke_workflow', 'invoke_runner', 'plan']);
+const AI_ALIASES = {
+  provider:     ['gen_ai.provider.name', 'gen_ai.system'],
+  inputTokens:  ['gen_ai.usage.input_tokens', 'gen_ai.usage.prompt_tokens'],
+  outputTokens: ['gen_ai.usage.output_tokens', 'gen_ai.usage.completion_tokens'],
+  cacheRead:    ['gen_ai.usage.cache_read.input_tokens'],
+  cacheWrite:   ['gen_ai.usage.cache_write.input_tokens', 'gen_ai.usage.cache_creation.input_tokens'],
+  reasoning:    ['gen_ai.usage.reasoning.output_tokens'],
+  seed:         ['gen_ai.request.seed', 'gen_ai.openai.request.seed'],
+  outputType:   ['gen_ai.output.type', 'gen_ai.openai.request.response_format'],
+};
+function aiAttr(a, name) {
+  for (const k of AI_ALIASES[name]) { const v = a[k]; if (v != null && v !== '') return v; }
+  return undefined;
+}
+function isAiSpan(s) {
+  const a = s.attrs;
+  if (!a) return false;
+  if (a['gen_ai.operation.name'] || aiAttr(a, 'provider')) return true;
+  for (const k in a) if (k.startsWith('gen_ai.')) return true;
+  return false;
+}
+function aiSpansOf(t) {
+  if (t._aiSpans === undefined) {
+    t._aiSpans = (t.spans || []).filter(isAiSpan).sort((a, b) => a.start - b.start);
+  }
+  return t._aiSpans;
+}
+function aiOp(s) {
+  const a = s.attrs || {};
+  const op = a['gen_ai.operation.name'];
+  if (op) return op;
+  if (a['gen_ai.tool.name']) return 'execute_tool';
+  if (a['gen_ai.evaluation.name'] || a['gen_ai.evaluation.score.value'] != null) return 'evaluation';
+  if (a['gen_ai.request.model'] || a['gen_ai.response.model'] || a['gen_ai.input.messages'] || a['gen_ai.output.messages']
+      || a['gen_ai.prompt'] || a['gen_ai.completion'] || a['gen_ai.prompt.0.content']) return 'chat';
+  // No operation name and nothing model-specific: a wrapper span that only rolls up usage
+  // (e.g. Microsoft.Extensions.AI's orchestrate_tools around a tool-calling loop).
+  return '';
+}
+function aiNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+function aiModel(s) { const a = s.attrs || {}; return a['gen_ai.response.model'] || a['gen_ai.request.model'] || ''; }
+function fmtInt(n) { return Math.round(n).toLocaleString('en-US'); }
+function aiSummary(spans) {
+  let calls = 0, tools = 0, agents = 0, inTok = 0, outTok = 0, aiMs = 0, errors = 0, cacheRead = 0, reasoning = 0;
+  let agentIn = 0, agentOut = 0;
+  const models = new Set();
+  for (const s of spans) {
+    const a = s.attrs || {};
+    const op = aiOp(s);
+    if (s.status === 'Error' || a['error.type']) errors++;
+    if (op === 'execute_tool') { tools++; continue; }
+    if (AI_AGENT_OPS.has(op) || op === '') {
+      if (op) agents++;
+      agentIn += aiNum(aiAttr(a, 'inputTokens'));
+      agentOut += aiNum(aiAttr(a, 'outputTokens'));
+      continue;
+    }
+    if (!AI_CHAT_OPS.has(op) && op !== 'embeddings') continue;
+    calls++;
+    aiMs += s.dur;
+    inTok += aiNum(aiAttr(a, 'inputTokens'));
+    outTok += aiNum(aiAttr(a, 'outputTokens'));
+    cacheRead += aiNum(aiAttr(a, 'cacheRead'));
+    reasoning += aiNum(aiAttr(a, 'reasoning'));
+    const m = aiModel(s); if (m) models.add(m);
+  }
+  // Agent spans usually aggregate the usage of the model calls beneath them; only count
+  // them when no model-call spans reported usage, so tokens are never double-counted.
+  if (inTok === 0 && outTok === 0) { inTok = agentIn; outTok = agentOut; }
+  return { calls, tools, agents, inTok, outTok, cacheRead, reasoning, aiMs, errors, models: [...models] };
+}
+function aiStatsHTML(sum, opts = {}) {
+  const stat = (l, v, cls = '') => `<div class="ai-stat"><div class="l">${l}</div><div class="v ${cls}">${v}</div></div>`;
+  const out = [];
+  if (opts.tests != null) out.push(stat('Tests', fmtInt(opts.tests)));
+  out.push(stat('Model calls', fmtInt(sum.calls)));
+  if (sum.tools) out.push(stat('Tool calls', fmtInt(sum.tools)));
+  if (sum.agents) out.push(stat('Agent runs', fmtInt(sum.agents)));
+  out.push(stat('Tokens', `${fmtInt(sum.inTok + sum.outTok)} <span class="sub">${fmtInt(sum.inTok)} in · ${fmtInt(sum.outTok)} out</span>`));
+  if (sum.cacheRead) out.push(stat('Cached input', fmtInt(sum.cacheRead)));
+  if (sum.reasoning) out.push(stat('Reasoning', fmtInt(sum.reasoning)));
+  if (sum.calls) out.push(stat('Model time', fmtDur(sum.aiMs)));
+  if (sum.errors) out.push(stat('Errors', `<span style="color:var(--fail)">${fmtInt(sum.errors)}</span>`));
+  if (sum.models.length) out.push(stat(sum.models.length === 1 ? 'Model' : 'Models', esc(sum.models.join(', ')), 'sm'));
+  return out.join('');
+}
+function aiJsonAttr(a, key) {
+  const v = a[key];
+  if (v == null || v === '') return null;
+  const p = tryParseJson(v);
+  return p.ok ? p.value : v;
+}
+// Older GenAI conventions (and some SDKs) record messages as span events instead of the
+// gen_ai.input.messages / gen_ai.output.messages attributes.
+function aiMessagesFromEvents(s) {
+  const input = [], output = [];
+  for (const ev of (s.events || [])) {
+    const m = /^gen_ai\.(system|user|assistant|tool)\.message$/.exec(ev.name);
+    const isChoice = ev.name === 'gen_ai.choice';
+    if (!m && !isChoice) continue;
+    const ea = ev.attrs || {};
+    const raw = ea['gen_ai.event.content'] ?? ea['content'] ?? ea['gen_ai.prompt'] ?? ea['gen_ai.completion'] ?? '';
+    const p = tryParseJson(raw);
+    let body = p.ok ? p.value : raw;
+    if (isChoice && body && typeof body === 'object' && body.message) body = body.message;
+    const msg = { role: m ? m[1] : 'assistant', parts: [] };
+    if (typeof body === 'string') msg.parts.push({ type: 'text', content: body });
+    else if (body && typeof body === 'object') {
+      if (typeof body.content === 'string') msg.parts.push({ type: 'text', content: body.content });
+      if (Array.isArray(body.tool_calls)) body.tool_calls.forEach(tc => msg.parts.push({ type: 'tool_call', id: tc.id, name: tc.function?.name ?? tc.name, arguments: tc.function?.arguments ?? tc.arguments }));
+      if (!msg.parts.length) msg.parts.push({ type: 'json', value: body });
+    }
+    (isChoice ? output : input).push(msg);
+  }
+  return { input, output };
+}
+// Deprecated flattened form: gen_ai.prompt.0.role / gen_ai.prompt.0.content / gen_ai.completion.0.content.
+function aiMessagesFromIndexedAttrs(a) {
+  const buckets = { prompt: [], completion: [] };
+  for (const k in a) {
+    const m = /^gen_ai\.(prompt|completion)\.(\d+)\.(role|content)$/.exec(k);
+    if (!m) continue;
+    const list = buckets[m[1]], i = Number(m[2]);
+    (list[i] ||= { role: m[1] === 'prompt' ? 'user' : 'assistant', parts: [] });
+    if (m[3] === 'role') list[i].role = a[k]; else list[i].parts.push({ type: 'text', content: a[k] });
+  }
+  return { input: buckets.prompt.filter(Boolean), output: buckets.completion.filter(Boolean) };
+}
+function aiMessages(s) {
+  const a = s.attrs || {};
+  let input = aiJsonAttr(a, 'gen_ai.input.messages');
+  let output = aiJsonAttr(a, 'gen_ai.output.messages');
+  let system = aiJsonAttr(a, 'gen_ai.system_instructions');
+  if (!Array.isArray(input) && !Array.isArray(output)) {
+    // Content may instead be recorded on an event (e.g. gen_ai.client.inference.operation.details)
+    // that carries the same structured attributes as the span would.
+    const ev = (s.events || []).find(e => e.attrs && (e.attrs['gen_ai.input.messages'] || e.attrs['gen_ai.output.messages']));
+    if (ev) {
+      input = aiJsonAttr(ev.attrs, 'gen_ai.input.messages');
+      output = aiJsonAttr(ev.attrs, 'gen_ai.output.messages');
+      system = system ?? aiJsonAttr(ev.attrs, 'gen_ai.system_instructions');
+    }
+  }
+  if (!Array.isArray(input) && !Array.isArray(output)) {
+    const fromEvents = aiMessagesFromEvents(s);
+    const fromIndexed = aiMessagesFromIndexedAttrs(a);
+    const legacy = fromEvents.input.length || fromEvents.output.length ? fromEvents : fromIndexed;
+    if (legacy.input.length || legacy.output.length) { input = legacy.input; output = legacy.output; }
+    else {
+      // Oldest form: a single gen_ai.prompt / gen_ai.completion string.
+      if (typeof a['gen_ai.prompt'] === 'string') input = a['gen_ai.prompt'];
+      if (typeof a['gen_ai.completion'] === 'string') output = a['gen_ai.completion'];
+    }
+  }
+  return {
+    input: Array.isArray(input) ? input : (input ? [{ role: 'user', parts: [{ type: 'text', content: String(input) }] }] : []),
+    output: Array.isArray(output) ? output : (output ? [{ role: 'assistant', parts: [{ type: 'text', content: String(output) }] }] : []),
+    system: system == null ? null : (Array.isArray(system) ? system : [{ type: 'text', content: String(system) }]),
+  };
+}
+function aiJsonBlock(v) {
+  if (v == null) return '';
+  if (typeof v === 'string') { const p = tryParseJson(v); if (p.ok) v = p.value; }
+  // A JSON value that is itself a serialized JSON document (common for tool results).
+  if (typeof v === 'string') { const inner = tryParseJson(v); if (inner.ok && inner.value !== null && typeof inner.value === 'object') v = inner.value; }
+  const text = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+  return `<pre class="code-block">${esc(text)}</pre>`;
+}
+function aiPartHTML(p) {
+  if (p == null) return '';
+  if (typeof p === 'string') return `<div class="ai-part ai-text">${esc(p)}</div>`;
+  switch (p.type) {
+    case 'text':
+      return `<div class="ai-part ai-text">${esc(p.content ?? '')}</div>`;
+    case 'reasoning':
+      return `<div class="ai-part ai-text reasoning">${esc(p.content ?? '')}</div>`;
+    case 'tool_call':
+      return `<div class="ai-part"><div class="ai-part-label">→ call <b>${esc(p.name ?? '')}</b>${p.id ? ` <span style="color:var(--text-dim)">${esc(p.id)}</span>` : ''}</div>${p.arguments != null ? aiJsonBlock(p.arguments) : ''}</div>`;
+    case 'tool_call_response':
+      return `<div class="ai-part"><div class="ai-part-label">← result${p.id ? ` <span style="color:var(--text-dim)">${esc(p.id)}</span>` : ''}</div>${aiJsonBlock(p.response ?? p.result ?? '')}</div>`;
+    case 'json':
+      return `<div class="ai-part">${aiJsonBlock(p.value)}</div>`;
+    default: {
+      const label = p.type ? `<div class="ai-part-label">${esc(p.type)}${p.mime_type ? ` · ${esc(p.mime_type)}` : ''}</div>` : '';
+      const { type, ...rest } = p;
+      return `<div class="ai-part">${label}${aiJsonBlock(rest)}</div>`;
+    }
+  }
+}
+function aiMessageHTML(m, opts = {}) {
+  const role = String(m.role || 'message').toLowerCase();
+  let parts = Array.isArray(m.parts) ? m.parts : null;
+  if (!parts) parts = m.content != null ? [typeof m.content === 'string' ? { type: 'text', content: m.content } : { type: 'json', value: m.content }] : [{ type: 'json', value: m }];
+  const tags = [];
+  if (m.name) tags.push(esc(m.name));
+  if (m.finish_reason) tags.push('finish: ' + esc(m.finish_reason));
+  if (opts.output) tags.push('response');
+  return `<div class="ai-msg role-${esc(role)}${opts.output ? ' output' : ''}"><div class="ai-role">${esc(role)}${tags.length ? `<span class="tag">${tags.join(' · ')}</span>` : ''}</div>${parts.map(aiPartHTML).join('')}</div>`;
+}
+function aiFold(label, count, inner, open = false) {
+  return `<details class="ai-fold"${open ? ' open' : ''}><summary>${label} <span class="n">${count}</span></summary><div class="ai-fold-body">${inner}</div></details>`;
+}
+// Attributes the card renders in its own layout; anything else under gen_ai.* goes in "Other attributes".
+const AI_SHOWN_ATTRS = new Set([
+  'gen_ai.operation.name', 'gen_ai.provider.name', 'gen_ai.system', 'gen_ai.request.model', 'gen_ai.response.model',
+  'gen_ai.usage.input_tokens', 'gen_ai.usage.output_tokens', 'gen_ai.usage.prompt_tokens', 'gen_ai.usage.completion_tokens',
+  'gen_ai.usage.cache_read.input_tokens', 'gen_ai.usage.cache_write.input_tokens', 'gen_ai.usage.cache_creation.input_tokens',
+  'gen_ai.usage.reasoning.output_tokens', 'gen_ai.request.temperature', 'gen_ai.request.max_tokens',
+  'gen_ai.input.messages', 'gen_ai.output.messages', 'gen_ai.system_instructions', 'gen_ai.tool.definitions',
+  'gen_ai.prompt', 'gen_ai.completion', 'gen_ai.response.finish_reasons',
+  'gen_ai.tool.name', 'gen_ai.tool.call.id', 'gen_ai.tool.call.arguments', 'gen_ai.tool.call.result', 'gen_ai.tool.description',
+  'gen_ai.agent.name', 'gen_ai.retrieval.query.text', 'gen_ai.retrieval.documents',
+  'gen_ai.evaluation.name', 'gen_ai.evaluation.score.value', 'gen_ai.evaluation.score.label', 'gen_ai.evaluation.explanation',
+]);
+function aiEvaluationsOf(s) {
+  // Evaluation results may sit on the span itself or on gen_ai.evaluation.result events.
+  const out = [];
+  const pick = (a) => a && (a['gen_ai.evaluation.name'] || a['gen_ai.evaluation.score.value'] != null || a['gen_ai.evaluation.score.label'])
+    ? { name: a['gen_ai.evaluation.name'], value: a['gen_ai.evaluation.score.value'], label: a['gen_ai.evaluation.score.label'], explanation: a['gen_ai.evaluation.explanation'] }
+    : null;
+  const own = pick(s.attrs); if (own) out.push(own);
+  for (const ev of (s.events || [])) { const e = pick(ev.attrs); if (e) out.push(e); }
+  return out;
+}
+function aiCallHTML(s, depth, prevConversation) {
+  const a = s.attrs || {};
+  const op = aiOp(s);
+  const isErr = s.status === 'Error' || !!a['error.type'];
+  const isAgent = AI_AGENT_OPS.has(op) || op === '';
+  const opClass = op === 'execute_tool' ? 'tool' : isAgent ? 'agent' : '';
+  const meta = [];
+  const provider = aiAttr(a, 'provider');
+  let title;
+  if (op === 'execute_tool') title = a['gen_ai.tool.name'] || s.name;
+  else if (isAgent) title = a['gen_ai.agent.name'] || a['gen_ai.workflow.name'] || s.name;
+  else title = aiModel(s) || s.name;
+  if (provider) meta.push(esc(provider));
+  meta.push(fmtDur(s.dur));
+  const inT = aiAttr(a, 'inputTokens'), outT = aiAttr(a, 'outputTokens');
+  if (inT != null || outT != null) meta.push(`<b>${fmtInt(aiNum(inT))}</b> in · <b>${fmtInt(aiNum(outT))}</b> out`);
+  const cacheRead = aiAttr(a, 'cacheRead'), cacheWrite = aiAttr(a, 'cacheWrite'), reasoning = aiAttr(a, 'reasoning');
+  if (cacheRead != null) meta.push(`${fmtInt(aiNum(cacheRead))} cached`);
+  if (cacheWrite != null) meta.push(`${fmtInt(aiNum(cacheWrite))} cache write`);
+  if (reasoning != null) meta.push(`${fmtInt(aiNum(reasoning))} reasoning`);
+  const reqModel = a['gen_ai.request.model'], resModel = a['gen_ai.response.model'];
+  if (reqModel && resModel && reqModel !== resModel) meta.push(`requested ${esc(reqModel)}`);
+  if (a['gen_ai.request.temperature'] != null) meta.push(`temp ${esc(a['gen_ai.request.temperature'])}`);
+  if (a['gen_ai.request.max_tokens'] != null) meta.push(`max ${esc(a['gen_ai.request.max_tokens'])}`);
+
+  const body = [];
+  let conversation = prevConversation;
+  if (op === 'execute_tool') {
+    const args = a['gen_ai.tool.call.arguments'];
+    const result = a['gen_ai.tool.call.result'];
+    if (a['gen_ai.tool.call.id']) meta.push(esc(a['gen_ai.tool.call.id']));
+    if (a['gen_ai.tool.description']) body.push(`<div class="ai-note">${esc(a['gen_ai.tool.description'])}</div>`);
+    if (args != null) body.push(`<div class="ai-part"><div class="ai-part-label">arguments</div>${aiJsonBlock(args)}</div>`);
+    if (result != null) body.push(`<div class="ai-part"><div class="ai-part-label">result</div>${aiJsonBlock(result)}</div>`);
+    if (args == null && result == null) body.push(`<div class="ai-note">Arguments and result were not recorded. They are captured when sensitive data is enabled on the instrumentation.</div>`);
+  } else if (op === 'retrieval') {
+    if (a['gen_ai.retrieval.query.text'] != null) body.push(`<div class="ai-msg role-user"><div class="ai-role">query</div><div class="ai-text">${esc(a['gen_ai.retrieval.query.text'])}</div></div>`);
+    const docs = aiJsonAttr(a, 'gen_ai.retrieval.documents');
+    if (docs != null) body.push(aiFold('Documents', Array.isArray(docs) ? docs.length : '', aiJsonBlock(docs), true));
+  } else if (!isAgent || a['gen_ai.input.messages'] || a['gen_ai.output.messages']) {
+    const msgs = aiMessages(s);
+    const toolDefs = aiJsonAttr(a, 'gen_ai.tool.definitions');
+    if (msgs.system && msgs.system.length) {
+      body.push(aiFold('System instructions', '', `<div class="ai-msg role-system">${msgs.system.map(aiPartHTML).join('')}</div>`));
+    }
+    if (Array.isArray(toolDefs) && toolDefs.length) {
+      body.push(aiFold('Tools available', toolDefs.length, `<div class="ai-tooldefs">${toolDefs.map(td => `
+        <div class="ai-tooldef"><span class="nm">${esc(td.name ?? td.function?.name ?? '')}</span><span class="ds">${esc(td.description ?? td.function?.description ?? '')}</span>${td.parameters ? aiJsonBlock(td.parameters) : ''}</div>`).join('')}</div>`));
+    }
+    // Each chat call re-sends the whole conversation. Fold the messages that the
+    // previous call already showed (its input + output) so only what's new stands out.
+    let shared = 0;
+    if (prevConversation && prevConversation.length) {
+      const prev = prevConversation.map(m => JSON.stringify(m));
+      while (shared < msgs.input.length && shared < prev.length && JSON.stringify(msgs.input[shared]) === prev[shared]) shared++;
+    }
+    if (shared > 0) body.push(aiFold('Earlier messages', shared, msgs.input.slice(0, shared).map(m => aiMessageHTML(m)).join('')));
+    msgs.input.slice(shared).forEach(m => body.push(aiMessageHTML(m)));
+    msgs.output.forEach(m => body.push(aiMessageHTML(m, { output: true })));
+    const finish = a['gen_ai.response.finish_reasons'];
+    if (finish && !msgs.output.some(m => m.finish_reason)) meta.push('finish ' + esc(String(prettyValue(finish)).replace(/[\[\]"\s]/g, '')));
+    const refs = ['gen_ai.input.messages_ref', 'gen_ai.output.messages_ref'].filter(k => a[k]);
+    if (!msgs.input.length && !msgs.output.length) {
+      body.push(refs.length
+        ? `<div class="ai-note">Message content is stored externally: ${refs.map(k => `<code>${esc(a[k])}</code>`).join(' ')}</div>`
+        : `<div class="ai-note">Message content was not recorded. With Microsoft.Extensions.AI, pass <code>configure: c =&gt; c.EnableSensitiveData = true</code> to <code>UseOpenTelemetry()</code>, or set <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true</code>.</div>`);
+    }
+    if (msgs.input.length || msgs.output.length) conversation = msgs.input.concat(msgs.output);
+  }
+  for (const ev of aiEvaluationsOf(s)) {
+    const score = [ev.label, ev.value != null ? String(ev.value) : null].filter(Boolean).join(' · ');
+    body.push(`<div class="ai-msg role-system"><div class="ai-role">evaluation${ev.name ? `<span class="tag">${esc(ev.name)}</span>` : ''}${score ? `<span class="tag">${esc(score)}</span>` : ''}</div>${ev.explanation ? `<div class="ai-text">${esc(ev.explanation)}</div>` : ''}</div>`);
+  }
+  const other = {};
+  for (const k in a) if (k.startsWith('gen_ai.') && !AI_SHOWN_ATTRS.has(k) && !/^gen_ai\.(prompt|completion)\.\d+\./.test(k)) other[k] = a[k];
+  if (Object.keys(other).length) body.push(aiFold('Other attributes', Object.keys(other).length, `<div>${kvRowsHTML(other)}</div>`));
+  if (isErr) {
+    const et = a['error.type'] || 'Error';
+    body.push(`<div class="ai-note" style="color:var(--fail)">${esc(et)}</div>`);
+  }
+  const html = `
+    <div class="ai-call${isErr ? ' err' : ''}" style="${depth ? `margin-left:${depth * 18}px` : ''}">
+      <div class="ai-call-head">
+        <span class="op ${opClass}">${esc(op || 'span')}</span>
+        <span class="ttl">${esc(title)}</span>
+        <span class="meta">${meta.join(' · ')}</span>
+        ${isErr ? '<span class="err-txt">error</span>' : ''}
+        <button class="copy-btn view-span" data-view-span="${esc(s.id)}" title="Show this span in the Trace tab">View span</button>
+      </div>
+      ${body.length ? `<div class="ai-call-body">${body.join('')}</div>` : ''}
+    </div>`;
+  return { html, conversation };
+}
+function aiTabHTML(t) {
+  const spans = aiSpansOf(t);
+  const ids = new Set(spans.map(s => s.id));
+  const byId = new Map((t.spans || []).map(s => [s.id, s]));
+  // Depth = number of AI ancestors, so tool calls and nested model calls indent under their agent.
+  const depthOf = (s) => {
+    let d = 0, p = s.parent, guard = 0;
+    while (p && byId.has(p) && guard++ < 64) { if (ids.has(p)) d++; p = byId.get(p).parent; }
+    return d;
+  };
+  const sum = aiSummary(spans);
+  let conversation = null;
+  const cards = spans.map(s => {
+    const r = aiCallHTML(s, depthOf(s), conversation);
+    if (AI_CHAT_OPS.has(aiOp(s))) conversation = r.conversation;
+    return r.html;
+  }).join('');
+  return `<div class="ai-stats">${aiStatsHTML(sum)}</div>${cards}`;
+}
+
 function traceHTML(t) {
   const spans = t.spans;
   if (!spans || spans.length === 0) {
@@ -2848,9 +3476,9 @@ function traceHTML(t) {
     const color = SERVICE_COLORS[span.service] || 'var(--text-muted)';
     const left = ((span.start - minStart) / totalDur) * 100;
     const width = Math.max(0.2, (span.dur / totalDur) * 100);
-    const err = (span.attrs && span.attrs['http.status_code'] >= 500) ? ' err' : '';
+    const err = (span.status === 'Error' || (span.attrs && span.attrs['http.status_code'] >= 500)) ? ' err' : '';
     rows.push(`
-      <div class="span-row">
+      <div class="span-row" data-id="${esc(span.id)}" tabindex="0" role="button" aria-label="Show details for span ${esc(span.name)}">
         <div class="span-label" title="${esc(span.name)}"><span class="depth">${'&nbsp;&nbsp;'.repeat(depth)}</span><span class="svc" style="background:${color}"></span>${esc(span.name)}</div>
         <div class="span-track"><div class="span-bar${err}" data-id="${span.id}" style="left:${left}%; width:${width}%; background:${color}"></div></div>
         <div class="span-dur">${fmtDur(span.dur)}</div>
@@ -2869,6 +3497,7 @@ function traceHTML(t) {
         <span><b>${spans.length}</b> spans across <b>${svcs.length}</b> services</span>
         ${linkedTag}
         ${legend}
+        <span class="trace-hint">Click a span for its attributes</span>
       </div>
       <div class="trace-axis">${axisHtml.join('')}</div>
       ${rows.join('')}
@@ -3084,6 +3713,33 @@ function renderRun() {
     }).join('');
     $('#flakyList').querySelectorAll('.flake-item').forEach(el => {
       el.addEventListener('click', () => { selectTest(el.dataset.id); switchView('tests'); });
+    });
+  }
+
+  // AI usage — only when some test recorded OpenTelemetry GenAI spans
+  const aiPanel = $('#aiPanel');
+  const aiTests = tests.filter(t => aiSpansOf(t).length);
+  if (aiPanel) aiPanel.style.display = aiTests.length ? '' : 'none';
+  if (aiTests.length) {
+    const perTest = aiTests.map(t => ({ t, sum: aiSummary(aiSpansOf(t)) }));
+    const total = perTest.reduce((acc, { sum }) => {
+      acc.calls += sum.calls; acc.tools += sum.tools; acc.agents += sum.agents; acc.inTok += sum.inTok; acc.outTok += sum.outTok;
+      acc.cacheRead += sum.cacheRead; acc.reasoning += sum.reasoning; acc.aiMs += sum.aiMs; acc.errors += sum.errors;
+      sum.models.forEach(m => acc.modelSet.add(m));
+      return acc;
+    }, { calls: 0, tools: 0, agents: 0, inTok: 0, outTok: 0, cacheRead: 0, reasoning: 0, aiMs: 0, errors: 0, modelSet: new Set() });
+    total.models = [...total.modelSet];
+    $('#aiTestCount').textContent = aiTests.length;
+    $('#aiRunStats').innerHTML = aiStatsHTML(total, { tests: aiTests.length });
+    const top = perTest.sort((a, b) => (b.sum.inTok + b.sum.outTok) - (a.sum.inTok + a.sum.outTok) || b.sum.calls - a.sum.calls).slice(0, 8);
+    $('#aiTopList').innerHTML = top.map(({ t, sum }) => `
+      <div class="ai-top-row" data-id="${t.id}">
+        <div class="nm"><span class="test-status-dot ${t.status}" style="display:inline-block;margin-right:8px;vertical-align:middle;"></span>${esc(t.name)}<span class="cl">${esc(t.cls)}</span></div>
+        <span class="num">${fmtInt(sum.calls)} call${sum.calls === 1 ? '' : 's'}${sum.tools ? ` · ${fmtInt(sum.tools)} tool${sum.tools === 1 ? '' : 's'}` : ''}</span>
+        <span class="num">${fmtInt(sum.inTok + sum.outTok)} tok</span>
+      </div>`).join('');
+    $('#aiTopList').querySelectorAll('.ai-top-row').forEach(el => {
+      el.addEventListener('click', () => { PENDING_DETAIL_TAB = 'ai'; selectTest(el.dataset.id); switchView('tests'); });
     });
   }
 
