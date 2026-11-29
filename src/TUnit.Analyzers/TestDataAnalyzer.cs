@@ -612,8 +612,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 }
                 
                 // Check if return type is Func<T> where T matches the property type
-                if (returnType is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } funcType &&
-                    funcType.ToDisplayString().StartsWith("System.Func<", StringComparison.Ordinal))
+                if (IsFunc(context.Compilation, returnType, out var funcType))
                 {
                     var funcReturnType = funcType.TypeArguments[0];
                     if (funcReturnType.ToDisplayString() == propertyType.ToDisplayString() ||
@@ -633,8 +632,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 // For property injection, we don't support IEnumerable - properties need single values
                 // If the return type is Func<T>, report T instead since that's what will be injected
                 var reportedType = returnType;
-                if (returnType is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } funcTypeForError &&
-                    funcTypeForError.ToDisplayString().StartsWith("System.Func<", StringComparison.Ordinal))
+                if (IsFunc(context.Compilation, returnType, out var funcTypeForError))
                 {
                     reportedType = funcTypeForError.TypeArguments[0];
                 }
@@ -1136,7 +1134,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         // reaches the test as a wrapper value and must be checked as such.
         var testDataRowTypeSymbol = context.Compilation.GetTypeByMetadataName("TUnit.Core.TestDataRow`1");
 
-        if (TryUnwrapFunc(type, out var funcResult))
+        if (TryUnwrapFunc(context.Compilation, type, out var funcResult))
         {
             isFunc = true;
             type = funcResult;
@@ -1148,7 +1146,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         {
             type = testDataRowType.TypeArguments[0];
 
-            if (TryUnwrapFunc(type, out var rowFuncResult))
+            if (TryUnwrapFunc(context.Compilation, type, out var rowFuncResult))
             {
                 isFunc = true;
                 type = rowFuncResult;
@@ -1811,10 +1809,22 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                                                          && c.DeclaredAccessibility == Accessibility.Public);
     }
 
-    private static bool TryUnwrapFunc(ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? innerType)
+    private static bool IsFunc(Compilation compilation, ITypeSymbol type, [NotNullWhen(true)] out INamedTypeSymbol? funcType)
     {
-        if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } genericType
-            && genericType.ToDisplayString().StartsWith("System.Func<", StringComparison.Ordinal))
+        if (type is INamedTypeSymbol { IsGenericType: true } namedType
+            && SymbolEqualityComparer.Default.Equals(namedType.OriginalDefinition, TUnitSymbols.For(compilation).FuncOfT))
+        {
+            funcType = namedType;
+            return true;
+        }
+
+        funcType = null;
+        return false;
+    }
+
+    private static bool TryUnwrapFunc(Compilation compilation, ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? innerType)
+    {
+        if (IsFunc(compilation, type, out var genericType))
         {
             innerType = genericType.TypeArguments[0];
             return true;

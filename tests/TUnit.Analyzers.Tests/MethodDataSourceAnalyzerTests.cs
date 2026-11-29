@@ -2044,6 +2044,58 @@ public class MethodDataSourceAnalyzerTests : BaseAnalyzerTests
     }
 
     [Test]
+    [Arguments("Func<TestDataRow<(int, int)>>", "() => new((1, 2))")]
+    [Arguments("TestDataRow<Func<(int, int)>>", "new(() => (1, 2))")]
+    public async Task Method_Data_Source_With_Wrapped_Tuple_Spreads_After_Peeling(string rowType, string row)
+    {
+        // The tuple is expanded only after the Func and TestDataRow wrappers are peeled (#7380).
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System;
+            using System.Collections.Generic;
+
+            public class MyClass
+            {
+                [MethodDataSource(nameof(GetData))]
+                [Test]
+                public void MyTest(int a, int b) { }
+
+                public static IEnumerable<{{rowType}}> GetData()
+                {
+                    yield return {{row}};
+                }
+            }
+            """);
+    }
+
+    [Test]
+    [Arguments("Func<TestDataRow<(int, int)>>", "() => new((1, 2))")]
+    [Arguments("TestDataRow<Func<(int, int)>>", "new(() => (1, 2))")]
+    public async Task Method_Data_Source_With_Wrapped_Tuple_Reports_Element_Mismatch(string rowType, string row)
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System;
+            using System.Collections.Generic;
+
+            public class MyClass
+            {
+                [{|#0:MethodDataSource(nameof(GetData))|}]
+                [Test]
+                public void MyTest(int a, string b) { }
+
+                public static IEnumerable<{{rowType}}> GetData()
+                {
+                    yield return {{row}};
+                }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("int, int", "int, string"));
+    }
+
+    [Test]
     public async Task Method_Data_Source_With_TestDataRow_Func_Tuple_No_Error()
     {
         // TestDataRow<Func<(int,int,int)>> should unwrap the Func and spread the tuple across the
