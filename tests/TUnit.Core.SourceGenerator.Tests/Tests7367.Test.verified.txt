@@ -25,6 +25,10 @@ internal static class TUnit_TestProject_Bugs__7367_GenericSingleTuple_T_Test_Tes
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Test", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7367.GenericSingleTuple<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericSingleTuple needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7367.GenericSingleTuple<int>((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7367.GenericSingleTuple<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -104,6 +108,10 @@ internal static class TUnit_TestProject_Bugs__7367_NonGenericSingleTuple__TestSo
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7367.NonGenericSingleTuple);
     private static global::TUnit.TestProject.Bugs._7367.NonGenericSingleTuple __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"NonGenericSingleTuple needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7367.NonGenericSingleTuple((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.ValueTuple<int, string> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 2 } __tupleInput0 => (global::System.ValueTuple<int, string>)(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(__tupleInput0[1])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.ValueTuple<int, string>>(__tupleFallback0) }));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.Bugs._7367.NonGenericSingleTuple instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -203,6 +211,10 @@ internal static class TUnit_TestProject_Bugs__7367_WrappedReferenceTuple__TestSo
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7367.WrappedReferenceTuple);
     private static global::TUnit.TestProject.Bugs._7367.WrappedReferenceTuple __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"WrappedReferenceTuple needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7367.WrappedReferenceTuple((args[0] switch { var __tupleValue0 when __tupleValue0 is not global::System.Tuple<int> && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple(__tupleValue0) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot(__tupleValue0) is { Length: 1 } __tupleInput0 => (global::System.Tuple<int>)new global::System.Tuple<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(__tupleInput0[0])), var __tupleFallback0 => global::TUnit.Core.Helpers.CastHelper.Cast<global::System.Tuple<int>>(__tupleFallback0) }));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.Bugs._7367.WrappedReferenceTuple instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -303,6 +315,10 @@ internal static class TUnit_TestProject_Bugs__7367_SpreadTuple__TestSource
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7367.SpreadTuple);
     private static global::TUnit.TestProject.Bugs._7367.SpreadTuple __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"SpreadTuple needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7367.SpreadTuple(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.Bugs._7367.SpreadTuple instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
