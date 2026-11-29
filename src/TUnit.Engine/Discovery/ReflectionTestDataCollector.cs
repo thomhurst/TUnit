@@ -3008,14 +3008,24 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 return InferTypesFromTypedRow(method, tupleElements[0], genericParameterCount);
             }
 
-            if (tupleElements.Length < requiredCount || tupleElements.Length > dataParameters.Length)
+            // Values past the last data parameter are loose values a trailing array or params collection collects,
+            // each binding to its element type, as the binder packs them (#7463). Any other signature rejects them.
+            var collector = dataParameters.Length > 0 ? dataParameters[^1] : null;
+            var trailingElement = collector is not null && tupleElements.Length > dataParameters.Length
+                && (collector.IsDefined(typeof(ParamArrayAttribute), false) || IsParamCollection(collector) || IsSingleDimensionalZeroBasedArray(collector.ParameterType))
+                ? ConstructorSelector.GetTrailingElementType(collector.ParameterType)
+                : null;
+            if (tupleElements.Length < requiredCount || tupleElements.Length > dataParameters.Length && trailingElement is null)
             {
                 return null;
             }
 
             for (var i = 0; i < tupleElements.Length; i++)
             {
-                if (!MapTypedRowParameters(dataParameters[i].ParameterType, tupleElements[i], typeArguments))
+                var parameterType = trailingElement is not null && i >= dataParameters.Length - 1
+                    ? trailingElement
+                    : dataParameters[i].ParameterType;
+                if (!MapTypedRowParameters(parameterType, tupleElements[i], typeArguments))
                 {
                     return null;
                 }
@@ -4564,6 +4574,14 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 var tupleElements = staticParameters != null
                     ? staticTupleElements
                     : GetSingleDataParameter(parameters) is { ParameterType: var singleType } ? GetTupleElementTypes(singleType) : null;
+
+                // A row with more values than a signature without a collecting parameter takes is rejected, as the
+                // generated invoker rejects it, rather than losing the extra values (#7463).
+                if (!isParamsArray && tupleElements is null && dataArgumentCount > dataParameterCount)
+                {
+                    throw new ArgumentException($"Expected exactly {dataParameterCount} argument{(dataParameterCount == 1 ? "" : "s")}, but got {dataArgumentCount}");
+                }
+
                 var singleDataIndex = tupleElements is not null
                     ? Array.FindIndex(parameters, static p => p.ParameterType != typeof(CancellationToken))
                     : -1;
