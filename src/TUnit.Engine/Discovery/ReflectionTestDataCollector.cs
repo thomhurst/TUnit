@@ -671,6 +671,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     {
         // Extract class-level data sources that will determine the generic type arguments
         var classDataSources = ReflectionAttributeExtractor.ExtractDataSources(genericTypeDefinition);
+        var declaredClassDataSources = classDataSources;
 
         // Type arguments that break the class's constraints become failed tests for that row or
         // type only, never a failure of the whole assembly scan (#7107).
@@ -744,6 +745,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
             // Return any tests discovered from method rows and GenerateGenericTest attributes
             AddConstraintViolationTests(discoveredTests, constraintViolations, classDataSuppliesTypeArguments: false);
+            AddUninferredClassTypeFailures(discoveredTests, genericTypeDefinition, testMethods, declaredClassDataSources, generateGenericTestAttributes);
             return;
         }
 
@@ -775,6 +777,46 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         // Type-free class rows, split off above, supply no class type argument, so the method rows' types are
         // checked against the class's constraints as without a class row (#7209)
         AddConstraintViolationTests(discoveredTests, constraintViolations, classDataSuppliesTypeArguments: classDataSources.Length > 0);
+        AddUninferredClassTypeFailures(discoveredTests, genericTypeDefinition, testMethods, declaredClassDataSources, generateGenericTestAttributes);
+    }
+
+    /// <summary>
+    /// Fails, rather than drops, each non-generic test method whose own data sources leave the class type arguments
+    /// unknown when no class source or [GenerateGenericTest] supplies them: for example a [MethodDataSource] declaring
+    /// object[] rows (#7885), beside a type-free class row or none (#7390). Mirrors the generator's
+    /// <c>hasUninferredMethodData</c> failure, with the shared message.
+    /// </summary>
+    private static void AddUninferredClassTypeFailures(List<TestMetadata> discoveredTests, Type genericTypeDefinition, MethodInfo[] testMethods,
+        IDataSourceAttribute[] classDataSources, GenerateGenericTestAttribute[] generateGenericTestAttributes)
+    {
+        if (generateGenericTestAttributes.Length > 0)
+        {
+            return;
+        }
+
+        foreach (var classDataSource in classDataSources)
+        {
+            if (!ClassRowSuppliesNoTypeArguments(genericTypeDefinition, classDataSource, includePartialRows: true))
+            {
+                return;
+            }
+        }
+
+        foreach (var method in testMethods)
+        {
+            if (method.IsGenericMethodDefinition
+                || !Array.Exists(method.GetParameters(), static p => p.ParameterType.ContainsGenericParameters)
+                || ReflectionAttributeExtractor.ExtractDataSources(method).Length == 0
+                || discoveredTests.Exists(test => test.TestMethodName == method.Name
+                    && (test.TestClassType == genericTypeDefinition
+                        || test.TestClassType is { IsConstructedGenericType: true } closed && closed.GetGenericTypeDefinition() == genericTypeDefinition)))
+            {
+                continue;
+            }
+
+            discoveredTests.Add(CreateFailedTestMetadata(genericTypeDefinition, method,
+                new GenericTypeResolutionException(GenericClassInferencePolicy.UninferredClassTypesMessage)));
+        }
     }
 
     /// <summary>
@@ -1324,19 +1366,24 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         for (var methodIndex = 0; methodIndex < testMethods.Length; methodIndex++)
         {
             var testMethod = testMethods[methodIndex];
-            if (testMethod.IsGenericMethodDefinition)
+            // A generic method's class types come only from typed sources covering the class and the method (#7390).
+            if (testMethod.IsGenericMethodDefinition && !inferMethodSources)
             {
                 continue;
             }
 
             var parameters = testMethod.GetParameters();
-            if (!Array.Exists(parameters, static p => p.ParameterType.ContainsGenericParameters))
+            classGenericParameters ??= genericTypeDefinition.GetGenericArguments();
+            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(testMethod);
+            if (!Array.Exists(parameters, static p => p.ParameterType.ContainsGenericParameters)
+                && !(inferMethodSources && Array.Exists(methodDataSources, source => InferClassTypesFromTypedMethodSource(source, classGenericParameters.Length) is not null)))
             {
                 continue;
             }
 
-            classGenericParameters ??= genericTypeDefinition.GetGenericArguments();
-            var methodDataSources = ReflectionAttributeExtractor.ExtractDataSources(testMethod);
+            // Beside type-free class rows, a parameter attribute implementing IInfersType<T> supplies the class types for
+            // every other source of the method, as the generator's InferTypesFromTypedDataSourceForClass (#7390).
+            var parameterInferredTypes = inferMethodSources ? InferClassTypesFromTypeInferringAttributes(parameters, classGenericParameters) : null;
             Type[]?[]? rowTypeArguments = null;
 
             for (var i = 0; i < methodDataSources.Length; i++)
@@ -1348,8 +1395,15 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 {
                     ArgumentsAttribute arguments => InferClassTypeArgumentsFromMethodRow(classGenericParameters, parameters, arguments, nullValuesArrayInfersObject),
                     MethodDataSourceAttribute source when inferMethodSources => InferClassTypesFromMethodDataSource(genericTypeDefinition, source, parameters, classGenericParameters),
+                    _ when inferMethodSources && testMethod.IsGenericMethodDefinition
+                        => InferClassTypesFromCombinedTypedSource(methodDataSources[i], classGenericParameters.Length, testMethod.GetGenericArguments().Length),
+                    _ when inferMethodSources => InferClassTypesFromTypedMethodSource(methodDataSources[i], classGenericParameters.Length) ?? parameterInferredTypes,
                     _ => null
                 };
+                if (testMethod.IsGenericMethodDefinition && methodDataSources[i] is ArgumentsAttribute or MethodDataSourceAttribute)
+                {
+                    typeArguments = null;
+                }
                 if (typeArguments != null)
                 {
                     // A plain local, not `(rowTypeArguments ??= ...)[i] = ...`: the .NET 8 trim analyzer
@@ -1363,6 +1417,128 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The class type arguments a typed method data source (a <c>DataSourceGeneratorAttribute&lt;T...&gt;</c> or
+    /// <c>AsyncDataSourceGeneratorAttribute&lt;T...&gt;</c>, such as <c>[ClassDataSource&lt;int&gt;]</c>) on a non-generic test
+    /// method of a generic class declares: the first type argument for one class type parameter, otherwise a single
+    /// tuple's elements or one type argument per class type parameter. Mirrors the generator's
+    /// <c>InferTypesFromDataSourceAttribute</c> for class inference (#7390).
+    /// </summary>
+    private static Type[]? InferClassTypesFromTypedMethodSource(IDataSourceAttribute dataSource, int classTypeParameterCount)
+    {
+        for (var baseType = dataSource.GetType().BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (!baseType.IsGenericType)
+            {
+                continue;
+            }
+
+            var definition = baseType.GetGenericTypeDefinition();
+            if (definition.Namespace != "TUnit.Core"
+                || !(definition.Name.StartsWith("DataSourceGeneratorAttribute`", StringComparison.Ordinal)
+                     || definition.Name.StartsWith("AsyncDataSourceGeneratorAttribute`", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var typeArguments = baseType.GetGenericArguments();
+            if (classTypeParameterCount == 1 && typeArguments.Length >= 1)
+            {
+                return [typeArguments[0]];
+            }
+
+            if (typeArguments is [{ } tuple] && GetValueTupleElementTypes(tuple) is { } elements && elements.Length == classTypeParameterCount)
+            {
+                return elements;
+            }
+
+            return typeArguments.Length == classTypeParameterCount ? typeArguments : null;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The class type arguments of a typed source on a generic method whose type arguments cover the class and the method
+    /// (<c>ClassDataSource&lt;int, long&gt;</c> on <c>C&lt;T&gt;.Run&lt;U&gt;</c>): its leading type arguments. Mirrors the
+    /// generator's combined class and method pairing (#7390).
+    /// </summary>
+    private static Type[]? InferClassTypesFromCombinedTypedSource(IDataSourceAttribute dataSource, int classTypeParameterCount, int methodTypeParameterCount)
+    {
+        var combinedCount = classTypeParameterCount + methodTypeParameterCount;
+        for (var baseType = dataSource.GetType().BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (!baseType.IsGenericType)
+            {
+                continue;
+            }
+
+            var definition = baseType.GetGenericTypeDefinition();
+            if (definition.Namespace != "TUnit.Core"
+                || !(definition.Name.StartsWith("DataSourceGeneratorAttribute`", StringComparison.Ordinal)
+                     || definition.Name.StartsWith("AsyncDataSourceGeneratorAttribute`", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var typeArguments = baseType.GetGenericArguments();
+            var combined = typeArguments.Length == combinedCount ? typeArguments
+                : typeArguments is [{ } tuple] && GetValueTupleElementTypes(tuple) is { } elements && elements.Length == combinedCount ? elements
+                : null;
+            return combined is null ? null : Slice(combined, 0, classTypeParameterCount);
+        }
+
+        return null;
+    }
+
+    private static Type[] Slice(Type[] types, int start, int count)
+    {
+        var slice = new Type[count];
+        Array.Copy(types, start, slice, 0, count);
+        return slice;
+    }
+
+    /// <summary>
+    /// The class type arguments that parameter attributes implementing <c>IInfersType&lt;T&gt;</c> supply for parameters
+    /// typed by a class type parameter, or null unless every class type parameter is supplied. Mirrors the generator's
+    /// <c>InferTypesFromTypedDataSourceForClass</c>.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Reflection mode requires dynamic access; attribute interfaces are only read, not invoked")]
+    private static Type[]? InferClassTypesFromTypeInferringAttributes(ParameterInfo[] parameters, Type[] classGenericParameters)
+    {
+        Type[]? typeArguments = null;
+        foreach (var parameter in parameters)
+        {
+            var parameterType = parameter.ParameterType;
+            if (!parameterType.IsGenericParameter || parameterType.DeclaringMethod is not null)
+            {
+                continue;
+            }
+
+            foreach (var attribute in parameter.GetCustomAttributes(inherit: false))
+            {
+                foreach (var implemented in attribute.GetType().GetInterfaces())
+                {
+                    if (implemented.IsGenericType && implemented.GetGenericTypeDefinition() == typeof(TUnit.Core.Interfaces.IInfersType<>))
+                    {
+                        typeArguments ??= new Type[classGenericParameters.Length];
+                        typeArguments[parameterType.GenericParameterPosition] = implemented.GetGenericArguments()[0];
+                        goto NextParameter;
+                    }
+                }
+            }
+
+            NextParameter: ;
+        }
+
+        if (typeArguments is null || Array.Exists(typeArguments, static t => t is null))
+        {
+            return null;
+        }
+
+        return typeArguments;
     }
 
     /// <summary>
@@ -1505,7 +1681,13 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
                     // Type-free class rows make this a class row instantiation, so the method sources that
                     // infer no type run on it too, as in the source generator (#7209)
-                    var methodRows = ScopeMethodRowsToClassTypeArguments(concreteType, concreteMethod, rowTypeArguments, typeArguments, onlyInferringRows: typeFreeClassRows == null);
+                    // An instantiation that parameter attributes implementing IInfersType<T> infer runs every method source,
+                    // as the generator and the policy table do (#7390). Null means every source.
+                    var methodRows = typeFreeClassRows != null
+                        && InferClassTypesFromTypeInferringAttributes(genericMethod.GetParameters(), genericTypeDefinition.GetGenericArguments()) is { } parameterTypes
+                        && AreSameTypeArguments(parameterTypes, typeArguments)
+                        ? null
+                        : ScopeMethodRowsToClassTypeArguments(concreteType, concreteMethod, rowTypeArguments, typeArguments, onlyInferringRows: typeFreeClassRows == null);
                     (tests ??= []).Add(allClassRowSources == null
                         ? BuildTestMetadata(
                             concreteType,
@@ -1535,11 +1717,12 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     /// </summary>
     private static IDataSourceAttribute[]? SplitTypeFreeClassRows(Type genericTypeDefinition, ref IDataSourceAttribute[] classDataSources)
     {
-        // Only beside other class [Arguments] rows. Beside other class data sources, the rows keep being grouped
-        // with them as before; matching the source generator there is #7390's scope.
+        // Only beside other class [Arguments] rows and other type-free sources. Beside a class data source whose rows
+        // can supply the types, the rows keep being grouped with it as before; matching the source generator there is
+        // #7390's scope.
         foreach (var source in classDataSources)
         {
-            if (!IsClassArgumentsRow(source))
+            if (!IsClassArgumentsRow(source) && !ClassRowSuppliesNoTypeArguments(genericTypeDefinition, source))
             {
                 return null;
             }
@@ -1592,7 +1775,10 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
         else
         {
-            return false;
+            // Any other class source's rows bind a public constructor chosen by their value count. When no public
+            // constructor parameter mentions a class type parameter, none of its rows can supply one, so the source only
+            // supplies constructor values, like a type-free [Arguments] row (#7358). Mirrors the generator.
+            return NoPublicConstructorMentionsClassTypeParameter(genericTypeDefinition);
         }
 
         if (ReflectionGenericTypeResolver.FindRowConstructor(genericTypeDefinition, (dataSource as ArgumentsAttribute)?.Values) is not { } constructor)
@@ -1632,6 +1818,28 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
         return GenericClassInferencePolicy.ClassRowSuppliesNoTypeArguments(
             valueCount: valueCount, boundCount: boundCount, hasClassTypeParameter: hasClassTypeParameter);
+    }
+
+    private static bool NoPublicConstructorMentionsClassTypeParameter(Type genericTypeDefinition)
+    {
+        var constructors = ReflectionGenericTypeResolver.GetRowConstructors(genericTypeDefinition).Infos;
+        if (constructors.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var constructor in constructors)
+        {
+            foreach (var parameter in constructor.GetParameters())
+            {
+                if (parameter.ParameterType.ContainsGenericParameters)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static bool ClassRowHasValidValueTypeFallback(Type genericTypeDefinition, object?[] values)
@@ -2690,9 +2898,20 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             if (classGenericParameterCount > 0)
             {
                 var combinedCount = classGenericParameterCount + genericParameterCount;
-                if (typeArguments.Length == combinedCount
-                    || (typeArguments is [{ } combinedTuple] && GetValueTupleElementTypes(combinedTuple)?.Length == combinedCount))
+                var combined = typeArguments.Length == combinedCount ? typeArguments
+                    : typeArguments is [{ } combinedTuple] && GetValueTupleElementTypes(combinedTuple) is { } combinedElements
+                        && combinedElements.Length == combinedCount ? combinedElements
+                    : null;
+                if (combined is not null)
                 {
+                    // The source closes the class and the method together, as the generator pairs them: on the closed
+                    // class its leading types name, the method takes the rest (#7390). Elsewhere it infers none.
+                    if (method.DeclaringType is { IsConstructedGenericType: true } closedClass
+                        && AreSameTypeArguments(closedClass.GetGenericArguments(), Slice(combined, 0, classGenericParameterCount)))
+                    {
+                        return Slice(combined, classGenericParameterCount, genericParameterCount);
+                    }
+
                     return null;
                 }
             }
