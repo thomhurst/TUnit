@@ -94,6 +94,17 @@ internal sealed class ReflectionGenericConstraintViolations(
                     Add(testMethod, message);
                 }
             }
+
+            // A [MethodDataSource] whose declared rows infer class types that break the constraints is reported too,
+            // after the literal rows, as the generator reports it (#7885).
+            foreach (var methodDataSource in testMethod.GetCustomAttributes<MethodDataSourceAttribute>(inherit: false))
+            {
+                if (ReflectionTestDataCollector.InferClassTypesFromMethodDataSource(genericTypeDefinition, methodDataSource, parameters, classGenericParameters) is { } typeArguments
+                    && ReflectionGenericTypeResolver.FindConstraintViolation(genericTypeDefinition, typeArguments) is { } message)
+                {
+                    Add(testMethod, message);
+                }
+            }
         }
     }
 

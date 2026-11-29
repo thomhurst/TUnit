@@ -1031,6 +1031,10 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             // Indices of the rows from this source, per group index, in row order
             var rowsByGroup = new Dictionary<int, List<int>>();
 
+            // A typed class source's declared types, bound through the constructor they fit, close the class for every
+            // row, as the generator closes it (#7543); empty when the source declares none.
+            Type[]? declaredTypedClassTypes = null;
+
             for (var rowIndex = 0; rowIndex < dataItems.Count; rowIndex++)
             {
                 var dataRow = evaluatedItems?[rowIndex]?.Row ?? dataItems[rowIndex];
@@ -1045,7 +1049,9 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 // infers its declared T instead, as in the source generator. Every row of an own-class member
                 // takes the types its declared rows inferred through the constructor, which the member was read
                 // with: a row's value can't infer them, whether it is null or binds to a T[] parameter (#7208).
+                declaredTypedClassTypes ??= InferClassTypesFromTypedClassSource(genericTypeDefinition, dataSource) ?? Type.EmptyTypes;
                 var typeArguments = memberTypeArguments
+                    ?? (declaredTypedClassTypes.Length > 0 ? declaredTypedClassTypes : null)
                     ?? InferTypeArgumentsFromRowValues(genericTypeDefinition, dataSource, dataRow)
                     ?? InferTypeArgumentsFromNullTypedArgumentsRow(genericTypeDefinition, dataSource, dataRow);
                 if (typeArguments == null || typeArguments.Length == 0 || constraintViolations.TryAddClassViolation(typeArguments))
@@ -1458,6 +1464,63 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The class type arguments a class-level typed data source (<c>DataSourceGeneratorAttribute&lt;T...&gt;</c>, declared
+    /// or inherited) infers through the constructor its declared types bind to, as the shared constructor rule selects it:
+    /// its type arguments, or a single tuple type argument's elements, are the constructor parameters' values.
+    /// <c>DataSourceGeneratorAttribute&lt;string, int&gt;</c> on <c>C&lt;T&gt;(object first, T second)</c> infers int.
+    /// Mirrors the generator's <c>InferClassTypesFromTypedClassDataSource</c> (#7543).
+    /// </summary>
+    private static Type[]? InferClassTypesFromTypedClassSource(Type genericTypeDefinition, IDataSourceAttribute dataSource)
+    {
+        Type[]? valueTypes = null;
+        for (var baseType = dataSource.GetType().BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            if (baseType.IsGenericType
+                && baseType.GetGenericTypeDefinition() is { Namespace: "TUnit.Core" } definition
+                && (definition.Name.StartsWith("DataSourceGeneratorAttribute`", StringComparison.Ordinal)
+                    || definition.Name.StartsWith("AsyncDataSourceGeneratorAttribute`", StringComparison.Ordinal)))
+            {
+                valueTypes = baseType.GetGenericArguments();
+                break;
+            }
+        }
+
+        if (valueTypes is null)
+        {
+            return null;
+        }
+
+        var constructors = ReflectionGenericTypeResolver.GetRowConstructors(genericTypeDefinition);
+        var result = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes, index =>
+        {
+            var parameterCount = constructors.Shapes[index].ParameterTypes.Count;
+            if (parameterCount == 0)
+            {
+                return null;
+            }
+
+            var types = valueTypes.Length != parameterCount && valueTypes is [{ } tuple]
+                        && GetValueTupleElementTypes(tuple) is { } elements && elements.Length == parameterCount
+                ? elements
+                : valueTypes;
+            if (types.Length != parameterCount)
+            {
+                return null;
+            }
+
+            var row = new ConstructorRowInference.Value<Type>[types.Length];
+            for (var i = 0; i < types.Length; i++)
+            {
+                row[i] = new ConstructorRowInference.Value<Type>(types[i], types[i].IsArray);
+            }
+
+            return row;
+        }, genericTypeDefinition.GetGenericArguments(), objectType: null);
+
+        return result.IsComplete ? (Type[]) result.TypeArguments! : null;
     }
 
     /// <summary>
@@ -3214,7 +3277,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection mode requires dynamic access to data source methods")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Reflection mode requires dynamic access to data source methods")]
-    private static Type[]? InferClassTypesFromMethodDataSource(Type testClass, MethodDataSourceAttribute source, ParameterInfo[] parameters, Type[] classParameters)
+    internal static Type[]? InferClassTypesFromMethodDataSource(Type testClass, MethodDataSourceAttribute source, ParameterInfo[] parameters, Type[] classParameters)
     {
         if (source is InstanceMethodDataSourceAttribute)
         {
@@ -3451,13 +3514,49 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         var typeArguments = (Type[]) result.TypeArguments!;
         foreach (var typeArgument in typeArguments)
         {
-            if (typeArgument == typeof(object) || typeArgument.ContainsGenericParameters)
+            // A type generated code in the test assembly cannot name closes no instantiation, as the generator's
+            // IsNameableFromTestAssembly rule (#7543).
+            if (typeArgument == typeof(object) || typeArgument.ContainsGenericParameters
+                || !IsNameableFromTestAssembly(typeArgument, genericTypeDefinition.Assembly))
             {
                 return null;
             }
         }
 
         return typeArguments;
+    }
+
+    private static bool IsNameableFromTestAssembly(Type type, Assembly testAssembly)
+    {
+        if (type.HasElementType)
+        {
+            return IsNameableFromTestAssembly(type.GetElementType()!, testAssembly);
+        }
+
+        if (type.IsGenericType)
+        {
+            foreach (var argument in type.GetGenericArguments())
+            {
+                if (!IsNameableFromTestAssembly(argument, testAssembly))
+                {
+                    return false;
+                }
+            }
+        }
+
+        for (var current = type; current is not null; current = current.IsNested ? current.DeclaringType : null)
+        {
+            var sameAssembly = current.Assembly == testAssembly;
+            var accessible = current.IsNested
+                ? current.IsNestedPublic || sameAssembly && (current.IsNestedAssembly || current.IsNestedFamORAssem)
+                : current.IsPublic || sameAssembly;
+            if (!accessible)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

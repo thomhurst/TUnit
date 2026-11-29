@@ -241,9 +241,21 @@ public sealed partial class TestMetadataGenerator
             return null;
         }
 
+        // A type generated code cannot name (a private nested row type of a base class) closes no instantiation; the
+        // member then runs on the explicit or run-time types, as reflection mode applies the same rule (#7543).
         var typeArguments = result.TypeArguments!.Select(static t => t!).ToArray();
-        return typeArguments.Any(static t => t.SpecialType == SpecialType.System_Object || CodeGenerationHelpers.ContainsTypeParameter(t))
+        return typeArguments.Any(t => t.SpecialType == SpecialType.System_Object || CodeGenerationHelpers.ContainsTypeParameter(t)
+                                      || !IsNameableFromTestAssembly(t, compilation))
             ? null
             : typeArguments;
     }
+
+    /// <summary>Mirrors reflection's <c>IsNameableFromTestAssembly</c>.</summary>
+    private static bool IsNameableFromTestAssembly(ITypeSymbol type, Compilation compilation) => type switch
+    {
+        IArrayTypeSymbol array => IsNameableFromTestAssembly(array.ElementType, compilation),
+        INamedTypeSymbol named => compilation.IsSymbolAccessibleWithin(named.OriginalDefinition, compilation.Assembly)
+                                  && named.TypeArguments.All(argument => IsNameableFromTestAssembly(argument, compilation)),
+        _ => true
+    };
 }
