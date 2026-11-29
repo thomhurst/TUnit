@@ -113,6 +113,17 @@ public class GenericClassSourceInferenceParityTests(TestMode testMode) : Invokab
             ]);
     }
 
+    [Test]
+    public async Task Empty_Declared_Class_Source_Adds_No_Instantiation_Without_Method_Rows()
+    {
+        // #7899: only C<int>, which [Arguments(1)] infers, runs. Its missing constructor value is #7442's concern.
+        await RunTestsWithFilter(
+            "/*/TUnit.TestProject.Bugs._7899/EmptyDeclaredClassSource/*",
+            [
+                result => result.ResultSummary.Counters.Total.ShouldBe(1)
+            ]);
+    }
+
     /// <summary>
     /// The remaining #7543 differences, pinned per mode so a change to either is noticed. None fails: source-generated
     /// mode shows an empty SkipIfEmpty own-class member's inferred instantiation as a skipped test, and reflection mode
