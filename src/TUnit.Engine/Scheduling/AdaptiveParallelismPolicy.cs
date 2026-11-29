@@ -226,6 +226,8 @@ internal sealed class AdaptiveParallelismPolicy
             return relieved;
         }
 
+        // Before the settling check on purpose: the samples right after a raise, while the
+        // extra tests start, are the ones that show what it does to the CPUs.
         if (TryAbortProbe(sample) is { } aborted)
         {
             return aborted;

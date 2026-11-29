@@ -242,7 +242,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         AdaptiveLimitChange.ProbeAborted => "the last raise left the CPUs busy",
         AdaptiveLimitChange.Recovery => "pressure eased",
         AdaptiveLimitChange.MemoryPressure => "memory pressure",
-        AdaptiveLimitChange.CpuSaturation => "CPUs saturated and work is queuing for a thread; checking that fewer tests cost no throughput",
+        AdaptiveLimitChange.CpuSaturation => "CPUs saturated; checking that fewer tests cost no throughput",
         AdaptiveLimitChange.LowerReverted => "the lower limit cost throughput",
         _ => change.ToString(),
     };

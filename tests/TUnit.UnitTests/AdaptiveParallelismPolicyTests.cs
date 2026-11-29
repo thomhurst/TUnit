@@ -91,6 +91,25 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    [Arguments(120, false)]
+    [Arguments(150, true)]
+    public async Task Raises_Only_When_Consecutive_Windows_Are_Within_The_Gain_A_Raise_Must_Show(int otherWindowThroughput, bool raises)
+    {
+        // One-second windows that alternate between 160 tests per second and the other figure:
+        // 25% apart, or 6%. A raise has to show 15%.
+        var simulation = new Simulation(Limits);
+
+        for (var second = 0; second < 20 && simulation.Changes.Count == 0; second++)
+        {
+            var throughput = second % 2 == 0 ? 160 : otherWindowThroughput;
+            simulation.Throughput = _ => throughput;
+            simulation.Run(TimeSpan.FromSeconds(1));
+        }
+
+        await Assert.That(simulation.Changes.Any(x => x.Change == AdaptiveLimitChange.Probe)).IsEqualTo(raises);
+    }
+
+    [Test]
     public async Task Undoes_A_Raise_As_Soon_As_It_Leaves_The_Cpus_Busy()
     {
         var simulation = new Simulation(Limits);
