@@ -682,6 +682,8 @@ TUnit uses the same log level as provided to the Microsoft.Testing.Platform via 
 dotnet run --log-level Warning
 ```
 
+When you cannot change the arguments, as in a shared CI script, set the `TUNIT_LOG_LEVEL` environment variable to the same value. The flag wins when both are set.
+
 Available levels (from least to most severe):
 
 * `Trace`

@@ -208,6 +208,18 @@ export TUNIT_EXECUTION_MODE=reflection
 
 **Priority:** AOT platform check > `--reflection` flag > `[ReflectionMode]` assembly attribute > this environment variable > built-in default.
 
+### TUNIT\_LOG\_LEVEL[​](#tunit_log_level "Direct link to TUNIT_LOG_LEVEL")
+
+Sets the minimum log level when `--log-level` is not passed: `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical` or `None`. Case does not matter. A value that is not one of these names, including a number or a list of names, is ignored.
+
+```
+export TUNIT_LOG_LEVEL=Debug
+```
+
+**Equivalent to:** `--log-level`. The flag wins when both are set.
+
+**Use case:** Turning on diagnostics in CI without changing the test arguments.
+
 ### TUNIT\_DISCOVERY\_DIAGNOSTICS[​](#tunit_discovery_diagnostics "Direct link to TUNIT_DISCOVERY_DIAGNOSTICS")
 
 Enables discovery-time diagnostic logging. Useful when investigating why a test is (or isn't) being picked up by discovery.
@@ -394,6 +406,7 @@ When the same setting is configured in multiple places, TUnit follows this prior
 | `TUNIT_DISABLE_THREADPOOL_TUNING`   | -                               | Disables the thread pool starvation monitor (`1` to disable)                                                                         |
 | `TUNIT_DISABLE_JIT_WARMUP`          | -                               | Disables background compilation of the engine's startup code (`1` to disable)                                                        |
 | `TUNIT_EXECUTION_MODE`              | `--reflection`                  | Selects source-generation (`sourcegeneration`/`aot`) or `reflection` execution mode                                                  |
+| `TUNIT_LOG_LEVEL`                   | `--log-level`                   | Minimum log level when the flag is not passed                                                                                        |
 | `TUNIT_DISCOVERY_DIAGNOSTICS`       | -                               | Enables discovery-time diagnostics (`1` to enable)                                                                                   |
 | `TUNIT_DIAGNOSTIC_CAST`             | -                               | Enables `CastHelper` conversion diagnostics (`true` to enable)                                                                       |
 | `TUNIT_ENABLE_IDE_STREAMING`        | -                               | Enable real-time IDE output streaming                                                                                                |

@@ -8,7 +8,7 @@
 
 <script>window.tlumaConfig={source:"thomhurst/tunit",theme:"auto",brandColor:"green",button:"bottom-right",welcomePulse:!0,edgePadding:"1rem",autoOpen:!1,desktopFullscreenByDefault:!1}</script>
 <script src="https://tluma.ai/widget.js" async></script><link rel="stylesheet" href="/assets/css/styles.be4c87e3.css">
-<script src="/assets/js/runtime~main.934d4fad.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.7fccd363.js" defer="defer"></script>
 <script src="/assets/js/main.9d321a10.js" defer="defer"></script>
 </head>
 <body>
@@ -101,6 +101,7 @@
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="log-levels">Log Levels<a href="#log-levels" class="hash-link" aria-label="Direct link to Log Levels" title="Direct link to Log Levels" translate="no">​</a></h2>
 <p>TUnit uses the same log level as provided to the Microsoft.Testing.Platform via command line:</p>
 <div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">dotnet run --log-level Warning</span><br></div></code></pre></div></div>
+<p>When you cannot change the arguments, as in a shared CI script, set the <code>TUNIT_LOG_LEVEL</code> environment variable to the same value. The flag wins when both are set.</p>
 <p>Available levels (from least to most severe):</p>
 <ul>
 <li class=""><code>Trace</code></li>
