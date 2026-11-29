@@ -59,6 +59,107 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Summary_Reports_Cpu_Use_And_Why_The_Limit_Did_Not_Move()
+    {
+        var statistics = new AdaptiveRunStatistics(
+            MachineCpuUtilization: 0.984,
+            ProcessCpuUtilization: 0.12,
+            HeldForOutsideLoad: TimeSpan.FromSeconds(200),
+            MostCommonRaiseBlocker: AdaptiveRaiseBlocker.CpuBusy);
+
+        var summary = AdaptiveParallelismController.FormatSummary(8, 8, 8, changes: 0, changesPutBack: 0, [], statistics);
+
+        await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "The machine's CPUs were 98% busy on average, and this process used 12% of them. "
+            + "For 3m 20s the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered for CPU saturation. "
+            + "Most common reason for not raising the limit: the CPUs have no headroom");
+    }
+
+    [Test]
+    public async Task Summary_Leaves_Out_What_Did_Not_Happen()
+    {
+        var statistics = new AdaptiveRunStatistics(0.4, 0.35, TimeSpan.Zero, AdaptiveRaiseBlocker.None);
+
+        var summary = AdaptiveParallelismController.FormatSummary(
+            24, 16, 24, changes: 1, changesPutBack: 0, new SortedDictionary<int, TimeSpan> { [16] = TimeSpan.FromSeconds(2), [24] = TimeSpan.FromSeconds(9) }, statistics);
+
+        await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit ranged from 16 to 24 over 1 change and ended at 24. "
+            + "Time at each limit: 16 for 2s, 24 for 9s. "
+            + "The machine's CPUs were 40% busy on average, and this process used 35% of them");
+    }
+
+    [Test]
+    [Arguments("Debug", LogLevel.Debug)]
+    [Arguments(" trace ", LogLevel.Trace)]
+    [Arguments("NONE", LogLevel.None)]
+    public async Task Log_Level_Environment_Variable_Names_A_Level(string value, LogLevel expected)
+    {
+        await Assert.That(TUnit.Engine.CommandLineProviders.LogLevelCommandProvider.ParseEnvironmentLogLevel(value)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("verbose")]
+    [Arguments("99")]
+    // Enum.TryParse would accept both of these: a number that names a level, and a list.
+    [Arguments("1")]
+    [Arguments("Error, Debug")]
+    public async Task Log_Level_Environment_Variable_Is_Ignored_When_It_Names_No_Level(string? value)
+    {
+        await Assert.That(TUnit.Engine.CommandLineProviders.LogLevelCommandProvider.ParseEnvironmentLogLevel(value)).IsNull();
+    }
+
+    [Test]
+    // One process on an 8-processor machine: both capacities are the same.
+    [Arguments(2.0, 8.0, 8, 0.99, false, 0.25)]
+    [Arguments(6.0, 8.0, 8, 0.99, false, 0.75)]
+    // A quota of a quarter of a processor that throttles: the process is the whole cause.
+    [Arguments(0.25, 0.25, 8, 0.05, true, 1.0)]
+    // A quota of two processors on a host that other tenants saturate.
+    [Arguments(1.5, 2.0, 8, 0.99, false, 0.1875)]
+    // Bound to two of eight processors and using both, on a host that is otherwise idle.
+    [Arguments(2.0, 2.0, 8, 0.25, false, 1.0)]
+    // Throttled along with other processes that share the quota.
+    [Arguments(0.5, 2.0, 8, 0.3, true, 0.25)]
+    public async Task Process_Share_Is_Of_The_Capacity_That_Ran_Out(
+        double cores, double ownCapacity, int machineCpuCount, double machineCpuUtilization, bool throttled, double expected)
+    {
+        var share = AdaptiveParallelismController.GetProcessShare(cores, ownCapacity, machineCpuCount, machineCpuUtilization, throttled);
+
+        await Assert.That(share).IsEqualTo(expected).Within(0.0001);
+    }
+
+    [Test]
+    public async Task Totals_Average_Cpu_Use_And_Find_The_Most_Common_Reason()
+    {
+        var totals = new AdaptiveRunTotals();
+        await Assert.That(totals.ToStatistics()).IsNull();
+
+        totals.Add(TimeSpan.FromSeconds(1), 1.0, 0.2, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false);
+        totals.Add(TimeSpan.FromSeconds(2), 0.7, 0.1, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: true);
+        totals.Add(TimeSpan.FromSeconds(1), 0.6, 0.4, AdaptiveRaiseBlocker.TooFewTests, heldForOutsideLoad: false);
+
+        var statistics = totals.ToStatistics()!.Value;
+
+        await Assert.That(statistics.MachineCpuUtilization).IsEqualTo(0.75).Within(0.0001);
+        await Assert.That(statistics.ProcessCpuUtilization).IsEqualTo(0.2).Within(0.0001);
+        await Assert.That(statistics.HeldForOutsideLoad).IsEqualTo(TimeSpan.FromSeconds(2));
+        await Assert.That(statistics.MostCommonRaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.CpuBusy);
+    }
+
+    [Test]
+    public async Task Totals_Report_No_Reason_When_Nothing_Stood_In_The_Way_Of_A_Raise()
+    {
+        var totals = new AdaptiveRunTotals();
+        totals.Add(TimeSpan.FromSeconds(5), 0.3, 0.2, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false);
+
+        await Assert.That(totals.ToStatistics()!.Value.MostCommonRaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.None);
+    }
+
+    [Test]
     public async Task Runtime_Memory_Load_Is_A_Sane_Ratio()
     {
         // The runtime fills these numbers in at the first garbage collection.

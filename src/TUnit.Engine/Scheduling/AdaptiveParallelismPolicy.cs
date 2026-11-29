@@ -5,6 +5,7 @@ namespace TUnit.Engine.Scheduling;
 /// </summary>
 /// <param name="Elapsed">Time since the previous sample.</param>
 /// <param name="CpuUtilization">Share of the machine's CPU capacity in use, 0 to 1.</param>
+/// <param name="ProcessCpuUtilization">Share of the machine's CPU capacity that this process and its child processes use, 0 to 1.</param>
 /// <param name="MemoryLoad">Memory in use relative to the level that counts as high. 1 or more means memory pressure.</param>
 /// <param name="QueueDelay">How long work queued to the thread pool waited for a thread.</param>
 /// <param name="CpuStalled">Whether the operating system reported tasks waiting for a CPU, or a CPU quota throttling the process.</param>
@@ -13,6 +14,7 @@ namespace TUnit.Engine.Scheduling;
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
     double CpuUtilization,
+    double ProcessCpuUtilization,
     double MemoryLoad,
     TimeSpan QueueDelay,
     long CompletedTests,
@@ -88,8 +90,15 @@ internal enum AdaptiveRaiseBlocker
 /// one. Idle CPUs do not mean more tests would help: tests that wait on a database pool, a
 /// container or a lock leave the CPU idle, and running more of them only makes each one wait
 /// longer inside its body, toward [Timeout]. Saturated CPUs do not mean fewer tests would help
-/// either: when other processes cause the saturation, or the tests mostly wait on I/O, a lower
-/// limit only gives throughput away.
+/// either: when the tests mostly wait on I/O, a lower limit only gives throughput away.
+/// </para>
+/// <para>
+/// Saturation that other processes cause is no reason to lower at all. A process that uses a
+/// small share of the CPUs cannot relieve them by running fewer tests, so the next sample is
+/// as saturated as the last, and its throughput moves with the other processes' load, which
+/// makes any verdict on a lowering noise. The limit is lowered for saturated CPUs only while
+/// this process and the processes it started use at least <see cref="OwnSaturationShare"/> of
+/// them, and is held otherwise.
 /// </para>
 /// <para>
 /// So every change is a trial. The policy measures throughput, changes the limit, measures
@@ -114,6 +123,12 @@ internal sealed class AdaptiveParallelismPolicy
 {
     // At or above this, with work also queuing for a thread, more runnable work exists than CPUs.
     internal const double SaturatedCpuUtilization = 0.95;
+
+    // Saturated CPUs count against this process only while it and its child processes use at
+    // least this share of the machine's CPU capacity: more than everything else together. Below
+    // it, most of the load is not this process's to remove. Three test processes that share
+    // a CI runner each use about a third, and a lowering by a quarter would free a twelfth.
+    internal const double OwnSaturationShare = 0.5;
 
     // A probe needs room to show a gain. Above these the machine is already close to a limit.
     internal const double CpuHeadroomUtilization = 0.8;
@@ -144,6 +159,11 @@ internal sealed class AdaptiveParallelismPolicy
     // less than this share of it: a 25% lowering may cost at most 7.5%. Measurement noise then
     // sends an undecided trial back to the limit it started from.
     internal const double MinimumGainShare = 0.3;
+
+    // A lowering is kept only when this many windows in a row cost no throughput. One window
+    // can hide a loss behind a burst of quick tests or a dip in other processes' load, and a
+    // lowering that is kept by mistake stays for at least InitialRecoveryHold.
+    internal const int WindowsBeforeKeepingLowering = 2;
 
     // Two windows in a row at one limit must agree this closely before a trial starts: the
     // gain a raise has to show. Windows further apart mean the tests are changing (a shared
@@ -215,6 +235,9 @@ internal sealed class AdaptiveParallelismPolicy
     // Samples in a row that a raise above the starting limit has left the CPUs busy.
     private int _probeBusySamples;
 
+    // Windows in a row that the lowering on trial has cost no throughput.
+    private int _loweringWindowsPassed;
+
     // Throughput before the first of a run of lowerings, and the limit it was measured at.
     // Every lowering is judged against it for as long as the limit stays below that one, so
     // neither several steps down nor a retry after a rejected step can each give a little
@@ -273,6 +296,12 @@ internal sealed class AdaptiveParallelismPolicy
     /// </summary>
     public AdaptiveRaiseBlocker RaiseBlocker { get; private set; }
 
+    /// <summary>
+    /// Whether the latest sample found the CPUs saturated and held the limit all the same,
+    /// because this process uses too small a share of them to be the cause.
+    /// </summary>
+    public bool HeldForOutsideLoad { get; private set; }
+
     public AdaptiveDecision OnSample(AdaptiveSample sample)
     {
         _clock += sample.Elapsed;
@@ -330,10 +359,11 @@ internal sealed class AdaptiveParallelismPolicy
             _averageSlotTime = TimeSpan.FromSeconds(_limit / throughput);
         }
 
+        var lowerPending = false;
+
         if (_trial != AdaptiveLimitChange.None)
         {
             var raised = _limit > _limitBeforeTrial;
-            _trial = AdaptiveLimitChange.None;
 
             // Negative for a lowering, so the same formula allows it a small loss.
             var change = (double) _limit / _limitBeforeTrial - 1;
@@ -348,7 +378,17 @@ internal sealed class AdaptiveParallelismPolicy
                 && _limit > _limits.Initial
                 && (cpuUtilization >= ProbeCpuCeiling || cpuStalled);
 
-            if (!measurable || throughput < requiredThroughput || overloaded)
+            var failed = !measurable || throughput < requiredThroughput || overloaded;
+
+            // The trial goes on until enough windows agree. A window that shows a loss ends it.
+            lowerPending = !raised && !failed && ++_loweringWindowsPassed < WindowsBeforeKeepingLowering;
+
+            if (!lowerPending)
+            {
+                _trial = AdaptiveLimitChange.None;
+            }
+
+            if (failed)
             {
                 if (raised)
                 {
@@ -371,7 +411,11 @@ internal sealed class AdaptiveParallelismPolicy
                 return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.LowerReverted);
             }
 
-            if (raised)
+            if (lowerPending)
+            {
+                // Nothing is decided yet: the verdict waits for the next window.
+            }
+            else if (raised)
             {
                 _raiseHold = InitialRaiseHold;
                 _memoryHold = MemoryPressureHold;
@@ -403,6 +447,11 @@ internal sealed class AdaptiveParallelismPolicy
         _steadyLimit = steady ? _limit : 0;
         _lastThroughput = throughput;
         _lastLimit = measurable ? _limit : 0;
+
+        if (lowerPending)
+        {
+            return NoChange();
+        }
 
         if (!hasMemoryHeadroom)
         {
@@ -495,6 +544,7 @@ internal sealed class AdaptiveParallelismPolicy
 
         _trial = change;
         _probeBusySamples = 0;
+        _loweringWindowsPassed = 0;
         _limitBeforeTrial = _limit;
         _throughputBeforeTrial = throughput;
         return ChangeLimit(limit, change);
@@ -509,6 +559,14 @@ internal sealed class AdaptiveParallelismPolicy
         var saturated = sample.CpuStalled
             || (sample.CpuUtilization >= SaturatedCpuUtilization
                 && (sample.QueueDelay >= QueueDelayLimit || _limit > _limits.Initial));
+
+        // Other processes' load is no reason to go below the starting limit. Above it the
+        // limit has to prove itself, so saturation from any source still sends it back.
+        HeldForOutsideLoad = saturated
+            && _limit <= _limits.Initial
+            && sample.ProcessCpuUtilization < OwnSaturationShare;
+        saturated &= !HeldForOutsideLoad;
+
         _saturatedSamples = saturated ? _saturatedSamples + 1 : 0;
 
         if (saturated)

@@ -17,6 +17,8 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="HostCpuStallMicroseconds">The same for the whole host. Read only when the control group's figure is not available.</param>
 /// <param name="HostMemoryStallMicroseconds">The same for the whole host.</param>
 /// <param name="ThrottledSources">Identifies which control groups <paramref name="ThrottledMicroseconds"/> adds up. Two totals compare only when it is the same.</param>
+/// <param name="CpuCount">How many processors the two CPU values cover, or 0 when not known.</param>
+/// <param name="CpuQuota">How many processors' worth of CPU time a quota allows this process's control groups, or <c>null</c> without one.</param>
 internal readonly record struct MachineResourceReading(
     long CpuIdle,
     long CpuTotal,
@@ -27,7 +29,9 @@ internal readonly record struct MachineResourceReading(
     long? MemoryStallMicroseconds = null,
     long? HostCpuStallMicroseconds = null,
     long? HostMemoryStallMicroseconds = null,
-    int ThrottledSources = 0);
+    int ThrottledSources = 0,
+    int CpuCount = 0,
+    double? CpuQuota = null);
 
 internal interface IMachineResourceReader
 {
@@ -41,7 +45,17 @@ internal interface IMachineResourceReader
 /// <param name="MemoryUsed">Share of memory in use, 0 to 1, or <c>null</c> without a reading.</param>
 /// <param name="CpuStalled">Tasks waited for a CPU, or a CPU quota throttled the process, for a notable share of the time.</param>
 /// <param name="MemoryStalled">Tasks waited for memory to be reclaimed for a notable share of the time.</param>
-internal readonly record struct MachineLoad(double? CpuUtilization, double? MemoryUsed, bool CpuStalled, bool MemoryStalled);
+/// <param name="CpuThrottled">A CPU quota throttled the process for a notable share of the time. Implies <paramref name="CpuStalled"/>.</param>
+/// <param name="CpuCount">How many processors <paramref name="CpuUtilization"/> covers, or 0 when not known.</param>
+/// <param name="CpuQuota">How many processors' worth of CPU time a quota allows the process, or <c>null</c> without one.</param>
+internal readonly record struct MachineLoad(
+    double? CpuUtilization,
+    double? MemoryUsed,
+    bool CpuStalled,
+    bool MemoryStalled,
+    bool CpuThrottled = false,
+    int CpuCount = 0,
+    double? CpuQuota = null);
 
 /// <summary>
 /// Turns the cumulative counters of an <see cref="IMachineResourceReader"/> into the load since
@@ -115,7 +129,7 @@ internal sealed class MachineResourceSampler
         if (!hadPrevious)
         {
             // Counters since boot say nothing about now.
-            return new MachineLoad(null, memoryUsed, false, false);
+            return new MachineLoad(null, memoryUsed, false, false, false, reading.CpuCount, reading.CpuQuota);
         }
 
         var total = reading.CpuTotal - previous.CpuTotal;
@@ -131,14 +145,15 @@ internal sealed class MachineResourceSampler
         // from one source to another never subtracts two unrelated totals.
         // The throttled total adds up several control groups. When one of them drops out of the
         // sum or comes back, the totals differ by its whole history, not by new throttling.
-        var cpuStalled = (reading.ThrottledSources == previous.ThrottledSources
-                && Stalled(reading.ThrottledMicroseconds, previous.ThrottledMicroseconds, elapsedMicroseconds))
+        var cpuThrottled = reading.ThrottledSources == previous.ThrottledSources
+            && Stalled(reading.ThrottledMicroseconds, previous.ThrottledMicroseconds, elapsedMicroseconds);
+        var cpuStalled = cpuThrottled
             || Stalled(reading.CpuStallMicroseconds, previous.CpuStallMicroseconds, elapsedMicroseconds)
             || Stalled(reading.HostCpuStallMicroseconds, previous.HostCpuStallMicroseconds, elapsedMicroseconds);
         var memoryStalled = Stalled(reading.MemoryStallMicroseconds, previous.MemoryStallMicroseconds, elapsedMicroseconds)
             || Stalled(reading.HostMemoryStallMicroseconds, previous.HostMemoryStallMicroseconds, elapsedMicroseconds);
 
-        return new MachineLoad(cpuUtilization, memoryUsed, cpuStalled, memoryStalled);
+        return new MachineLoad(cpuUtilization, memoryUsed, cpuStalled, memoryStalled, cpuThrottled, reading.CpuCount, reading.CpuQuota);
     }
 
     // A counter that appears, disappears or goes backwards (its source changed) has no

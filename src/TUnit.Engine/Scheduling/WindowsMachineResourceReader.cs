@@ -21,21 +21,22 @@ internal sealed class WindowsMachineResourceReader : IMachineResourceReader
 
         var memory = new MemoryStatusEx { Length = (uint) Marshal.SizeOf<MemoryStatusEx>() };
 
-        if (!TryReadProcessorTimes(out var idle, out var total) || !GlobalMemoryStatusEx(ref memory))
+        if (!TryReadProcessorTimes(out var idle, out var total, out var processors) || !GlobalMemoryStatusEx(ref memory))
         {
             return false;
         }
 
-        reading = new MachineResourceReading(idle, total, (long) memory.TotalPhysical, (long) memory.AvailablePhysical);
+        reading = new MachineResourceReading(idle, total, (long) memory.TotalPhysical, (long) memory.AvailablePhysical, CpuCount: processors);
         return true;
     }
 
     // GetSystemTimes covers only the calling thread's processor group, so on a machine with
     // more than 64 logical processors it describes part of it. This reads every group.
-    private bool TryReadProcessorTimes(out long idle, out long total)
+    private bool TryReadProcessorTimes(out long idle, out long total, out int processors)
     {
         idle = 0;
         total = 0;
+        processors = 0;
 
         var groupCount = GetActiveProcessorGroupCount();
         if (groupCount == 0)
@@ -46,6 +47,7 @@ internal sealed class WindowsMachineResourceReader : IMachineResourceReader
         var entrySize = (uint) Marshal.SizeOf<ProcessorPerformance>();
         long idleSum = 0;
         long totalSum = 0;
+        var processorSum = 0;
 
         for (ushort group = 0; group < groupCount; group++)
         {
@@ -63,6 +65,8 @@ internal sealed class WindowsMachineResourceReader : IMachineResourceReader
                 return false;
             }
 
+            processorSum += (int) (bytesWritten / entrySize);
+
             for (var index = 0; index < bytesWritten / entrySize; index++)
             {
                 idleSum += _processors[index].IdleTime;
@@ -74,6 +78,7 @@ internal sealed class WindowsMachineResourceReader : IMachineResourceReader
 
         idle = idleSum;
         total = totalSum;
+        processors = processorSum;
         return true;
     }
 

@@ -35,6 +35,28 @@ public class LinuxMachineResourceReaderTests
         await Assert.That(reading.MemoryStallMicroseconds).IsNull();
         await Assert.That(reading.HostCpuStallMicroseconds).IsNull();
         await Assert.That(reading.HostMemoryStallMicroseconds).IsNull();
+        await Assert.That(reading.CpuCount).IsEqualTo(1);
+        await Assert.That(reading.CpuQuota).IsNull();
+    }
+
+    [Test]
+    public async Task Cpu_Quota_Is_The_Smallest_Of_The_Visible_Control_Groups()
+    {
+        var reader = Reader(new()
+        {
+            ["/proc/stat"] = ProcStat,
+            ["/proc/meminfo"] = MemInfo,
+            ["/proc/self/cgroup"] = "0::/parent/child\n",
+            ["/proc/self/mountinfo"] = CgroupV2Mount,
+            // No quota on the process's own group, a quarter of a processor on its parent.
+            ["/sys/fs/cgroup/parent/child/cpu.max"] = "max 100000\n",
+            ["/sys/fs/cgroup/parent/cpu.max"] = "25000 100000\n",
+            ["/sys/fs/cgroup/cpu.max"] = "400000 100000\n",
+        });
+
+        reader.TryRead(out var reading);
+
+        await Assert.That(reading.CpuQuota).IsEqualTo(0.25);
     }
 
     [Test]

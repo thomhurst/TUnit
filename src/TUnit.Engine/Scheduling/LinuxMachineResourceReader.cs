@@ -34,7 +34,9 @@ internal sealed class LinuxMachineResourceReader : IMachineResourceReader
     {
         reading = default;
 
-        if (!TryParseCpu(FirstLine(Read("/proc/stat")), out var idle, out var total)
+        var stat = Read("/proc/stat");
+
+        if (!TryParseCpu(FirstLine(stat), out var idle, out var total)
             || !TryParseMemory(Lines(Read("/proc/meminfo")), out var memoryTotal, out var memoryAvailable))
         {
             return false;
@@ -59,7 +61,9 @@ internal sealed class LinuxMachineResourceReader : IMachineResourceReader
             FindPressureTotal(ReadCgroupFile("memory.pressure")),
             hostCpuStall,
             FindPressureTotal(Read("/proc/pressure/memory")),
-            throttledSources);
+            throttledSources,
+            CountCpus(stat),
+            ReadCpuQuota());
         return true;
     }
 
@@ -91,6 +95,55 @@ internal sealed class LinuxMachineResourceReader : IMachineResourceReader
         }
 
         return throttled;
+    }
+
+    // cpu.max holds "max 100000" without a quota and "150000 100000" for one and a half
+    // processors: the time allowed in each period, and the period. A quota on a parent also
+    // limits this group, so the smallest one that is visible counts.
+    private double? ReadCpuQuota()
+    {
+        double? quota = null;
+        var level = 0;
+
+        for (var directory = _cgroupDirectory;
+             directory is not null && _cgroupMount is not null && level < MaxThrottledLevels;
+             directory = GetParent(directory), level++)
+        {
+            var fields = Read(Combine(directory, "cpu.max"))?.Split((char[]?) null, StringSplitOptions.RemoveEmptyEntries);
+
+            if (fields is { Length: 2 }
+                && TryNonNegative(fields[0], out var allowed)
+                && TryNonNegative(fields[1], out var period)
+                && allowed > 0
+                && period > 0)
+            {
+                var processors = (double) allowed / period;
+                quota = quota is { } smallest ? Math.Min(smallest, processors) : processors;
+            }
+
+            if (directory == _cgroupMount)
+            {
+                break;
+            }
+        }
+
+        return quota;
+    }
+
+    // /proc/stat has one "cpuN" line for each processor its totals cover.
+    internal static int CountCpus(string? stat)
+    {
+        var count = 0;
+
+        foreach (var line in Lines(stat))
+        {
+            if (line.Length > 3 && line.StartsWith("cpu", StringComparison.Ordinal) && char.IsAsciiDigit(line[3]))
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     // The host and each visible control group are compared against their own limits, and the

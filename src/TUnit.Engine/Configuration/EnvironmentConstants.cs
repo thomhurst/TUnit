@@ -45,6 +45,9 @@ internal static class EnvironmentConstants
     // TUnit-specific: Display and diagnostics
     public const string DisableLogo = "TUNIT_DISABLE_LOGO";
     public const string EnableIdeStreaming = "TUNIT_ENABLE_IDE_STREAMING";
+    // The minimum log level when --log-level is not passed, so CI can turn diagnostics on
+    // without changing the test arguments.
+    public const string LogLevel = "TUNIT_LOG_LEVEL";
     public const string DiscoveryDiagnostics = "TUNIT_DISCOVERY_DIAGNOSTICS";
     public const string MaxOtelExternalSpans = "TUNIT_OTEL_MAX_EXTERNAL_SPANS";
 

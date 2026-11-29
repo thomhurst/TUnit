@@ -29,6 +29,9 @@ internal sealed class MacMachineResourceReader : IMachineResourceReader
     private readonly long _totalMemoryBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
     private readonly uint[] _cpu = new uint[CpuLoadInfoCount];
 
+    // host_statistics adds up every logical processor, whatever this process may run on.
+    private readonly int _cpuCount = TryReadInt32("hw.logicalcpu", out var cpuCount) && cpuCount > 0 ? cpuCount : 0;
+
     public bool TryRead(out MachineResourceReading reading)
     {
         reading = default;
@@ -73,7 +76,7 @@ internal sealed class MacMachineResourceReader : IMachineResourceReader
             }
         }
 
-        reading = new MachineResourceReading(idle, total, _totalMemoryBytes, available);
+        reading = new MachineResourceReading(idle, total, _totalMemoryBytes, available, CpuCount: _cpuCount);
         return true;
     }
 
