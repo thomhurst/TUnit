@@ -82,4 +82,35 @@ public class ConstructorSelectionTests
         // A single array that is not the params array type is one element of it.
         await Assert.That(ConstructorSelector.Fits([1, new[] { 2 }], 1, true, exact: true, typeof(int), typeof(object[]))).IsTrue();
     }
+
+    public static IEnumerable<Func<(object Value, Type Target)>> BinderConversions()
+    {
+        yield return () => (1, typeof(long));
+        yield return () => (1L, typeof(int));
+        yield return () => (1.5m, typeof(int));
+        yield return () => ("42", typeof(int));
+        yield return () => ("2026-01-02", typeof(DateTime));
+        yield return () => (Guid.Empty.ToString(), typeof(Guid));
+        yield return () => (1, typeof(DayOfWeek));
+        yield return () => (DayOfWeek.Monday, typeof(int));
+        yield return () => (new[] { "1", "2" }, typeof(int[]));
+        yield return () => (new[] { 1 }, typeof(long[]));
+        yield return () => (new object[] { new Plain() }, typeof(Plain[]));
+        yield return () => (new List<int> { 7 }, typeof(int));
+        yield return () => ((int?)3, typeof(short));
+        yield return () => (new CustomConvertible(), typeof(Plain));
+        yield return () => ((object)5, typeof(int));
+        yield return () => ("text", typeof(string));
+    }
+
+    // MayCast mirrors CastHelper.Cast by hand. Whenever Cast converts a value, MayCast must accept its type, or
+    // constructor selection would pass over a constructor the binder can bind (Claude review of #7883).
+    [Test]
+    [MethodDataSource(nameof(BinderConversions))]
+    public async Task MayCast_Accepts_Every_Conversion_Cast_Performs(object value, Type target)
+    {
+        var converted = CastHelper.Cast(target, value);
+        await Assert.That(converted is not null && (Nullable.GetUnderlyingType(target) ?? target).IsInstanceOfType(converted)).IsTrue();
+        await Assert.That(CastHelper.MayCast(value.GetType(), target)).IsTrue();
+    }
 }
