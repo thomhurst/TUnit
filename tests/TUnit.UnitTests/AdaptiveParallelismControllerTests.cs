@@ -59,6 +59,57 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Summary_Reports_Cpu_Use_And_Why_The_Limit_Did_Not_Move()
+    {
+        var statistics = new AdaptiveRunStatistics(
+            MachineCpuUtilization: 0.984,
+            ProcessCpuUtilization: 0.12,
+            HeldForOutsideLoad: TimeSpan.FromSeconds(200),
+            MostCommonRaiseBlocker: AdaptiveRaiseBlocker.CpuBusy);
+
+        var summary = AdaptiveParallelismController.FormatSummary(8, 8, 8, changes: 0, changesPutBack: 0, [], statistics);
+
+        await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "The machine's CPUs were 98% busy on average, and this process used 12% of them. "
+            + "For 3m 20s the CPUs were saturated while this process used less than half of them, so the limit was not lowered. "
+            + "Most common reason for not raising the limit: the CPUs have no headroom");
+    }
+
+    [Test]
+    public async Task Summary_Leaves_Out_What_Did_Not_Happen()
+    {
+        var statistics = new AdaptiveRunStatistics(0.4, 0.35, TimeSpan.Zero, AdaptiveRaiseBlocker.None);
+
+        var summary = AdaptiveParallelismController.FormatSummary(
+            24, 16, 24, changes: 1, changesPutBack: 0, new SortedDictionary<int, TimeSpan> { [16] = TimeSpan.FromSeconds(2), [24] = TimeSpan.FromSeconds(9) }, statistics);
+
+        await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit ranged from 16 to 24 over 1 change and ended at 24. "
+            + "Time at each limit: 16 for 2s, 24 for 9s. "
+            + "The machine's CPUs were 40% busy on average, and this process used 35% of them");
+    }
+
+    [Test]
+    [Arguments("Debug", LogLevel.Debug)]
+    [Arguments(" trace ", LogLevel.Trace)]
+    [Arguments("NONE", LogLevel.None)]
+    public async Task Log_Level_Environment_Variable_Names_A_Level(string value, LogLevel expected)
+    {
+        await Assert.That(TUnit.Engine.CommandLineProviders.LogLevelCommandProvider.ParseEnvironmentLogLevel(value)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("verbose")]
+    [Arguments("99")]
+    public async Task Log_Level_Environment_Variable_Is_Ignored_When_It_Names_No_Level(string? value)
+    {
+        await Assert.That(TUnit.Engine.CommandLineProviders.LogLevelCommandProvider.ParseEnvironmentLogLevel(value)).IsNull();
+    }
+
+    [Test]
     public async Task Runtime_Memory_Load_Is_A_Sane_Ratio()
     {
         // The runtime fills these numbers in at the first garbage collection.

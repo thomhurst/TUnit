@@ -372,8 +372,7 @@ public class AdaptiveParallelismPolicyTests
     [Test]
     public async Task Reverts_A_Lowering_For_Cpu_Saturation_That_Costs_Throughput()
     {
-        // Tests that mostly wait: other processes keep the CPUs busy, and every slot taken
-        // away is throughput lost.
+        // The CPUs are saturated, but every slot taken away is throughput lost all the same.
         var simulation = new Simulation(Limits)
         {
             CpuUtilization = 0.99,
@@ -387,6 +386,90 @@ public class AdaptiveParallelismPolicyTests
             new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation),
             new AdaptiveDecision(16, AdaptiveLimitChange.LowerReverted),
         ]);
+    }
+
+    [Test]
+    public async Task Keeps_A_Lowering_Only_After_Two_Windows_Cost_No_Throughput()
+    {
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes).IsEquivalentTo([new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation)]);
+
+        // The first window after the lowering loses nothing, so the trial goes on.
+        simulation.Run(TimeSpan.FromSeconds(2));
+        await Assert.That(simulation.Changes.Count).IsEqualTo(1);
+
+        // The second shows a loss: the first was luck, and the lowering is put back.
+        simulation.Throughput = _ => 2 * TestsPerSecondPerSlot;
+        simulation.Run(TimeSpan.FromSeconds(2));
+
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.LowerReverted));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Holds_The_Limit_While_Other_Processes_Saturate_The_Cpus(bool cpuStalled)
+    {
+        // Regression test for #7894: three test processes share a runner. The CPUs are
+        // saturated and work queues for them, but this process uses under a third. Throughput
+        // does not depend on the limit, so a lowering would have been kept.
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            ProcessCpuUtilization = 0.3,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            CpuStalled = cpuStalled,
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+
+        simulation.Run(TimeSpan.FromMinutes(5));
+
+        await Assert.That(simulation.Changes).IsEmpty();
+        await Assert.That(simulation.Policy.HeldForOutsideLoad).IsTrue();
+    }
+
+    [Test]
+    public async Task Lowers_Once_This_Process_Is_What_Saturates_The_Cpus()
+    {
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            ProcessCpuUtilization = 0.3,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.Run(TimeSpan.FromSeconds(30));
+        await Assert.That(simulation.Changes).IsEmpty();
+
+        // The other processes finish, and this one takes the CPUs they leave.
+        simulation.ProcessCpuUtilization = AdaptiveParallelismPolicy.OwnSaturationShare;
+        simulation.RunUntilChange();
+
+        await Assert.That(simulation.Changes).IsEquivalentTo([new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation)]);
+        await Assert.That(simulation.Policy.HeldForOutsideLoad).IsFalse();
+    }
+
+    [Test]
+    public async Task Other_Processes_Saturating_The_Cpus_Still_Lower_A_Limit_Above_The_Starting_One()
+    {
+        var simulation = new Simulation(Limits);
+        simulation.Run(TimeSpan.FromSeconds(60));
+        await Assert.That(simulation.Policy.Limit).IsGreaterThan(Limits.Initial);
+
+        // A limit above the starting one has to prove itself, whoever keeps the CPUs busy.
+        simulation.CpuUtilization = 0.99;
+        simulation.ProcessCpuUtilization = 0.2;
+        simulation.Throughput = _ => 4 * TestsPerSecondPerSlot;
+        simulation.Run(TimeSpan.FromMinutes(2));
+
+        // And it stops at the starting limit, which other processes' load does not lower.
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(Limits.Initial);
     }
 
     [Test]
@@ -408,10 +491,10 @@ public class AdaptiveParallelismPolicyTests
     [Test]
     public async Task Stalled_Tasks_Lower_The_Limit_Whatever_The_Utilization()
     {
-        // A container at its CPU quota on a host that is otherwise idle.
+        // A container that its CPU quota throttles before its CPUs read as saturated.
         var simulation = new Simulation(Limits)
         {
-            CpuUtilization = 0.3,
+            CpuUtilization = 0.6,
             CpuStalled = true,
             Throughput = _ => 4 * TestsPerSecondPerSlot,
         };
@@ -425,7 +508,7 @@ public class AdaptiveParallelismPolicyTests
     public async Task Does_Not_Raise_While_Tasks_Are_Stalled()
     {
         // Lowering is put back because throughput follows the limit, and nothing is raised.
-        var simulation = new Simulation(Limits) { CpuStalled = true };
+        var simulation = new Simulation(Limits) { CpuUtilization = 0.6, CpuStalled = true };
 
         simulation.Run(TimeSpan.FromSeconds(30));
 
@@ -630,6 +713,9 @@ public class AdaptiveParallelismPolicyTests
 
         public double CpuUtilization { get; set; } = 0.2;
 
+        // Unset, this process is the only load on the machine.
+        public double? ProcessCpuUtilization { get; set; }
+
         public double MemoryLoad { get; set; } = 0.3;
 
         public TimeSpan QueueDelay { get; set; }
@@ -644,7 +730,7 @@ public class AdaptiveParallelismPolicyTests
             var completed = (long) _partialTests;
             _partialTests -= completed;
 
-            var decision = Policy.OnSample(new AdaptiveSample(SampleInterval, CpuUtilization, MemoryLoad, QueueDelay, completed, LimitReached, CpuStalled));
+            var decision = Policy.OnSample(new AdaptiveSample(SampleInterval, CpuUtilization, ProcessCpuUtilization ?? CpuUtilization, MemoryLoad, QueueDelay, completed, LimitReached, CpuStalled));
 
             if (decision.Change == AdaptiveLimitChange.None)
             {

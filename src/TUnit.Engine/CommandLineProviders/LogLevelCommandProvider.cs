@@ -60,6 +60,28 @@ internal class LogLevelCommandProvider(IExtension extension) : ICommandLineOptio
     }
 
     /// <summary>
+    /// The level from <c>--log-level</c>, else from <c>TUNIT_LOG_LEVEL</c>, else <c>null</c>.
+    /// A value of the environment variable that is not a log level is ignored.
+    /// </summary>
+    public static LogLevel? GetConfiguredLogLevel(ICommandLineOptions commandLineOptions)
+    {
+        if (commandLineOptions.TryGetOptionArgumentList(LogLevelOption, out var arguments) && arguments.Length > 0)
+        {
+            return ParseLogLevel(arguments);
+        }
+
+        return ParseEnvironmentLogLevel(Environment.GetEnvironmentVariable(Configuration.EnvironmentConstants.LogLevel));
+    }
+
+    internal static LogLevel? ParseEnvironmentLogLevel(string? value)
+    {
+        // Enum.TryParse also accepts numbers, including ones that name no level.
+        return Enum.TryParse<LogLevel>(value?.Trim(), ignoreCase: true, out var level) && Enum.IsDefined(typeof(LogLevel), level)
+            ? level
+            : null;
+    }
+
+    /// <summary>
     /// Parses log level from command line arguments
     /// </summary>
     public static LogLevel ParseLogLevel(string[] arguments)
