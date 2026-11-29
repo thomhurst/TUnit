@@ -96,14 +96,29 @@ internal static class ParallelLimiterLanes
 
         var lanes = new List<ParallelLane>(limitedByType.Count + 1);
 
-        if (unlimited.Count > 0)
-        {
-            lanes.Add(new ParallelLane(unlimited.ToArray(), maxParallelism));
-        }
-
+        // Limiter lanes are in the order their first tests came in (a dictionary that has had
+        // nothing removed enumerates in insertion order).
         foreach (var limited in limitedByType)
         {
             lanes.Add(new ParallelLane(limited.Value.ToArray(), workersByType[limited.Key]));
+        }
+
+        if (unlimited.Count > 0)
+        {
+            // The tests arrive with the highest [ExecutionPriority] first. The lane that holds
+            // the first test starts first, so its workers are the first to ask for a slot.
+            // After that the lanes take turns, so a test waits for at most one slot to come
+            // free per lane ahead of it, whatever the priority of the tests in the other lanes.
+            var unlimitedLane = new ParallelLane(unlimited.ToArray(), maxParallelism);
+
+            if (ReferenceEquals(unlimited[0], tests[0]))
+            {
+                lanes.Insert(0, unlimitedLane);
+            }
+            else
+            {
+                lanes.Add(unlimitedLane);
+            }
         }
 
         return lanes;

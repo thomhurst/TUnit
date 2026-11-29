@@ -48,6 +48,22 @@ public class ParallelLimiterLanesTests
     }
 
     [Test]
+    public async Task Split_PutsTheLaneOfTheFirstTestFirst()
+    {
+        // The tests arrive with the highest priority first, and the first lane is the first
+        // to ask for a slot.
+        var limited = CreateTest("limited", new LimitOfOne());
+        var unlimited = CreateTest("unlimited");
+
+        var lanes = ParallelLimiterLanes.Split([limited, unlimited], maxParallelism: 8);
+
+        await Assert.That(lanes).IsNotNull();
+        await Assert.That(lanes!.Count).IsEqualTo(2);
+        await Assert.That(lanes[0].Tests[0]).IsSameReferenceAs(limited);
+        await Assert.That(lanes[1].Tests[0]).IsSameReferenceAs(unlimited);
+    }
+
+    [Test]
     public async Task Split_WhenEveryTestSharesOneLimiter_ReturnsOneLaneWithTheLimit()
     {
         AbstractExecutableTest[] tests = [CreateTest("a", new LimitOfTwo()), CreateTest("b", new LimitOfTwo())];
