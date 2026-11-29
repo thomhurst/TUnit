@@ -24,12 +24,16 @@ internal static class SoleTupleInference
 
     // Bindings a base-class or interface candidate inferred come from its invariant type arguments, so they are exact:
     // a later bare tuple element must not widen them (#7883 review).
-    private static void CommitCandidateBindings(Dictionary<Type, Type> bindings, Dictionary<Type, Type> candidate)
+    // Every type parameter the candidate's parameter type mentions is exact, including bindings the candidate only
+    // confirmed; bindings it inherited from other elements keep their kind.
+    private static void CommitCandidateBindings(Dictionary<Type, Type> bindings, Dictionary<Type, Type> candidate, Type parameterType)
     {
         var exactKeys = ExactBindings.GetOrCreateValue(bindings);
+        var mentioned = new HashSet<Type>();
+        CollectGenericParameters(parameterType, mentioned);
         foreach (var binding in candidate)
         {
-            if (!bindings.TryGetValue(binding.Key, out var previous) || previous != binding.Value)
+            if (mentioned.Contains(binding.Key))
             {
                 exactKeys.Add(binding.Key);
             }
@@ -38,12 +42,31 @@ internal static class SoleTupleInference
         }
     }
 
+    private static void CollectGenericParameters(Type type, HashSet<Type> result)
+    {
+        if (type.IsGenericParameter)
+        {
+            result.Add(type);
+        }
+        else if (type.HasElementType)
+        {
+            CollectGenericParameters(type.GetElementType()!, result);
+        }
+        else if (type.IsGenericType)
+        {
+            foreach (var argument in type.GetGenericArguments())
+            {
+                CollectGenericParameters(argument, result);
+            }
+        }
+    }
+
     [RequiresUnreferencedCode("Type mapping inference uses Type.GetInterfaces and reflection")]
     private static bool TryMergeCandidate(Type parameterType, Type candidateType, Dictionary<Type, Type> bindings)
     {
         var candidateBindings = new Dictionary<Type, Type>(bindings);
         if (!TryInfer(parameterType, candidateType, candidateBindings, InferenceMode.Candidate)) return false;
-        CommitCandidateBindings(bindings, candidateBindings);
+        CommitCandidateBindings(bindings, candidateBindings, parameterType);
         return true;
     }
 
@@ -212,7 +235,7 @@ internal static class SoleTupleInference
             }
             if (agreedBindings is not null)
             {
-                CommitCandidateBindings(typeMapping, agreedBindings);
+                CommitCandidateBindings(typeMapping, agreedBindings, parameterType);
                 return true;
             }
         }

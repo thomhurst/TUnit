@@ -450,12 +450,29 @@ public static class InstanceFactoryGenerator
         var fallbackCache = requiredConstructorCache is not null && fallbackIndex >= 0 && NeedsConstructorCache(constructor.ContainingType, constructor, candidates)
             ? $"{requiredConstructorCache}_{fallbackIndex.ToString(CultureInfo.InvariantCulture)}"
             : null;
-        // Its own block, so its locals do not clash with the candidates' blocks.
+        // Its own block, so its locals do not clash with the candidates' blocks. A row with a value count that
+        // constructor cannot take fails instead of losing values.
+        var fallbackRequired = 0;
+        for (var i = 0; i < constructor.Parameters.Length; i++)
+        {
+            if (!constructor.Parameters[i].IsOptional && !constructor.Parameters[i].IsParams)
+            {
+                fallbackRequired = i + 1;
+            }
+        }
+
+        var fallbackCollects = constructor.Parameters.Length > 0 && constructor.Parameters[constructor.Parameters.Length - 1].CollectsTrailingArguments();
+        // A trailing collection takes any number of trailing values (ConstructorRowInference.FitsCount).
+        var countCheck = fallbackCollects
+            ? $"args.Length >= {fallbackRequired.ToString(CultureInfo.InvariantCulture)}"
+            : $"args.Length >= {fallbackRequired.ToString(CultureInfo.InvariantCulture)} && args.Length <= {constructor.Parameters.Length.ToString(CultureInfo.InvariantCulture)}";
+        writer.AppendLine($"if ({countCheck})");
         writer.AppendLine("{");
         writer.Indent();
         GenerateTypedConstructorCallBody(writer, className, constructor, fallbackCache, forceCache: fallbackCache is not null);
         writer.Unindent();
         writer.AppendLine("}");
+        writer.AppendLine($"throw new global::System.InvalidOperationException($\"The class data row with {{args.Length}} value(s) fits no public constructor of {constructor.ContainingType.Name}. Mark the intended constructor with [TestConstructor] or change the row to match one.\");");
     }
 
     private static void GenerateTypedConstructorCallBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null, bool forceCache = false)

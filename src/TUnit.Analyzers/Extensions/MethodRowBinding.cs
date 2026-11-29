@@ -26,11 +26,7 @@ internal static class MethodRowBinding
     internal static bool Binds(Compilation compilation, ITypeSymbol rowType, IReadOnlyList<ITypeSymbol> spreadElements,
         ImmutableArray<IParameterSymbol> parameters, ISymbol testSymbol)
     {
-        var dataParameters = parameters.Where(static p => p.Type is not INamedTypeSymbol
-        {
-            Name: "CancellationToken",
-            ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-        }).ToArray();
+        var dataParameters = GetDataParameters(parameters);
         if (dataParameters.Length == 0)
         {
             return false;
@@ -84,11 +80,7 @@ internal static class MethodRowBinding
             return null;
         }
 
-        var dataParameters = parameters.Where(static p => p.Type is not INamedTypeSymbol
-        {
-            Name: "CancellationToken",
-            ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-        }).ToArray();
+        var dataParameters = GetDataParameters(parameters);
 
         // The one-to-one reading the existing checks use: a sole parameter takes the whole row, otherwise the row's
         // elements spread across the parameters.
@@ -144,6 +136,14 @@ internal static class MethodRowBinding
 
         return null;
     }
+
+    // The parameters a row binds to: the engine injects CancellationToken parameters wherever they are declared.
+    private static IParameterSymbol[] GetDataParameters(ImmutableArray<IParameterSymbol> parameters)
+        => parameters.Where(static p => p.Type is not INamedTypeSymbol
+        {
+            Name: "CancellationToken",
+            ContainingNamespace: { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
+        }).ToArray();
 
     /// <summary>
     /// The declared type of one row of a data source member returning <paramref name="returnType"/>: Task and ValueTask

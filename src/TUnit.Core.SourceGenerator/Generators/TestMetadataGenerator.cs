@@ -7131,7 +7131,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 if (!SymbolEqualityComparer.Default.Equals(classParameter.OriginalDefinition, baseType.OriginalDefinition)) continue;
                 var candidateBindings = new Dictionary<ITypeSymbol, ITypeSymbol>(bindings, SymbolEqualityComparer.Default);
                 if (!MatchesOpenRowType(parameter, baseType, compilation, candidateBindings, true)) continue;
-                CommitCandidateBindings(bindings, candidateBindings);
+                CommitCandidateBindings(bindings, candidateBindings, parameter);
                 return true;
             }
         }
@@ -7158,7 +7158,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
             if (agreedBindings is not null)
             {
-                CommitCandidateBindings(bindings, agreedBindings);
+                CommitCandidateBindings(bindings, agreedBindings, parameter);
                 return true;
             }
         }
@@ -7171,12 +7171,14 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
     // Bindings a base-class or interface candidate inferred come from its invariant type arguments, so they are exact:
     // a later bare value must not widen them (#7883 review).
-    private static void CommitCandidateBindings(Dictionary<ITypeSymbol, ITypeSymbol> bindings, Dictionary<ITypeSymbol, ITypeSymbol> candidate)
+    // Every type parameter the candidate's parameter type mentions is exact, including bindings the candidate only
+    // confirmed; bindings it inherited from other elements keep their kind.
+    private static void CommitCandidateBindings(Dictionary<ITypeSymbol, ITypeSymbol> bindings, Dictionary<ITypeSymbol, ITypeSymbol> candidate, ITypeSymbol parameterType)
     {
         var exactKeys = ExactBindings.GetOrCreateValue(bindings);
         foreach (var binding in candidate)
         {
-            if (!bindings.TryGetValue(binding.Key, out var previous) || !SymbolEqualityComparer.Default.Equals(previous, binding.Value))
+            if (binding.Key is ITypeParameterSymbol typeParameter && ContainsTypeParameter(parameterType, typeParameter))
             {
                 exactKeys.Add(binding.Key.ToDisplayString());
             }

@@ -194,4 +194,12 @@ public class GenericTypeUnifierTests
         await Assert.That(Model.MayConvertAtRunTime(Str, Compilation.GetTypeByMetadataName("Probe.Token")!)).IsTrue();
         await Assert.That(Model.MayConvertAtRunTime(Str, Compilation.GetTypeByMetadataName("Probe.Plain")!)).IsFalse();
     }
+
+    [Test]
+    public async Task Reference_Tuples_Convert_Element_By_Element()
+    {
+        var from = Generic("System.Tuple`2", Int, Str);
+        await Assert.That(Model.MayConvertAtRunTime(from, Generic("System.Tuple`2", Long, Str))).IsTrue();
+        await Assert.That(Model.MayConvertAtRunTime(from, Generic("System.Tuple`2", Long, Compilation.GetTypeByMetadataName("Probe.Plain")!))).IsFalse();
+    }
 }

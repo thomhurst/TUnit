@@ -158,17 +158,25 @@ internal sealed class RoslynTypeModel(Compilation compilation) : ITypeModel<ITyp
             }
         }
 
-        // A tuple is rebuilt element by element for a tuple parameter of the same arity, as the binder reconstructs it.
-        if (from is INamedTypeSymbol { IsTupleType: true } fromTuple && to is INamedTypeSymbol { IsTupleType: true } toTuple)
+        // A value or reference tuple is rebuilt element by element for a tuple parameter of the same arity, as the
+        // binder reconstructs it and CastHelper.MayCast checks it.
+        if (GetTupleElementTypes(from) is { } fromElements && GetTupleElementTypes(to) is { } toElements)
         {
-            return fromTuple.TupleElements.Length == toTuple.TupleElements.Length
-                   && fromTuple.TupleElements.Zip(toTuple.TupleElements, (a, b) => MayConvertAtRunTime(a.Type, b.Type)).All(static fits => fits);
+            return fromElements.Count == toElements.Count
+                   && fromElements.Zip(toElements, MayConvertAtRunTime).All(static fits => fits);
         }
 
         var conversion = Compilation.ClassifyCommonConversion(from, to);
         return (conversion.Exists && (conversion.IsReference || conversion.IsUserDefined))
                || (fromConvertible && IsConvertible(to));
     }
+
+    // A ValueTuple's or System.Tuple's type arguments (direct ones; TRest nesting compares structurally).
+    private static IReadOnlyList<ITypeSymbol>? GetTupleElementTypes(ITypeSymbol type)
+        => type is INamedTypeSymbol { IsGenericType: true, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } named
+           && named.Name is "ValueTuple" or "Tuple"
+            ? named.TypeArguments
+            : null;
 
     private bool IsParsableFromString(ITypeSymbol type)
     {

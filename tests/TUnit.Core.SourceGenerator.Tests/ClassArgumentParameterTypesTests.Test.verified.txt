@@ -646,9 +646,11 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
         {
             return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
         }
+        if (args.Length >= 1 && args.Length <= 1)
         {
             return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
         }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of RuntimeRowOverloadedConstructorTests. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -800,9 +802,11 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
         {
             return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
         }
+        if (args.Length >= 1 && args.Length <= 1)
         {
             return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
         }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of InferredRowOverloadedConstructorTests. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {

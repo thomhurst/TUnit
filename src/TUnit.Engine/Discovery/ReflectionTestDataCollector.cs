@@ -2097,8 +2097,14 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             var index = -1;
             if (definitionConstructors is not null && definitionConstructors.Infos.Length == constructors.Infos.Length)
             {
-                index = ConstructorRowInference.Select(ReflectionTypeModel.Instance, definitionConstructors.Shapes, row,
-                    definitionTypeParameters, typeof(object), ReflectionTypeModel.Instance.MayConvertAtRunTime).ConstructorIndex;
+                // Only when the row infers this closed class's own types: a [GenerateGenericTest] instantiation may
+                // read a row the open choice would close differently (#7883 review).
+                var open = ConstructorRowInference.Select(ReflectionTypeModel.Instance, definitionConstructors.Shapes, row,
+                    definitionTypeParameters, typeof(object), ReflectionTypeModel.Instance.MayConvertAtRunTime);
+                if (open.ConstructorIndex >= 0 && InfersClosedTypes(open.TypeArguments, testClass.GetGenericArguments()))
+                {
+                    index = open.ConstructorIndex;
+                }
             }
 
             if (index < 0)
@@ -2108,15 +2114,40 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             }
 
             // No constructor fits by either pass: the row-free constructor, as before rows chose one, so a row the fit
-            // check cannot model still reaches a binder that may accept it.
+            // check cannot model still reaches a binder that may accept it. A row with a value count that constructor
+            // cannot take fails instead of losing values.
             if (index < 0)
             {
                 index = ConstructorRowInference.SelectWithoutRow(constructors.Shapes);
+                if (index < 0 || !ConstructorRowInference.FitsCount(constructors.Shapes[index], args.Length))
+                {
+                    throw new InvalidOperationException(
+                        $"The class data row with {args.Length} value(s) fits no public constructor of {testClass.Name}. Mark the intended constructor with [TestConstructor] or change the row to match one.");
+                }
             }
 
             var selected = factories[index] ??= CreateReflectionInstanceFactory(constructors.Infos[index]);
             return selected(args);
         };
+    }
+
+    // Whether types inferred from a row are the closed class's (uninferred entries are not contradictions).
+    private static bool InfersClosedTypes(Type?[]? inferred, Type[] closed)
+    {
+        if (inferred is null || inferred.Length != closed.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < closed.Length; i++)
+        {
+            if (inferred[i] is { } type && type != closed[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

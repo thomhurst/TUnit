@@ -243,7 +243,18 @@ public sealed partial class TestMetadataGenerator
         {
             var isArguments = row.AttributeClass?.Name == "ArgumentsAttribute" && row.AttributeClass is { IsGenericType: false }
                 && HasArgumentsArray(row) && !IsNullArgumentsArray(row);
-            if (!isArguments && GetClassMemberSourceRowType(testMethod, row) is null)
+            var memberRowType = isArguments ? null : GetClassMemberSourceRowType(testMethod, row);
+            if (!isArguments && memberRowType is null)
+            {
+                return null;
+            }
+
+            // A value whose run-time type is unknown at generation time (a null literal, or a declared object or open
+            // column) may pick a different constructor at run time, so the run-time choice stays (#7883 review).
+            if (isArguments
+                    ? row.ConstructorArguments[0].Values.Any(static value => value.IsNull)
+                    : (GetTupleElementTypes(memberRowType!) ?? [memberRowType!]).Any(static element =>
+                        element.SpecialType == SpecialType.System_Object || CodeGenerationHelpers.ContainsTypeParameter(element)))
             {
                 return null;
             }

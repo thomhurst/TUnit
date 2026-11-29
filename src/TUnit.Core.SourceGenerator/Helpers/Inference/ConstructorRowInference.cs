@@ -260,7 +260,10 @@ internal static class ConstructorRowInference
 
             // Closed parts of a constructed parameter type must match too: KeyValuePair<T, string> does not take a
             // KeyValuePair<int, long> (#7883 review).
-            if (!GenericTypeUnifier.TryUnify(model, parameterType, value.Type, bindings, IsClassTypeParameter, requireAssignableClosedParts: true))
+            // Tuple elements and bare closed parts take the binder's conversions ("7" for an int element), invariant type
+            // arguments must match exactly.
+            if (!GenericTypeUnifier.TryUnify(model, parameterType, value.Type, bindings, IsClassTypeParameter, requireAssignableClosedParts: true,
+                    closedPartConvert: mayConvert))
             {
                 fits = false;
                 return typeArguments;
@@ -302,7 +305,8 @@ internal static class ConstructorRowInference
         System.Func<TType, TType, bool>? mayConvert, System.Func<TType, bool> isClassTypeParameter)
         where TType : class
         => GenericTypeUnifier.Mentions(model, collectionType, isClassTypeParameter)
-            ? model.TryGetArray(valueType, out _, out _)
+            // A generic collection takes the whole value when it unifies with it (IEnumerable<T> with List<int>).
+            ? GenericTypeUnifier.TryUnify(model, collectionType, valueType, new GenericTypeUnifier.Bindings<TType>(model.Comparer), isClassTypeParameter)
             : mayConvert is null ? model.TryGetArray(valueType, out _, out _) : mayConvert(valueType, collectionType);
 
     private static bool Contains<TType>(this List<TType> list, TType item, IEqualityComparer<TType> comparer)
