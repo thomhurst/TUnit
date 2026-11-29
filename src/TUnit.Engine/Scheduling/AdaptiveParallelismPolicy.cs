@@ -191,6 +191,9 @@ internal sealed class AdaptiveParallelismPolicy
     private TimeSpan _raiseHold = InitialRaiseHold;
     private TimeSpan _raiseHoldUntil;
     private TimeSpan _lowerHold = InitialLowerHold;
+
+    // Memory pressure has its own wait, so failed raises neither lengthen nor shorten it.
+    private TimeSpan _memoryHold = MemoryPressureHold;
     private TimeSpan _lowerHoldUntil;
 
     // While pressure is recent, the limit stays below the one that caused it.
@@ -309,6 +312,7 @@ internal sealed class AdaptiveParallelismPolicy
             if (raised)
             {
                 _raiseHold = InitialRaiseHold;
+                _memoryHold = MemoryPressureHold;
                 EndLoweringRunAt(_limit);
             }
             else if (_limitBeforeTrial > _limits.Initial)
@@ -323,7 +327,7 @@ internal sealed class AdaptiveParallelismPolicy
                 // Fewer tests did as well, so trying more again straight away would only
                 // undo it. The wait does not grow: nothing failed.
                 _lowerHold = InitialLowerHold;
-                _raiseHoldUntil = _clock + _raiseHold;
+                HoldRaisesUntil(_clock + _raiseHold);
             }
         }
 
@@ -443,6 +447,8 @@ internal sealed class AdaptiveParallelismPolicy
     /// </summary>
     private AdaptiveDecision? TryAbortProbe(AdaptiveSample sample)
     {
+        // A raise from below the starting limit stops at it, so a limit above it here was
+        // raised from the starting limit or higher, and undoing it never goes below.
         if (_trial != AdaptiveLimitChange.Probe || _limit <= _limits.Initial)
         {
             return null;
@@ -470,13 +476,13 @@ internal sealed class AdaptiveParallelismPolicy
         // Halfway back is the highest the limit may return to while the pressure is recent, so
         // repeated pressure closes in on a limit the machine can hold.
         _pressureCap = Math.Max(lowered, (_limit + lowered) / 2);
-        _raiseHold = _raiseHold < MemoryPressureHold ? MemoryPressureHold : _raiseHold;
-        _pressureCapUntil = _clock + _raiseHold;
+        _pressureCapUntil = _clock + _memoryHold;
         _pressureCooldownUntil = _clock + PressureCooldown;
         _saturatedSamples = 0;
         _trial = AdaptiveLimitChange.None;
         _throughputBeforeLowering = 0;
-        HoldRaises(MaximumHold);
+        HoldRaisesUntil(_pressureCapUntil);
+        _memoryHold = Double(_memoryHold);
 
         return ChangeLimit(lowered, AdaptiveLimitChange.MemoryPressure);
     }
@@ -490,14 +496,14 @@ internal sealed class AdaptiveParallelismPolicy
         }
     }
 
-    private void HoldRaises() => HoldRaises(MaximumRaiseHold);
+    // Failed raises, kept lowerings and memory pressure each make raises wait. A shorter wait
+    // never cuts a longer one short.
+    private void HoldRaisesUntil(TimeSpan until) => _raiseHoldUntil = until > _raiseHoldUntil ? until : _raiseHoldUntil;
 
-    private void HoldRaises(TimeSpan maximum)
+    private void HoldRaises()
     {
-        _raiseHoldUntil = _clock + _raiseHold;
-
-        // Never shortens a hold that memory pressure has already grown past this maximum.
-        _raiseHold = TimeSpan.FromTicks(Math.Max(_raiseHold.Ticks, Math.Min(_raiseHold.Ticks * 2, maximum.Ticks)));
+        HoldRaisesUntil(_clock + _raiseHold);
+        _raiseHold = TimeSpan.FromTicks(Math.Min(_raiseHold.Ticks * 2, MaximumRaiseHold.Ticks));
     }
 
     private static TimeSpan Double(TimeSpan hold) => TimeSpan.FromTicks(Math.Min(hold.Ticks * 2, MaximumHold.Ticks));

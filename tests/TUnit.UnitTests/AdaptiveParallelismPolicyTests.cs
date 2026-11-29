@@ -256,6 +256,34 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Failed_Raises_Do_Not_Lengthen_The_Wait_After_Memory_Pressure()
+    {
+        // A minute of failed raises: the next one would wait 30 s.
+        var simulation = new Simulation(Limits)
+        {
+            Throughput = limit => Math.Min(limit, 16) * TestsPerSecondPerSlot,
+        };
+        simulation.Run(TimeSpan.FromSeconds(60));
+
+        // Let a raise that is on trial be put back first.
+        for (var i = 0; i < 100 && simulation.Policy.Limit != Limits.Initial; i++)
+        {
+            simulation.Step();
+        }
+
+        simulation.MemoryLoad = 1.05;
+        simulation.Step();
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(8);
+
+        // The limit that caused the pressure is off limits for 15 s, as after any first pressure.
+        simulation.MemoryLoad = 0.3;
+        simulation.Run(TimeSpan.FromSeconds(19));
+
+        // Back at the starting limit, or already trying a raise from it.
+        await Assert.That(simulation.Policy.Limit).IsGreaterThanOrEqualTo(Limits.Initial);
+    }
+
+    [Test]
     public async Task Sustained_Memory_Pressure_Stops_At_The_Minimum()
     {
         var simulation = new Simulation(Limits) { MemoryLoad = 1.05 };
