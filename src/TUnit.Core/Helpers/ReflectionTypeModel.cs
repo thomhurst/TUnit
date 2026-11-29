@@ -101,9 +101,6 @@ internal sealed class ReflectionTypeModel : ITypeModel<Type>
         return !from.ContainsGenericParameters && !to.ContainsGenericParameters && to.IsAssignableFrom(from);
     }
 
-    /// <summary>The binder's own conversions (<see cref="CastHelper.MayCast"/>), decided from the types.</summary>
-    public bool MayConvertAtRunTime(Type from, Type to) => HasImplicitConversion(from, to) || CastHelper.MayCast(from, to);
-
     // C# implicit numeric conversions (ECMA-334 §10.2.3).
     private static bool IsImplicitNumeric(Type from, Type to)
     {

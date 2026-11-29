@@ -56,7 +56,7 @@ internal static class ReflectionGenericTypeResolver
     {
         var constructors = GetRowConstructors(genericTypeDefinition);
         var result = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes, DescribeRow(dataRow),
-            genericParameters, typeof(object), ReflectionTypeModel.Instance.MayConvertAtRunTime);
+            genericParameters, typeof(object));
         return result.IsComplete ? (Type[]) result.TypeArguments! : null;
     }
 
@@ -73,7 +73,7 @@ internal static class ReflectionGenericTypeResolver
         {
             var result = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes, DescribeRow(dataRow),
                 genericTypeDefinition.IsGenericTypeDefinition ? genericTypeDefinition.GetGenericArguments() : [],
-                typeof(object), ReflectionTypeModel.Instance.MayConvertAtRunTime);
+                typeof(object));
             if (result.ConstructorIndex >= 0)
             {
                 return constructors.Infos[result.ConstructorIndex];

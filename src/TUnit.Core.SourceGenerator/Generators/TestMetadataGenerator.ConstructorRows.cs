@@ -116,7 +116,7 @@ public sealed partial class TestMetadataGenerator
         {
             var model = new RoslynTypeModel(compilation);
             var result = ConstructorRowInference.Select(model, constructors.Shapes, row, classSymbol.TypeParameters,
-                compilation.GetSpecialType(SpecialType.System_Object), model.MayConvertAtRunTime);
+                compilation.GetSpecialType(SpecialType.System_Object));
             if (result.ConstructorIndex >= 0)
             {
                 return constructors.Infos[result.ConstructorIndex];
@@ -133,7 +133,7 @@ public sealed partial class TestMetadataGenerator
     {
         var model = new RoslynTypeModel(compilation);
         return ConstructorRowInference.Select(model, GetRowConstructors(classSymbol).Shapes, row, classSymbol.TypeParameters,
-            compilation.GetSpecialType(SpecialType.System_Object), model.MayConvertAtRunTime);
+            compilation.GetSpecialType(SpecialType.System_Object));
     }
 
     /// <summary>
@@ -206,90 +206,6 @@ public sealed partial class TestMetadataGenerator
             : null;
     }
 
-    /// <summary>
-    /// The constructor every class row of <paramref name="entry"/> selects at generation time ([Arguments] rows and
-    /// class-level member sources), on the closed class, or null when a row is only known at run time or the rows
-    /// select different constructors. The factory then calls it directly instead of choosing again from the closed
-    /// parameter types, so instance creation uses the constructor that inferred the types (#7883 review).
-    /// </summary>
-    private static IMethodSymbol? GetCompileTimeSelectedConstructor(TestMethodMetadata testMethod, IReadOnlyList<ConcreteInstantiation> entries, INamedTypeSymbol constructedType)
-    {
-        // One factory serves every entry of the concrete class, so all of their rows must select the same constructor.
-        IMethodSymbol? shared = null;
-        foreach (var entry in entries)
-        {
-            if (GetCompileTimeSelectedConstructor(testMethod, entry, constructedType) is not { } selected
-                || (shared is not null && !SymbolEqualityComparer.Default.Equals(shared, selected)))
-            {
-                return null;
-            }
-
-            shared = selected;
-        }
-
-        return shared;
-    }
-
-    private static IMethodSymbol? GetCompileTimeSelectedConstructor(TestMethodMetadata testMethod, ConcreteInstantiation entry, INamedTypeSymbol constructedType)
-    {
-        if (InstanceFactoryGenerator.GetRowDispatchConstructors(constructedType) is null || !entry.HasClassRows)
-        {
-            return null;
-        }
-
-        // Any class data source whose rows are only known at run time may reach this instantiation, so it keeps the
-        // run-time choice.
-        foreach (var attribute in testMethod.TypeSymbol.GetAttributesIncludingBaseTypes())
-        {
-            if (DataSourceAttributeHelper.IsDataSourceAttribute(attribute.AttributeClass)
-                && !(attribute.AttributeClass?.Name == "ArgumentsAttribute" && attribute.AttributeClass is { IsGenericType: false })
-                && GetClassMemberSourceRowType(testMethod, attribute) is null)
-            {
-                return null;
-            }
-        }
-
-        var rows = new List<AttributeData>();
-        if (entry.SpecificIsClassRow && entry.SpecificArgumentsAttribute is { } specific)
-        {
-            rows.Add(specific);
-        }
-
-        rows.AddRange(entry.AdditionalClassArgumentsAttributes ?? []);
-        IMethodSymbol? selected = null;
-        foreach (var row in rows)
-        {
-            var isArguments = row.AttributeClass?.Name == "ArgumentsAttribute" && row.AttributeClass is { IsGenericType: false }
-                && HasArgumentsArray(row) && !IsNullArgumentsArray(row);
-            var memberRowType = isArguments ? null : GetClassMemberSourceRowType(testMethod, row);
-            if (!isArguments && memberRowType is null)
-            {
-                return null;
-            }
-
-            // A value whose run-time type is unknown at generation time (a null literal, or a declared object, interface,
-            // abstract or open column) may pick a different constructor at run time, so the run-time choice stays.
-            if (isArguments
-                    ? row.ConstructorArguments[0].Values.Any(static value => value.IsNull)
-                    : (GetTupleElementTypes(memberRowType!) ?? [memberRowType!]).Any(static element =>
-                        element.SpecialType == SpecialType.System_Object || element.TypeKind == TypeKind.Interface || element.IsAbstract
-                        || CodeGenerationHelpers.ContainsTypeParameter(element)))
-            {
-                return null;
-            }
-
-            var constructor = GetClassSourceConstructor(constructedType, row, testMethod);
-            if (constructor is null || (selected is not null && !SymbolEqualityComparer.Default.Equals(selected, constructor)))
-            {
-                return null;
-            }
-
-            selected = constructor;
-        }
-
-        return selected;
-    }
-
     private static ConstructorRowInference.Result<ITypeSymbol> SelectOwnMemberRowConstructor(INamedTypeSymbol classSymbol, ITypeSymbol rowType, Compilation compilation)
     {
         var constructors = GetRowConstructors(classSymbol);
@@ -310,8 +226,7 @@ public sealed partial class TestMetadataGenerator
             }
 
             return row;
-        }, classSymbol.TypeParameters, objectType: null,
-            mayConvert: (from, to) => from.TypeKind == TypeKind.Interface || from.IsAbstract || model.MayConvertAtRunTime(from, to));
+        }, classSymbol.TypeParameters, objectType: null);
     }
 
     /// <summary>

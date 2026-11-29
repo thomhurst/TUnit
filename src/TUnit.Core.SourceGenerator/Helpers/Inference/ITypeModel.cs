@@ -34,12 +34,4 @@ internal interface ITypeModel<TType> where TType : class
     /// identity, implicit numeric, implicit nullable, reference and boxing conversions.
     /// </summary>
     bool HasImplicitConversion(TType from, TType to);
-
-    /// <summary>
-    /// Whether a value whose type is <paramref name="from"/> may reach a parameter of <paramref name="to"/> through
-    /// the run-time argument conversions (CastHelper): implicit conversions, conversions between scalars (numbers,
-    /// enums, bool, char, decimal, string parsing), Nullable wrapping and user-defined operators. The generator
-    /// only knows declared types, so it also accepts conversions a more specific run-time type could satisfy.
-    /// </summary>
-    bool MayConvertAtRunTime(TType from, TType to);
 }

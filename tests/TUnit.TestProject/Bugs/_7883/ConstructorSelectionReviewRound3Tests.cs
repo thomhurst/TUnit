@@ -20,52 +20,6 @@ public class GenericParamsCollectionTakesWholeRow<T>(params IEnumerable<T> value
     }
 }
 
-// On an explicit C<int>, a "text" row builds C(string), not C(T): the open choice would close the class as C<string>.
-[EngineTest(ExpectedResult.Pass)]
-[GenerateGenericTest(typeof(int))]
-[MethodDataSource(nameof(Rows))]
-public class ExplicitInstantiationKeepsItsConstructorChoice<T>
-{
-    private readonly string _built;
-
-    public ExplicitInstantiationKeepsItsConstructorChoice(T value) => _built = "value";
-
-    public ExplicitInstantiationKeepsItsConstructorChoice(string text) => _built = $"text:{text}";
-
-    public static IEnumerable<object> Rows() => ["text"];
-
-    [Test]
-    public async Task Run()
-    {
-        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
-        await Assert.That(_built).IsEqualTo("text:text");
-    }
-}
-
-// A declared object column leaves the constructor to the run-time value: (1, "x") builds C(T, string).
-// TUnit0001 checks a declared object column against each constructor's fixed type, so it is suppressed here.
-[EngineTest(ExpectedResult.Pass)]
-#pragma warning disable TUnit0001
-[MethodDataSource(nameof(Rows))]
-#pragma warning restore TUnit0001
-public class UnknownDeclaredColumnKeepsRuntimeChoice<T>
-{
-    private readonly string _built;
-
-    public UnknownDeclaredColumnKeepsRuntimeChoice(T id, int value) => _built = "int";
-
-    public UnknownDeclaredColumnKeepsRuntimeChoice(T id, string value) => _built = $"string:{value}";
-
-    public static IEnumerable<(int, object)> Rows() => [(1, "x")];
-
-    [Test]
-    public async Task Run()
-    {
-        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
-        await Assert.That(_built).IsEqualTo("string:x");
-    }
-}
-
 // A closed tuple element takes the binder's conversions: "7" reaches the int element in source-generated mode. Not
 // marked [EngineTest]: reflection's constructor factory does not rebuild a tuple parameter from a differently typed
 // tuple (its method invokers do), as on main; that belongs with the class-row follow-ups (#7597).

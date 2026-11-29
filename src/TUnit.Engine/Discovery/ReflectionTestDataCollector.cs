@@ -2082,72 +2082,30 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             return (_, args) => factory(args);
         }
 
-        // Several public constructors: each row builds the instance with the first one it fits, the rule class-row
-        // inference and generated factories share (ConstructorRowInference, #7365). On a constructed generic class the
-        // row is matched against the open definition, as discovery inferred the class from it, so the instance uses the
-        // constructor that inferred its types; public constructors keep their metadata order on the closed type.
-        var definitionConstructors = testClass.IsConstructedGenericType
-            ? ReflectionGenericTypeResolver.GetRowConstructors(testClass.GetGenericTypeDefinition())
-            : null;
-        var definitionTypeParameters = testClass.IsConstructedGenericType ? testClass.GetGenericTypeDefinition().GetGenericArguments() : [];
+        // Several public constructors: each row builds the instance with the first one whose parameters suit its value
+        // count, the rule class-row inference and generated factories share (ConstructorRowInference, #7365). A row no
+        // constructor takes fails instead of losing values.
         var factories = new Func<object?[], object>?[constructors.Infos.Length];
         return (_, args) =>
         {
-            var row = ReflectionGenericTypeResolver.DescribeRow(args);
             var index = -1;
-            if (definitionConstructors is not null && definitionConstructors.Infos.Length == constructors.Infos.Length)
+            for (var i = 0; i < constructors.Shapes.Length && index < 0; i++)
             {
-                // Only when the row infers this closed class's own types: a [GenerateGenericTest] instantiation may
-                // read a row the open choice would close differently (#7883 review).
-                var open = ConstructorRowInference.Select(ReflectionTypeModel.Instance, definitionConstructors.Shapes, row,
-                    definitionTypeParameters, typeof(object), ReflectionTypeModel.Instance.MayConvertAtRunTime);
-                if (open.ConstructorIndex >= 0 && InfersClosedTypes(open.TypeArguments, testClass.GetGenericArguments()))
+                if (constructors.Shapes[i].IsPublic && ConstructorRowInference.FitsCount(constructors.Shapes[i], args.Length))
                 {
-                    index = open.ConstructorIndex;
+                    index = i;
                 }
             }
 
             if (index < 0)
             {
-                index = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes, row, [], typeof(object),
-                    ReflectionTypeModel.Instance.MayConvertAtRunTime).ConstructorIndex;
-            }
-
-            // No constructor fits by either pass: the row-free constructor, as before rows chose one, so a row the fit
-            // check cannot model still reaches a binder that may accept it. A row with a value count that constructor
-            // cannot take fails instead of losing values.
-            if (index < 0)
-            {
-                index = ConstructorRowInference.SelectWithoutRow(constructors.Shapes);
-                if (index < 0 || !ConstructorRowInference.FitsCount(constructors.Shapes[index], args.Length))
-                {
-                    throw new InvalidOperationException(
-                        $"The class data row with {args.Length} value(s) fits no public constructor of {testClass.Name}. Mark the intended constructor with [TestConstructor] or change the row to match one.");
-                }
+                throw new InvalidOperationException(
+                    $"The class data row with {args.Length} value(s) fits no public constructor of {testClass.Name}. Mark the intended constructor with [TestConstructor] or change the row to match one.");
             }
 
             var selected = factories[index] ??= CreateReflectionInstanceFactory(constructors.Infos[index]);
             return selected(args);
         };
-    }
-
-    // Whether types inferred from a row are the closed class's (uninferred entries are not contradictions).
-    private static bool InfersClosedTypes(Type?[]? inferred, Type[] closed)
-    {
-        if (inferred is null || inferred.Length != closed.Length)
-        {
-            return false;
-        }
-
-        for (var i = 0; i < closed.Length; i++)
-        {
-            if (inferred[i] is { } type && type != closed[i])
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /// <summary>
@@ -3264,7 +3222,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             }
 
             return row;
-        }, typeParameters, objectType: null, mayConvert: MayConvertDeclared);
+        }, typeParameters, objectType: null);
 
         if (result.ConstructorIndex < 0)
         {
@@ -3287,10 +3245,6 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
 
         return typeArguments;
-
-        // A declared interface or abstract element may hold any implementation at run time.
-        static bool MayConvertDeclared(Type from, Type to)
-            => from.IsInterface || from.IsAbstract || ReflectionTypeModel.Instance.MayConvertAtRunTime(from, to);
     }
 
     /// <summary>

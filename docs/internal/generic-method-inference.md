@@ -52,19 +52,16 @@ Generic type unification and constructor selection are shared code, not mirrored
 `ConstructorRowInference` selects the constructor a class row binds to:
 
 - The public constructor marked `[TestConstructor]` always wins. A row that does not fit it is reported.
-- Otherwise it is the first public constructor, in declaration order, that the row fits.
+- Otherwise it is the first public constructor, in declaration order, whose parameters suit the row's value count. Optional parameters may be omitted, and a trailing single-dimensional array or `params` collection collects loose trailing values.
+- The values' types never change the choice, so the generator, reflection mode and both argument binders always pick the same constructor. Constructors with the same arity therefore resolve to the first declared, as before rows chose a constructor. Choosing among them by value type would need every mode to predict three different binders' conversions identically, and review of #7883 kept finding cases where they differed.
+- The selected constructor alone infers the class type arguments from the values.
 
-A row fits when:
-
-- its value count suits the parameters: optional parameters may be omitted, and a trailing single-dimensional array collects loose trailing values;
-- its values unify with the parameter types;
-- every value bound to a parameter without class type parameters may convert to it at run time (`MayConvertAtRunTime`, which mirrors `CastHelper`).
-
-The same constructor infers the class type arguments, reads the source's rows, and builds the instance:
+The same rule picks the constructor everywhere:
 
 - **Reflection.** Discovery uses `ReflectionGenericTypeResolver.FindRowConstructor`, and instance creation uses `CreateInstanceFactory`.
-- **Generated instance factories.** A class with several public constructors and no `[TestConstructor]` gets a `ConstructorSelector.Fits` chain in declaration order.
+- **Generated instance factories.** A class with several public constructors and no `[TestConstructor]` dispatches on `args.Length` in declaration order.
 - **TUnit0001.** A class row is checked against each candidate constructor and is reported only when it fits none of them.
+- A row no constructor takes fails with a message naming its value count, instead of losing values.
 
 Declared rows (own-class `[MethodDataSource]` members and typed class sources) bind the same way, with two differences:
 

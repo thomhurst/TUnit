@@ -199,12 +199,7 @@ public static class InstanceFactoryGenerator
     /// Used by the per-class helper pipeline where ISymbol is available during the transform step
     /// but not during source output.
     /// </summary>
-    /// <param name="selectedAtCompileTime">
-    /// The constructor every class row of this instantiation selected at generation time: the factory calls it rather
-    /// than choosing again from the closed parameter types, which can pick a different one (#7883 review).
-    /// </param>
-    public static string GenerateInstanceFactoryBody(ITypeSymbol typeSymbol, IMethodSymbol? constructor = null, string? requiredConstructorCache = null,
-        IMethodSymbol? selectedAtCompileTime = null)
+    public static string GenerateInstanceFactoryBody(ITypeSymbol typeSymbol, IMethodSymbol? constructor = null, string? requiredConstructorCache = null)
     {
         var bodyWriter = new CodeWriter(includeHeader: false);
         var className = typeSymbol.GloballyQualified();
@@ -218,8 +213,7 @@ public static class InstanceFactoryGenerator
             constructor ??= GetPrimaryConstructor(typeSymbol);
             if (constructor != null)
             {
-                GenerateConstructorSelectionBody(bodyWriter, className, selectedAtCompileTime ?? constructor, requiredConstructorCache,
-                    dispatch: selectedAtCompileTime is null);
+                GenerateConstructorSelectionBody(bodyWriter, className, constructor, requiredConstructorCache);
             }
             else
             {
@@ -414,70 +408,36 @@ public static class InstanceFactoryGenerator
             return;
         }
 
-        // Exact fits first, then fits through the binder's conversions, as reflection mode selects (ConstructorRowInference).
-        foreach (var exact in new[] { "true", "false" })
+        // The first public constructor whose parameters suit the row's value count, as reflection mode and class-row
+        // inference select it (ConstructorRowInference); the values' types never change the choice.
+        for (var k = 0; k < candidates.Length; k++)
         {
-            for (var k = 0; k < candidates.Length; k++)
+            var candidate = candidates[k];
+            var parameters = candidate.Parameters;
+            var requiredCount = 0;
+            for (var i = 0; i < parameters.Length; i++)
             {
-                var candidate = candidates[k];
-                var parameters = candidate.Parameters;
-                var requiredCount = 0;
-                for (var i = 0; i < parameters.Length; i++)
+                if (!parameters[i].IsOptional && !parameters[i].IsParams)
                 {
-                    if (!parameters[i].IsOptional && !parameters[i].IsParams)
-                    {
-                        requiredCount = i + 1;
-                    }
+                    requiredCount = i + 1;
                 }
-
-                var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
-                var types = string.Join(", ", parameters.Select(static p => $"typeof({p.Type.GloballyQualified()})"));
-                // Parameters whose declared type mentions a class type parameter keep the implicit rule in the binder
-                // pass, so the closed choice agrees with the constructor that inferred the class types.
-                var declared = candidate.OriginalDefinition.Parameters;
-                var inferredFromRow = declared.Any(static p => CodeGenerationHelpers.ContainsTypeParameter(p.Type))
-                    ? $", new bool[] {{ {string.Join(", ", declared.Select(static p => CodeGenerationHelpers.ContainsTypeParameter(p.Type) ? "true" : "false"))} }}"
-                    : ", null";
-                writer.AppendLine($"if (global::TUnit.Core.Helpers.ConstructorSelector.Fits(args, {requiredCount.ToString(CultureInfo.InvariantCulture)}, {(collectsTrailing ? "true" : "false")}, {exact}, new global::System.Type[] {{ {types} }}{inferredFromRow}))");
-                writer.AppendLine("{");
-                writer.Indent();
-                var cache = requiredConstructorCache is not null && NeedsConstructorCache(constructor.ContainingType, candidate, candidates)
-                    ? $"{requiredConstructorCache}_{k.ToString(CultureInfo.InvariantCulture)}"
-                    : null;
-                GenerateTypedConstructorCallBody(writer, className, candidate, cache, forceCache: cache is not null);
-                writer.Unindent();
-                writer.AppendLine("}");
             }
+
+            var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
+            var countCheck = collectsTrailing
+                ? $"args.Length >= {requiredCount.ToString(CultureInfo.InvariantCulture)}"
+                : $"args.Length >= {requiredCount.ToString(CultureInfo.InvariantCulture)} && args.Length <= {parameters.Length.ToString(CultureInfo.InvariantCulture)}";
+            writer.AppendLine($"if ({countCheck})");
+            writer.AppendLine("{");
+            writer.Indent();
+            var cache = requiredConstructorCache is not null && NeedsConstructorCache(constructor.ContainingType, candidate, candidates)
+                ? $"{requiredConstructorCache}_{k.ToString(CultureInfo.InvariantCulture)}"
+                : null;
+            GenerateTypedConstructorCallBody(writer, className, candidate, cache, forceCache: cache is not null);
+            writer.Unindent();
+            writer.AppendLine("}");
         }
 
-        // No constructor fits by either pass: use the row-free constructor, as before rows chose one, so a row the fit
-        // check cannot model still reaches a binder that may accept it (or fails with the binder's own message).
-        var fallbackIndex = Array.FindIndex(candidates, c => SymbolEqualityComparer.Default.Equals(c, constructor));
-        var fallbackCache = requiredConstructorCache is not null && fallbackIndex >= 0 && NeedsConstructorCache(constructor.ContainingType, constructor, candidates)
-            ? $"{requiredConstructorCache}_{fallbackIndex.ToString(CultureInfo.InvariantCulture)}"
-            : null;
-        // Its own block, so its locals do not clash with the candidates' blocks. A row with a value count that
-        // constructor cannot take fails instead of losing values.
-        var fallbackRequired = 0;
-        for (var i = 0; i < constructor.Parameters.Length; i++)
-        {
-            if (!constructor.Parameters[i].IsOptional && !constructor.Parameters[i].IsParams)
-            {
-                fallbackRequired = i + 1;
-            }
-        }
-
-        var fallbackCollects = constructor.Parameters.Length > 0 && constructor.Parameters[constructor.Parameters.Length - 1].CollectsTrailingArguments();
-        // A trailing collection takes any number of trailing values (ConstructorRowInference.FitsCount).
-        var countCheck = fallbackCollects
-            ? $"args.Length >= {fallbackRequired.ToString(CultureInfo.InvariantCulture)}"
-            : $"args.Length >= {fallbackRequired.ToString(CultureInfo.InvariantCulture)} && args.Length <= {constructor.Parameters.Length.ToString(CultureInfo.InvariantCulture)}";
-        writer.AppendLine($"if ({countCheck})");
-        writer.AppendLine("{");
-        writer.Indent();
-        GenerateTypedConstructorCallBody(writer, className, constructor, fallbackCache, forceCache: fallbackCache is not null);
-        writer.Unindent();
-        writer.AppendLine("}");
         writer.AppendLine($"throw new global::System.InvalidOperationException($\"The class data row with {{args.Length}} value(s) fits no public constructor of {constructor.ContainingType.Name}. Mark the intended constructor with [TestConstructor] or change the row to match one.\");");
     }
 

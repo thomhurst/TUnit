@@ -25,7 +25,15 @@ internal static class TUnit_TestProject_Bugs__7365_RowsChooseTheirOwnConstructor
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int[]> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int[]>((args.Length == 1 ? (args[0] is null ? null : args[0] is int[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(args[0])) : (args.Length > 0 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(0, args.Length), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>())));
+        if (args.Length >= 1)
+        {
+            return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int[]>((args.Length == 1 ? (args[0] is null ? null : args[0] is int[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(args[0])) : (args.Length > 0 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(0, args.Length), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>())));
+        }
+        if (args.Length >= 2 && args.Length <= 2)
+        {
+            return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int[]>(global::TUnit.Core.Helpers.CastHelper.Cast<int[][]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of RowsChooseTheirOwnConstructor. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int[]> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -69,7 +77,15 @@ internal static class TUnit_TestProject_Bugs__7365_RowsChooseTheirOwnConstructor
     };
     private static global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        if (args.Length >= 1 && args.Length <= 1)
+        {
+            return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (args.Length >= 2 && args.Length <= 2)
+        {
+            return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of RowsChooseTheirOwnConstructor. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -159,7 +175,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     private static readonly global::System.Reflection.ConstructorInfo __requiredConstructor_0_1 = typeof(global::TUnit.TestProject.Bugs._7365.FirstFittingConstructorWins<int>).GetConstructors()[1];
     private static global::TUnit.TestProject.Bugs._7365.FirstFittingConstructorWins<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return (global::TUnit.TestProject.Bugs._7365.FirstFittingConstructorWins<int>)__requiredConstructor_0_0!.Invoke(new object?[] { global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]) });
+        if (args.Length >= 1 && args.Length <= 1)
+        {
+            return (global::TUnit.TestProject.Bugs._7365.FirstFittingConstructorWins<int>)__requiredConstructor_0_0!.Invoke(new object?[] { global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]) });
+        }
+        if (args.Length >= 1 && args.Length <= 1)
+        {
+            return (global::TUnit.TestProject.Bugs._7365.FirstFittingConstructorWins<int>)__requiredConstructor_0_1!.Invoke(new object?[] { global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]) });
+        }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of FirstFittingConstructorWins. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7365.FirstFittingConstructorWins<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {

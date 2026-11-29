@@ -2,45 +2,12 @@ using TUnit.TestProject.Attributes;
 
 namespace TUnit.TestProject.Bugs._7883;
 
-// Review findings on #7883. A class with several public constructors builds each row with the first constructor it
-// fits exactly, else the first it fits through the argument binder's conversions, in both modes.
+// Review findings on #7883. A class with several public constructors and no [TestConstructor] builds each row with the
+// first constructor whose parameters suit the row's value count, in both modes; the values' types never change the
+// choice, so constructors of the same arity resolve to the first declared.
 #pragma warning disable TUnit0052, TUnit0046
 
-// The exact fit wins over an earlier constructor the row would only reach by parsing "2".
-[EngineTest(ExpectedResult.Pass)]
-[Arguments(1, "2")]
-public class ExactFitBeatsConvertibleFit<T>
-{
-    private readonly string _built;
-
-    public ExactFitBeatsConvertibleFit(T a, T b) => _built = "same";
-
-    public ExactFitBeatsConvertibleFit(T a, string b) => _built = $"string:{b}";
-
-    [Test]
-    public async Task Run()
-    {
-        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
-        await Assert.That(_built).IsEqualTo("string:2");
-    }
-}
-
 public sealed class Plain;
-
-// A string only fits a parameter the binder can parse it into, so "label" builds C(string), not C(Plain).
-[EngineTest(ExpectedResult.Pass)]
-[Arguments("label")]
-public class StringSkipsUnparsableConstructor
-{
-    private readonly string _built;
-
-    public StringSkipsUnparsableConstructor(Plain value) => _built = "plain";
-
-    public StringSkipsUnparsableConstructor(string value) => _built = $"string:{value}";
-
-    [Test]
-    public async Task Run() => await Assert.That(_built).IsEqualTo("string:label");
-}
 
 // The binder converts arrays element by element, so string[] still reaches C(int[]).
 [EngineTest(ExpectedResult.Pass)]
@@ -189,5 +156,28 @@ public class ExactBindingIsNotWidenedSpread
     {
         await Assert.That(typeof(T)).IsEqualTo(typeof(int));
         await Assert.That(values.Count).IsEqualTo(1);
+    }
+}
+
+// Same-count constructors resolve to the first declared, whatever the values' types; different counts still choose per
+// row: (1, 2) builds C(T a, T b), and the three-value row builds C(T a, T b, int c).
+[EngineTest(ExpectedResult.Pass)]
+[Arguments(1, 2)]
+[Arguments(3, 4, 5)]
+public class SameCountUsesFirstDeclaredConstructor<T>
+{
+    private readonly string _built;
+
+    public SameCountUsesFirstDeclaredConstructor(T a, T b) => _built = "pair";
+
+    public SameCountUsesFirstDeclaredConstructor(T a, string b) => _built = "string";
+
+    public SameCountUsesFirstDeclaredConstructor(T a, T b, int c) => _built = "triple";
+
+    [Test]
+    public async Task Run()
+    {
+        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
+        await Assert.That(_built is "pair" or "triple").IsTrue();
     }
 }

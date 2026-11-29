@@ -5,33 +5,6 @@ namespace TUnit.TestProject.Bugs._7883;
 // Second round of review findings on #7883.
 #pragma warning disable TUnit0052, TUnit0046
 
-// The constructor that inferred the class at generation time also builds the instance: (T, T) cannot take (1, "x"), so
-// the row infers C<int> through (T, Tag), and the factory must not switch to the closed (int, int) one.
-public readonly struct Tag(string value)
-{
-    public string Value { get; } = value;
-
-    public static implicit operator Tag(string value) => new(value);
-}
-
-[EngineTest(ExpectedResult.Pass)]
-[Arguments(1, "x")]
-public class CompileTimeConstructorBuildsTheInstance<T>
-{
-    private readonly string _built;
-
-    public CompileTimeConstructorBuildsTheInstance(T a, T b) => _built = "same";
-
-    public CompileTimeConstructorBuildsTheInstance(T a, Tag b) => _built = $"tag:{b.Value}";
-
-    [Test]
-    public async Task Run()
-    {
-        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
-        await Assert.That(_built).IsEqualTo("tag:x");
-    }
-}
-
 // params T[]: several array values are elements (T is int[]); a single array is the whole collection (T is int).
 [EngineTest(ExpectedResult.Pass)]
 [Arguments(new[] { 1 }, new[] { 2 })]
@@ -107,24 +80,3 @@ public class SingleArrayAsParamsElement
     public async Task Run() => await Assert.That(_built).IsEqualTo("params:1");
 }
 
-// A constructed parameter's closed parts must match too: KeyValuePair<T, string> does not take a KeyValuePair<int, long>,
-// so the row infers C<long> through (object pair, T id).
-[EngineTest(ExpectedResult.Pass)]
-[MethodDataSource(nameof(Rows))]
-public class ClosedPartsOfConstructedParameters<T>
-{
-    private readonly string _built;
-
-    public ClosedPartsOfConstructedParameters(KeyValuePair<T, string> pair, long id) => _built = "pair";
-
-    public ClosedPartsOfConstructedParameters(object pair, T id) => _built = "object";
-
-    public static IEnumerable<(KeyValuePair<int, long>, long)> Rows() => [(new KeyValuePair<int, long>(1, 2), 3L)];
-
-    [Test]
-    public async Task Run()
-    {
-        await Assert.That(typeof(T)).IsEqualTo(typeof(long));
-        await Assert.That(_built).IsEqualTo("object");
-    }
-}

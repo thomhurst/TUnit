@@ -314,6 +314,9 @@ internal static class GenericTypeUnifier
             return candidates[0];
         }
 
+        // The single candidate every other converts to. Two distinct candidates that each accept the rest (user-defined
+        // conversions in both directions) are ambiguous, so the result never depends on enumeration order.
+        TType? best = null;
         foreach (var candidate in candidates)
         {
             var accepted = true;
@@ -329,11 +332,16 @@ internal static class GenericTypeUnifier
 
             if (accepted)
             {
-                return candidate;
+                if (best is not null && !model.Comparer.Equals(best, candidate))
+                {
+                    return null;
+                }
+
+                best = candidate;
             }
         }
 
-        return null;
+        return best;
     }
 
     internal static bool Mentions<TType>(ITypeModel<TType> model, TType type, System.Func<TType, bool>? isTarget)

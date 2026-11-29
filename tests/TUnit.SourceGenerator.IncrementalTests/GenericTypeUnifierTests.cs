@@ -18,6 +18,8 @@ public class GenericTypeUnifierTests
         public struct Value { }
         public sealed class Token { public static implicit operator Token(string value) => new(); }
         public sealed class Plain { }
+        public sealed class Left { public static implicit operator Left(Right value) => new(); }
+        public sealed class Right { public static implicit operator Right(Left value) => new(); }
         """;
 
     private static readonly Compilation Compilation = Fixture.CreateLibrary(Source);
@@ -188,18 +190,14 @@ public class GenericTypeUnifierTests
         await Assert.That(Model.HasImplicitConversion(Special(from), Special(to))).IsEqualTo(expected);
     }
 
+    // Candidates that convert to each other give no single common type, in either order (#7883 review).
     [Test]
-    public async Task A_String_Reaches_A_Conversion_Operator_Without_A_Parser()
+    public async Task Mutually_Convertible_Candidates_Are_Ambiguous()
     {
-        await Assert.That(Model.MayConvertAtRunTime(Str, Compilation.GetTypeByMetadataName("Probe.Token")!)).IsTrue();
-        await Assert.That(Model.MayConvertAtRunTime(Str, Compilation.GetTypeByMetadataName("Probe.Plain")!)).IsFalse();
-    }
-
-    [Test]
-    public async Task Reference_Tuples_Convert_Element_By_Element()
-    {
-        var from = Generic("System.Tuple`2", Int, Str);
-        await Assert.That(Model.MayConvertAtRunTime(from, Generic("System.Tuple`2", Long, Str))).IsTrue();
-        await Assert.That(Model.MayConvertAtRunTime(from, Generic("System.Tuple`2", Long, Compilation.GetTypeByMetadataName("Probe.Plain")!))).IsFalse();
+        var left = Compilation.GetTypeByMetadataName("Probe.Left")!;
+        var right = Compilation.GetTypeByMetadataName("Probe.Right")!;
+        await Assert.That(GenericTypeUnifier.BestCommonType<ITypeSymbol>(Model, [left, right])).IsNull();
+        await Assert.That(GenericTypeUnifier.BestCommonType<ITypeSymbol>(Model, [right, left])).IsNull();
+        await Assert.That(GenericTypeUnifier.BestCommonType<ITypeSymbol>(Model, [left, left])).IsNotNull();
     }
 }
