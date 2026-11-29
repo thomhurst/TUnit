@@ -169,6 +169,16 @@ export TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS=64    # The limit may go as high as 64
 
 **Note:** Command-line arguments take precedence over environment variables.
 
+### TUNIT\_SHARED\_PARALLEL\_BUDGET[​](#tunit_shared_parallel_budget "Direct link to TUNIT_SHARED_PARALLEL_BUDGET")
+
+**Experimental.** Names a parallel test limit that this process splits with every other test process on the machine that sets the same name. Use it when a CI job runs several test projects at once, so that together they run one machine's worth of tests and not one each. See [Sharing the Limit Between Test Processes](/docs/execution/parallelism.md#sharing-the-limit-between-test-processes).
+
+```
+export TUNIT_SHARED_PARALLEL_BUDGET=ci-tests
+```
+
+**Note:** There is no command-line equivalent: the name has to reach every test process, which an environment variable set once for the job does.
+
 ### TUNIT\_DISABLE\_THREADPOOL\_TUNING[​](#tunit_disable_threadpool_tuning "Direct link to TUNIT_DISABLE_THREADPOOL_TUNING")
 
 By default, TUnit watches the thread pool while tests run. If queued work waits for a thread while most CPUs are idle (a sign that tests are blocking), TUnit raises the pool's minimum worker thread count to the maximum number of parallel tests plus one per processor, and doubles it while starvation continues, up to 64 per processor. This stops blocking tests from delaying timers and timeouts in other tests while the pool slowly adds threads. TUnit never lowers a minimum that you configured yourself. Set this variable to `1`, `true` or `yes` to turn the behavior off.
