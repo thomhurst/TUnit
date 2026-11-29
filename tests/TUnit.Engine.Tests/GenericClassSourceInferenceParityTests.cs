@@ -97,6 +97,10 @@ public class GenericClassSourceInferenceParityTests(TestMode testMode) : Invokab
     [Arguments("7543", "MultipleConstructorTypesExternalMethodRows", 2, 2, 0, 0)]
     [Arguments("7885", "ClassConstraintUninferredRows", 1, 0, 1, 0)]
     [Arguments("7885", "StructConstraintUninferredRows", 1, 0, 1, 0)]
+    [Arguments("7333", "ArgumentsBesideMemberRows", 2, 2, 0, 0)]
+    [Arguments("7333", "ExternalNoMethodRows", 1, 1, 0, 0)]
+    [Arguments("7333", "OwnNoMethodRows", 1, 1, 0, 0)]
+    [Arguments("7333", "OwnTypeParameterRows", 1, 0, 1, 0)]
     public async Task Fixture_Class_Runs_The_Same_Tests_In_Both_Modes(string issue, string className, int total, int passed, int failed, int notExecuted)
     {
         await RunTestsWithFilter(
