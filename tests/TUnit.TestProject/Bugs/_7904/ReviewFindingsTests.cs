@@ -121,3 +121,14 @@ public class TypedSourceWithoutGenericParameter<T>
         await Assert.That(value).IsEqualTo(5);
     }
 }
+
+// Loose params values with no common type ([1, "x"]) infer nothing: reflection fails to resolve T instead of choosing
+// object, and source-generated mode cannot infer from object[] rows at all (#7355). Expected failure in both modes, so no
+// [EngineTest].
+public class LooseParamsWithoutCommonType
+{
+    public static IEnumerable<object[]> Rows() => [[1, "x"]];
+
+    [Test, MethodDataSource(nameof(Rows))]
+    public void Run<T>(params T[] values) { }
+}

@@ -3576,7 +3576,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         return typeArguments;
     }
 
-    private static bool IsNameableFromTestAssembly(Type type, Assembly testAssembly)
+    internal static bool IsNameableFromTestAssembly(Type type, Assembly testAssembly)
     {
         if (type.HasElementType)
         {
@@ -3594,12 +3594,14 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             }
         }
 
+        // Internal types count when generated code in the test assembly may use them: the same assembly or a friend
+        // that InternalsVisibleTo names, as the generator's IsSymbolAccessibleWithin decides (#7904 review).
         for (var current = type; current is not null; current = current.IsNested ? current.DeclaringType : null)
         {
-            var sameAssembly = current.Assembly == testAssembly;
+            var seesInternals = FriendAssemblyAccess.GrantsInternalsTo(current.Assembly, testAssembly);
             var accessible = current.IsNested
-                ? current.IsNestedPublic || sameAssembly && (current.IsNestedAssembly || current.IsNestedFamORAssem)
-                : current.IsPublic || sameAssembly;
+                ? current.IsNestedPublic || seesInternals && (current.IsNestedAssembly || current.IsNestedFamORAssem)
+                : current.IsPublic || seesInternals;
             if (!accessible)
             {
                 return false;

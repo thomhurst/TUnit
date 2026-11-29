@@ -503,10 +503,12 @@ internal sealed class TestGenericTypeResolver
                     // Loose values are lower bounds: the element type is the one every value converts to, whatever their
                     // order ((1, 2147483648L) infers long), as the shared unifier resolves them. A type the leading
                     // arguments already fixed stays. A null among them needs a type that can hold it (#7904 review).
-                    // Only nulls (a lone null may be the array itself) keep their existing resolution.
-                    if (elementType.IsGenericParameter && !elementMapping.ContainsKey(elementType) && bareCandidates is not null)
+                    // Only nulls (a lone null may be the array itself) keep their existing resolution. Values with no
+                    // common type ([1, "x"]) infer nothing, so the method's type arguments fail to resolve, as the shared
+                    // unifier's rule requires (#7904 review).
+                    if (elementType.IsGenericParameter && !elementMapping.ContainsKey(elementType) && bareCandidates is not null
+                        && GenericTypeUnifier.BestCommonType(ReflectionTypeModel.Instance, bareCandidates) is { } common)
                     {
-                        var common = GenericTypeUnifier.BestCommonType(ReflectionTypeModel.Instance, bareCandidates) ?? typeof(object);
                         elementMapping[elementType] = receivesNull && CannotHoldNull(common) ? typeof(object) : common;
                         inferred = true;
                     }

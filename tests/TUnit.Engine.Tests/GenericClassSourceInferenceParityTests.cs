@@ -107,6 +107,7 @@ public class GenericClassSourceInferenceParityTests(TestMode testMode) : Invokab
     [Arguments("7904", "TypeFreeExternalSourceWithUninferredRows", 2, 2, 0, 0)]
     [Arguments("7904", "TypedSourceConstraintViolation", 1, 0, 1, 0)]
     [Arguments("7904", "TypedSourceWithoutGenericParameter", 1, 1, 0, 0)]
+    [Arguments("7904", "LooseParamsWithoutCommonType", 1, 0, 1, 0)]
     public async Task Fixture_Class_Runs_The_Same_Tests_In_Both_Modes(string issue, string className, int total, int passed, int failed, int notExecuted)
     {
         await RunTestsWithFilter(
