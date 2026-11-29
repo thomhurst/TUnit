@@ -69,7 +69,7 @@ internal sealed class TestMetadataEqualityComparer : IEqualityComparer<TestMetad
     {
         if (x is ArrayType ax && y is ArrayType ay)
         {
-            return ax.Rank == ay.Rank && SameTypeInfo(ax.ElementType, ay.ElementType);
+            return ax.Rank == ay.Rank && ax.IsVector == ay.IsVector && SameTypeInfo(ax.ElementType, ay.ElementType);
         }
 
         if (x is ConstructedGeneric cx && y is ConstructedGeneric cy)

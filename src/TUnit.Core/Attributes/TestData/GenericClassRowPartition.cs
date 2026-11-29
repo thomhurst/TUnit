@@ -361,7 +361,7 @@ public static class GenericClassRowPartition
             {
                 // A single supplied collection stays intact; loose values bind to its elements.
                 if (values.Length == parameters.Length
-                    && MatchesConstructorValue(GetConstructorTypeInfo((ParameterMetadata)parameters[regularCount]), values[i], classTypeArguments))
+                    && MatchesConstructorValue(((ParameterMetadata)parameters[regularCount]).TypeInfo, values[i], classTypeArguments))
                 {
                     continue;
                 }
@@ -376,7 +376,7 @@ public static class GenericClassRowPartition
                 }
             }
             else if (parameters[i] is not ParameterMetadata parameter
-                || !MatchesConstructorValue(GetConstructorTypeInfo(parameter), values[i], classTypeArguments))
+                || !MatchesConstructorValue(parameter.TypeInfo, values[i], classTypeArguments))
             {
                 return false;
             }
@@ -397,7 +397,7 @@ public static class GenericClassRowPartition
             return null;
         }
 
-        var description = GetConstructorTypeInfo(parameter);
+        var description = parameter.TypeInfo;
         var isTupleParameter = ResolveClosedType(description, classTypeArguments) is { } closed
             ? TupleHelper.IsTupleType(closed)
             : description is ConstructedGeneric { GenericDefinition: var definition } && TupleHelper.IsTupleType(definition);
@@ -430,8 +430,8 @@ public static class GenericClassRowPartition
             }
 
             var isTrailingVector = i == parameters.Length - 1
-                && (parameter.TypeInfo is ArrayType || parameter.Type is { IsArray: true } array && array.GetArrayRank() == 1
-                    && array.Name.EndsWith("[]", StringComparison.Ordinal));
+                && (parameter.TypeInfo is ArrayType { IsVector: true }
+                    || parameter.Type is { IsArray: true } array && TypeInfoDescriber.IsVector(array));
             if (!parameter.IsOptional && !parameter.IsParams && !isTrailingVector)
             {
                 return null;
@@ -486,15 +486,15 @@ public static class GenericClassRowPartition
 
     private static TypeInfo? GetTrailingConstructorElement(ParameterMetadata parameter, Type[] classTypeArguments)
     {
-        var description = GetConstructorTypeInfo(parameter);
+        var description = parameter.TypeInfo;
         if (description is GenericParameter { IsMethodParameter: false } genericParameter)
         {
             description = new ConcreteType(classTypeArguments[genericParameter.Position]);
         }
         return description switch
         {
-            ConstructorArray { Rank: 1 } array => array.Element,
-            ConcreteType { Type: { IsArray: true } array } when array.GetArrayRank() == 1
+            ArrayType { IsVector: true } array => array.ElementType,
+            ConcreteType { Type: { IsArray: true } array } when TypeInfoDescriber.IsVector(array)
                 => new ConcreteType(array.GetElementType()!),
             ConstructedGeneric generic when IsCollectingInterface(generic.GenericDefinition) && parameter.IsParams
                 => generic.TypeArguments[0],
@@ -568,7 +568,6 @@ public static class GenericClassRowPartition
         return true;
     }
 
-    // TODO(#7615): consolidate structural matching with the binder and its parity coverage.
     // Conversion belongs to the binder. Do not execute user converters while partitioning;
     // retain candidates for registered conversions and built-in scalar CastHelper paths.
     private static bool MayConvertConstructorValue(TypeInfo description, object value, Type[] classTypeArguments)
@@ -586,9 +585,8 @@ public static class GenericClassRowPartition
         // IConvertible value). Inspect candidates without invoking user conversions.
         var arrayElement = description switch
         {
-            ConstructorArray { Rank: 1, IsVector: true } array => array.Element,
-            _ when target is { IsArray: true } && target.GetArrayRank() == 1
-                && target.Name.EndsWith("[]", StringComparison.Ordinal) => new ConcreteType(target.GetElementType()!),
+            ArrayType { IsVector: true } array => array.ElementType,
+            _ when target is { IsArray: true } && TypeInfoDescriber.IsVector(target) => new ConcreteType(target.GetElementType()!),
             _ => null
         };
         // That fallback is disabled in Native AOT, where only direct assignment and registered converters apply.
@@ -722,18 +720,8 @@ public static class GenericClassRowPartition
         Type valueType, Type[] classTypeArguments)
     {
         // CastHelper's operator lookup requires the operator's input to be exactly the value's type.
-        return SameType(Substitute(result), target)
-            && MatchesConstructorParameterType(Substitute(input), valueType, classTypeArguments, direction: 0);
-
-        TypeInfo Substitute(Type type)
-        {
-            if (type.IsGenericParameter) return target.TypeArguments[type.GenericParameterPosition];
-            if (type.IsArray)
-                return new ConstructorArray(Substitute(type.GetElementType()!), type.GetArrayRank(), type.Name.EndsWith("[]", StringComparison.Ordinal));
-            return type.IsGenericType && type.ContainsGenericParameters
-                ? new ConstructedGeneric(type.GetGenericTypeDefinition(), type.GetGenericArguments().Select(Substitute).ToArray())
-                : new ConcreteType(type);
-        }
+        return SameType(TypeInfoDescriber.Describe(result, target.TypeArguments), target)
+            && MatchesConstructorParameterType(TypeInfoDescriber.Describe(input, target.TypeArguments), valueType, classTypeArguments, direction: 0);
 
         bool SameType(TypeInfo left, TypeInfo right)
         {
@@ -743,9 +731,9 @@ public static class GenericClassRowPartition
                 return MatchesConstructorParameterType(right, concrete.Type, classTypeArguments, direction: 0);
             if (right is ConcreteType closed)
                 return MatchesConstructorParameterType(left, closed.Type, classTypeArguments, direction: 0);
-            if (left is ConstructorArray leftArray && right is ConstructorArray rightArray)
+            if (left is ArrayType leftArray && right is ArrayType rightArray)
                 return leftArray.Rank == rightArray.Rank && leftArray.IsVector == rightArray.IsVector
-                    && SameType(leftArray.Element, rightArray.Element);
+                    && SameType(leftArray.ElementType, rightArray.ElementType);
             return left is ConstructedGeneric first && right is ConstructedGeneric second
                 && first.GenericDefinition == second.GenericDefinition
                 && first.TypeArguments.Length == second.TypeArguments.Length
@@ -753,52 +741,11 @@ public static class GenericClassRowPartition
         }
     }
 
-    // Array descriptions emitted outside a generic class erase T[] to object. The existing lazy
-    // constructor lookup preserves the original shape (including nested arrays inside generics).
-    // Genuine object arguments also trigger recovery once; the cached description remains object.
-    // Cache the recovered description per parameter, without closing arbitrary types under Native AOT.
-    private static readonly ConditionalWeakTable<ParameterMetadata, TypeInfo> ConstructorTypes = new();
-
-    private static TypeInfo GetConstructorTypeInfo(ParameterMetadata parameter)
-        => (parameter.ReflectionInfoResolver is not null || parameter.ReflectionInfoFactory is not null) && HasErasedArray(parameter.TypeInfo)
-            ? ConstructorTypes.GetValue(parameter, static p => DescribeConstructorType(p.ReflectionInfo.ParameterType))
-            : parameter.TypeInfo;
-
-    private static bool HasErasedArray(TypeInfo type) => type switch
-    {
-        ConcreteType { Type: var concrete } => concrete == typeof(object),
-        // Generated metadata now describes T[] as ArrayType; match it through the same recovered shape.
-        ArrayType => true,
-        ConstructedGeneric generic => generic.TypeArguments.Any(HasErasedArray),
-        _ => false
-    };
-
-    private sealed record ConstructorArray(TypeInfo Element, int Rank, bool IsVector) : TypeInfo;
-
-    private static TypeInfo DescribeConstructorType(Type type)
-    {
-        if (type.IsArray)
-        {
-            var element = type.GetElementType()!;
-            return new ConstructorArray(DescribeConstructorType(element), type.GetArrayRank(), type.Name.EndsWith("[]", StringComparison.Ordinal));
-        }
-        if (type.IsGenericParameter)
-        {
-            return new GenericParameter(type.GenericParameterPosition, type.DeclaringMethod is not null);
-        }
-        if (type.IsGenericType && type.ContainsGenericParameters)
-        {
-            return new ConstructedGeneric(type.GetGenericTypeDefinition(), type.GetGenericArguments().Select(DescribeConstructorType).ToArray());
-        }
-        return new ConcreteType(type);
-    }
-
-    // Planned metadata replacement and matcher consolidation: https://github.com/thomhurst/TUnit/issues/7615
     // Compare generated type descriptions without MakeGenericType, which cannot close arbitrary types in AOT.
     // direction: 1 = expected accepts actual, -1 = actual accepts expected, 0 = invariant equality.
     private static bool MatchesConstructorParameterType(TypeInfo expected, Type actual, Type[] classTypeArguments, int direction)
     {
-        if (expected is ConstructorArray array)
+        if (expected is ArrayType array)
         {
             if (direction < 0 && !actual.IsArray)
             {
@@ -816,14 +763,13 @@ public static class GenericClassRowPartition
                         || definition == typeof(IReadOnlyList<>))
                     {
                         var argument = actual.GetGenericArguments()[0];
-                        var argumentDirection = argument.IsValueType || IsValueType(array.Element) ? 0 : direction;
-                        return MatchesConstructorParameterType(array.Element, argument, classTypeArguments, argumentDirection);
+                        var argumentDirection = argument.IsValueType || IsValueType(array.ElementType) ? 0 : direction;
+                        return MatchesConstructorParameterType(array.ElementType, argument, classTypeArguments, argumentDirection);
                     }
                 }
                 return false;
             }
-            if (!actual.IsArray || actual.GetArrayRank() != array.Rank
-                || actual.Name.EndsWith("[]", StringComparison.Ordinal) != array.IsVector)
+            if (!actual.IsArray || actual.GetArrayRank() != array.Rank || TypeInfoDescriber.IsVector(actual) != array.IsVector)
             {
                 return false;
             }
@@ -831,7 +777,7 @@ public static class GenericClassRowPartition
             // The CLR also assigns arrays whose elements reduce to the same type: an enum reduces to its
             // underlying type, and signed and unsigned integers of one size are interchangeable (int[] to
             // uint[] or to an int-backed enum array). Invariant generic arguments (direction 0) must still be equal.
-            if (direction != 0 && ResolveClosedType(array.Element, classTypeArguments) is { } expectedElement
+            if (direction != 0 && ResolveClosedType(array.ElementType, classTypeArguments) is { } expectedElement
                 && expectedElement != element
                 && ReduceArrayElementType(expectedElement) is { } reducedExpected
                 && reducedExpected == ReduceArrayElementType(element))
@@ -839,8 +785,8 @@ public static class GenericClassRowPartition
                 return true;
             }
             // Array covariance also applies only to reference elements.
-            var elementDirection = element.IsValueType || IsValueType(array.Element) ? 0 : direction;
-            return MatchesConstructorParameterType(array.Element, element, classTypeArguments, elementDirection);
+            var elementDirection = element.IsValueType || IsValueType(array.ElementType) ? 0 : direction;
+            return MatchesConstructorParameterType(array.ElementType, element, classTypeArguments, elementDirection);
         }
 
         if (expected is not ConstructedGeneric constructed)
@@ -878,7 +824,7 @@ public static class GenericClassRowPartition
         {
             // CLR vectors also implement invariant collection interfaces covariantly
             // for reference elements (for example string[] is an IList<object>).
-            if (actual.IsArray && actual.Name.EndsWith("[]", StringComparison.Ordinal)
+            if (actual.IsArray && TypeInfoDescriber.IsVector(actual)
                 && IsCollectingInterface(constructed.GenericDefinition))
             {
                 var element = actual.GetElementType()!;
@@ -913,34 +859,19 @@ public static class GenericClassRowPartition
                 return true;
             }
             if (constructed.GenericDefinition.BaseType is { } baseType
-                && MatchesConstructorParameterType(Substitute(baseType), actual, classTypeArguments, direction))
+                && MatchesConstructorParameterType(TypeInfoDescriber.Describe(baseType, constructed.TypeArguments), actual, classTypeArguments, direction))
             {
                 return true;
             }
             foreach (var candidate in GetConstructorRowInterfaces(constructed.GenericDefinition))
             {
-                if (MatchesConstructorParameterType(Substitute(candidate), actual, classTypeArguments, direction))
+                if (MatchesConstructorParameterType(TypeInfoDescriber.Describe(candidate, constructed.TypeArguments), actual, classTypeArguments, direction))
                 {
                     return true;
                 }
             }
         }
         return false;
-
-        TypeInfo Substitute(Type type)
-        {
-            if (type.IsGenericParameter)
-            {
-                return constructed.TypeArguments[type.GenericParameterPosition];
-            }
-            if (type.IsArray)
-            {
-                return new ConstructorArray(Substitute(type.GetElementType()!), type.GetArrayRank(), type.Name.EndsWith("[]", StringComparison.Ordinal));
-            }
-            return type.IsGenericType && type.ContainsGenericParameters
-                ? new ConstructedGeneric(type.GetGenericTypeDefinition(), type.GetGenericArguments().Select(Substitute).ToArray())
-                : new ConcreteType(type);
-        }
 
         bool MatchesConstructed(Type candidate)
         {

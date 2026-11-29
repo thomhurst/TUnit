@@ -89,7 +89,7 @@ public static class MetadataExtensions
                 return type.IsGenericParameter && type.GenericParameterPosition == generic.Position
                     && (type.DeclaringMethod is not null) == generic.IsMethodParameter;
             case ArrayType array:
-                return type.IsArray && type.GetArrayRank() == array.Rank
+                return type.IsArray && type.GetArrayRank() == array.Rank && TypeInfoDescriber.IsVector(type) == array.IsVector
                     && MatchesTypeInfo(type.GetElementType()!, array.ElementType);
             case ConstructedGeneric constructed:
                 if (!type.IsGenericType || type.GetGenericTypeDefinition() != constructed.GenericDefinition)

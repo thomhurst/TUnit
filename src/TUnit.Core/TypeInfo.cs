@@ -74,8 +74,86 @@ public sealed record ConstructedGeneric(
 }
 
 /// <summary>
-/// Represents an array whose element type can contain generic parameters.
+/// Represents an array whose element type can contain generic parameters (e.g., T[], T[,], T[][], or the
+/// T[] in List&lt;T[]&gt;). Arrays of concrete element types are described by <see cref="ConcreteType"/>.
 /// </summary>
 /// <param name="ElementType">The recursive element type shape.</param>
-/// <param name="Rank">The array rank; one denotes a vector.</param>
-public sealed record ArrayType(TypeInfo ElementType, int Rank = 1) : TypeInfo;
+/// <param name="Rank">The array rank.</param>
+public sealed record ArrayType(TypeInfo ElementType, int Rank = 1) : TypeInfo
+{
+    private readonly bool _isRankOneMultiDimensional;
+
+    /// <summary>
+    /// Whether this is a single-dimensional, zero-based array (T[]), which the runtime calls an SZ array.
+    /// True by default for rank one. Set it to false only for a rank-one multidimensional array (T[*]),
+    /// which C# cannot declare but metadata can. Always false for a rank greater than one.
+    /// </summary>
+    public bool IsVector
+    {
+        get => Rank == 1 && !_isRankOneMultiDimensional;
+        init => _isRankOneMultiDimensional = !value && Rank == 1;
+    }
+
+    public override string ToString()
+        => $"{ElementType}[{(Rank == 1 ? (IsVector ? string.Empty : "*") : new string(',', Rank - 1))}]";
+}
+
+/// <summary>
+/// Describes a runtime <see cref="Type"/> as the source generator describes the corresponding type symbol, so
+/// reflection and generated metadata agree: concrete (closed) types become <see cref="ConcreteType"/>, while types
+/// that contain generic parameters keep their structure as <see cref="GenericParameter"/>,
+/// <see cref="ArrayType"/> and <see cref="ConstructedGeneric"/>. Closes no generic types, so it is safe under Native AOT.
+/// </summary>
+internal static class TypeInfoDescriber
+{
+    public static TypeInfo Describe(Type type) => Describe(type, substitutions: null);
+
+    /// <summary>
+    /// Describes <paramref name="type"/>, replacing each generic type parameter with the description at its
+    /// position in <paramref name="substitutions"/> when given. Method generic parameters are not substituted.
+    /// </summary>
+    public static TypeInfo Describe(Type type, TypeInfo[]? substitutions)
+    {
+        if (!type.ContainsGenericParameters)
+        {
+            return new ConcreteType(type);
+        }
+
+        if (type.IsGenericParameter)
+        {
+            var isMethodParameter = type.DeclaringMethod is not null;
+            return substitutions is not null && !isMethodParameter
+                ? substitutions[type.GenericParameterPosition]
+                : new GenericParameter(type.GenericParameterPosition, isMethodParameter, type.Name);
+        }
+
+        if (type.IsArray)
+        {
+            var rank = type.GetArrayRank();
+            var element = Describe(type.GetElementType()!, substitutions);
+            return rank == 1 && !IsVector(type) ? new ArrayType(element) { IsVector = false } : new ArrayType(element, rank);
+        }
+
+        if (type.IsGenericType)
+        {
+            var arguments = type.GetGenericArguments();
+            var described = new TypeInfo[arguments.Length];
+            for (var i = 0; i < arguments.Length; i++)
+            {
+                described[i] = Describe(arguments[i], substitutions);
+            }
+            return new ConstructedGeneric(type.GetGenericTypeDefinition(), described);
+        }
+
+        // By-ref and pointer types over generic parameters have no structural description.
+        return new ConcreteType(type);
+    }
+
+    /// <summary>Whether an array type is a single-dimensional, zero-based array (T[] rather than T[*]).</summary>
+    public static bool IsVector(Type arrayType)
+#if NET
+        => arrayType.IsSZArray;
+#else
+        => arrayType.IsArray && arrayType.Name.EndsWith("[]", StringComparison.Ordinal);
+#endif
+}
