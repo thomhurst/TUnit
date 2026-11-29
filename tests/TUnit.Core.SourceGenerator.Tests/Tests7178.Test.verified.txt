@@ -228,7 +228,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
             methodName: "Method",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.Method",
             filePath: "",
-            lineNumber: 39,
+            lineNumber: 37,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -252,7 +252,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
             methodName: "InstanceMethod",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.InstanceMethod",
             filePath: "",
-            lineNumber: 46,
+            lineNumber: 44,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -276,7 +276,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
             methodName: "Interface",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.Interface",
             filePath: "",
-            lineNumber: 54,
+            lineNumber: 51,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -300,7 +300,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
             methodName: "InterfaceSingle",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.InterfaceSingle",
             filePath: "",
-            lineNumber: 61,
+            lineNumber: 58,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -324,7 +324,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
             methodName: "String",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.String",
             filePath: "",
-            lineNumber: 68,
+            lineNumber: 65,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
@@ -348,7 +348,7 @@ internal static class TUnit_TestProject_Bugs__7178_ObjectTypedCollectionSourceTe
             methodName: "ClassSingle",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7178.ObjectTypedCollectionSourceTests.ClassSingle",
             filePath: "",
-            lineNumber: 75,
+            lineNumber: 72,
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
