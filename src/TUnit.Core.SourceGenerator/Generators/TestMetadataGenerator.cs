@@ -1720,12 +1720,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             {
                 foreach (var attribute in testMethod.TypeSymbol.GetAttributes())
                 {
-                    if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
-                        || attribute.AttributeClass!.IsGenericType
-                        || attribute.ConstructorArguments is not [{ Value: string memberName }]
-                        || ResolveMethodDataSourceMember(testMethod.TypeSymbol, memberName, attribute, compilation) is not { } member
-                        || GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is not { } rowType
-                        || InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation) is not { Length: > 0 } memberClassTypes)
+                    if (InferClassTypesFromOwnMemberSource(testMethod, attribute) is not { Length: > 0 } memberClassTypes)
                     {
                         continue;
                     }
@@ -1890,9 +1885,15 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                     }
                 }
 
-                foreach (var classAttr in classArgumentsAttributes)
+                // Class rows: literal [Arguments] rows, and class-level [MethodDataSource] members whose declared rows
+                // infer the class types, so a generic method gets the classes reflection mode infers from them (#7369).
+                var classRowCandidates = classArgumentsAttributes
+                    .Select(attribute => (Attribute: attribute, Types: InferTypesFromClassArgumentsAttribute(testMethod.TypeSymbol, attribute, compilation)))
+                    .Concat(testMethod.TypeSymbol.GetAttributes()
+                        .Select(attribute => (Attribute: attribute, Types: InferClassTypesFromOwnMemberSource(testMethod, attribute))))
+                    .ToArray();
+                foreach (var (classAttr, classTypes) in classRowCandidates)
                 {
-                    var classTypes = InferTypesFromClassArgumentsAttribute(testMethod.TypeSymbol, classAttr, compilation);
                     if (classTypes is not { Length: > 0 })
                     {
                         continue;

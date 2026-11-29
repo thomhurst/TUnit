@@ -154,16 +154,28 @@ public sealed partial class TestMetadataGenerator
     }
 
     /// <summary>
-    /// The class types an own-class [MethodDataSource] member's declared rows infer (see
-    /// <see cref="InferClassTypesFromOwnMemberRowType"/>), or null for any other source or when they infer none.
+    /// The class types a class-level [MethodDataSource] member's declared rows infer through the constructor they fit
+    /// (see <see cref="InferClassTypesFromOwnMemberRowType"/>): a member of the class itself, or of a provider named with
+    /// <c>typeof</c>. Null for any other source, or when the rows infer no complete set of class types (#7333, #7369).
     /// </summary>
     private static ITypeSymbol[]? InferClassTypesFromOwnMemberSource(TestMethodMetadata testMethod, AttributeData attribute)
     {
+        if (!DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
+            || attribute.AttributeClass is not { IsGenericType: false })
+        {
+            return null;
+        }
+
+        var (provider, memberName) = attribute.ConstructorArguments switch
+        {
+            [{ Value: string name }] => ((ITypeSymbol)testMethod.TypeSymbol, name),
+            [{ Value: INamedTypeSymbol type }, { Value: string name }] => (type, name),
+            _ => (null!, null!)
+        };
+
         var compilation = testMethod.CompilationContext.Compilation;
-        return DataSourceAttributeHelper.IsBuiltIn(attribute.AttributeClass, "MethodDataSourceAttribute")
-               && attribute.AttributeClass is { IsGenericType: false }
-               && attribute.ConstructorArguments is [{ Value: string memberName }]
-               && ResolveMethodDataSourceMember(testMethod.TypeSymbol, memberName, attribute, compilation) is { } member
+        return memberName is not null
+               && ResolveMethodDataSourceMember(provider, memberName, attribute, compilation) is { } member
                && GetMethodDataSourceRowType(member, testMethod.CompilationContext.MethodDataSourceRowTypes, compilation) is { } rowType
             ? InferClassTypesFromOwnMemberRowType(testMethod.TypeSymbol, rowType, compilation)
             : null;
