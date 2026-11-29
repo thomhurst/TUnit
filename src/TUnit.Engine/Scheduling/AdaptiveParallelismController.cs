@@ -198,7 +198,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 && TrySetLimit(decision.Limit, out var previousLimit, out var limit)
                 && _logger.IsEnabled(LogLevel.Debug))
             {
-                _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({Describe(decision.Change)}); CPU {cpuUtilization * 100:0}%, memory load {memoryLoad * 100:0}%");
+                _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample, memory load {memoryLoad * 100:0}%");
             }
 
             previousCpuTime = cpuTime;
@@ -239,9 +239,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
     {
         AdaptiveLimitChange.Probe => "probing for more throughput",
         AdaptiveLimitChange.ProbeReverted => "the last raise did not improve throughput",
+        AdaptiveLimitChange.ProbeAborted => "the last raise left the CPUs busy",
         AdaptiveLimitChange.Recovery => "pressure eased",
         AdaptiveLimitChange.MemoryPressure => "memory pressure",
-        AdaptiveLimitChange.CpuSaturation => "CPUs saturated and work is queuing for a thread; checking that fewer tests cost no throughput",
+        AdaptiveLimitChange.CpuSaturation => "CPUs saturated; checking that fewer tests cost no throughput",
         AdaptiveLimitChange.LowerReverted => "the lower limit cost throughput",
         _ => change.ToString(),
     };
