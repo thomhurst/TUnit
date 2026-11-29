@@ -436,7 +436,7 @@ internal static class OtlpTraceParser
                     return reader.ReadString();
 
                 case 5 when wireType == WireType.LengthDelimited:
-                    return ParseArrayValue(reader.ReadEmbeddedMessage());
+                    return ParseArrayValue(reader.ReadEmbeddedMessage(), depth: 0);
 
                 case 2 when wireType == WireType.Varint:
                     return reader.ReadVarint() != 0 ? "true" : "false";
@@ -458,7 +458,11 @@ internal static class OtlpTraceParser
         return "";
     }
 
-    private static string ParseArrayValue(ProtobufReader reader)
+    // OTLP arrays from instrumentation are flat. The receiver accepts bytes from any local
+    // sender, so nesting is capped to keep a crafted payload from exhausting the stack.
+    private const int MaxArrayDepth = 8;
+
+    private static string ParseArrayValue(ProtobufReader reader, int depth)
     {
         // ArrayValue: 1 = values (repeated AnyValue)
         var sb = new System.Text.StringBuilder("[");
@@ -473,7 +477,7 @@ internal static class OtlpTraceParser
                 }
 
                 first = false;
-                AppendAnyValueAsJson(sb, reader.ReadEmbeddedMessage());
+                AppendAnyValueAsJson(sb, reader.ReadEmbeddedMessage(), depth);
             }
             else
             {
@@ -484,7 +488,7 @@ internal static class OtlpTraceParser
         return sb.Append(']').ToString();
     }
 
-    private static void AppendAnyValueAsJson(System.Text.StringBuilder sb, ProtobufReader reader)
+    private static void AppendAnyValueAsJson(System.Text.StringBuilder sb, ProtobufReader reader, int depth)
     {
         while (reader.TryReadTag(out var fieldNumber, out var wireType))
         {
@@ -497,7 +501,8 @@ internal static class OtlpTraceParser
                     return;
 
                 case 5 when wireType == WireType.LengthDelimited:
-                    sb.Append(ParseArrayValue(reader.ReadEmbeddedMessage()));
+                    var nested = reader.ReadEmbeddedMessage();
+                    sb.Append(depth + 1 >= MaxArrayDepth ? "null" : ParseArrayValue(nested, depth + 1));
                     return;
 
                 case 2 or 3 or 4:

@@ -45,6 +45,28 @@ public class HtmlReportSpanAttributeTests
     }
 
     [Test]
+    public async Task FormatTagValue_NonFiniteArrayElements_AreJsonNull()
+    {
+        await Assert.That(ActivityCollector.FormatTagValue(new[] { double.NaN, 1.5, double.PositiveInfinity }))
+            .IsEqualTo("[null,1.5,null]");
+        await Assert.That(ActivityCollector.FormatTagValue(new[] { float.NegativeInfinity }))
+            .IsEqualTo("[null]");
+    }
+
+    [Test]
+    public async Task FormatTagValue_SelfReferencingArray_Terminates()
+    {
+        var payload = new object[1];
+        payload[0] = payload;
+
+        var result = ActivityCollector.FormatTagValue(payload);
+
+        await Assert.That(result).StartsWith("[[");
+        await Assert.That(result).EndsWith("]]");
+        await Assert.That(result).Contains("null");
+    }
+
+    [Test]
     public async Task FormatTagValue_Scalars_Unchanged()
     {
         await Assert.That(ActivityCollector.FormatTagValue(null)).IsEqualTo("");

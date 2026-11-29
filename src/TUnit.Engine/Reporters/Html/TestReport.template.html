@@ -640,8 +640,12 @@
   .ai-tooldef .nm { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600; color: var(--text); }
   .ai-tooldef .ds { font-size: 11px; color: var(--text-muted); margin-left: 6px; }
   .ai-nest { margin-left: 18px; }
-  .ai-top-row { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 12px; }
+  .ai-top-row {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: center; padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 12px;
+    width: 100%; text-align: left; background: none; border: none; color: inherit; font-family: inherit;
+  }
   .ai-top-row:hover { background: var(--surface-2); }
+  .ai-top-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .ai-top-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ai-top-row .cl { color: var(--text-dim); font-size: 11px; margin-left: 6px; }
   .ai-top-row .num { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-muted); text-align: right; }
@@ -2641,7 +2645,7 @@ function renderDetail() {
       <div class="tabs">
         <button class="tab active" data-tab="output">Output${stderrLines?` <span class="badge fail">${stderrLines} err</span>`:''}</button>
         <button class="tab" data-tab="trace">Trace</button>
-        ${aiSpansOf(t).length ? `<button class="tab" data-tab="ai">AI <span class="badge">${aiSummary(aiSpansOf(t)).calls || aiSpansOf(t).length}</span></button>` : ''}
+        ${aiSpansOf(t).length ? `<button class="tab" data-tab="ai">AI <span class="badge">${aiSummaryOf(t).calls || aiSpansOf(t).length}</span></button>` : ''}
         <button class="tab" data-tab="props">Properties</button>
         <button class="tab" data-tab="source">Source</button>
       </div>
@@ -3094,7 +3098,8 @@ function toggleSpanDetail(traceRoot, spans, spanId, forceOpen) {
   const wasOpen = row.classList.contains('selected');
   traceRoot.querySelectorAll('.span-detail').forEach(el => el.remove());
   traceRoot.querySelectorAll('.span-row.selected').forEach(el => el.classList.remove('selected'));
-  if (wasOpen && !forceOpen) return null;
+  // forceOpen: true = always open, false = close only (Escape), undefined = toggle.
+  if (forceOpen === false || (wasOpen && !forceOpen)) return null;
   const span = spans.find(s => s.id === spanId);
   if (!span) return null;
   row.classList.add('selected');
@@ -3155,34 +3160,45 @@ function aiOp(s) {
 function aiNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 function aiModel(s) { const a = s.attrs || {}; return a['gen_ai.response.model'] || a['gen_ai.request.model'] || ''; }
 function fmtInt(n) { return Math.round(n).toLocaleString('en-US'); }
-function aiSummary(spans) {
+// allSpans supplies the parent links (which may pass through non-AI spans such as HTTP).
+function aiSummary(spans, allSpans) {
   let calls = 0, tools = 0, agents = 0, inTok = 0, outTok = 0, aiMs = 0, errors = 0, cacheRead = 0, reasoning = 0;
-  let agentIn = 0, agentOut = 0;
   const models = new Set();
+  const hasUsage = (s) => { const a = s.attrs || {}; return aiAttr(a, 'inputTokens') != null || aiAttr(a, 'outputTokens') != null; };
+  // Agent and wrapper spans roll up the usage of the spans beneath them. A span's usage
+  // counts only when no AI span below it reported usage, so nested agents, workflows and
+  // model calls are never added together, while an agent with no reporting children still counts.
+  const byId = new Map((allSpans || spans).map(s => [s.id, s]));
+  const covered = new Set();
+  for (const s of spans) {
+    if (!hasUsage(s)) continue;
+    let p = s.parent, guard = 0;
+    while (p && !covered.has(p) && guard++ < 256) { covered.add(p); p = byId.get(p)?.parent; }
+  }
   for (const s of spans) {
     const a = s.attrs || {};
     const op = aiOp(s);
     if (s.status === 'Error' || a['error.type']) errors++;
     if (op === 'execute_tool') { tools++; continue; }
-    if (AI_AGENT_OPS.has(op) || op === '') {
-      if (op) agents++;
-      agentIn += aiNum(aiAttr(a, 'inputTokens'));
-      agentOut += aiNum(aiAttr(a, 'outputTokens'));
-      continue;
+    const isAggregate = AI_AGENT_OPS.has(op) || op === '';
+    if (op && AI_AGENT_OPS.has(op)) agents++;
+    if (!isAggregate) {
+      if (!AI_CHAT_OPS.has(op) && op !== 'embeddings') continue;
+      calls++;
+      aiMs += s.dur;
+      const m = aiModel(s); if (m) models.add(m);
     }
-    if (!AI_CHAT_OPS.has(op) && op !== 'embeddings') continue;
-    calls++;
-    aiMs += s.dur;
+    if (covered.has(s.id)) continue;
     inTok += aiNum(aiAttr(a, 'inputTokens'));
     outTok += aiNum(aiAttr(a, 'outputTokens'));
     cacheRead += aiNum(aiAttr(a, 'cacheRead'));
     reasoning += aiNum(aiAttr(a, 'reasoning'));
-    const m = aiModel(s); if (m) models.add(m);
   }
-  // Agent spans usually aggregate the usage of the model calls beneath them; only count
-  // them when no model-call spans reported usage, so tokens are never double-counted.
-  if (inTok === 0 && outTok === 0) { inTok = agentIn; outTok = agentOut; }
   return { calls, tools, agents, inTok, outTok, cacheRead, reasoning, aiMs, errors, models: [...models] };
+}
+function aiSummaryOf(t) {
+  if (t._aiSum === undefined) t._aiSum = aiSummary(aiSpansOf(t), t.spans);
+  return t._aiSum;
 }
 function aiStatsHTML(sum, opts = {}) {
   const stat = (l, v, cls = '') => `<div class="ai-stat"><div class="l">${l}</div><div class="v ${cls}">${v}</div></div>`;
@@ -3440,7 +3456,7 @@ function aiTabHTML(t) {
     while (p && byId.has(p) && guard++ < 64) { if (ids.has(p)) d++; p = byId.get(p).parent; }
     return d;
   };
-  const sum = aiSummary(spans);
+  const sum = aiSummaryOf(t);
   let conversation = null;
   const cards = spans.map(s => {
     const r = aiCallHTML(s, depthOf(s), conversation);
@@ -3721,23 +3737,23 @@ function renderRun() {
   const aiTests = tests.filter(t => aiSpansOf(t).length);
   if (aiPanel) aiPanel.style.display = aiTests.length ? '' : 'none';
   if (aiTests.length) {
-    const perTest = aiTests.map(t => ({ t, sum: aiSummary(aiSpansOf(t)) }));
-    const total = perTest.reduce((acc, { sum }) => {
-      acc.calls += sum.calls; acc.tools += sum.tools; acc.agents += sum.agents; acc.inTok += sum.inTok; acc.outTok += sum.outTok;
-      acc.cacheRead += sum.cacheRead; acc.reasoning += sum.reasoning; acc.aiMs += sum.aiMs; acc.errors += sum.errors;
-      sum.models.forEach(m => acc.modelSet.add(m));
-      return acc;
-    }, { calls: 0, tools: 0, agents: 0, inTok: 0, outTok: 0, cacheRead: 0, reasoning: 0, aiMs: 0, errors: 0, modelSet: new Set() });
-    total.models = [...total.modelSet];
+    const perTest = aiTests.map(t => ({ t, sum: aiSummaryOf(t) }));
+    // Two tests can link the same trace, so run totals use each span once.
+    const runAi = new Map(), runAll = new Map();
+    aiTests.forEach(t => {
+      (t.spans || []).forEach(sp => runAll.set(sp.id, sp));
+      aiSpansOf(t).forEach(sp => runAi.set(sp.id, sp));
+    });
+    const total = aiSummary([...runAi.values()], [...runAll.values()]);
     $('#aiTestCount').textContent = aiTests.length;
     $('#aiRunStats').innerHTML = aiStatsHTML(total, { tests: aiTests.length });
     const top = perTest.sort((a, b) => (b.sum.inTok + b.sum.outTok) - (a.sum.inTok + a.sum.outTok) || b.sum.calls - a.sum.calls).slice(0, 8);
     $('#aiTopList').innerHTML = top.map(({ t, sum }) => `
-      <div class="ai-top-row" data-id="${t.id}">
-        <div class="nm"><span class="test-status-dot ${t.status}" style="display:inline-block;margin-right:8px;vertical-align:middle;"></span>${esc(t.name)}<span class="cl">${esc(t.cls)}</span></div>
+      <button type="button" class="ai-top-row" data-id="${esc(t.id)}">
+        <div class="nm"><span class="test-status-dot ${esc(t.status)}" style="display:inline-block;margin-right:8px;vertical-align:middle;"></span>${esc(t.name)}<span class="cl">${esc(t.cls)}</span></div>
         <span class="num">${fmtInt(sum.calls)} call${sum.calls === 1 ? '' : 's'}${sum.tools ? ` · ${fmtInt(sum.tools)} tool${sum.tools === 1 ? '' : 's'}` : ''}</span>
         <span class="num">${fmtInt(sum.inTok + sum.outTok)} tok</span>
-      </div>`).join('');
+      </button>`).join('');
     $('#aiTopList').querySelectorAll('.ai-top-row').forEach(el => {
       el.addEventListener('click', () => { PENDING_DETAIL_TAB = 'ai'; selectTest(el.dataset.id); switchView('tests'); });
     });
