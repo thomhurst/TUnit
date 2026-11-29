@@ -154,7 +154,29 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         return CollectTestsAsync(testSessionId);
     }
 
-    private static MethodInfo[] GetAllTestMethods([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type type)
+    // Source generation calls a test method from generated code in the test assembly, so it supports public
+    // methods and the internal and protected internal methods that assembly can see. Private, protected and
+    // private protected test methods do not compile there, so reflection never treats them as tests (#7677).
+    private const BindingFlags TestMethodBindingFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    private static bool HasSupportedTestMethodAccessibility(MethodInfo method, Type testClass)
+    {
+        if (method.IsPublic)
+        {
+            return true;
+        }
+
+        if (!method.IsAssembly && !method.IsFamilyOrAssembly)
+        {
+            return false;
+        }
+
+        var declaringAssembly = method.DeclaringType?.Assembly;
+        return declaringAssembly != null
+            && FriendAssemblyAccess.GrantsInternalsTo(declaringAssembly, testClass.Assembly);
+    }
+
+    private static MethodInfo[] GetAllTestMethods([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type type)
     {
         return _typeMethodsCache.GetOrAdd(type, static t =>
         {
@@ -169,14 +191,17 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
             while (currentType != null && currentType != typeof(object))
             {
-                var declarations = currentType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+                var declarations = currentType.GetMethods(TestMethodBindingFlags);
                 foreach (var method in declarations)
                 {
                     // Walk from nearest to furthest declarations: overrides at every level
                     // suppress base tests even without [Test]; hiding requires [Test].
+                    // A constructed type keeps only methods its generic definition kept, and that list
+                    // already passed the accessibility check, so the first branch does not repeat it.
                     if (definitionMethods != null
                         ? !ContainsMethodDefinition(definitionMethods, method)
-                        : currentType != t && IsSuppressedByDeclaredMethod(method, nearerDeclarations!))
+                        : !HasSupportedTestMethodAccessibility(method, t)
+                            || (currentType != t && IsSuppressedByDeclaredMethod(method, nearerDeclarations!)))
                     {
                         continue;
                     }
@@ -579,11 +604,11 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 }
                 else
                 {
-                    var declaredMethods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+                    var declaredMethods = type.GetMethods(TestMethodBindingFlags);
                     var testMethodsList = new List<MethodInfo>(declaredMethods.Length);
                     foreach (var method in declaredMethods)
                     {
-                        if (method.IsDefined(typeof(TestAttribute), inherit: false) && !method.IsAbstract)
+                        if (method.IsDefined(typeof(TestAttribute), inherit: false) && !method.IsAbstract && HasSupportedTestMethodAccessibility(method, type))
                         {
                             testMethodsList.Add(method);
                         }
@@ -632,11 +657,11 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         // Optimize: Manual filtering instead of LINQ Where().ToArray()
         var methods = genericTypeDefinition.IsDefined(typeof(InheritsTestsAttribute), inherit: false)
             ? GetAllTestMethods(genericTypeDefinition)
-            : genericTypeDefinition.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            : genericTypeDefinition.GetMethods(TestMethodBindingFlags);
         var testMethodsList = new List<MethodInfo>();
         foreach (var method in methods)
         {
-            if (method.IsDefined(typeof(TestAttribute), inherit: false) && !method.IsAbstract)
+            if (method.IsDefined(typeof(TestAttribute), inherit: false) && !method.IsAbstract && HasSupportedTestMethodAccessibility(method, genericTypeDefinition))
             {
                 testMethodsList.Add(method);
             }
@@ -2155,7 +2180,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         return CreateReflectionTestInvoker(testClass, testMethod);
     }
 
-    private static bool IsCompilerGenerated([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type type)
+    private static bool IsCompilerGenerated([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type type)
     {
         // If the type is not marked as compiler-generated, it's not compiler-generated
         if (!type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
@@ -2168,14 +2193,14 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         return !HasTestMethods(type);
     }
 
-    private static bool HasTestMethods([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type type)
+    private static bool HasTestMethods([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type type)
     {
         try
         {
-            var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            var methods = type.GetMethods(TestMethodBindingFlags);
             foreach (var method in methods)
             {
-                if (method.IsDefined(typeof(TestAttribute), inherit: false))
+                if (method.IsDefined(typeof(TestAttribute), inherit: false) && HasSupportedTestMethodAccessibility(method, type))
                 {
                     return true;
                 }
