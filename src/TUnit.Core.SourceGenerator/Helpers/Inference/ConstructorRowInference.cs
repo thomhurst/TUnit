@@ -170,8 +170,13 @@ internal static class ConstructorRowInference
     /// The class type arguments the row infers through <paramref name="constructor"/>, one per class type parameter
     /// (null when not inferred), and whether the row fits the constructor at all.
     /// </summary>
+    /// <param name="valuesAreElements">
+    /// The values are the elements of a spread array, so a single value reaching a trailing collection is one element of
+    /// it, never the whole collection.
+    /// </param>
     internal static TType?[] Infer<TType>(ITypeModel<TType> model, Constructor<TType> constructor,
-        IReadOnlyList<Value<TType>> row, IReadOnlyList<TType> classTypeParameters, TType? objectType, out bool fits)
+        IReadOnlyList<Value<TType>> row, IReadOnlyList<TType> classTypeParameters, TType? objectType, out bool fits,
+        bool valuesAreElements = false)
         where TType : class
     {
         var typeArguments = new TType?[classTypeParameters.Count];
@@ -207,7 +212,7 @@ internal static class ConstructorRowInference
             // params IEnumerable<T>, a value convertible to the array type), and otherwise one element.
             if (constructor.CollectsTrailingArguments && i >= parameters.Count - 1 && value.Type is not null
                 && (constructor.TrailingElementType ?? (model.TryGetArray(parameterType, out var arrayElement, out _) ? arrayElement : null)) is { } element
-                && (row.Count > parameters.Count
+                && (row.Count > parameters.Count || valuesAreElements
                     || !(value.IsArray || FitsWhole(model, value.Type, parameterType, IsClassTypeParameter))))
             {
                 parameterType = element;

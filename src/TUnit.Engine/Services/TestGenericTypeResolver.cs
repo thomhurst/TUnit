@@ -457,6 +457,7 @@ internal sealed class TestGenericTypeResolver
                 // A lone array value may be the array itself (normal form) or one element of it
                 // (expanded form, e.g. T = int[] from a leading argument). Use it for inference only
                 // when the normal form agrees with what the other arguments inferred.
+                var normalForm = false;
                 if (paramType.ContainsGenericParameters
                     && methodArguments.Length == dataParameterCount
                     && argValue?.GetType() is { IsArray: true } lastArgType)
@@ -465,6 +466,44 @@ internal sealed class TestGenericTypeResolver
                     if (TryInferTypeMapping(paramType, lastArgType, normalFormMapping))
                     {
                         typeMapping = normalFormMapping;
+                        normalForm = true;
+                    }
+                }
+
+                // Otherwise the trailing values are the array's elements (expanded form), and infer its element type as
+                // C# does for params T[] and the generator does for a spread TestDataRow<string[]> (#7597). Types the
+                // leading arguments already inferred stay.
+                if (!normalForm && paramType.IsArray && paramType.GetArrayRank() == 1
+                    && paramType.GetElementType() is { ContainsGenericParameters: true } elementType)
+                {
+                    var elementMapping = new Dictionary<Type, Type>(typeMapping);
+                    var inferred = false;
+                    for (var j = i; j < methodArguments.Length; j++)
+                    {
+                        if (methodArguments[j] is not { } element)
+                        {
+                            continue;
+                        }
+
+                        var elementValueType = GetInferenceType(element);
+                        if (elementType.IsGenericParameter)
+                        {
+                            if (!elementMapping.ContainsKey(elementType))
+                            {
+                                elementMapping[elementType] = elementValueType;
+                            }
+
+                            inferred = true;
+                        }
+                        else if (TryInferTypeMapping(elementType, elementValueType, elementMapping))
+                        {
+                            inferred = true;
+                        }
+                    }
+
+                    if (inferred)
+                    {
+                        typeMapping = elementMapping;
                     }
                 }
 

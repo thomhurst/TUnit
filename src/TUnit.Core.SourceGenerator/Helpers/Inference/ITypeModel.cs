@@ -26,6 +26,12 @@ internal interface ITypeModel<TType> where TType : class
     /// <summary>Whether <paramref name="definition"/> is a value or reference tuple definition (ValueTuple`N, Tuple`N).</summary>
     bool IsTupleDefinition(TType definition);
 
+    /// <summary>Whether <paramref name="definition"/> is TUnit.Core's <c>TestDataRow&lt;T&gt;</c>, which the row reader unwraps.</summary>
+    bool IsTestDataRowDefinition(TType definition);
+
+    /// <summary>Whether values of <paramref name="type"/> are references, so that an array of them is an <c>object[]</c>.</summary>
+    bool IsReferenceType(TType type);
+
     /// <summary>Base classes and every implemented interface of <paramref name="type"/>, excluding itself.</summary>
     IEnumerable<TType> GetSupertypes(TType type);
 

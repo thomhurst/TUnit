@@ -715,7 +715,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
         foreach (var typeArguments in generateGenericTestTypeArguments)
         {
-            if (methodRowClassTypeArguments != null && IsInferredByClassRows(classRowGroups!, typeArguments))
+            if (classRowGroups != null && IsInferredByClassRows(classRowGroups, typeArguments))
             {
                 // The class rows' instantiation of these types stands for both, as in the source generator (#7118),
                 // so it also reads the own-class sources this instantiation would have read (#7208)
@@ -1270,7 +1270,10 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                     var rows = new List<IDataSourceAttribute>(concreteDataSources.Length);
                     for (var i = 0; i < concreteDataSources.Length; i++)
                     {
-                        if (GenericClassInferencePolicy.IncludesRow(groupOfSource[i] < 0 ? null : groupOfSource[i] == groupIndex, isListedByGenerateGenericTest))
+                        // A [MethodDataSource] whose declared rows infer no class types (IEnumerable<object>) joins each
+                        // instantiation the method's other rows infer, as in the generator, rather than running on none (#7362).
+                        if (GenericClassInferencePolicy.IncludesRow(groupOfSource[i] < 0 ? null : groupOfSource[i] == groupIndex,
+                                isListedByGenerateGenericTest || methodDataSources[i] is MethodDataSourceAttribute))
                         {
                             rows.Add(concreteDataSources[i]);
                         }
@@ -1749,9 +1752,21 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             {
                 // Repeated [GenerateGenericTest] attributes for the same types read the sources once. The sources
                 // are only ever added together, here, so the first one marks the whole set as present.
-                if (Array.IndexOf(group.ClassDataSources, deferredOwnSources[0]) < 0)
+                if (Array.IndexOf(group.ClassDataSources, deferredOwnSources[0]) < 0
+                    && !Array.Exists(group.ClassDataSources, static source => source is GenericClassRowPartitionDataSource))
                 {
-                    classRowGroups[i] = group with { ClassDataSources = [.. group.ClassDataSources, .. deferredOwnSources] };
+                    // The deferred sources' declared rows infer no complete types, so each row joins only the
+                    // instantiation its values fit, as the generated GenericClassRowPartition reads them (#7597).
+                    var sources = new IDataSourceAttribute[group.ClassDataSources.Length + deferredOwnSources.Count];
+                    group.ClassDataSources.CopyTo(sources, 0);
+                    deferredOwnSources.CopyTo(sources, group.ClassDataSources.Length);
+                    var partitioned = new int[deferredOwnSources.Count];
+                    for (var j = 0; j < partitioned.Length; j++)
+                    {
+                        partitioned[j] = group.ClassDataSources.Length + j;
+                    }
+
+                    classRowGroups[i] = group with { ClassDataSources = GenericClassRowPartition.Create(typeArguments, GenericClassRowFallback.None, sources, partitioned) };
                 }
 
                 return;
@@ -2961,112 +2976,79 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 #endif
     }
 
-    /// <summary>Infers class type arguments from a method source's declared row shape, like the generator.</summary>
+    /// <summary>
+    /// The class type arguments a method-level [MethodDataSource] infers from its member's declared rows, read against the
+    /// test method's data parameters by the shared <see cref="DeclaredRowInference"/>. Mirrors the generator's
+    /// <c>InferClassTypesFromMethodDataSource</c>: the member is the one invocation reads (on the test class, a
+    /// <c>typeof(Provider)</c> or <c>[MethodDataSource&lt;Provider&gt;]</c>, by overload for its <c>Arguments</c>) and
+    /// may be a method, property or field in any of the row shapes invocation enumerates (#7224, #7597).
+    /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Reflection mode requires dynamic access to data source methods")]
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Reflection mode requires dynamic access to data source methods")]
     private static Type[]? InferClassTypesFromMethodDataSource(Type testClass, MethodDataSourceAttribute source, ParameterInfo[] parameters, Type[] classParameters)
     {
-        // Only infer from sources declared on the test class; an external provider must never
-        // accidentally select a same-named member of the test class.
-        if (source.ClassProvidingDataSource is not null || source.Arguments is { Length: > 0 })
+        if (source is InstanceMethodDataSourceAttribute)
         {
             return null;
         }
 
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
-#if NET
-        var dataMethod = testClass.GetMethod(source.MethodNameProvidingDataSource, genericParameterCount: 0,
-            flags, binder: null, Type.EmptyTypes, modifiers: null);
-#else
-        MethodInfo? dataMethod = null;
-        foreach (var candidate in testClass.GetMethods(flags))
-        {
-            if (candidate.Name == source.MethodNameProvidingDataSource
-                && !candidate.IsGenericMethodDefinition && candidate.GetParameters().Length == 0)
-            {
-                dataMethod = candidate;
-                break;
-            }
-        }
-#endif
-        if (dataMethod?.ReturnType is not { IsGenericType: true } returnType
-            || returnType.GetGenericTypeDefinition() != typeof(IEnumerable<>))
+        var memberType = source.GetDeclaredMemberType(source.ClassProvidingDataSource ?? testClass);
+        if (memberType is null
+            || MethodDataSourceAttribute.GetDeclaredRowType(memberType, out var spreadsReferenceArray, out var wrapperRemoved) is not { } rowType)
         {
             return null;
         }
 
-        var rowType = UnwrapFunc(returnType.GetGenericArguments()[0]);
-        var tupleElements = GetValueTupleElementTypes(rowType);
-        var dataParameters = parameters.Where(static p => p.ParameterType != typeof(CancellationToken)).ToArray();
-        if (tupleElements is null)
+        var inferred = DeclaredRowInference.Infer(ReflectionTypeModel.Instance, ReflectionGenericTypeResolver.DescribeDataParameters(parameters),
+            new DeclaredRowInference.DeclaredRow<Type>(rowType, wrapperRemoved, spreadsReferenceArray), classParameters,
+            IsUnknownDeclaredType);
+        if (!DeclaredRowInference.IsComplete(inferred))
         {
-            // Match generated discovery: a scalar row supplies only the first data parameter.
-            // Required trailing parameters cannot be filled by that row; tuples map positionally.
-            for (var i = 1; i < dataParameters.Length; i++)
-            {
-                if (!dataParameters[i].IsOptional)
-                {
-                    return null;
-                }
-            }
+            return null;
         }
 
-        var rowTypes = tupleElements ?? [rowType];
-        var inferred = new Type[classParameters.Length];
-        for (var i = 0; i < classParameters.Length; i++)
+        var result = new Type[inferred!.Length];
+        for (var i = 0; i < result.Length; i++)
         {
-            Type? match = null;
-            for (var j = 0; j < dataParameters.Length && j < rowTypes.Length; j++)
-            {
-                if (MatchClassRowType(dataParameters[j].ParameterType, rowTypes[j], classParameters[i]) is { } candidate)
-                {
-                    match = candidate;
-                }
-            }
-
-            if (match == null || match.ContainsGenericParameters)
+            if (inferred[i]!.ContainsGenericParameters)
             {
                 return null;
             }
 
-            inferred[i] = match;
+            result[i] = inferred[i]!;
         }
 
-        return inferred;
+        return result;
     }
 
-    private static Type? MatchClassRowType(Type parameterType, Type actualType, Type classParameter)
+    private static bool ContainsMethodTypeParameter(Type type, MethodInfo method)
     {
-        if (Nullable.GetUnderlyingType(parameterType) is { } underlyingParameter)
+        if (type.IsGenericParameter)
         {
-            var underlyingActual = Nullable.GetUnderlyingType(actualType);
-            return actualType.IsValueType
-                ? MatchClassRowType(underlyingParameter, underlyingActual ?? actualType, classParameter)
-                : null;
+            return type.DeclaringMethod == method;
         }
 
-        if (parameterType == classParameter)
+        if (type.HasElementType)
         {
-            return actualType;
+            return ContainsMethodTypeParameter(type.GetElementType()!, method);
         }
 
-        if (parameterType.IsGenericType && actualType.IsGenericType
-            && parameterType.GetGenericTypeDefinition() == actualType.GetGenericTypeDefinition())
+        if (type.IsGenericType)
         {
-            var parameterArguments = parameterType.GetGenericArguments();
-            var actualArguments = actualType.GetGenericArguments();
-            Type? match = null;
-            for (var i = 0; i < parameterArguments.Length; i++)
+            foreach (var argument in type.GetGenericArguments())
             {
-                match = MatchClassRowType(parameterArguments[i], actualArguments[i], classParameter) ?? match;
+                if (ContainsMethodTypeParameter(argument, method))
+                {
+                    return true;
+                }
             }
-
-            return match;
         }
 
-        return parameterType.IsArray && actualType.IsArray && parameterType.GetArrayRank() == actualType.GetArrayRank()
-            ? MatchClassRowType(parameterType.GetElementType()!, actualType.GetElementType()!, classParameter)
-            : null;
+        return false;
     }
+
+    /// <summary>A declared row column that says nothing about its run-time type. Mirrors the generator's <c>IsUnknownDeclaredType</c>.</summary>
+    private static bool IsUnknownDeclaredType(Type type) => type == typeof(object) || type.ContainsGenericParameters;
 
     /// <summary>
     /// Mirrors the generator's <c>InferTypesFromMethodDataSource</c>. It only reads attributes whose first
@@ -3085,9 +3067,10 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         int genericParameterCount)
     {
         var attributeType = methodDataSource.GetType();
+        // The built-in attribute, naming a member of the test class or of a typeof(Provider), or MethodDataSource<Provider>,
+        // as the generator reads them; custom subclasses may remap their constructor arguments.
         var namedByString = attributeType == typeof(MethodDataSourceAttribute)
-            ? methodDataSource.ClassProvidingDataSource is null
-            : attributeType.IsGenericType && attributeType.GetGenericTypeDefinition() == typeof(MethodDataSourceAttribute<>);
+            || attributeType.IsGenericType && attributeType.GetGenericTypeDefinition() == typeof(MethodDataSourceAttribute<>);
         if (!namedByString)
         {
             return null;
@@ -3104,6 +3087,21 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         {
             // Invocation reports the invalid source later; inference must not abort assembly discovery.
             return null;
+        }
+
+        // The shared declared-row reading first (#7597), as the generator does: when it infers every method type,
+        // both modes agree by construction. The shapes it leaves open fall through to the matching below.
+        if (memberType is not null && parameters.Length > 0 && parameters[0].Member is MethodInfo { IsGenericMethodDefinition: true } genericMethod
+            && MethodDataSourceAttribute.GetDeclaredRowType(memberType, out var spreadsReferenceArray, out var wrapperRemoved) is { } declaredRowType)
+        {
+            var methodTypeParameters = genericMethod.GetGenericArguments();
+            var shared = DeclaredRowInference.Infer(ReflectionTypeModel.Instance, ReflectionGenericTypeResolver.DescribeDataParameters(parameters),
+                new DeclaredRowInference.DeclaredRow<Type>(declaredRowType, wrapperRemoved, spreadsReferenceArray), methodTypeParameters,
+                type => type == typeof(object) || ContainsMethodTypeParameter(type, genericMethod));
+            if (DeclaredRowInference.IsComplete(shared) && shared!.Length == genericParameterCount)
+            {
+                return shared!;
+            }
         }
 
         // Normalize the same asynchronous and sequence wrappers as runtime row reading before
@@ -3193,36 +3191,22 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             return null;
         }
 
-        if (memberType is null || MethodDataSourceAttribute.GetDeclaredRowType(memberType) is not { } rowType)
+        if (memberType is null
+            || MethodDataSourceAttribute.GetDeclaredRowType(memberType, out var spreadsReferenceArray, out var wrapperRemoved) is not { } rowType)
         {
             return null;
         }
 
         var typeParameters = genericTypeDefinition.GetGenericArguments();
         var constructors = ReflectionGenericTypeResolver.GetRowConstructors(genericTypeDefinition);
-        var spreadElements = GetTupleElementTypes(rowType);
 
-        // The rows bind to the constructor the shared rule selects (ConstructorRowInference, #7365): a [TestConstructor],
+        // The rows bind to the constructor the shared rule selects (DeclaredRowInference, #7365, #7597): a [TestConstructor],
         // else the first public constructor the declared row fits. A tuple row fills a single tuple parameter whole, as
-        // DataSourceHelpers.ToObjectArrayWithTypes passes it, and otherwise spreads one element per parameter. A
-        // declared object element, or one naming the class's own type parameters, says nothing about its run-time type,
-        // so it neither infers nor rules out a type.
-        var result = ConstructorRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes, index =>
-        {
-            var parameterTypes = constructors.Shapes[index].ParameterTypes;
-            Type[] elements = parameterTypes.Count == 1 && GetTupleElementTypes(parameterTypes[0]) != null
-                ? [rowType]
-                : spreadElements ?? [rowType];
-            var row = new ConstructorRowInference.Value<Type>[elements.Length];
-            for (var i = 0; i < elements.Length; i++)
-            {
-                // A column declared with the class's own type parameters is open until the class is closed.
-                var known = elements[i] != typeof(object) && !elements[i].ContainsGenericParameters;
-                row[i] = new ConstructorRowInference.Value<Type>(known ? elements[i] : null, elements[i].IsArray);
-            }
-
-            return row;
-        }, typeParameters, objectType: null);
+        // DataSourceHelpers.ToObjectArrayWithTypes passes it, and otherwise spreads one element per parameter; a reference
+        // array in a TestDataRow spreads into its elements. A declared object element, or one naming the class's own type
+        // parameters, says nothing about its run-time type, so it neither infers nor rules out a type.
+        var result = DeclaredRowInference.Select(ReflectionTypeModel.Instance, constructors.Shapes,
+            new DeclaredRowInference.DeclaredRow<Type>(rowType, wrapperRemoved, spreadsReferenceArray), typeParameters, IsUnknownDeclaredType);
 
         if (result.ConstructorIndex < 0)
         {
@@ -4199,6 +4183,27 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         return dataParameter;
     }
 
+    private static Type[]? GetResolvedMethodTypeArguments(MethodInfo genericMethodDefinition)
+    {
+        if (TestContext.Current?.Metadata.TestDetails is not { } details
+            || details.MethodName != genericMethodDefinition.Name
+            || details.MethodGenericArguments is not { Length: > 0 } typeArguments
+            || typeArguments.Length != genericMethodDefinition.GetGenericArguments().Length)
+        {
+            return null;
+        }
+
+        foreach (var typeArgument in typeArguments)
+        {
+            if (typeArgument is null || typeArgument.ContainsGenericParameters)
+            {
+                return null;
+            }
+        }
+
+        return typeArguments;
+    }
+
     /// <summary>
     /// Creates a reflection-based test invoker with proper AOT attribution
     /// </summary>
@@ -4232,7 +4237,15 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                 }
 
                 // If the method is a generic method definition, we need to make it concrete
-                if (testMethod.IsGenericMethodDefinition)
+                if (testMethod.IsGenericMethodDefinition
+                    && GetResolvedMethodTypeArguments(testMethod) is { } resolvedTypeArguments)
+                {
+                    // The test's method type arguments as the generic type resolver resolved them (and its name shows),
+                    // so invocation closes the method over the same types rather than inferring them again (#7597).
+                    methodToInvoke = Core.AotCompatibility.GenericTestRegistry.GetCompiledMethod(testClass, testMethod.Name, resolvedTypeArguments)
+                        ?? testMethod.MakeGenericMethod(resolvedTypeArguments);
+                }
+                else if (testMethod.IsGenericMethodDefinition)
                 {
                     // Try to infer type arguments from the actual arguments
                     var genericParams = testMethod.GetGenericArguments();
