@@ -16,6 +16,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
 #if NET
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMilliseconds(250);
 
+    // The CPU time of child processes is read only from here up, and only while this process
+    // alone uses too little to count as the cause: the one case where it changes the decision.
+    // Reading it walks the process tree, which is too much work for every sample of every
+    // run. Below the level that counts as saturated, so a reading exists when that is reached.
+    private const double ChildProcessSamplingCpuUtilization = 0.9;
+
     // Never disposed: the sampling thread may still be waiting on it after Dispose returns.
     private readonly ManualResetEventSlim _stopSignal = new(false);
     private readonly MaxParallelismLimiter _limiter;
@@ -155,6 +161,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
 #endif
         var machine = MachineResourceSampler.Create();
         machine?.Sample();
+        var childProcesses = ProcessTreeCpuSampler.Create();
 
         var processorCount = Environment.ProcessorCount;
         var policy = new AdaptiveParallelismPolicy(limits, processorCount);
@@ -188,6 +195,23 @@ internal sealed class AdaptiveParallelismController : IDisposable
             var cpuUtilization = Math.Min(1, Math.Max(processCpu, machineCpuUtilization));
             processCpu = Math.Min(1, processCpu);
 
+            // Tests that drive browsers or other programs use most of their CPU time there.
+            // It is this process's load all the same: fewer tests would start fewer of them.
+            var childProcessCpu = 0d;
+
+            if (processCpu < AdaptiveParallelismPolicy.OwnSaturationShare
+                && (machineLoad.CpuStalled || cpuUtilization >= ChildProcessSamplingCpuUtilization))
+            {
+                if (childProcesses?.Sample() is { } childProcessTime && elapsed > TimeSpan.Zero)
+                {
+                    childProcessCpu = Math.Min(1 - processCpu, childProcessTime.TotalMilliseconds / (elapsed.TotalMilliseconds * processorCount));
+                }
+            }
+            else
+            {
+                childProcesses?.Reset();
+            }
+
             var memoryLoad = machineLoad.MemoryUsed is { } memoryUsed
                 ? memoryUsed / HighMemoryUse
                 : ReadRuntimeMemoryLoad();
@@ -203,7 +227,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             var decision = policy.OnSample(new AdaptiveSample(
                 elapsed,
                 cpuUtilization,
-                processCpu,
+                processCpu + childProcessCpu,
                 memoryLoad,
                 SampleQueueDelay(timestamp),
                 releasedSlots - previousReleasedSlots,
@@ -216,7 +240,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             {
                 // Both CPU figures: a busy machine with an idle test process means the load
                 // comes from elsewhere, such as other test processes.
-                _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process), memory load {memoryLoad * 100:0}%");
+                _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%");
             }
 
             lock (_stateLock)
@@ -239,7 +263,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
                 if (_logger.IsEnabled(LogLevel.Debug))
                 {
-                    _logger.LogDebug($"Adaptive parallelism: not lowering the limit of {decision.Limit}: the CPUs are saturated, but this process uses only {processCpu * 100:0}% of them, so running fewer tests would not relieve them");
+                    _logger.LogDebug($"Adaptive parallelism: not lowering the limit of {decision.Limit}: the CPUs are saturated, but this process and its child processes use only {(processCpu + childProcessCpu) * 100:0}% of them, so running fewer tests would not relieve them");
                 }
             }
 
@@ -409,7 +433,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         if (run.HeldForOutsideLoad > TimeSpan.Zero)
         {
             summary.Append(". For ").Append(FormatDuration(run.HeldForOutsideLoad))
-                .Append(" the CPUs were saturated while this process used less than half of them, so the limit was not lowered");
+                .Append(" the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered");
         }
 
         if (run.MostCommonRaiseBlocker != AdaptiveRaiseBlocker.None)
@@ -541,7 +565,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
 /// </summary>
 /// <param name="MachineCpuUtilization">Average share of the machine's CPU capacity in use, 0 to 1.</param>
 /// <param name="ProcessCpuUtilization">Average share of the machine's CPU capacity that this process used, 0 to 1.</param>
-/// <param name="HeldForOutsideLoad">How long the CPUs were saturated while this process used too small a share of them to lower the limit.</param>
+/// <param name="HeldForOutsideLoad">How long the CPUs were saturated while this process and its child processes used too small a share of them to lower the limit.</param>
 /// <param name="MostCommonRaiseBlocker">The reason that kept the limit from being raised for the longest.</param>
 internal readonly record struct AdaptiveRunStatistics(
     double MachineCpuUtilization,

@@ -5,7 +5,7 @@ namespace TUnit.Engine.Scheduling;
 /// </summary>
 /// <param name="Elapsed">Time since the previous sample.</param>
 /// <param name="CpuUtilization">Share of the machine's CPU capacity in use, 0 to 1.</param>
-/// <param name="ProcessCpuUtilization">Share of the machine's CPU capacity that this process uses, 0 to 1.</param>
+/// <param name="ProcessCpuUtilization">Share of the machine's CPU capacity that this process and its child processes use, 0 to 1.</param>
 /// <param name="MemoryLoad">Memory in use relative to the level that counts as high. 1 or more means memory pressure.</param>
 /// <param name="QueueDelay">How long work queued to the thread pool waited for a thread.</param>
 /// <param name="CpuStalled">Whether the operating system reported tasks waiting for a CPU, or a CPU quota throttling the process.</param>
@@ -97,7 +97,8 @@ internal enum AdaptiveRaiseBlocker
 /// small share of the CPUs cannot relieve them by running fewer tests, so the next sample is
 /// as saturated as the last, and its throughput moves with the other processes' load, which
 /// makes any verdict on a lowering noise. The limit is lowered for saturated CPUs only while
-/// this process uses at least <see cref="OwnSaturationShare"/> of them, and is held otherwise.
+/// this process and the processes it started use at least <see cref="OwnSaturationShare"/> of
+/// them, and is held otherwise.
 /// </para>
 /// <para>
 /// So every change is a trial. The policy measures throughput, changes the limit, measures
@@ -123,8 +124,8 @@ internal sealed class AdaptiveParallelismPolicy
     // At or above this, with work also queuing for a thread, more runnable work exists than CPUs.
     internal const double SaturatedCpuUtilization = 0.95;
 
-    // Saturated CPUs count against this process only while it uses at least this share of
-    // the machine's CPU capacity: more than everything else on the machine together. Below
+    // Saturated CPUs count against this process only while it and its child processes use at
+    // least this share of the machine's CPU capacity: more than everything else together. Below
     // it, most of the load is not this process's to remove. Three test processes that share
     // a CI runner each use about a third, and a lowering by a quarter would free a twelfth.
     internal const double OwnSaturationShare = 0.5;

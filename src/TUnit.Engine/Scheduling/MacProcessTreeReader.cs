@@ -1,0 +1,115 @@
+#if NET
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
+namespace TUnit.Engine.Scheduling;
+
+/// <summary>
+/// Finds this process's descendants by asking the kernel for the children of each process in
+/// turn, starting from this one.
+/// </summary>
+[SupportedOSPlatform("macos")]
+internal sealed class MacProcessTreeReader : IProcessTreeReader
+{
+    private const string SystemLibrary = "/usr/lib/libSystem.dylib";
+
+    // proc_listpids: the processes whose parent is the given one.
+    private const uint ParentProcessOnly = 6;
+
+    // RUSAGE_INFO_V0: a 16-byte UUID, then 64-bit counters. User and system time are the
+    // first two, so they are elements 2 and 3 of a ulong buffer.
+    private const int RusageInfoV0 = 0;
+    private const int RusageInfoV0Length = 12;
+    private const int UserTimeIndex = 2;
+    private const int SystemTimeIndex = 3;
+
+    private const int MaxChildren = 1 << 16;
+
+    // The unit of the kernel's CPU times: nanoseconds on Intel, 125/3 nanoseconds on Apple silicon.
+    private static readonly double TicksPerTimeUnit = ReadTicksPerTimeUnit();
+
+    private readonly int _processId = Environment.ProcessId;
+    private readonly ulong[] _usage = new ulong[RusageInfoV0Length];
+    private readonly Queue<int> _parents = new();
+    private int[] _children = new int[64];
+
+    public bool TryRead(Dictionary<int, long> cpuTicksByProcess)
+    {
+        _parents.Clear();
+        _parents.Enqueue(_processId);
+
+        while (_parents.TryDequeue(out var parent))
+        {
+            var count = ListChildren(parent);
+
+            for (var index = 0; index < count; index++)
+            {
+                var child = _children[index];
+
+                // Already seen means a reused process ID has closed a loop.
+                if (child <= 0 || child == _processId || cpuTicksByProcess.ContainsKey(child))
+                {
+                    continue;
+                }
+
+                // Fails for a process that has just exited.
+                if (proc_pid_rusage(child, RusageInfoV0, _usage) != 0)
+                {
+                    continue;
+                }
+
+                cpuTicksByProcess[child] = (long) ((_usage[UserTimeIndex] + _usage[SystemTimeIndex]) * TicksPerTimeUnit);
+                _parents.Enqueue(child);
+            }
+        }
+
+        return true;
+    }
+
+    private int ListChildren(int parent)
+    {
+        while (true)
+        {
+            // Returns the number of bytes written, and fills the buffer when there are more.
+            var bytes = proc_listpids(ParentProcessOnly, (uint) parent, _children, _children.Length * sizeof(int));
+            if (bytes <= 0)
+            {
+                return 0;
+            }
+
+            var count = bytes / sizeof(int);
+            if (count < _children.Length || _children.Length >= MaxChildren)
+            {
+                return count;
+            }
+
+            _children = new int[_children.Length * 2];
+        }
+    }
+
+    private static double ReadTicksPerTimeUnit()
+    {
+        var nanosecondsPerUnit = mach_timebase_info(out var timebase) == 0 && timebase.Denominator != 0
+            ? (double) timebase.Numerator / timebase.Denominator
+            : 1;
+
+        return nanosecondsPerUnit / TimeSpan.NanosecondsPerTick;
+    }
+
+    [DllImport(SystemLibrary)]
+    private static extern int proc_listpids(uint type, uint typeInfo, [Out] int[] buffer, int bufferSize);
+
+    [DllImport(SystemLibrary)]
+    private static extern int proc_pid_rusage(int processId, int flavor, [Out] ulong[] buffer);
+
+    [DllImport(SystemLibrary)]
+    private static extern int mach_timebase_info(out Timebase info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Timebase
+    {
+        public uint Numerator;
+        public uint Denominator;
+    }
+}
+#endif

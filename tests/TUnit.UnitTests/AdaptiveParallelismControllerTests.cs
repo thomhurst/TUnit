@@ -72,7 +72,7 @@ public class AdaptiveParallelismControllerTests
         await Assert.That(summary).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
             + "The machine's CPUs were 98% busy on average, and this process used 12% of them. "
-            + "For 3m 20s the CPUs were saturated while this process used less than half of them, so the limit was not lowered. "
+            + "For 3m 20s the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered. "
             + "Most common reason for not raising the limit: the CPUs have no headroom");
     }
 
