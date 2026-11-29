@@ -34,8 +34,12 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
     private readonly Queue<int> _parents = new();
     private int[] _children = new int[64];
 
-    public bool TryRead(Dictionary<int, ProcessCpuTime> processes)
+    public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
+        // The clock of ri_proc_start_abstime. Before the processes, so that one which starts
+        // during the walk counts as new.
+        now = (long) mach_absolute_time();
+
         _parents.Clear();
         _parents.Enqueue(_processId);
 
@@ -107,6 +111,9 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
 
     [DllImport(SystemLibrary)]
     private static extern int mach_timebase_info(out Timebase info);
+
+    [DllImport(SystemLibrary)]
+    private static extern ulong mach_absolute_time();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Timebase

@@ -33,6 +33,7 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
     private readonly byte[] _stat = new byte[StatBufferLength];
     private readonly int _processId;
     private readonly long _ticksPerClockTick;
+    private readonly int _clockTicksPerSecond;
     private readonly Dictionary<int, (int Parent, long CpuClockTicks, long StartTime)> _processes = [];
 
     public LinuxProcessTreeReader()
@@ -45,12 +46,16 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
         _listProcessIds = listProcessIds;
         _readFile = readFile;
         _processId = processId;
-        _ticksPerClockTick = TimeSpan.TicksPerSecond / Math.Max(1, clockTicksPerSecond);
+        _clockTicksPerSecond = Math.Max(1, clockTicksPerSecond);
+        _ticksPerClockTick = TimeSpan.TicksPerSecond / _clockTicksPerSecond;
     }
 
-    public bool TryRead(Dictionary<int, ProcessCpuTime> processes)
+    public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
         _processes.Clear();
+
+        // Before the processes, so that one which starts during the walk counts as new.
+        now = ReadUptimeClockTicks();
 
         foreach (var processId in _listProcessIds())
         {
@@ -60,6 +65,10 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
             if (length > 0 && TryParseStat(_stat.AsSpan(0, length), out var parent, out var cpuClockTicks, out var startTime))
             {
                 _processes[processId] = (parent, cpuClockTicks, startTime);
+
+                // No process starts in the future. If the two clocks disagree, the later one
+                // is used, which errs toward counting too little.
+                now = Math.Max(now, startTime);
             }
         }
 
@@ -77,6 +86,24 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
         }
 
         return true;
+    }
+
+    // /proc/uptime starts with the seconds since boot, to a hundredth: "12345.67 ...". Start
+    // times in /proc/[pid]/stat are clock ticks on the same clock.
+    private long ReadUptimeClockTicks()
+    {
+        var length = _readFile("/proc/uptime", _stat);
+        if (length <= 0)
+        {
+            return 0;
+        }
+
+        var text = _stat.AsSpan(0, length);
+        var end = text.IndexOfAny((byte) ' ', (byte) '\n');
+
+        return double.TryParse(end < 0 ? text : text[..end], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds)
+            ? (long) (seconds * _clockTicksPerSecond)
+            : 0;
     }
 
     private bool DescendsFromThisProcess(int parent)

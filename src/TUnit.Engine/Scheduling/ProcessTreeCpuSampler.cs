@@ -6,7 +6,7 @@ namespace TUnit.Engine.Scheduling;
 /// <summary>
 /// One process's CPU time so far.
 /// </summary>
-/// <param name="StartTime">When the process started, in a unit of the reader's choosing. With the process ID it identifies the process.</param>
+/// <param name="StartTime">When the process started, on a clock of the reader's choosing. With the process ID it identifies the process.</param>
 /// <param name="CpuTicks">The CPU time the process has used since it started, in 100 ns ticks.</param>
 internal readonly record struct ProcessCpuTime(long StartTime, long CpuTicks);
 
@@ -19,7 +19,9 @@ internal interface IProcessTreeReader
     /// <summary>
     /// Adds every live descendant to <paramref name="processes"/> by its process ID.
     /// </summary>
-    bool TryRead(Dictionary<int, ProcessCpuTime> processes);
+    /// <param name="processes">Receives the descendants.</param>
+    /// <param name="now">The time of the read, on the clock of <see cref="ProcessCpuTime.StartTime"/>.</param>
+    bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now);
 }
 
 /// <summary>
@@ -39,9 +41,9 @@ internal sealed class ProcessTreeCpuSampler
     private Dictionary<int, ProcessCpuTime> _previous = [];
     private Dictionary<int, ProcessCpuTime> _current = [];
 
-    // The latest start time among the processes seen up to the previous sample. A process
-    // that started later is new. One that did not was there before and was missed.
-    private long _latestStartTime = long.MinValue;
+    // When the previous sample was read, on the reader's clock. A process that started later
+    // is new. One that did not was there before, and that sample missed it.
+    private long _previousRead;
     private long _previousTimestamp;
     private bool _hasPrevious;
 
@@ -96,10 +98,11 @@ internal sealed class ProcessTreeCpuSampler
         }
 
         _current.Clear();
+        long now;
 
         try
         {
-            if (!_reader.TryRead(_current))
+            if (!_reader.TryRead(_current, out now))
             {
                 Reset();
                 return null;
@@ -121,7 +124,6 @@ internal sealed class ProcessTreeCpuSampler
         }
 
         long ticks = 0;
-        var latestStartTime = _latestStartTime;
 
         foreach (var (processId, time) in _current)
         {
@@ -129,7 +131,7 @@ internal sealed class ProcessTreeCpuSampler
             {
                 ticks += Math.Max(0, time.CpuTicks - before.CpuTicks);
             }
-            else if (time.StartTime > _latestStartTime)
+            else if (time.StartTime > _previousRead)
             {
                 // Started since the previous sample, so all of its time falls in this one.
                 // That includes a new process that was given an ID seen before.
@@ -140,11 +142,9 @@ internal sealed class ProcessTreeCpuSampler
             // file, or its parent's, could not be read at that moment. How much of its time
             // falls in this sample is not known, so none is counted and the next sample
             // measures from here. Counting all of it would charge minutes of CPU time to one sample.
-
-            latestStartTime = Math.Max(latestStartTime, time.StartTime);
         }
 
-        _latestStartTime = latestStartTime;
+        _previousRead = now;
 
         var elapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
         var hadPrevious = _hasPrevious;

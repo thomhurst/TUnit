@@ -21,6 +21,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
 
     private readonly Func<Dictionary<int, int>, bool> _readParents;
     private readonly ReadProcessTimes _readTimes;
+    private readonly Func<long> _getTime;
     private readonly int _processId;
     private readonly Dictionary<int, int> _parents = [];
 
@@ -33,23 +34,29 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
     }
 
     [SupportedOSPlatform("windows")]
-    private WindowsProcessTreeReader(Native native) : this(native.TryReadParents, Native.TryReadTimes, Environment.ProcessId)
+    private WindowsProcessTreeReader(Native native)
+        : this(native.TryReadParents, Native.TryReadTimes, static () => DateTime.UtcNow.ToFileTimeUtc(), Environment.ProcessId)
     {
     }
 
     /// <param name="readParents">Fills a dictionary with the parent process ID of every process, by process ID.</param>
     /// <param name="readTimes">Reads one process's creation and CPU time.</param>
+    /// <param name="getTime">The current time on the clock of the creation times.</param>
     /// <param name="processId">This process.</param>
-    internal WindowsProcessTreeReader(Func<Dictionary<int, int>, bool> readParents, ReadProcessTimes readTimes, int processId)
+    internal WindowsProcessTreeReader(Func<Dictionary<int, int>, bool> readParents, ReadProcessTimes readTimes, Func<long> getTime, int processId)
     {
         _readParents = readParents;
         _readTimes = readTimes;
+        _getTime = getTime;
         _processId = processId;
     }
 
-    public bool TryRead(Dictionary<int, ProcessCpuTime> processes)
+    public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
         _parents.Clear();
+
+        // Before the snapshot, so that a process which starts during the walk counts as new.
+        now = _getTime();
 
         if (!_readParents(_parents) || !_readTimes(_processId, out var created, out _))
         {

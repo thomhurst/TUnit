@@ -40,7 +40,8 @@ public class ProcessTreeCpuSamplerTests
         var sampler = new ProcessTreeCpuSampler(reader);
         sampler.Sample(Seconds(0));
 
-        reader.Processes[2] = Cpu(400, startTime: 7);
+        // Started after the previous read.
+        reader.Processes[2] = Cpu(400, startTime: reader.Now + 1);
 
         await AssertProcessors(sampler.Sample(Seconds(1)), 0.4);
     }
@@ -61,13 +62,13 @@ public class ProcessTreeCpuSamplerTests
     [Test]
     public async Task A_Reused_Process_Id_Counts_As_A_New_Process()
     {
-        var reader = new FakeReader { Processes = { [1] = Cpu(500, startTime: 1) } };
+        var reader = new FakeReader { Processes = { [1] = Cpu(500) } };
         var sampler = new ProcessTreeCpuSampler(reader);
         sampler.Sample(Seconds(0));
 
-        // Another start time: the ID now belongs to another process, which has used more
+        // A later start time: the ID now belongs to another process, which has used more
         // CPU time than the one before it.
-        reader.Processes[1] = Cpu(600, startTime: 2);
+        reader.Processes[1] = Cpu(600, startTime: reader.Now + 1);
 
         await AssertProcessors(sampler.Sample(Seconds(1)), 0.6);
     }
@@ -98,6 +99,20 @@ public class ProcessTreeCpuSamplerTests
         // From then on it is measured as before.
         reader.Processes[1] = reader.Processes[1] with { CpuTicks = reader.Processes[1].CpuTicks + TimeSpan.FromMilliseconds(200).Ticks };
         await AssertProcessors(sampler.Sample(Seconds(samplesMissed + 2)), 0.2);
+    }
+
+    [Test]
+    public async Task A_Process_The_First_Read_Missed_Is_Not_Charged_Its_Lifetime()
+    {
+        // The newest child of all, with a minute of CPU time, and the first read misses it.
+        var reader = new FakeReader { Processes = { [1] = Cpu(500, startTime: -5) } };
+        var sampler = new ProcessTreeCpuSampler(reader);
+        sampler.Sample(Seconds(0));
+
+        // It started after every process seen so far, but before the previous read.
+        reader.Processes[2] = Cpu(60_000, startTime: -1);
+
+        await AssertProcessors(sampler.Sample(Seconds(1)), 0);
     }
 
     [Test]
@@ -237,7 +252,7 @@ public class ProcessTreeCpuSamplerTests
             });
 
         var processes = new Dictionary<int, ProcessCpuTime>();
-        var read = reader.TryRead(processes);
+        var read = reader.TryRead(processes, out _);
 
         await Assert.That(read).IsTrue();
         await Assert.That(processes).IsEquivalentTo(new Dictionary<int, ProcessCpuTime>
@@ -263,7 +278,7 @@ public class ProcessTreeCpuSamplerTests
             });
 
         var processes = new Dictionary<int, ProcessCpuTime>();
-        reader.TryRead(processes);
+        reader.TryRead(processes, out _);
 
         await Assert.That(processes.Keys).IsEquivalentTo([5002]);
     }
@@ -299,7 +314,7 @@ public class ProcessTreeCpuSamplerTests
         }
 
         var processes = new Dictionary<int, ProcessCpuTime>();
-        var read = WindowsReader(parents, times).TryRead(processes);
+        var read = WindowsReader(parents, times).TryRead(processes, out _);
 
         await Assert.That(read).IsTrue();
         await Assert.That(processes.Keys.Where(x => x < 7000)).IsEmpty();
@@ -311,11 +326,11 @@ public class ProcessTreeCpuSamplerTests
     [Test]
     public async Task Windows_Reader_Fails_Without_A_Snapshot_Or_Its_Own_Times()
     {
-        var noSnapshot = new WindowsProcessTreeReader(_ => false, (int _, out long created, out long cpu) => { created = 1; cpu = 1; return true; }, ProcessId);
+        var noSnapshot = new WindowsProcessTreeReader(_ => false, (int _, out long created, out long cpu) => { created = 1; cpu = 1; return true; }, () => 1, ProcessId);
         var noTimes = WindowsReader(parents: new() { [ProcessId] = 4 }, times: []);
 
-        await Assert.That(noSnapshot.TryRead([])).IsFalse();
-        await Assert.That(noTimes.TryRead([])).IsFalse();
+        await Assert.That(noSnapshot.TryRead([], out _)).IsFalse();
+        await Assert.That(noTimes.TryRead([], out _)).IsFalse();
     }
 
     [Test]
@@ -331,6 +346,7 @@ public class ProcessTreeCpuSamplerTests
             // Another test process and its child.
             ["/proc/6000/stat"] = Stat(6000, "OtherTests", parent: 1, userTime: 400, systemTime: 40),
             ["/proc/6001/stat"] = Stat(6001, "chrome", parent: 6000, userTime: 400, systemTime: 40),
+            ["/proc/uptime"] = "12.34 56.78\n",
         };
 
         // 7000 exited between the listing and the read.
@@ -341,9 +357,12 @@ public class ProcessTreeCpuSamplerTests
             clockTicksPerSecond: 100);
 
         var processes = new Dictionary<int, ProcessCpuTime>();
-        var read = reader.TryRead(processes);
+        var read = reader.TryRead(processes, out var now);
 
         await Assert.That(read).IsTrue();
+
+        // 12.34 seconds since boot, in the clock ticks the start times use.
+        await Assert.That(now).IsEqualTo(1234);
         await Assert.That(processes).IsEquivalentTo(new Dictionary<int, ProcessCpuTime>
         {
             [5000] = new(StartTime: 100, TimeSpan.FromMilliseconds(1500).Ticks),
@@ -356,7 +375,7 @@ public class ProcessTreeCpuSamplerTests
     {
         var reader = new LinuxProcessTreeReader(() => [1], (_, _) => -1, ProcessId, clockTicksPerSecond: 100);
 
-        await Assert.That(reader.TryRead([])).IsFalse();
+        await Assert.That(reader.TryRead([], out _)).IsFalse();
     }
 
     [Test]
@@ -394,10 +413,13 @@ public class ProcessTreeCpuSamplerTests
 
         try
         {
-            await Assert.That(reader.TryRead(processes)).IsTrue();
+            await Assert.That(reader.TryRead(processes, out var now)).IsTrue();
             await Assert.That(processes.Keys).Contains(childId);
             await Assert.That(processes[childId].CpuTicks).IsGreaterThanOrEqualTo(0);
+
+            // The read's time is on the clock of the start times: no process starts after it.
             await Assert.That(processes[childId].StartTime).IsGreaterThan(0);
+            await Assert.That(processes[childId].StartTime).IsLessThanOrEqualTo(now);
         }
         finally
         {
@@ -411,7 +433,7 @@ public class ProcessTreeCpuSamplerTests
 
         processes.Clear();
 
-        await Assert.That(reader.TryRead(processes)).IsTrue();
+        await Assert.That(reader.TryRead(processes, out _)).IsTrue();
         await Assert.That(processes.Keys).DoesNotContain(childId);
     }
 
@@ -421,7 +443,8 @@ public class ProcessTreeCpuSamplerTests
         await Assert.That(actual!.Value).IsEqualTo(expected).Within(0.000001);
     }
 
-    private static ProcessCpuTime Cpu(int milliseconds, long startTime = 1) => new(startTime, TimeSpan.FromMilliseconds(milliseconds).Ticks);
+    // By default a process that started before the first read.
+    private static ProcessCpuTime Cpu(int milliseconds, long startTime = 0) => new(startTime, TimeSpan.FromMilliseconds(milliseconds).Ticks);
 
     private static long Seconds(double seconds) => (long) (seconds * Stopwatch.Frequency) + 1;
 
@@ -445,6 +468,7 @@ public class ProcessTreeCpuSamplerTests
                 (created, cpuTicks) = time;
                 return found;
             },
+            () => 1_000_000,
             ProcessId);
 
     private sealed class FakeReader : IProcessTreeReader
@@ -457,9 +481,13 @@ public class ProcessTreeCpuSamplerTests
 
         public int Reads { get; private set; }
 
-        public bool TryRead(Dictionary<int, ProcessCpuTime> processes)
+        // The time of each read, on the clock of the start times: one more than the last.
+        public long Now { get; set; }
+
+        public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
         {
             Reads++;
+            now = ++Now;
 
             if (Throws is not null)
             {
