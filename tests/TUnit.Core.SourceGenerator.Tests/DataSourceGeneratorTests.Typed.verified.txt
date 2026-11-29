@@ -26,6 +26,10 @@ internal static class TUnit_TestProject_DataSourceGeneratorTests__TestSource
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.DataSourceGeneratorTests);
     private static global::TUnit.TestProject.DataSourceGeneratorTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 3)
+        {
+            throw new global::System.InvalidOperationException($"DataSourceGeneratorTests needs at least 3 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.DataSourceGeneratorTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.DataSourceGeneratorTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)

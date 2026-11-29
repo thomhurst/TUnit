@@ -2079,7 +2079,22 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         if (fixedIndex >= 0)
         {
             var factory = CreateReflectionInstanceFactory(constructors.Infos[fixedIndex]);
-            return (_, args) => factory(args);
+            var shape = constructors.Shapes[fixedIndex];
+            // A row that leaves a required parameter without a value, such as the fallback row of an empty class data
+            // source, fails as in source-generated mode instead of receiving null (#7442).
+            var minimum = shape.CollectsTrailingArguments
+                ? Math.Min(shape.RequiredCount, shape.ParameterTypes.Count - 1)
+                : shape.RequiredCount;
+            if (minimum == 0)
+            {
+                return (_, args) => factory(args);
+            }
+
+            var className = testClass.Name.IndexOf('`') is var tick and > 0 ? testClass.Name.Substring(0, tick) : testClass.Name;
+            return (_, args) => args.Length < minimum
+                ? throw new InvalidOperationException(
+                    $"{className} needs at least {minimum} constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.")
+                : factory(args);
         }
 
         // Several public constructors: each row builds the instance with the first one whose parameters suit its value
@@ -4029,7 +4044,9 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
     // Source-generated invokers omit trailing arguments a row leaves out, so the compiler applies
     // the declared defaults. Mirror that for MethodBase.Invoke: Type.Missing makes the runtime use
-    // a parameter's default value, where a null slot would bind default(T) instead.
+    // a parameter's default value, where a null slot would bind default(T) instead. A required parameter the row
+    // leaves out, such as in the fallback row of an empty data source, fails as the generated invoker's argument count
+    // check does, instead of binding null or default(T) (#7442).
     private static void FillOmittedOptionalArguments(ParameterInfo[] parameters, object?[] castedArgs, int suppliedCount, int endExclusive)
     {
         for (var i = suppliedCount; i < endExclusive; i++)
@@ -4038,8 +4055,15 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             {
                 castedArgs[i] = Type.Missing;
             }
+            else if (!parameters[i].IsOptional && parameters[i].ParameterType != typeof(CancellationToken))
+            {
+                throw MissingRequiredArgument(parameters[i]);
+            }
         }
     }
+
+    private static ArgumentException MissingRequiredArgument(ParameterInfo parameter)
+        => new($"Expected a value for required parameter '{parameter.Name}' of {parameter.Member.Name}, but the data row has none. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
 
     private static bool IsCovariantCompatible(Type paramType, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.Interfaces)] Type argType)
     {
@@ -4390,6 +4414,11 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                         if (arg == null || arg == Type.Missing)
                         {
                             // Type.Missing marks an omitted optional parameter; Invoke applies its default.
+                            if (arg == Type.Missing && !parameters[i].IsOptional)
+                            {
+                                throw MissingRequiredArgument(parameters[i]);
+                            }
+
                             castedArgs[i] = arg;
                             continue;
                         }
@@ -4525,6 +4554,11 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
                         if (arg == null || arg == Type.Missing)
                         {
                             // Type.Missing marks an omitted optional parameter; Invoke applies its default.
+                            if (arg == Type.Missing && !parameters[i].IsOptional)
+                            {
+                                throw MissingRequiredArgument(parameters[i]);
+                            }
+
                             castedArgs[i] = arg;
                             continue;
                         }

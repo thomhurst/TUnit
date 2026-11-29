@@ -25,6 +25,10 @@ internal static class TUnit_TestProject_Bugs__7107_ClassRowConstraintTests_T_Run
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7107.ClassRowConstraintTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClassRowConstraintTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7107.ClassRowConstraintTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7107.ClassRowConstraintTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -946,6 +950,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "other", new 
 }));
     private static global::TUnit.TestProject.Bugs._7107.ClassAndMethodRowsConstraintTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClassAndMethodRowsConstraintTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7107.ClassAndMethodRowsConstraintTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7107.ClassAndMethodRowsConstraintTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)

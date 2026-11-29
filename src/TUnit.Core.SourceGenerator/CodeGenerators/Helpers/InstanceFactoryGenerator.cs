@@ -404,6 +404,7 @@ public static class InstanceFactoryGenerator
             var cache = requiredConstructorCache is null ? null
                 : index >= 0 ? (NeedsConstructorCache(constructor.ContainingType, constructor, candidates!) ? $"{requiredConstructorCache}_{index.ToString(CultureInfo.InvariantCulture)}" : null)
                 : requiredConstructorCache;
+            WriteMissingConstructorArgumentsGuard(writer, constructor);
             GenerateTypedConstructorCallBody(writer, className, constructor, cache, forceCache: cache is not null && HasIdenticalClosedSignature(constructor));
             return;
         }
@@ -442,6 +443,39 @@ public static class InstanceFactoryGenerator
         }
 
         writer.AppendLine($"throw new global::System.InvalidOperationException($\"The class data row with {{args.Length}} value(s) fits no public constructor of {constructor.ContainingType.Name}. Mark the intended constructor with [TestConstructor] or change the row to match one.\");");
+    }
+
+    /// <summary>
+    /// Fails a row that leaves a required constructor parameter without a value, such as the fallback row of an empty
+    /// class data source, with the message reflection mode reports (<c>ReflectionTestDataCollector.CreateInstanceFactory</c>,
+    /// #7442), instead of an array-index error. The minimum is the one row dispatch uses above.
+    /// </summary>
+    private static void WriteMissingConstructorArgumentsGuard(CodeWriter writer, IMethodSymbol constructor)
+    {
+        var parameters = constructor.OriginalDefinition.Parameters;
+        var requiredCount = 0;
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            if (!parameters[i].IsOptional && !parameters[i].IsParams)
+            {
+                requiredCount = i + 1;
+            }
+        }
+
+        var collectsTrailing = parameters.Length > 0 && parameters[parameters.Length - 1].CollectsTrailingArguments();
+        var minimum = collectsTrailing ? System.Math.Min(requiredCount, parameters.Length - 1) : requiredCount;
+        if (minimum == 0)
+        {
+            return;
+        }
+
+        var count = minimum.ToString(CultureInfo.InvariantCulture);
+        writer.AppendLine($"if (args.Length < {count})");
+        writer.AppendLine("{");
+        writer.Indent();
+        writer.AppendLine($"throw new global::System.InvalidOperationException($\"{constructor.ContainingType.Name} needs at least {count} constructor value(s), but the class data row has {{args.Length}}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.\");");
+        writer.Unindent();
+        writer.AppendLine("}");
     }
 
     private static void GenerateTypedConstructorCallBody(CodeWriter writer, string className, IMethodSymbol constructor, string? requiredConstructorCache = null, bool forceCache = false)

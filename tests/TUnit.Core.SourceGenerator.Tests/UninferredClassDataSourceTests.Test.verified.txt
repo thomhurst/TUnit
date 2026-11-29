@@ -103,6 +103,10 @@ internal static class TUnit_TestProject_Bugs__7355_ExplicitClassSource_T_Test_Te
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Test", __classType, typeof(void), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7355.ExplicitClassSource<global::TUnit.TestProject.Bugs._7355.Counter> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ExplicitClassSource needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7355.ExplicitClassSource<global::TUnit.TestProject.Bugs._7355.Counter>(global::TUnit.Core.Helpers.CastHelper.Cast<global::TUnit.TestProject.Bugs._7355.Counter>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7355.ExplicitClassSource<global::TUnit.TestProject.Bugs._7355.Counter> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -197,6 +201,10 @@ internal static class TUnit_TestProject_Bugs__7355_ArgumentsClassSource_T_Test_T
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Test", __classType, typeof(void), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7355.ArgumentsClassSource<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ArgumentsClassSource needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7355.ArgumentsClassSource<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7355.ArgumentsClassSource<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)

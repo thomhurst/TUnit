@@ -26,6 +26,10 @@ internal static class TUnit_TestProject_Bugs__7366_RepeatedBareTypeParameter_T_R
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7366.RepeatedBareTypeParameter<long> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"RepeatedBareTypeParameter needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7366.RepeatedBareTypeParameter<long>(global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<long>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7366.RepeatedBareTypeParameter<long> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -106,6 +110,10 @@ internal static class TUnit_TestProject_Bugs__7366_ArrayFixesRepeatedTypeParamet
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7366.ArrayFixesRepeatedTypeParameter<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ArrayFixesRepeatedTypeParameter needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7366.ArrayFixesRepeatedTypeParameter<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length == 2 ? (args[1] is null ? null : args[1] is int[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(args[1])) : (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>())));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7366.ArrayFixesRepeatedTypeParameter<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
