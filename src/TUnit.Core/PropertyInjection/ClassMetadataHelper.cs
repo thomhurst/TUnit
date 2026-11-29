@@ -53,7 +53,7 @@ internal static class ClassMetadataHelper
         });
     }
 
-    // Match generated metadata: properties declared on this type, including static properties.
+    // Match generated metadata: non-indexer properties declared on this type, including static properties.
     // Called inside the class cache factory, so back-references never recurse through that cache.
     [RequiresUnreferencedCode("Property metadata creation requires reflection")]
     public static ClassMetadata WithProperties(ClassMetadata metadata)
@@ -61,7 +61,8 @@ internal static class ClassMetadataHelper
         if (!Properties.TryGetValue(metadata.Type, out var properties))
         {
             properties = metadata.Type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                .Where(p => p.Name != "EqualityContract").ToArray();
+                // Indexers need index arguments, which the metadata getter cannot supply.
+                .Where(p => p.Name != "EqualityContract" && p.GetIndexParameters().Length == 0).ToArray();
             properties = Properties.GetOrAdd(metadata.Type, properties);
         }
         var result = metadata with
