@@ -73,6 +73,14 @@ Takes one argument as string in the format [h|m|s] where 'value' is float.
 Experimental. Adjust the number of parallel tests while running, based on machine load and throughput
 Programmatic equivalent: context.Settings.Parallelism.Adaptive
 
+--adaptive-min-parallel-tests
+Experimental. The lowest number of parallel tests --adaptive-parallelism goes to (defaults to a quarter of the starting limit)
+Programmatic equivalent: context.Settings.Parallelism.AdaptiveMinimumParallelTests
+
+--adaptive-max-parallel-tests
+Experimental. The highest number of parallel tests --adaptive-parallelism goes to (defaults to --maximum-parallel-tests, or 8 per processor)
+Programmatic equivalent: context.Settings.Parallelism.AdaptiveMaximumParallelTests
+
 --coverage
 Collect the code coverage using dotnet-coverage tool
 
