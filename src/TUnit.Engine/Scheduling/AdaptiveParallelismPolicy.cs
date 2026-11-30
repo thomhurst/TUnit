@@ -132,7 +132,7 @@ internal enum AdaptiveRaiseBlocker
     /// <summary>Tests failed after an earlier raise, so the limit stays at or below where it was before it.</summary>
     PinnedAfterFailures,
 
-    /// <summary>Raises that were put back have used up the share of the run that trials may cost.</summary>
+    /// <summary>Trials that were put back, raises or lowerings of any limit, have used up their share of the run so far.</summary>
     ExplorationBudget,
 }
 

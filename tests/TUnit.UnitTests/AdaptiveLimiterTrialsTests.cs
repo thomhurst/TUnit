@@ -399,6 +399,34 @@ public class AdaptiveLimiterTrialsTests
     }
 
     [Test]
+    public async Task A_Limiter_That_Is_Not_Full_Does_Not_Take_The_Pressure_From_The_Session_Limit()
+    {
+        // A session-wide limit of 8 and a limiter that admits 16: all eight running tests
+        // are inside the limiter, but only because the session-wide limit admits eight. A
+        // cut of the limiter to 12 would stop none of them.
+        var provider = new ParallelLimitLockProvider();
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 4);
+        var limiterLock = provider.GetLock(new SixteenToThirtyTwo());
+
+        for (var i = 0; i < 8; i++)
+        {
+            await Assert.That(await limiterLock.TryEnterAsync(CancellationToken.None)).IsTrue();
+        }
+
+        await Assert.That(limiterLock.HeldPlaces).IsEqualTo(8);
+        await Assert.That(limiterLock.IsFull).IsFalse();
+        await Assert.That(trials.FindPressureOwner(runningTests: 8)).IsNull();
+
+        // Full, it is what admits the tests, and its cut would relieve the CPUs.
+        for (var i = 0; i < 8; i++)
+        {
+            await Assert.That(await limiterLock.TryEnterAsync(CancellationToken.None)).IsTrue();
+        }
+
+        await Assert.That(trials.FindPressureOwner(runningTests: 16)).IsSameReferenceAs(limiterLock);
+    }
+
+    [Test]
     public async Task Saturated_Cpus_Do_Not_Lower_A_Limiter_That_Few_Running_Tests_Are_Inside()
     {
         var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
@@ -496,6 +524,13 @@ public class AdaptiveLimiterTrialsTests
         public int Limit => 4;
         public int MinimumLimit => 2;
         public int MaximumLimit => 16;
+    }
+
+    private sealed class SixteenToThirtyTwo : IAdaptiveParallelLimit
+    {
+        public int Limit => 16;
+        public int MinimumLimit => 1;
+        public int MaximumLimit => 32;
     }
 
     private sealed class AnotherFourToSixteen : IAdaptiveParallelLimit

@@ -107,7 +107,9 @@ internal sealed class AdaptiveLimiterTrials
     /// <remarks>
     /// A limiter that cannot go lower is never the owner, however many tests are inside it:
     /// nothing would relieve the CPUs then, because the session-wide limit, which could, is
-    /// told the pressure is another limit's.
+    /// told the pressure is another limit's. The same goes for a limiter that is not full.
+    /// With a limit of 16 it holds 8 tests only because the session-wide limit admits 8: a
+    /// cut to 12 would stop none of them, and the session-wide limit is the one to lower.
     /// </remarks>
     /// <param name="runningTests">The number of tests that hold a slot of the session-wide limit.</param>
     public ParallelLimitLock? FindPressureOwner(int runningTests)
@@ -125,6 +127,7 @@ internal sealed class AdaptiveLimiterTrials
 
                 if (inside > most
                     && inside >= Math.Max(1, runningTests) * PressureOwnerShare
+                    && limiter.Lock.IsFull
                     && limiter.Policy.CanLowerForCpu)
                 {
                     owner = limiter.Lock;

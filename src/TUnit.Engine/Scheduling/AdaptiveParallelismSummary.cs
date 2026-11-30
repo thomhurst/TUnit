@@ -432,7 +432,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveRaiseBlocker.AtMaximum => "it was at the highest limit allowed",
         AdaptiveRaiseBlocker.LimiterTrial => "another limit was being tried",
         AdaptiveRaiseBlocker.PinnedAfterFailures => "tests failed after an earlier raise",
-        AdaptiveRaiseBlocker.ExplorationBudget => "earlier raises did not help, and more trials would cost the run time",
+        AdaptiveRaiseBlocker.ExplorationBudget => "earlier changes were put back, and more trials would cost the run time",
         _ => blocker.ToString(),
     };
 
