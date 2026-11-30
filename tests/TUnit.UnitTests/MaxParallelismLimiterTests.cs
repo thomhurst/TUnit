@@ -45,7 +45,7 @@ public class MaxParallelismLimiterTests
     {
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
 
-        await Assert.That(limiter.SetLimit(12, out var previous, out var changed)).IsEqualTo(12);
+        await Assert.That(limiter.SetLimit(12, expectedSlotChanges: null, out var previous, out var changed)).IsEqualTo(12);
         await Assert.That(previous).IsEqualTo(8);
         await Assert.That(changed).IsTrue();
 
@@ -55,9 +55,60 @@ public class MaxParallelismLimiterTests
         // The policy, which has not seen that yet, asks for the 4 the limit is already at.
         // The change was the budget's: counted as this call's, the controller would never
         // tell the policy that its limit was set from elsewhere.
-        await Assert.That(limiter.SetLimit(4, out previous, out changed)).IsEqualTo(4);
+        await Assert.That(limiter.SetLimit(4, expectedSlotChanges: null, out previous, out changed)).IsEqualTo(4);
         await Assert.That(previous).IsEqualTo(4);
         await Assert.That(changed).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Limit_Decided_Before_A_Share_Shrank_Does_Not_Undo_The_Share()
+    {
+        // Process A decides a raise from 40 to 60 in the sample in which process B joins the
+        // budget and A's part drops to 20. Applied all the same, the raise would leave A at
+        // 60 while B runs its part too.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 40, Minimum: 10, Maximum: 160, SharedBudget: 40));
+        var (decidedUnder, _) = limiter.ReadSlots();
+
+        limiter.SetShare(20);
+
+        await Assert.That(limiter.SetLimit(60, decidedUnder, out var previous, out var changed)).IsEqualTo(20);
+        await Assert.That(previous).IsEqualTo(20);
+        await Assert.That(changed).IsFalse();
+        await Assert.That(limiter.CurrentLimit).IsEqualTo(20);
+
+        // Decided with the share known, the raise is applied.
+        var (known, _) = limiter.ReadSlots();
+
+        await Assert.That(limiter.SetLimit(30, known, out _, out changed)).IsEqualTo(30);
+        await Assert.That(changed).IsTrue();
+    }
+
+    [Test]
+    public async Task Leaving_A_Shared_Budget_Gives_An_Adaptive_Limit_Its_Starting_Limit_Back()
+    {
+        // The budget's thread failed after this process had come down to its part. Nothing
+        // else raises the limit when adaptive parallelism is not running yet.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 16, Minimum: 4, Maximum: 64, SharedBudget: 16));
+
+        await Assert.That(limiter.SetShare(4)).IsEqualTo(4);
+        await Assert.That(limiter.ClearShare()).IsEqualTo(16);
+
+        // A limit the policy had already taken above the start stays where it is.
+        limiter.SetLimit(24);
+        limiter.SetShare(32);
+        await Assert.That(limiter.ClearShare()).IsEqualTo(24);
+
+        // And a share that comes later is applied as before.
+        await Assert.That(limiter.SetShare(8)).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task Leaving_A_Shared_Budget_Takes_The_Ceiling_Off_A_Fixed_Limit()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(8, 8, 8, SharedBudget: 8));
+
+        await Assert.That(limiter.SetShare(4)).IsEqualTo(4);
+        await Assert.That(limiter.ClearShare()).IsEqualTo(8);
     }
 
     [Test]

@@ -76,7 +76,12 @@ internal sealed class ParallelismActivity
         // Which of its keys a test waited for is not known, so each one is charged.
         for (var i = 0; i < keys.Count; i++)
         {
+#if NET
+            // The overload that takes the argument, so nothing is allocated for each key.
+            totals.AddOrUpdate(keys[i], static (_, wait) => wait, static (_, total, wait) => total + wait, waited);
+#else
             totals.AddOrUpdate(keys[i], waited, (_, total) => total + waited);
+#endif
         }
     }
 

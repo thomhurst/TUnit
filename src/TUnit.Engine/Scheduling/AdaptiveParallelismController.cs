@@ -215,7 +215,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             if (limits.IsAdaptive)
             {
-                TrySetLimit(limits.Initial, putBack: false, out _, out _);
+                TrySetLimit(limits.Initial, putBack: false, expectedSlotChanges: null, out _, out _);
             }
 
             _limiterTrials?.Stop(resetLimits: true);
@@ -426,7 +426,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 }
 
                 if (decision.Change != AdaptiveLimitChange.None
-                    && TrySetLimit(decision.Limit, AdaptiveParallelismSummary.IsPutBack(decision.Change), out var previousLimit, out var limit))
+                    && TrySetLimit(decision.Limit, AdaptiveParallelismSummary.IsPutBack(decision.Change), previousSlotChanges, out var previousLimit, out var limit))
                 {
                     // One change of the number of slots, and this loop's own: counted here,
                     // not read back, so a change from elsewhere in the meantime still shows
@@ -528,7 +528,16 @@ internal sealed class AdaptiveParallelismController : IDisposable
     /// <summary>
     /// Resizes the limiter unless the controller has stopped. Returns whether the limit changed.
     /// </summary>
-    private bool TrySetLimit(int requestedLimit, bool putBack, out int previousLimit, out int limit)
+    /// <param name="requestedLimit">The limit the policy decided.</param>
+    /// <param name="putBack">Whether the change undoes one that did not help.</param>
+    /// <param name="expectedSlotChanges">
+    /// The count of slot changes the decision was made under, or <c>null</c> to resize
+    /// whatever happened since. With another count the limit is left as it is: the sample
+    /// after this one sees the difference and rebases the policy.
+    /// </param>
+    /// <param name="previousLimit">The limit before the call.</param>
+    /// <param name="limit">The limit after it.</param>
+    private bool TrySetLimit(int requestedLimit, bool putBack, long? expectedSlotChanges, out int previousLimit, out int limit)
     {
         lock (_stateLock)
         {
@@ -542,7 +551,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // Whether this call changed the slots is the limiter's to say: a change of this
             // process's part of a shared budget just before it must not be counted as this
             // controller's own, or the sample after it would not rebase the policy.
-            limit = _limiter.SetLimit(requestedLimit, out previousLimit, out var changed);
+            limit = _limiter.SetLimit(requestedLimit, expectedSlotChanges, out previousLimit, out var changed);
 
             if (!changed)
             {

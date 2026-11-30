@@ -47,6 +47,10 @@ internal sealed class AdaptiveLimiterTrials
     // The limiter that gets the first chance to start a trial, so they take turns.
     private int _nextToTry;
 
+    // How long limits have been followed. A limiter whose first test arrives after the
+    // start of the run does not wait out the run's startup again.
+    private TimeSpan _elapsed;
+
     /// <param name="lockProvider">Where the limiters' locks are found.</param>
     /// <param name="logger">Where changes and summaries are written.</param>
     /// <param name="processorCount">The number of processors this process may use. The machine's unless given.</param>
@@ -105,9 +109,13 @@ internal sealed class AdaptiveLimiterTrials
     /// ones that run.
     /// </summary>
     /// <remarks>
-    /// A limiter that cannot go lower is never the owner, however many tests are inside it:
-    /// nothing would relieve the CPUs then, because the session-wide limit, which could, is
-    /// told the pressure is another limit's. The same goes for a limiter that is not full.
+    /// A limiter whose policy would not lower it now is never the owner, however many tests
+    /// are inside it: nothing would relieve the CPUs then, because the session-wide limit,
+    /// which could, is told the pressure is another limit's. That covers a limit at its
+    /// lowest, and one that is waiting after a lowering that was put back, has no
+    /// measurement to judge a lowering against yet, or has no allowance left for a trial.
+    /// A limiter that is lowering already stays the owner until its verdict.
+    /// The same goes for a limiter that is not full.
     /// With a limit of 16 it holds 8 tests only because the session-wide limit admits 8: a
     /// cut to 12 would stop none of them, and the session-wide limit is the one to lower.
     /// </remarks>
@@ -128,7 +136,7 @@ internal sealed class AdaptiveLimiterTrials
                 if (inside > most
                     && inside >= Math.Max(1, runningTests) * PressureOwnerShare
                     && limiter.Lock.IsFull
-                    && limiter.Policy.CanLowerForCpu)
+                    && (limiter.Policy.IsReadyToLowerForCpu || limiter.Policy.IsLoweringForCpu))
                 {
                     owner = limiter.Lock;
                     most = inside;
@@ -221,6 +229,8 @@ internal sealed class AdaptiveLimiterTrials
 
             AddNewLimiters();
 
+            _elapsed += machine.Elapsed;
+
             if (_ownsExplorationBudget)
             {
                 _explorationBudget.Advance(machine.Elapsed);
@@ -242,6 +252,10 @@ internal sealed class AdaptiveLimiterTrials
                     Apply(limiter, limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed));
                     limiter.PreviousFinished = abandonedFinished;
                     limiter.PreviousFailed = abandonedFailed;
+
+                    // The measurement is dropped, the wait is not: tests that waited for the
+                    // limiter in this sample waited whatever the session-wide limit did.
+                    limiter.Add(machine.Elapsed, limiter.Lock.HasUnmetDemand, machine.CpuUtilization);
                 }
 
                 return;
@@ -363,7 +377,12 @@ internal sealed class AdaptiveLimiterTrials
 
         for (var i = _limiters.Count; i < locks.Length; i++)
         {
-            _limiters.Add(new Limiter(locks[i], _processorCount, _explorationBudget));
+            // The hold is for the start of the run, when compilation and fixtures saturate
+            // the CPUs whatever the limit. A limiter that appears later has only what is
+            // left of it to wait.
+            var startupLowerHold = AdaptiveParallelismPolicy.StartupLowerHold - _elapsed;
+
+            _limiters.Add(new Limiter(locks[i], _processorCount, _explorationBudget, startupLowerHold > TimeSpan.Zero ? startupLowerHold : TimeSpan.Zero));
         }
     }
 
@@ -412,7 +431,7 @@ internal sealed class AdaptiveLimiterTrials
         }
     }
 
-    private sealed class Limiter(ParallelLimitLock parallelLimitLock, int processorCount, AdaptiveExplorationBudget explorationBudget)
+    private sealed class Limiter(ParallelLimitLock parallelLimitLock, int processorCount, AdaptiveExplorationBudget explorationBudget, TimeSpan startupLowerHold)
     {
         private readonly TimeSpan[] _timeNotRaising = new TimeSpan[AdaptiveParallelismSummary.RaiseBlockerCount];
         private TimeSpan _waited;
@@ -424,7 +443,9 @@ internal sealed class AdaptiveLimiterTrials
             new ParallelismLimits(parallelLimitLock.Initial, parallelLimitLock.Minimum, parallelLimitLock.Maximum),
             processorCount,
             relievesMemoryPressure: false,
-            explorationBudget: explorationBudget);
+            startupLowerHold,
+            explorationBudget,
+            oneTestPerProcessorIsEnough: false);
 
         public long PreviousFinished { get; set; }
         public long PreviousFailed { get; set; }

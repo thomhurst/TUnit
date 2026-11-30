@@ -427,12 +427,20 @@ internal sealed class AdaptiveParallelismPolicy
     /// The allowance for trials that are put back, shared by every limit of the run. Whoever
     /// shares it advances it once per sample. A policy without one keeps its own.
     /// </param>
+    /// <param name="oneTestPerProcessorIsEnough">
+    /// Whether lowering for saturated CPUs stops at one test per processor. True for the
+    /// session-wide limit: with no more tests than processors, this process is not what
+    /// oversubscribes them. False for a [ParallelLimiter]: its tests are few and can each
+    /// use several processors (a browser, a compiler), so four of them saturate eight, and
+    /// a floor of one per processor would mean the limit is never lowered at all (#7915).
+    /// </param>
     public AdaptiveParallelismPolicy(
         ParallelismLimits limits,
         int processorCount,
         bool relievesMemoryPressure = true,
         TimeSpan? startupLowerHold = null,
-        AdaptiveExplorationBudget? explorationBudget = null)
+        AdaptiveExplorationBudget? explorationBudget = null,
+        bool oneTestPerProcessorIsEnough = true)
     {
         _explorationBudget = explorationBudget ?? new AdaptiveExplorationBudget();
         _ownsExplorationBudget = explorationBudget is null;
@@ -440,16 +448,38 @@ internal sealed class AdaptiveParallelismPolicy
         _relievesMemoryPressure = relievesMemoryPressure;
         _lowerHoldUntil = startupLowerHold ?? StartupLowerHold;
         _limit = limits.Initial;
-        _cpuSaturationFloor = Math.Max(limits.Minimum, Math.Min(processorCount, limits.Initial));
+        _cpuSaturationFloor = oneTestPerProcessorIsEnough
+            ? Math.Max(limits.Minimum, Math.Min(processorCount, limits.Initial))
+            : limits.Minimum;
     }
 
     public int Limit => _limit;
 
     /// <summary>
-    /// Whether saturated CPUs could take this limit lower. False at one test per processor,
-    /// or at the limit's lowest: lowering it further would only leave processors unused.
+    /// Whether saturated CPUs could take this limit lower. False at the lowest the limit
+    /// goes for them: its minimum, and for the session-wide limit one test per processor.
     /// </summary>
     public bool CanLowerForCpu => _limit > _cpuSaturationFloor;
+
+    /// <summary>
+    /// Whether a lowering for saturated CPUs could start with the next saturated samples:
+    /// the limit can go lower, there is a measurement to judge it against, and no wait or
+    /// spent allowance stands in the way. What <see cref="CanLowerForCpu"/> leaves out is
+    /// everything that makes a policy decline for now, and a limit that declines must not
+    /// be the one the pressure is left to.
+    /// </summary>
+    public bool IsReadyToLowerForCpu
+        => CanLowerForCpu
+            && _trial == AdaptiveLimitChange.None
+            && !_settling
+            && (_steadyLimit == _limit || (_workLimit == _limit && _workCores > 0))
+            && _clock >= _lowerHoldUntil
+            && !IsOverExplorationBudget;
+
+    /// <summary>
+    /// Whether a lowering for saturated CPUs is being measured.
+    /// </summary>
+    public bool IsLoweringForCpu => _trial == AdaptiveLimitChange.CpuSaturation;
 
     /// <summary>
     /// Whether a change is being measured, so no other limit should change meanwhile.

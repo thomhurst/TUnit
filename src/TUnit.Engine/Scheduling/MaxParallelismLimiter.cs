@@ -192,19 +192,26 @@ internal sealed class MaxParallelismLimiter
     /// effect at once. Shrinking takes free slots at once and the rest as running tests
     /// finish: a running test is never interrupted.
     /// </summary>
-    public int SetLimit(int limit) => SetLimit(limit, out _, out _);
+    public int SetLimit(int limit) => SetLimit(limit, expectedSlotChanges: null, out _, out _);
 
     /// <summary>
     /// Resizes the budget as <see cref="SetLimit(int)"/> does, and says what this call did.
     /// </summary>
     /// <param name="limit">The limit asked for.</param>
+    /// <param name="expectedSlotChanges">
+    /// What <see cref="SlotChanges"/> was when the limit was decided, or <c>null</c> to
+    /// resize whatever happened since. With another count, the number of slots has been
+    /// changed from elsewhere in the meantime, and the call changes nothing: a limit decided
+    /// before this process's part of a shared budget shrank would otherwise undo the part,
+    /// and the process would keep the slots it was meant to hand over.
+    /// </param>
     /// <param name="previousSlots">The number of slots just before this call.</param>
     /// <param name="changed">
     /// Whether this call changed the number of slots, which then added one to
     /// <see cref="SlotChanges"/>. Decided under the lock every resize takes, so a change that
     /// another thread made just before is never taken for this call's.
     /// </param>
-    public int SetLimit(int limit, out int previousSlots, out bool changed)
+    public int SetLimit(int limit, long? expectedSlotChanges, out int previousSlots, out bool changed)
     {
         var limits = _limits.Value;
         var semaphore = _semaphore.Value;
@@ -214,6 +221,13 @@ internal sealed class MaxParallelismLimiter
         lock (_resizeLock)
         {
             previousSlots = semaphore.CurrentLimit;
+
+            if (expectedSlotChanges is { } expected && expected != _slotChanges)
+            {
+                changed = false;
+                return previousSlots;
+            }
+
             _requestedLimit = Math.Min(Math.Max(limit, limits.Minimum), limits.Maximum);
             slots = Apply(semaphore, out changed);
         }
@@ -307,6 +321,45 @@ internal sealed class MaxParallelismLimiter
             }
 
             _share = share;
+            slots = Apply(semaphore, out changed);
+        }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
+    }
+
+    /// <summary>
+    /// Gives this process its whole limit back after it has left a budget it shared with
+    /// other test processes, and returns the new number of slots. A fixed limit loses its
+    /// ceiling. An adaptive limit that had come down to its part returns to the limit the
+    /// run starts at: nothing else would raise it when adaptive parallelism is not running
+    /// yet, or has stopped.
+    /// </summary>
+    public int ClearShare()
+    {
+        var limits = _limits.Value;
+
+        if (!limits.IsAdaptive)
+        {
+            return SetCeiling(int.MaxValue);
+        }
+
+        var semaphore = _semaphore.Value;
+        int slots;
+        bool changed;
+
+        lock (_resizeLock)
+        {
+            if (_share != int.MaxValue)
+            {
+                _requestedLimit = Math.Max(_requestedLimit, limits.Initial);
+            }
+
+            _share = int.MaxValue;
             slots = Apply(semaphore, out changed);
         }
 

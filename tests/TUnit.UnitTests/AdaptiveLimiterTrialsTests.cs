@@ -361,37 +361,140 @@ public class AdaptiveLimiterTrialsTests
         // Saturated by this process and its child processes, which use all four processors
         // however many tests run.
         var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 4 };
+        var wasOwner = false;
 
         for (var i = 0; i < 480; i++)
         {
             await limiter.StepAsync();
 
             // Every test that runs in the session is inside the limiter.
-            // Its pressure to relieve for as long as it can go lower. At one test per
-            // processor it cannot, and the pressure goes back to the session-wide limit.
-            var canGoLower = limiter.Lock.CurrentLimit > 4;
             var owner = trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces);
-            await Assert.That(owner).IsSameReferenceAs(canGoLower ? limiter.Lock : null);
+            wasOwner |= ReferenceEquals(owner, limiter.Lock);
 
             trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false, owner);
         }
 
-        // Down to one test per processor and no further: below that, fewer tests would
-        // leave processors unused.
-        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
+        // Below one test per processor too: each test can use several processors, so four
+        // of them can saturate four as well as eight did.
+        await Assert.That(wasOwner).IsTrue();
+        await Assert.That(limiter.Lock.CurrentLimit).IsLessThan(4);
+    }
+
+    [Test]
+    public async Task A_Limiter_At_Or_Below_The_Processor_Count_Is_Lowered_For_Its_Own_Load()
+    {
+        // Eight processors and a limiter of four whose tests each use several of them, such
+        // as browsers. With a floor of one test per processor the limiter could never go
+        // lower, and the pressure went to the session-wide limit, which relieves nothing.
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 8);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimit())) { Throughput = _ => 40 };
+        var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 8 };
+
+        for (var i = 0; i < 240 && limiter.Lock.CurrentLimit == 4; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false, trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces));
+        }
+
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task A_Limiter_That_Would_Not_Lower_Now_Does_Not_Take_The_Pressure_From_The_Session_Limit()
+    {
+        // The run has just started: no lowering for saturated CPUs yet, for any limit. Named
+        // as the owner all the same, the limiter would keep the session-wide limit from
+        // acting while it does nothing itself.
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 4);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight())) { Throughput = _ => 40 };
+        var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 4 };
+
+        // Four seconds in: throughput is measured, and the startup hold of ten has not passed.
+        for (var i = 0; i < 16; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
+
+        await Assert.That(trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces)).IsNull();
+
+        // Once it could start a lowering, the pressure is its own.
+        for (var i = 0; i < 40; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
+
+        await Assert.That(trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces)).IsSameReferenceAs(limiter.Lock);
+    }
+
+    [Test]
+    public async Task A_Limiter_That_Appears_Late_In_The_Run_Does_Not_Wait_Out_The_Startup_Again()
+    {
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 4);
+        var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 4 };
+
+        // Twenty seconds of the run pass before the limiter's first test.
+        for (var i = 0; i < 80; i++)
+        {
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
+
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight())) { Throughput = _ => 40 };
+
+        // Two windows to measure throughput, then the lowering: about two seconds, where
+        // the startup hold alone would be ten.
+        for (var i = 0; i < 16 && limiter.Lock.CurrentLimit == 8; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false, trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces));
+        }
+
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task A_Limiters_Wait_Is_Counted_In_A_Sample_In_Which_The_Session_Limit_Changed()
+    {
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var logger = new RecordingLogger();
+        var trials = new AdaptiveLimiterTrials(provider, logger);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimit()));
+
+        // The session-wide limit changes in every sample, so every one is discarded as a
+        // measurement. The tests waited for the limiter all the same.
+        for (var i = 0; i < 40; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: true);
+        }
+
+        trials.Stop();
+
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        await Assert.That(summary).StartsWith("[ParallelLimiter] FixedLimit: the limit stayed at 4. Tests waited for it for 10s");
     }
 
     [Test]
     public async Task A_Limiter_That_Cannot_Go_Lower_Does_Not_Take_The_Pressure_From_The_Session_Limit()
     {
-        // Eight processors and a declared limit of eight: one test per processor already.
-        // As the owner of the pressure it could not relieve the CPUs, and the session-wide
-        // limit, which could, would be told to leave them alone.
-        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        // A limiter whose lowest limit is the one it is at. As the owner of the pressure it
+        // could not relieve the CPUs, and the session-wide limit, which could, would be
+        // told to leave them alone.
+        var provider = new ParallelLimitLockProvider();
         var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 8);
-        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight()));
+        var limiter = new SimulatedLimiter(provider.GetLock(new EightAtLeast())) { Throughput = _ => 40 };
+        var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 8 };
 
-        await limiter.StepAsync();
+        // Long enough for everything that only delays a lowering to have passed.
+        for (var i = 0; i < 120; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
 
         // Eight of twelve running tests are inside it: more than the share that makes an owner.
         await Assert.That(limiter.Lock.HeldPlaces).IsEqualTo(8);
@@ -416,14 +519,6 @@ public class AdaptiveLimiterTrialsTests
         await Assert.That(limiterLock.HeldPlaces).IsEqualTo(8);
         await Assert.That(limiterLock.IsFull).IsFalse();
         await Assert.That(trials.FindPressureOwner(runningTests: 8)).IsNull();
-
-        // Full, it is what admits the tests, and its cut would relieve the CPUs.
-        for (var i = 0; i < 8; i++)
-        {
-            await Assert.That(await limiterLock.TryEnterAsync(CancellationToken.None)).IsTrue();
-        }
-
-        await Assert.That(trials.FindPressureOwner(runningTests: 16)).IsSameReferenceAs(limiterLock);
     }
 
     [Test]
@@ -523,6 +618,13 @@ public class AdaptiveLimiterTrialsTests
     {
         public int Limit => 4;
         public int MinimumLimit => 2;
+        public int MaximumLimit => 16;
+    }
+
+    private sealed class EightAtLeast : IAdaptiveParallelLimit
+    {
+        public int Limit => 8;
+        public int MinimumLimit => 8;
         public int MaximumLimit => 16;
     }
 

@@ -138,7 +138,7 @@ internal sealed class SharedParallelBudget : IDisposable
             {
                 // Nothing has been handed to the caller to dispose yet.
                 membership.Dispose();
-                limiter.SetShare(int.MaxValue);
+                limiter.ClearShare();
                 throw;
             }
         }
@@ -223,7 +223,7 @@ internal sealed class SharedParallelBudget : IDisposable
             {
                 if (!_stopped)
                 {
-                    _limiter.SetShare(int.MaxValue);
+                    _limiter.ClearShare();
                 }
             }
         }
