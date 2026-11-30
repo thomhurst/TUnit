@@ -33,6 +33,10 @@ internal sealed class ElasticLane
     private readonly Action _onLimitChanged;
     private readonly Func<Task> _work;
 
+    // The execution context of whoever started the lane, for the workers that are added
+    // later. Null when its flow was suppressed there.
+    private ExecutionContext? _executionContext;
+
     // Guards _workers, _completed and _failure. Taken when a worker starts or leaves, and when
     // a limit changes: never for a test.
     private readonly Lock _workersLock = new();
@@ -88,6 +92,12 @@ internal sealed class ElasticLane
 
     private Task Start()
     {
+        // A raise is followed on the thread that changed the limit: adaptive parallelism's
+        // own, or the shared budget's. A worker started there would run its tests under that
+        // thread's context, without the AsyncLocals and the current Activity the scheduler
+        // had when it started this batch, and which tests got them would depend on timing.
+        _executionContext = ExecutionContext.Capture();
+
         // Subscribed before the first workers start, so no raise is missed in between.
         _limiter.LimitChanged += _onLimitChanged;
 
@@ -137,8 +147,21 @@ internal sealed class ElasticLane
             for (var toAdd = Math.Min(WantedWorkers - _workers, testsLeft); toAdd > 0; toAdd--)
             {
                 _workers++;
-                _ = Task.Run(_work, CancellationToken.None);
+                StartWorker();
             }
+        }
+    }
+
+    // Under the context the lane was started in, whichever thread adds the worker.
+    private void StartWorker()
+    {
+        if (_executionContext is { } context)
+        {
+            ExecutionContext.Run(context, static lane => _ = Task.Run(((ElasticLane) lane!)._work, CancellationToken.None), this);
+        }
+        else
+        {
+            _ = Task.Run(_work, CancellationToken.None);
         }
     }
 

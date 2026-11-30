@@ -180,7 +180,16 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
             try
             {
                 // FILETIME is in 100 ns units, like TimeSpan ticks.
-                if (!GetProcessTimes(handle, out created, out _, out var kernelTime, out var userTime))
+                if (!GetProcessTimes(handle, out created, out var exited, out var kernelTime, out var userTime))
+                {
+                    return false;
+                }
+
+                // A process that has exited stays in the snapshot, with its times readable,
+                // for as long as anything holds a handle to it: its parent, antivirus, a
+                // debugger. It uses no CPU any more, and counted as running it would keep an
+                // exited child among this process's children (#7909).
+                if (exited != 0)
                 {
                     return false;
                 }

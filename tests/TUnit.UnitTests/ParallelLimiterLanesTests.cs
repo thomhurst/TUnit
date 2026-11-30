@@ -156,6 +156,72 @@ public class ParallelLimiterLanesTests
     }
 
     [Test]
+    public async Task RunAsync_UnderAResizableBudget_WorkersAddedByARaiseRunUnderTheContextTheLaneStartedIn()
+    {
+        // The raise comes from another thread, as adaptive parallelism's does. The tests its
+        // workers start must see what the scheduler had set when it started the batch.
+        var ambient = new AsyncLocal<string?>();
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8));
+        var twoRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fourRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seen = new System.Collections.Concurrent.ConcurrentBag<string?>();
+        var running = 0;
+
+        var tests = Enumerable.Range(0, 12).Select(i => CreateTest($"test-{i}")).ToArray();
+
+        ambient.Value = "scheduler";
+
+        var run = ParallelLimiterLanes.RunAsync(tests, limiter, async (_, _) =>
+        {
+            seen.Add(ambient.Value);
+
+            var now = Interlocked.Increment(ref running);
+
+            if (now >= 2)
+            {
+                twoRunning.TrySetResult();
+            }
+
+            if (now >= 4)
+            {
+                fourRunning.TrySetResult();
+            }
+
+            await fourRunning.Task;
+        }, CancellationToken.None);
+
+        ambient.Value = "test";
+
+        try
+        {
+            await twoRunning.Task.WaitAsync(HangTimeout);
+
+            // A thread of its own, with a context that has nothing of the scheduler's.
+            var raise = new Thread(() =>
+            {
+                ambient.Value = "controller";
+                limiter.SetLimit(4);
+            });
+
+            using (ExecutionContext.SuppressFlow())
+            {
+                raise.Start();
+            }
+
+            raise.Join();
+
+            await run.WaitAsync(HangTimeout);
+        }
+        finally
+        {
+            fourRunning.TrySetResult();
+        }
+
+        await Assert.That(seen.Count).IsEqualTo(12);
+        await Assert.That(seen.Distinct()).IsEquivalentTo(["scheduler"]);
+    }
+
+    [Test]
     public async Task RunAsync_UnderAResizableBudget_RunsNoMoreTestsThanALoweredLimit()
     {
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 4, Minimum: 1, Maximum: 8));

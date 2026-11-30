@@ -446,7 +446,10 @@ internal sealed class AdaptiveLimiterTrials
         return text.ToString();
     }
 
-    // Limiters appear as their first test reaches them. Called with _lock held.
+    // A limiter appears when its lock is created: when the batch that holds its first test
+    // is split into lanes, which can be well before that test starts, or when a test reaches
+    // it by another path. The startup hold below is counted from the start of the run, not
+    // from here or from the limiter's first test. Called with _lock held.
     private void AddNewLimiters()
     {
         var locks = _lockProvider.AdaptiveLocks;
