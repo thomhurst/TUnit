@@ -142,5 +142,22 @@ internal sealed class ParallelLimitLock
     /// <summary>
     /// Changes the limit, kept within <see cref="Minimum"/> and <see cref="Maximum"/>, and returns it.
     /// </summary>
-    public int SetLimit(int limit) => _semaphore.SetLimit(Math.Min(Math.Max(limit, Minimum), Maximum));
+    public int SetLimit(int limit)
+    {
+        var previous = _semaphore.CurrentLimit;
+        var current = _semaphore.SetLimit(Math.Min(Math.Max(limit, Minimum), Maximum));
+
+        if (current != previous)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return current;
+    }
+
+    /// <summary>
+    /// Raised after the limit has changed, on the thread that changed it. The workers that
+    /// start this limiter's tests follow it.
+    /// </summary>
+    public event Action? LimitChanged;
 }

@@ -18,21 +18,199 @@ public class ParallelLimiterLanesTests
     }
 
     [Test]
-    [Arguments(32, 12)]
+    [Arguments(32)]
     // The limit can reach the budget, and can come down below it later, so it still gets a lane.
-    [Arguments(8, 8)]
-    public async Task Split_GivesAnAdaptiveLimiterWorkersForItsHighestLimit(int maxParallelism, int expectedWorkers)
+    [Arguments(2)]
+    public async Task Split_GivesAnAdaptiveLimiterWorkersForItsCurrentLimit(int maxParallelism)
     {
+        // Workers for the highest limit would queue for the places the limiter has now, and
+        // every test start would pass through that queue (#7915).
+        var lockProvider = new ParallelLimitLockProvider();
         var unlimited = CreateTest("unlimited");
         var adaptive1 = CreateTest("adaptive-1", new TwoToTwelve());
         var adaptive2 = CreateTest("adaptive-2", new TwoToTwelve());
 
-        var lanes = ParallelLimiterLanes.Split([unlimited, adaptive1, adaptive2], maxParallelism);
+        var lanes = ParallelLimiterLanes.Split([unlimited, adaptive1, adaptive2], maxParallelism, lockProvider);
 
         await Assert.That(lanes).IsNotNull();
         await Assert.That(lanes!.Count).IsEqualTo(2);
-        await Assert.That(lanes[1].Workers).IsEqualTo(expectedWorkers);
+        await Assert.That(lanes[1].Workers).IsEqualTo(2);
         await Assert.That(lanes[1].Tests.Length).IsEqualTo(2);
+        await Assert.That(lanes[1].Limiter).IsSameReferenceAs(lockProvider.GetLock(new TwoToTwelve()));
+    }
+
+    [Test]
+    public async Task RunAsync_UnderAResizableBudget_AddsWorkersWhenTheLimitIsRaised()
+    {
+        // The budget starts with two slots. Every test stays in its body until four run at
+        // once, which only happens once the raise has added workers: it would hang otherwise.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8));
+        var twoRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fourRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int running = 0, mostRunning = 0, executed = 0;
+
+        var tests = Enumerable.Range(0, 12).Select(i => CreateTest($"test-{i}")).ToArray();
+
+        var run = ParallelLimiterLanes.RunAsync(tests, limiter, async (_, _) =>
+        {
+            var now = Interlocked.Increment(ref running);
+            InterlockedMax(ref mostRunning, now);
+
+            if (now >= 2)
+            {
+                twoRunning.TrySetResult();
+            }
+
+            if (now >= 4)
+            {
+                fourRunning.TrySetResult();
+            }
+
+            await fourRunning.Task;
+            Interlocked.Decrement(ref running);
+            Interlocked.Increment(ref executed);
+        }, CancellationToken.None);
+
+        await twoRunning.Task.WaitAsync(HangTimeout);
+        await Assert.That(Volatile.Read(ref mostRunning)).IsEqualTo(2);
+
+        limiter.SetLimit(4);
+
+        await run.WaitAsync(HangTimeout);
+
+        await Assert.That(executed).IsEqualTo(12);
+        await Assert.That(mostRunning).IsEqualTo(4);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task RunAsync_UnderAResizableBudget_RunsNoMoreTestsThanALoweredLimit()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 4, Minimum: 1, Maximum: 8));
+        var fourRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lowered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int running = 0, runningAfterLowering = 0, mostRunningAfterLowering = 0, executed = 0;
+
+        var tests = Enumerable.Range(0, 40).Select(i => CreateTest($"test-{i}")).ToArray();
+
+        var run = ParallelLimiterLanes.RunAsync(tests, limiter, async (_, _) =>
+        {
+            if (!lowered.Task.IsCompleted)
+            {
+                // The first four fill the budget and stay until it has been lowered.
+                if (Interlocked.Increment(ref running) == 4)
+                {
+                    fourRunning.TrySetResult();
+                }
+
+                await lowered.Task;
+                Interlocked.Increment(ref executed);
+                return;
+            }
+
+            InterlockedMax(ref mostRunningAfterLowering, Interlocked.Increment(ref runningAfterLowering));
+            await Task.Yield();
+            Interlocked.Decrement(ref runningAfterLowering);
+            Interlocked.Increment(ref executed);
+        }, CancellationToken.None);
+
+        await fourRunning.Task.WaitAsync(HangTimeout);
+        limiter.SetLimit(2);
+        lowered.SetResult();
+
+        await run.WaitAsync(HangTimeout);
+
+        await Assert.That(executed).IsEqualTo(40);
+        await Assert.That(mostRunningAfterLowering).IsLessThanOrEqualTo(2);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task RunAsync_LaneOfAnAdaptiveLimiter_FollowsTheLimitersLimit()
+    {
+        var limiter = new MaxParallelismLimiter(() => 8);
+        var lockProvider = new ParallelLimitLockProvider();
+        var limiterLock = lockProvider.GetLock(new TwoToTwelve());
+        var twoRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fiveRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int running = 0, mostRunning = 0, executed = 0;
+
+        var tests = Enumerable.Range(0, 15).Select(i => CreateTest($"adaptive-{i}", new TwoToTwelve())).ToArray();
+
+        // What TestRunner does for each test: the limiter's place is taken inside the slot.
+        var run = ParallelLimiterLanes.RunAsync(tests, limiter, async (_, cancellationToken) =>
+        {
+            await limiterLock.EnterAsync(cancellationToken);
+
+            try
+            {
+                var now = Interlocked.Increment(ref running);
+                InterlockedMax(ref mostRunning, now);
+
+                if (now >= 2)
+                {
+                    twoRunning.TrySetResult();
+                }
+
+                if (now >= 5)
+                {
+                    fiveRunning.TrySetResult();
+                }
+
+                await fiveRunning.Task;
+                Interlocked.Decrement(ref running);
+                Interlocked.Increment(ref executed);
+            }
+            finally
+            {
+                limiterLock.Exit(testFailed: false);
+            }
+        }, CancellationToken.None, lockProvider);
+
+        await twoRunning.Task.WaitAsync(HangTimeout);
+        await Assert.That(Volatile.Read(ref mostRunning)).IsEqualTo(2);
+
+        // Five at once needs five workers: with the two it started with it would hang here.
+        limiterLock.SetLimit(5);
+
+        await run.WaitAsync(HangTimeout);
+
+        await Assert.That(executed).IsEqualTo(15);
+        await Assert.That(mostRunning).IsEqualTo(5);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task RunAsync_UnderAResizableBudget_EndsCancelledAndReturnsEverySlot()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8));
+        using var cancellation = new CancellationTokenSource();
+        var twoRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int running = 0, executed = 0;
+
+        var tests = Enumerable.Range(0, 10).Select(i => CreateTest($"test-{i}")).ToArray();
+
+        var run = ParallelLimiterLanes.RunAsync(tests, limiter, async (_, _) =>
+        {
+            if (Interlocked.Increment(ref running) == 2)
+            {
+                twoRunning.TrySetResult();
+            }
+
+            await release.Task;
+            Interlocked.Increment(ref executed);
+        }, cancellation.Token);
+
+        await twoRunning.Task.WaitAsync(HangTimeout);
+        cancellation.Cancel();
+        release.SetResult();
+
+        await Assert.That(async () => await run.WaitAsync(HangTimeout)).Throws<OperationCanceledException>();
+
+        // The two that were running finished, and no other test started.
+        await Assert.That(executed).IsEqualTo(2);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(2);
     }
 
     [Test]

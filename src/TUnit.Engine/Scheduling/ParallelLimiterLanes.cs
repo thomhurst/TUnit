@@ -4,10 +4,15 @@ using TUnit.Core.Interfaces;
 namespace TUnit.Engine.Scheduling;
 
 /// <summary>
-/// Tests that are started by one set of workers. <see cref="Workers"/> is the most of them
-/// that are started at once.
+/// Tests that are started by one set of workers.
 /// </summary>
-internal readonly record struct ParallelLane(AbstractExecutableTest[] Tests, int Workers);
+/// <param name="Tests">The tests, in the order they should start.</param>
+/// <param name="Workers">
+/// The most of them that are started at once. For a lane whose limit can change this is the
+/// number it starts with, and <see cref="ElasticLane"/> follows the limit from there.
+/// </param>
+/// <param name="Limiter">The lock of the lane's [ParallelLimiter], when it has one that is known.</param>
+internal readonly record struct ParallelLane(AbstractExecutableTest[] Tests, int Workers, ParallelLimitLock? Limiter = null);
 
 /// <summary>
 /// Runs a batch of tests under the session-wide parallel budget, with a separate set of
@@ -20,6 +25,10 @@ internal readonly record struct ParallelLane(AbstractExecutableTest[] Tests, int
 /// Tests with no limiter then cannot start until the limited ones are nearly done (#7887).
 /// A lane has as many workers as its limiter admits tests, so a worker that takes a slot
 /// finds the limiter free, and the remaining slots go to the other lanes.
+/// <para>
+/// The same holds while limits change: a lane under a limit that can move runs on an
+/// <see cref="ElasticLane"/>, which adds and retires workers as the limit does.
+/// </para>
 /// </remarks>
 internal static class ParallelLimiterLanes
 {
@@ -30,7 +39,8 @@ internal static class ParallelLimiterLanes
     /// </summary>
     /// <param name="tests">The tests to run, in the order they should start.</param>
     /// <param name="maxParallelism">The most tests the budget ever admits at once.</param>
-    public static List<ParallelLane>? Split(AbstractExecutableTest[] tests, int maxParallelism)
+    /// <param name="lockProvider">Where the lock of each [ParallelLimiter] is found, so a lane can follow a limit that changes.</param>
+    public static List<ParallelLane>? Split(AbstractExecutableTest[] tests, int maxParallelism, ParallelLimitLockProvider? lockProvider = null)
     {
         var firstLimited = -1;
 
@@ -49,7 +59,7 @@ internal static class ParallelLimiterLanes
         }
 
         // The limiter's lock is keyed by type (ParallelLimitLockProvider), so the lanes are too.
-        var workersByType = new Dictionary<Type, int>();
+        var workersByType = new Dictionary<Type, (int Workers, ParallelLimitLock? Limiter)>();
         var limitedByType = new Dictionary<Type, List<AbstractExecutableTest>>();
         var unlimited = new List<AbstractExecutableTest>(tests.Length);
 
@@ -72,11 +82,11 @@ internal static class ParallelLimiterLanes
 
             if (!workersByType.TryGetValue(type, out var workers))
             {
-                workers = GetWorkers(parallelLimiter, maxParallelism);
+                workers = GetWorkers(parallelLimiter, maxParallelism, lockProvider);
                 workersByType.Add(type, workers);
             }
 
-            if (workers == 0)
+            if (workers.Workers == 0)
             {
                 unlimited.Add(test);
                 continue;
@@ -101,7 +111,8 @@ internal static class ParallelLimiterLanes
         // nothing removed enumerates in insertion order).
         foreach (var limited in limitedByType)
         {
-            lanes.Add(new ParallelLane(limited.Value.ToArray(), workersByType[limited.Key]));
+            var (workers, limiterLock) = workersByType[limited.Key];
+            lanes.Add(new ParallelLane(limited.Value.ToArray(), workers, limiterLock));
         }
 
         if (unlimited.Count > 0)
@@ -126,41 +137,44 @@ internal static class ParallelLimiterLanes
     }
 
     /// <summary>
-    /// The number of workers for a limiter's lane, or 0 when its tests belong with the tests
-    /// that have no limiter.
+    /// The number of workers a limiter's lane starts with and the limiter's lock, or 0 workers
+    /// when its tests belong with the tests that have no limiter.
     /// </summary>
     // Read once per type, from the first test: the limiter's lock is created the same way, so
     // a limit that differs between instances of one type is not supported there either.
-    private static int GetWorkers(IParallelLimit parallelLimiter, int maxParallelism)
+    private static (int Workers, ParallelLimitLock? Limiter) GetWorkers(IParallelLimit parallelLimiter, int maxParallelism, ParallelLimitLockProvider? lockProvider)
     {
         int limit;
-        var adaptive = false;
+        ParallelLimitLock? limiterLock;
 
         try
         {
             limit = parallelLimiter.Limit;
 
-#pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
-            if (limit > 0 && parallelLimiter is IAdaptiveParallelLimit adaptiveLimit)
+            // A limit that is not positive fails each test in TestRunner, which reads it again.
+            if (limit <= 0)
             {
-                // Workers for the highest limit it can reach. Those beyond its current limit
-                // wait for the limiter without holding a slot (#7890).
-                var maximum = Math.Max(adaptiveLimit.MaximumLimit, limit);
-                adaptive = maximum > Math.Max(1, Math.Min(adaptiveLimit.MinimumLimit, limit));
-                limit = adaptive ? Math.Min(maximum, maxParallelism) : limit;
+                return default;
             }
-#pragma warning restore TUNITEXP001
+
+            limiterLock = lockProvider?.GetLock(parallelLimiter);
         }
         catch
         {
             // User code. TestRunner reads the limit again for each test and reports the failure there.
-            return 0;
+            return default;
         }
 
-        // A limit that is not positive fails each test in TestRunner. A fixed limit the budget
-        // never reaches holds no test back, so its tests need no lane of their own. An
-        // adaptive one can come down below the budget later, so its tests always get a lane.
-        return limit <= 0 || (!adaptive && limit >= maxParallelism) ? 0 : limit;
+        if (limiterLock is { IsAdaptive: true })
+        {
+            // The lane starts with workers for the limit as it is now and follows it from
+            // there. A limit above the budget still gets a lane: it can come down below it later.
+            return (Math.Min(limiterLock.CurrentLimit, maxParallelism), limiterLock);
+        }
+
+        // A fixed limit the budget never reaches holds no test back, so its tests need no
+        // lane of their own.
+        return limit >= maxParallelism ? default : (limit, limiterLock);
     }
 
     /// <summary>
@@ -171,18 +185,18 @@ internal static class ParallelLimiterLanes
         AbstractExecutableTest[] tests,
         MaxParallelismLimiter limiter,
         Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ParallelLimitLockProvider? lockProvider = null)
     {
-        // With a budget that is resized this is the highest limit, and the workers beyond
-        // the current limit wait for a slot.
+        // The highest limit a budget that is resized can reach. A lane under such a budget
+        // has workers for the limit as it is now, never for this one.
         var maxParallelism = limiter.MaxParallelism;
 
-        if (Split(tests, maxParallelism) is not { } lanes)
+        if (Split(tests, maxParallelism, lockProvider) is not { } lanes)
         {
-            // A budget that is resized has more workers than slots, so they wait in turn. With
-            // a fixed budget the workers number the slots, and none of them queues for long.
-            var turn = limiter.Limits.IsResizable ? new SemaphoreSlim(1, 1) : null;
-            return RunLaneAsync(new ParallelLane(tests, maxParallelism), limiter, turn, executeTest, cancellationToken);
+            // The workers number the slots, whether or not the budget is resized, so none of
+            // them queues for long and they need not wait in turn.
+            return RunLaneAsync(new ParallelLane(tests, maxParallelism), limiter, turn: null, executeTest, cancellationToken);
         }
 
         var laneTasks = new Task[lanes.Count];
@@ -240,8 +254,26 @@ internal static class ParallelLimiterLanes
         }
     }
 
-#if NET
     private static Task RunLaneAsync(
+        ParallelLane lane,
+        MaxParallelismLimiter limiter,
+        SemaphoreSlim? turn,
+        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
+        CancellationToken cancellationToken)
+    {
+#if NET
+        if (!limiter.Limits.IsResizable && lane.Limiter is not { IsAdaptive: true })
+        {
+            return RunFixedLaneAsync(lane, limiter, turn, executeTest, cancellationToken);
+        }
+#endif
+
+        // A limit that can change. Also netstandard2.0, which has no Parallel.ForEachAsync.
+        return ElasticLane.RunAsync(lane, limiter, turn, executeTest, cancellationToken);
+    }
+
+#if NET
+    private static Task RunFixedLaneAsync(
         ParallelLane lane,
         MaxParallelismLimiter limiter,
         SemaphoreSlim? turn,
@@ -273,42 +305,6 @@ internal static class ParallelLimiterLanes
                 }
             }
         );
-    }
-#else
-    // Fallback for netstandard2.0: manual bounded concurrency using the shared limiter.
-    private static Task RunLaneAsync(
-        ParallelLane lane,
-        MaxParallelismLimiter limiter,
-        SemaphoreSlim? turn,
-        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
-        CancellationToken cancellationToken)
-    {
-        var tests = lane.Tests;
-        var next = -1;
-        var workers = new Task[Math.Min(lane.Workers, tests.Length)];
-
-        for (var i = 0; i < workers.Length; i++)
-        {
-            workers[i] = Task.Run(async () =>
-            {
-                while (Interlocked.Increment(ref next) is var index && index < tests.Length)
-                {
-                    var test = tests[index];
-                    await WaitForSlotAsync(limiter, turn, cancellationToken).ConfigureAwait(false);
-                    test.HoldsParallelSlot = true;
-                    try
-                    {
-                        await executeTest(test, cancellationToken).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        ReleaseSlot(test, limiter);
-                    }
-                }
-            }, CancellationToken.None);
-        }
-
-        return Task.WhenAll(workers);
     }
 #endif
 }

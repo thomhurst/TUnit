@@ -1,0 +1,252 @@
+using TUnit.Core;
+
+namespace TUnit.Engine.Scheduling;
+
+/// <summary>
+/// Runs one <see cref="ParallelLane"/> with a set of workers that follows a limit which can
+/// change while the tests run.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The lane has as many workers as the limit admits tests right now, so a worker that asks
+/// for a slot finds one free, and the wait completes without going through the thread pool.
+/// A limit that never moves then costs what a fixed one costs. Workers for the highest limit
+/// the budget could ever reach would instead queue for the slots that exist: every test
+/// start would pass through that queue, which is slower than a fixed limit on a busy machine
+/// (#7915).
+/// </para>
+/// <para>
+/// When the limit is raised, workers are added at once. When it is lowered, a worker leaves
+/// after the test it is running: a running test is never interrupted.
+/// </para>
+/// </remarks>
+internal sealed class ElasticLane
+{
+    private readonly AbstractExecutableTest[] _tests;
+    private readonly int _mostWorkers;
+    private readonly ParallelLimitLock? _limiterLock;
+    private readonly MaxParallelismLimiter _limiter;
+    private readonly SemaphoreSlim? _turn;
+    private readonly Func<AbstractExecutableTest, CancellationToken, ValueTask> _executeTest;
+    private readonly CancellationToken _cancellationToken;
+    private readonly TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Action _onLimitChanged;
+    private readonly Func<Task> _work;
+
+    // Guards _workers, _completed and _failure. Taken when a worker starts or leaves, and when
+    // a limit changes: never for a test.
+    private readonly Lock _workersLock = new();
+    private int _workers;
+    private bool _completed;
+    private Exception? _failure;
+
+    // Index of the last test a worker has taken. Past the end once every test is taken.
+    private int _next = -1;
+
+    private ElasticLane(
+        ParallelLane lane,
+        MaxParallelismLimiter limiter,
+        SemaphoreSlim? turn,
+        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
+        CancellationToken cancellationToken)
+    {
+        _tests = lane.Tests;
+        _mostWorkers = lane.Workers;
+        _limiterLock = lane.Limiter;
+        _limiter = limiter;
+        _turn = turn;
+        _executeTest = executeTest;
+        _cancellationToken = cancellationToken;
+        _onLimitChanged = AddWorkers;
+        _work = WorkAsync;
+    }
+
+    public static Task RunAsync(
+        ParallelLane lane,
+        MaxParallelismLimiter limiter,
+        SemaphoreSlim? turn,
+        Func<AbstractExecutableTest, CancellationToken, ValueTask> executeTest,
+        CancellationToken cancellationToken)
+    {
+        if (lane.Tests.Length == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        return new ElasticLane(lane, limiter, turn, executeTest, cancellationToken).Start();
+    }
+
+    /// <summary>
+    /// The number of workers the lane should have right now: what its [ParallelLimiter]
+    /// admits, and no more than the session-wide budget has slots.
+    /// </summary>
+    private int WantedWorkers
+        => Math.Max(1, Math.Min(_limiter.CurrentLimit, _limiterLock?.CurrentLimit ?? _mostWorkers));
+
+    private Task Start()
+    {
+        // Subscribed before the first workers start, so no raise is missed in between.
+        _limiter.LimitChanged += _onLimitChanged;
+
+        if (_limiterLock is not null)
+        {
+            _limiterLock.LimitChanged += _onLimitChanged;
+        }
+
+        AddWorkers();
+        return _completion.Task;
+    }
+
+    /// <summary>
+    /// Starts workers up to <see cref="WantedWorkers"/>, and no more than there are tests left
+    /// to take. Called at the start and each time a limit changes.
+    /// </summary>
+    private void AddWorkers()
+    {
+        lock (_workersLock)
+        {
+            if (_completed || _failure is not null)
+            {
+                return;
+            }
+
+            var testsLeft = _tests.Length - 1 - Volatile.Read(ref _next);
+
+            for (var toAdd = Math.Min(WantedWorkers - _workers, testsLeft); toAdd > 0; toAdd--)
+            {
+                _workers++;
+                _ = Task.Run(_work, CancellationToken.None);
+            }
+        }
+    }
+
+    private async Task WorkAsync()
+    {
+        var left = false;
+
+        try
+        {
+            while (true)
+            {
+                // Read without the lock for every test, and checked again under it only when
+                // the lane has more or fewer workers than it should.
+                var workers = Volatile.Read(ref _workers);
+                var wanted = WantedWorkers;
+
+                if (workers > wanted && TryLeave())
+                {
+                    left = true;
+                    return;
+                }
+
+                if (workers < wanted)
+                {
+                    // A raise is followed at once through LimitChanged. This covers a limit
+                    // that went down and came back while the workers it retired were leaving.
+                    AddWorkers();
+                }
+
+                var index = Interlocked.Increment(ref _next);
+
+                if (index >= _tests.Length)
+                {
+                    return;
+                }
+
+                var test = _tests[index];
+
+                await ParallelLimiterLanes.WaitForSlotAsync(_limiter, _turn, _cancellationToken).ConfigureAwait(false);
+                test.HoldsParallelSlot = true;
+
+                try
+                {
+                    await _executeTest(test, _cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    ParallelLimiterLanes.ReleaseSlot(test, _limiter);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Fail(exception);
+        }
+        finally
+        {
+            if (!left)
+            {
+                Leave();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes this worker out of the lane when a lowered limit leaves it with too many. At
+    /// least one worker always stays, because the limit never goes below one.
+    /// </summary>
+    private bool TryLeave()
+    {
+        lock (_workersLock)
+        {
+            if (_workers <= WantedWorkers)
+            {
+                return false;
+            }
+
+            _workers--;
+            return true;
+        }
+    }
+
+    // TestRunner turns everything a test throws into its result, so only a cancelled wait for
+    // a slot arrives here. The workers stop taking tests, and the ones that are running finish.
+    private void Fail(Exception exception)
+    {
+        lock (_workersLock)
+        {
+            _failure ??= exception;
+        }
+
+        Volatile.Write(ref _next, _tests.Length);
+    }
+
+    private void Leave()
+    {
+        Exception? failure;
+
+        lock (_workersLock)
+        {
+            // The last worker leaves only once every test is taken, or after a failure: a
+            // lowered limit never takes the lane below one worker.
+            if (--_workers > 0 || _completed)
+            {
+                return;
+            }
+
+            _completed = true;
+            failure = _failure;
+        }
+
+        _limiter.LimitChanged -= _onLimitChanged;
+
+        if (_limiterLock is not null)
+        {
+            _limiterLock.LimitChanged -= _onLimitChanged;
+        }
+
+        // As Parallel.ForEachAsync ends: cancelled when the run was, whatever else happened.
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            _completion.TrySetCanceled(_cancellationToken);
+        }
+        else if (failure is not null)
+        {
+            _completion.TrySetException(failure);
+        }
+        else
+        {
+            _completion.TrySetResult(true);
+        }
+    }
+}

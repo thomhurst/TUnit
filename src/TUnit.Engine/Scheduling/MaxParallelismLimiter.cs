@@ -71,6 +71,12 @@ internal sealed class MaxParallelismLimiter
     private long _slotChanges;
 
     /// <summary>
+    /// Raised after the number of slots has changed, on the thread that changed it. Each
+    /// set of workers follows it, so a budget that never moves has as many workers as slots.
+    /// </summary>
+    public event Action? LimitChanged;
+
+    /// <summary>
     /// The cap used when nothing configures one, and for "unlimited" (0). A higher cap gains
     /// throughput only when nothing downstream limits concurrency. When a database pool, a
     /// container or a blocking call is the bottleneck, extra concurrent tests add no throughput:
@@ -151,11 +157,21 @@ internal sealed class MaxParallelismLimiter
         var limits = _limits.Value;
         var semaphore = _semaphore.Value;
 
+        int slots;
+        bool changed;
+
         lock (_resizeLock)
         {
             _requestedLimit = Math.Min(Math.Max(limit, limits.Minimum), limits.Maximum);
-            return Apply(semaphore);
+            slots = Apply(semaphore, out changed);
         }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
     }
 
     /// <summary>
@@ -166,19 +182,30 @@ internal sealed class MaxParallelismLimiter
     {
         var semaphore = _semaphore.Value;
 
+        int slots;
+        bool changed;
+
         lock (_resizeLock)
         {
             _ceiling = Math.Max(1, ceiling);
-            return Apply(semaphore);
+            slots = Apply(semaphore, out changed);
         }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
     }
 
     // Called with _resizeLock held.
-    private int Apply(ResizableSemaphore semaphore)
+    private int Apply(ResizableSemaphore semaphore, out bool changed)
     {
         var slots = Math.Min(_requestedLimit, _ceiling);
+        changed = slots != semaphore.CurrentLimit;
 
-        if (slots == semaphore.CurrentLimit)
+        if (!changed)
         {
             return slots;
         }

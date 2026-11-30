@@ -664,7 +664,7 @@ internal sealed class TestScheduler : ITestScheduler
         // (ProcessorCount * 2) there rather than being a separate code path.
         // Tests with a [ParallelLimiter] get workers of their own, so the ones waiting for
         // their limiter do not keep the other tests from starting.
-        return ParallelLimiterLanes.RunAsync(tests, _maxParallelismLimiter, _executeScheduledTest ??= ExecuteScheduledTestAsync, cancellationToken);
+        return ParallelLimiterLanes.RunAsync(tests, _maxParallelismLimiter, _executeScheduledTest ??= ExecuteScheduledTestAsync, cancellationToken, _parallelLimitLockProvider);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
