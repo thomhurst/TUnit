@@ -369,9 +369,15 @@ public class ParallelLimiterLanesTests
         }
         finally
         {
-            // Also when the two never got to run: no test is left waiting, and the lane ends.
+            // Also when the two never got to run: no test is left waiting, and the lane
+            // ends. It is waited for here as well, so a failure above does not leave it
+            // running behind the test. The delay only bounds a hang.
             cancellation.Cancel();
             release.TrySetResult();
+
+            using var bound = new CancellationTokenSource();
+            await Task.WhenAny(run, Task.Delay(HangTimeout, bound.Token));
+            bound.Cancel();
         }
 
         await Assert.That(async () => await run.WaitAsync(HangTimeout)).Throws<OperationCanceledException>();

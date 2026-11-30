@@ -253,7 +253,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
         // Null when only the limits of [ParallelLimiter]s can change.
         var policy = limits.IsAdaptive ? new AdaptiveParallelismPolicy(limits, processorCount, explorationBudget: _explorationBudget) : null;
-        var knownLimit = _limiter.CurrentLimit;
+        // One snapshot of the two, so the count this loop starts from belongs to the limit
+        // the policy starts from.
+        var (previousSlotChanges, knownLimit) = _limiter.ReadSlots();
 
         if (policy is not null && knownLimit != limits.Initial)
         {
@@ -264,7 +266,6 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var previousCpuTime = getProcessCpuTime();
         var previousTimestamp = Stopwatch.GetTimestamp();
         var previousReleasedSlots = _limiter.ReleasedSlots;
-        var previousSlotChanges = _limiter.SlotChanges;
         var machineCpuUtilization = 0d;
 
         // False until the operating system gives a first reading, and for good without a reader.
@@ -375,8 +376,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // other test processes. A count of the changes, not the number of slots: a part
             // that went down and came back between two samples still spoils the measurement.
             // A change that lands after this read is seen by the next sample, which is why
-            // the count is never read again further down.
-            var slotChanges = _limiter.SlotChanges;
+            // the count is never read again further down. The number of slots is read with
+            // it, as one snapshot: a resize counts itself before it moves the slots, and a
+            // new count paired with the old number would leave the policy at a limit that
+            // is no longer applied, with no difference left for the next sample to see.
+            var (slotChanges, limitNow) = _limiter.ReadSlots();
             var slotsSetElsewhere = slotChanges != previousSlotChanges;
             var slotsSetHere = false;
             previousSlotChanges = slotChanges;
@@ -394,7 +398,6 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     // This sample was measured under more than one limit. It is discarded,
                     // along with the trial and the measurements it would add to, and the
                     // policy goes on from the limit the part left it at.
-                    var limitNow = _limiter.CurrentLimit;
                     policy.Rebase(elapsed, limitNow);
                     NoteLimitSetElsewhere(knownLimit, limitNow);
                     decision = new AdaptiveDecision(limitNow, AdaptiveLimitChange.None);
@@ -532,9 +535,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 return false;
             }
 
-            limit = _limiter.SetLimit(requestedLimit);
+            // Whether this call changed the slots is the limiter's to say: a change of this
+            // process's part of a shared budget just before it must not be counted as this
+            // controller's own, or the sample after it would not rebase the policy.
+            limit = _limiter.SetLimit(requestedLimit, out previousLimit, out var changed);
 
-            if (limit == previousLimit)
+            if (!changed)
             {
                 return false;
             }

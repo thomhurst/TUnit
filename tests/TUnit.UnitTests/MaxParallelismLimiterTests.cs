@@ -41,6 +41,40 @@ public class MaxParallelismLimiterTests
     }
 
     [Test]
+    public async Task Set_Limit_Says_Whether_It_Changed_The_Slots_And_What_They_Were()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
+
+        await Assert.That(limiter.SetLimit(12, out var previous, out var changed)).IsEqualTo(12);
+        await Assert.That(previous).IsEqualTo(8);
+        await Assert.That(changed).IsTrue();
+
+        // Another process joins the shared budget, and this one's part takes the limit to 4.
+        limiter.SetShare(4);
+
+        // The policy, which has not seen that yet, asks for the 4 the limit is already at.
+        // The change was the budget's: counted as this call's, the controller would never
+        // tell the policy that its limit was set from elsewhere.
+        await Assert.That(limiter.SetLimit(4, out previous, out changed)).IsEqualTo(4);
+        await Assert.That(previous).IsEqualTo(4);
+        await Assert.That(changed).IsFalse();
+    }
+
+    [Test]
+    public async Task Slots_And_Their_Change_Count_Are_Read_Together()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32));
+
+        await Assert.That(limiter.ReadSlots()).IsEqualTo((0L, 8));
+
+        limiter.SetLimit(12);
+        limiter.SetLimit(12);
+        limiter.SetLimit(6);
+
+        await Assert.That(limiter.ReadSlots()).IsEqualTo((2L, 6));
+    }
+
+    [Test]
     public async Task Fixed_Limiter_Cannot_Be_Resized()
     {
         var limiter = new MaxParallelismLimiter(() => 2);

@@ -192,16 +192,28 @@ internal sealed class MaxParallelismLimiter
     /// effect at once. Shrinking takes free slots at once and the rest as running tests
     /// finish: a running test is never interrupted.
     /// </summary>
-    public int SetLimit(int limit)
+    public int SetLimit(int limit) => SetLimit(limit, out _, out _);
+
+    /// <summary>
+    /// Resizes the budget as <see cref="SetLimit(int)"/> does, and says what this call did.
+    /// </summary>
+    /// <param name="limit">The limit asked for.</param>
+    /// <param name="previousSlots">The number of slots just before this call.</param>
+    /// <param name="changed">
+    /// Whether this call changed the number of slots, which then added one to
+    /// <see cref="SlotChanges"/>. Decided under the lock every resize takes, so a change that
+    /// another thread made just before is never taken for this call's.
+    /// </param>
+    public int SetLimit(int limit, out int previousSlots, out bool changed)
     {
         var limits = _limits.Value;
         var semaphore = _semaphore.Value;
 
         int slots;
-        bool changed;
 
         lock (_resizeLock)
         {
+            previousSlots = semaphore.CurrentLimit;
             _requestedLimit = Math.Min(Math.Max(limit, limits.Minimum), limits.Maximum);
             slots = Apply(semaphore, out changed);
         }
@@ -212,6 +224,21 @@ internal sealed class MaxParallelismLimiter
         }
 
         return slots;
+    }
+
+    /// <summary>
+    /// The number of slots and how many times it has changed, read together. A resize adds
+    /// to the count before it changes the slots, so two separate reads can pair a new count
+    /// with the number of slots from before it.
+    /// </summary>
+    public (long SlotChanges, int Slots) ReadSlots()
+    {
+        var semaphore = _semaphore.Value;
+
+        lock (_resizeLock)
+        {
+            return (_slotChanges, semaphore.CurrentLimit);
+        }
     }
 
     /// <summary>
