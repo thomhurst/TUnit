@@ -124,6 +124,21 @@ public class MaxParallelismLimiterTests
     }
 
     [Test]
+    public async Task A_Share_That_Grows_Does_Not_Undo_A_Lowering_To_The_Same_Number()
+    {
+        // Part 6, and adaptive parallelism has the limit at 8. It lowers the limit to 6 for
+        // saturated CPUs, which happens to be the part. Another process leaves and the part
+        // becomes 8: the limit is adaptive parallelism's, and the CPUs are still saturated.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 16, Minimum: 2, Maximum: 64, SharedBudget: 16));
+
+        limiter.SetShare(6);
+        limiter.SetLimit(8);
+        limiter.SetLimit(6);
+
+        await Assert.That(limiter.SetShare(8)).IsEqualTo(6);
+    }
+
+    [Test]
     public async Task The_Fallback_After_An_Error_Stays_Within_This_Process_Share()
     {
         // Three processes share a budget of 8, and each has a part of 2. When adaptive

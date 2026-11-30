@@ -309,6 +309,7 @@ internal sealed class AdaptiveParallelismPolicy
 
     private readonly ParallelismLimits _limits;
     private readonly bool _relievesMemoryPressure;
+    private readonly bool _judgesLoweringByCpuTime;
 
     // Lowering for CPU saturation stops here. With no more tests running than there are
     // processors, this process is not what oversubscribes them, and going lower would only
@@ -430,6 +431,13 @@ internal sealed class AdaptiveParallelismPolicy
     /// The allowance for trials that are put back, shared by every limit of the run. Whoever
     /// shares it advances it once per sample. A policy without one keeps its own.
     /// </param>
+    /// <param name="judgesLoweringByCpuTime">
+    /// Whether a lowering may be judged by the CPU time of the process when too few tests
+    /// finish to compare throughput. True for the session-wide limit, which admits every
+    /// test, so the process's CPU time is its tests'. False for a [ParallelLimiter]: the
+    /// slots its lowering frees go to tests outside it, the process uses as much CPU time as
+    /// before, and the lowering would be kept every time while relieving nothing.
+    /// </param>
     /// <param name="oneTestPerProcessorIsEnough">
     /// Whether lowering for saturated CPUs stops at one test per processor. True for the
     /// session-wide limit: with no more tests than processors, this process is not what
@@ -443,8 +451,10 @@ internal sealed class AdaptiveParallelismPolicy
         bool relievesMemoryPressure = true,
         TimeSpan? startupLowerHold = null,
         AdaptiveExplorationBudget? explorationBudget = null,
-        bool oneTestPerProcessorIsEnough = true)
+        bool oneTestPerProcessorIsEnough = true,
+        bool judgesLoweringByCpuTime = true)
     {
+        _judgesLoweringByCpuTime = judgesLoweringByCpuTime;
         _explorationBudget = explorationBudget ?? new AdaptiveExplorationBudget();
         _ownsExplorationBudget = explorationBudget is null;
         _limits = limits;
@@ -475,7 +485,7 @@ internal sealed class AdaptiveParallelismPolicy
         => CanLowerForCpu
             && _trial == AdaptiveLimitChange.None
             && !_settling
-            && (_steadyLimit == _limit || (_workLimit == _limit && _workCores > 0))
+            && (_steadyLimit == _limit || (_judgesLoweringByCpuTime && _workLimit == _limit && _workCores > 0))
             && _clock >= _lowerHoldUntil;
 
     /// <summary>
@@ -1042,7 +1052,7 @@ internal sealed class AdaptiveParallelismPolicy
             && _trial == AdaptiveLimitChange.None
             && !_settling
             && !sample.TrialsBlocked
-            && (!judgedByWork || (_workLimit == _limit && _workCores > 0))
+            && (!judgedByWork || (_judgesLoweringByCpuTime && _workLimit == _limit && _workCores > 0))
             && _clock >= _lowerHoldUntil)
         {
             _saturatedSamples = 0;

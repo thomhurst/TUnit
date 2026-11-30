@@ -31,6 +31,12 @@ internal sealed class AdaptiveLimiterTrials
     // session-wide limit, and that one is lowered instead.
     internal const double PressureOwnerShare = 0.6;
 
+    // A limiter keeps the pressure for this many samples after it last qualified. A limiter
+    // of short tests is not full at every sample, between one test ending and the next
+    // starting, and each side counts saturated samples in a row: ownership that came and
+    // went with every sample would leave neither with enough of them to act.
+    internal const int PressureOwnerHoldSamples = 4;
+
     private readonly ParallelLimitLockProvider _lockProvider;
     private readonly ILogger _logger;
     private readonly int _processorCount;
@@ -46,6 +52,10 @@ internal sealed class AdaptiveLimiterTrials
 
     // The limiter that gets the first chance to start a trial, so they take turns.
     private int _nextToTry;
+
+    // The limiter that last owned saturated CPUs, and for how many samples it has not qualified.
+    private Limiter? _lastPressureOwner;
+    private int _samplesSincePressureOwner;
 
     // How long limits have been followed. A limiter whose first test arrives after the
     // start of the run does not wait out the run's startup again.
@@ -114,7 +124,8 @@ internal sealed class AdaptiveLimiterTrials
     /// which could, is told the pressure is another limit's. That covers a limit at its
     /// lowest, and one that is waiting after a lowering that was put back, has no
     /// measurement to judge a lowering against yet, or has no allowance left for a trial.
-    /// A limiter that is lowering already stays the owner until its verdict.
+    /// A limiter that is lowering already stays the owner until its verdict. While another
+    /// limiter is on trial, none is named, because only one limit changes at a time.
     /// The same goes for a limiter that is not full.
     /// With a limit of 16 it holds 8 tests only because the session-wide limit admits 8: a
     /// cut to 12 would stop none of them, and the session-wide limit is the one to lower.
@@ -133,29 +144,68 @@ internal sealed class AdaptiveLimiterTrials
 
             if (sessionLimitBusy)
             {
+                _lastPressureOwner = null;
                 return null;
             }
 
-            ParallelLimitLock? owner = null;
+            // Only one limit is on trial at a time, so while one limiter is busy no other
+            // can start a lowering. Naming another as the owner would leave the pressure
+            // with a limit that cannot act, and take it from the session-wide limit, which can.
+            Limiter? busy = null;
+
+            foreach (var limiter in _limiters)
+            {
+                if (limiter.Policy.IsBusy)
+                {
+                    busy = limiter;
+                    break;
+                }
+            }
+
+            Limiter? owner = null;
             var most = 0;
 
             foreach (var limiter in _limiters)
             {
                 var inside = limiter.Lock.HeldPlaces;
 
+                // Full, or one short of it: a test has just left and the next has not entered.
                 if (inside > most
                     && inside >= Math.Max(1, runningTests) * PressureOwnerShare
-                    && limiter.Lock.IsFull
-                    && (limiter.Policy.IsReadyToLowerForCpu || limiter.Policy.IsLoweringForCpu))
+                    && inside >= Math.Max(1, limiter.Lock.CurrentLimit - 1)
+                    && CouldLowerNow(limiter, busy))
                 {
-                    owner = limiter.Lock;
+                    owner = limiter;
                     most = inside;
                 }
             }
 
-            return owner;
+            if (owner is not null)
+            {
+                _lastPressureOwner = owner;
+                _samplesSincePressureOwner = 0;
+                return owner.Lock;
+            }
+
+            // The last owner keeps the pressure for a few samples in which it is not full
+            // enough, as long as it could still act on it.
+            if (_lastPressureOwner is { } last
+                && ++_samplesSincePressureOwner <= PressureOwnerHoldSamples
+                && CouldLowerNow(last, busy))
+            {
+                return last.Lock;
+            }
+
+            _lastPressureOwner = null;
+            return null;
         }
     }
+
+    // Whether the limiter's policy would start a lowering for saturated CPUs with its next
+    // samples, or is measuring one. Called with _lock held.
+    private static bool CouldLowerNow(Limiter limiter, Limiter? busy)
+        => (busy is null || ReferenceEquals(busy, limiter))
+            && (limiter.Policy.IsReadyToLowerForCpu || limiter.Policy.IsLoweringForCpu);
 
     /// <summary>
     /// Whether tests are queued behind a limiter that has places free. A lane behind a
@@ -381,8 +431,15 @@ internal sealed class AdaptiveLimiterTrials
             // machine was doing meanwhile.
             text.Append(System.Globalization.CultureInfo.InvariantCulture, $" while the CPUs were {summary.CpuUtilizationWhileWaiting * 100:0}% busy. ");
 
+            // Part of the wait is adaptive parallelism's own doing when it took the limit
+            // down: say so before any advice about the limit as declared.
+            if (summary.LowestLimit < summary.StartLimit)
+            {
+                text.Append("Adaptive parallelism lowered it while its tests saturated the CPUs, which is part of that wait. ");
+            }
+
             text.Append(summary.DeclaredAdaptive
-                ? "Its MaximumLimit is the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it."
+                ? "Its MaximumLimit is not above the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it."
                 : "Adaptive parallelism never raises a declared limit. If it is not a hard cap, a higher limit, or no limiter, may shorten the run.");
         }
 
@@ -464,7 +521,8 @@ internal sealed class AdaptiveLimiterTrials
             relievesMemoryPressure: false,
             startupLowerHold,
             explorationBudget,
-            oneTestPerProcessorIsEnough: false);
+            oneTestPerProcessorIsEnough: false,
+            judgesLoweringByCpuTime: false);
 
         public long PreviousFinished { get; set; }
         public long PreviousFailed { get; set; }

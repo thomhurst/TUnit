@@ -68,8 +68,11 @@ internal sealed class MaxParallelismLimiter
     private int _requestedLimit;
     private int _ceiling = int.MaxValue;
 
-    // This process's part of a shared budget when the limit is adaptive. Guarded by _resizeLock.
+    // This process's part of a shared budget when the limit is adaptive, and whether the
+    // part is what last set the limit: true until adaptive parallelism sets one of its own.
+    // Guarded by _resizeLock.
     private int _share = int.MaxValue;
+    private bool _limitSetByShare;
 
     private long _slotChanges;
     private int _backlog;
@@ -238,6 +241,10 @@ internal sealed class MaxParallelismLimiter
             }
 
             _requestedLimit = Math.Min(Math.Max(limit, limits.Minimum), limits.Maximum);
+
+            // From here the limit is adaptive parallelism's, also when it happens to be the
+            // same number as the part.
+            _limitSetByShare = false;
             slots = Apply(semaphore, out changed);
         }
 
@@ -327,15 +334,21 @@ internal sealed class MaxParallelismLimiter
 
             if (share < _share)
             {
-                _requestedLimit = Math.Min(_requestedLimit, share);
+                if (_requestedLimit > share)
+                {
+                    _requestedLimit = share;
+                    _limitSetByShare = true;
+                }
             }
-            else if (share > _share && _requestedLimit == _share)
+            else if (share > _share && _limitSetByShare)
             {
-                // Still at the part it was brought down to: nothing has moved it since, so
-                // it follows the part back up, as far as the limit the run starts at. That
-                // does not wait for adaptive parallelism, which may not be running (its
-                // warm-up, or after an error) or may be held back by busy CPUs that the
-                // process which just left was the cause of.
+                // Still where the part put it: nothing has moved it since, so it follows
+                // the part back up, as far as the limit the run starts at. That does not
+                // wait for adaptive parallelism, which may not be running (its warm-up, or
+                // after an error) or may be held back by busy CPUs that the process which
+                // just left was the cause of. A flag, not a comparison with the part: a
+                // limit that adaptive parallelism lowered to the same number is its own,
+                // and stays down.
                 _requestedLimit = Math.Max(_requestedLimit, Math.Min(share, limits.Initial));
             }
 
@@ -398,6 +411,7 @@ internal sealed class MaxParallelismLimiter
             }
 
             _share = int.MaxValue;
+            _limitSetByShare = false;
             slots = Apply(semaphore, out changed);
         }
 
