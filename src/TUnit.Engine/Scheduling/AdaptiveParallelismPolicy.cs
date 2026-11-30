@@ -767,20 +767,7 @@ internal sealed class AdaptiveParallelismPolicy
     public AdaptiveDecision Abandon(TimeSpan elapsed, long failedTests = 0)
     {
         _clock += elapsed;
-
-        ResetWindow();
-        ResetWork();
-        _lastThroughput = 0;
-        _lastLimit = 0;
-        _steadyThroughput = 0;
-        _steadyLimit = 0;
-        _saturatedSamples = 0;
-        _probeBusySamples = 0;
-        _loweringWindowsPassed = 0;
-
-        // The next lowering is judged against a fresh measurement.
-        _throughputBeforeLowering = 0;
-        _workBeforeLowering = 0;
+        ResetMeasurements();
 
         if (_trial == AdaptiveLimitChange.None)
         {
@@ -796,6 +783,40 @@ internal sealed class AdaptiveParallelismPolicy
 
         _trial = AdaptiveLimitChange.None;
         return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.TrialAbandoned);
+    }
+
+    /// <summary>
+    /// Takes over a limit that was set from outside: this process's part of a budget it
+    /// shares with other test processes, which shrank to make room for one that has started.
+    /// A trial in progress is dropped without putting its limit back, and every measurement
+    /// starts over. From a limit below the starting one, the policy returns to the starting
+    /// limit as soon as the machine has headroom, as after any lowering.
+    /// </summary>
+    /// <param name="elapsed">Time since the previous sample, which this call stands in for.</param>
+    /// <param name="limit">The limit as it is now.</param>
+    public void Rebase(TimeSpan elapsed, int limit)
+    {
+        _clock += elapsed;
+        ResetMeasurements();
+        _trial = AdaptiveLimitChange.None;
+        ChangeLimit(Math.Min(Math.Max(limit, _limits.Minimum), _limits.Maximum), AdaptiveLimitChange.None);
+    }
+
+    private void ResetMeasurements()
+    {
+        ResetWindow();
+        ResetWork();
+        _lastThroughput = 0;
+        _lastLimit = 0;
+        _steadyThroughput = 0;
+        _steadyLimit = 0;
+        _saturatedSamples = 0;
+        _probeBusySamples = 0;
+        _loweringWindowsPassed = 0;
+
+        // The next lowering is judged against a fresh measurement.
+        _throughputBeforeLowering = 0;
+        _workBeforeLowering = 0;
     }
 
     // The wait doubles when the last kept lowering was followed by a return to a higher

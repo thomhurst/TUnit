@@ -37,6 +37,10 @@ internal static class EnvironmentConstants
     // Experimental. Names a parallel test budget that this process splits with the other test
     // processes on the machine that name the same one.
     public const string SharedParallelBudget = "TUNIT_SHARED_PARALLEL_BUDGET";
+
+    // Set by a test process for the processes it starts: the name of the budget it is a
+    // member of. Not for users to set.
+    public const string SharedParallelBudgetMember = "TUNIT_SHARED_PARALLEL_BUDGET_MEMBER";
     // Opts out of the thread pool starvation monitor (raises min worker threads when tests block).
     // Takes precedence over TUnitSettings.Execution.ThreadPoolTuningEnabled.
     public const string DisableThreadPoolTuning = "TUNIT_DISABLE_THREADPOOL_TUNING";

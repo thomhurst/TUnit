@@ -68,6 +68,9 @@ internal sealed class MaxParallelismLimiter
     private int _requestedLimit;
     private int _ceiling = int.MaxValue;
 
+    // This process's part of a shared budget when the limit is adaptive. Guarded by _resizeLock.
+    private int _share = int.MaxValue;
+
     private long _slotChanges;
     private int _backlog;
 
@@ -219,6 +222,58 @@ internal sealed class MaxParallelismLimiter
         lock (_resizeLock)
         {
             _ceiling = Math.Max(1, ceiling);
+            slots = Apply(semaphore, out changed);
+        }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
+    }
+
+    /// <summary>
+    /// Sets this process's part of a budget it shares with other test processes, and returns
+    /// the new number of slots.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A fixed limit is held to its part for as long as the other processes run: nothing
+    /// measures what more would do.
+    /// </para>
+    /// <para>
+    /// An adaptive limit comes down to its part when the part shrinks, which makes room for
+    /// the process that has just started, and is free to move from there. With the machine
+    /// short of CPU it stays at its part, which is what the budget is for. With headroom it
+    /// returns to the limit it would have alone, and beyond that on a measured gain. An equal
+    /// part that could never be exceeded took slots from a process that waited on I/O and gave
+    /// them to one that could not use them, on a machine that was half idle (#7915).
+    /// </para>
+    /// </remarks>
+    public int SetShare(int share)
+    {
+        var limits = _limits.Value;
+
+        if (!limits.IsAdaptive)
+        {
+            return SetCeiling(share);
+        }
+
+        var semaphore = _semaphore.Value;
+        int slots;
+        bool changed;
+
+        lock (_resizeLock)
+        {
+            share = Math.Max(share, limits.Minimum);
+
+            if (share < _share)
+            {
+                _requestedLimit = Math.Min(_requestedLimit, share);
+            }
+
+            _share = share;
             slots = Apply(semaphore, out changed);
         }
 

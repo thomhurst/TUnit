@@ -122,12 +122,14 @@ internal sealed class TestScheduler : ITestScheduler
         // never goes above what was declared. Set before any lock is created.
         _parallelLimitLockProvider.FixedLimitsAreCeilings = _maxParallelismLimiter.Limits.IsAdaptive;
 
-        // Disposed before the starvation monitor, and only after the session hooks have run.
-        using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
-
         // Joined only now, so a process that is still building or discovering tests takes
-        // no part of a budget it shares with other test processes.
+        // no part of a budget it shares with other test processes. Before adaptive
+        // parallelism starts, which takes the limit over from this process's part.
         using var sharedParallelBudget = SharedParallelBudget.Start(_maxParallelismLimiter, _logger);
+
+        // Disposed before the shared budget and the starvation monitor, and only after the
+        // session hooks have run.
+        using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
 
         // Initialize static properties before tests run
         try

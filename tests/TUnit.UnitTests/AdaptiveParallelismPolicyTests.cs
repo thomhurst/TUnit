@@ -167,6 +167,61 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Returns_To_The_Starting_Limit_From_A_Share_Of_A_Budget_Once_There_Is_Headroom()
+    {
+        // The limit was set from outside, to this process's part of a shared budget.
+        var simulation = new Simulation(Limits);
+        simulation.Policy.Rebase(TimeSpan.Zero, 8);
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(8);
+
+        simulation.RunUntilChanges(2);
+
+        await Assert.That(simulation.Changes).IsEquivalentTo(
+        [
+            new AdaptiveDecision(12, AdaptiveLimitChange.Recovery),
+            new AdaptiveDecision(16, AdaptiveLimitChange.Recovery),
+        ]);
+    }
+
+    [Test]
+    public async Task Stays_At_A_Share_Of_A_Budget_While_Other_Processes_Keep_The_Cpus_Busy()
+    {
+        // Two CPU-bound test processes on one machine: each at its part, the CPUs are full,
+        // and more tests in either would only take CPU time from the other.
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            ProcessCpuUtilization = 0.5,
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+
+        simulation.Policy.Rebase(TimeSpan.Zero, 8);
+        simulation.Run(TimeSpan.FromMinutes(2));
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task A_Limit_Set_From_Outside_During_A_Trial_Is_Not_Put_Back()
+    {
+        var simulation = new Simulation(Limits);
+
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(24);
+
+        // Another process joined the budget, and this one's part is now 8.
+        simulation.Policy.Rebase(TimeSpan.FromMilliseconds(250), 8);
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(8);
+        await Assert.That(simulation.Policy.IsBusy).IsTrue();
+
+        simulation.RunUntilChange();
+
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(12, AdaptiveLimitChange.Recovery));
+    }
+
+    [Test]
     public async Task Does_Not_Lower_For_Saturated_Cpus_While_The_Run_Starts_Up()
     {
         // The Kevlar report in #7915: a cut a few seconds into a run of under ten, with no

@@ -17,6 +17,15 @@ namespace TUnit.Engine.Scheduling;
 /// that finish.
 /// </para>
 /// <para>
+/// A process with a fixed limit is held to its part. With adaptive parallelism the part is
+/// where the process starts, and where it comes back down to when another process joins: the
+/// limit moves from there as the machine allows (see <see cref="MaxParallelismLimiter.SetShare"/>).
+/// </para>
+/// <para>
+/// A test process that a member starts, from one of its tests, does not join: it runs
+/// inside that test, and as a member it would take a part away from the process that started it.
+/// </para>
+/// <para>
 /// A process is a member of the budget while it runs tests. It shows that by holding a file
 /// in the budget's directory open with no sharing. The operating system closes the file when
 /// the process ends, however it ends, so a crashed process gives its part back without any
@@ -95,6 +104,15 @@ internal sealed class SharedParallelBudget : IDisposable
             return null;
         }
 
+        // Set by a member for the processes it starts, which inherit its environment. The
+        // processes of one test run are started side by side by a script or a CI job, which
+        // names the budget and does not set this.
+        if (string.Equals(Environment.GetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember), name, StringComparison.Ordinal))
+        {
+            logger.LogDebug($"Shared parallel budget '{name}': this process was started by a test process that shares the budget, so it does not take a part of it");
+            return null;
+        }
+
 #if NET
         // No threads and no other processes there.
         if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
@@ -119,7 +137,7 @@ internal sealed class SharedParallelBudget : IDisposable
             {
                 // Nothing has been handed to the caller to dispose yet.
                 membership.Dispose();
-                limiter.SetCeiling(int.MaxValue);
+                limiter.SetShare(int.MaxValue);
                 throw;
             }
         }
@@ -128,6 +146,8 @@ internal sealed class SharedParallelBudget : IDisposable
             logger.LogWarning($"The shared parallel budget '{name}' could not be joined, so this process uses its whole parallel test limit of {limiter.Limits.Initial}: {ex.Message}");
             return null;
         }
+
+        Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, name);
 
         // A dedicated thread: the part must follow the other processes while every pool
         // thread is busy or blocked.
@@ -199,7 +219,7 @@ internal sealed class SharedParallelBudget : IDisposable
             {
                 if (!_stopped)
                 {
-                    _limiter.SetCeiling(int.MaxValue);
+                    _limiter.SetShare(int.MaxValue);
                 }
             }
         }
@@ -222,27 +242,35 @@ internal sealed class SharedParallelBudget : IDisposable
 
             var previous = _part;
             _part = part;
-            _limiter.SetCeiling(part);
+            _limiter.SetShare(part);
             _lowestPart = Math.Min(_lowestPart, part);
             _highestPart = Math.Max(_highestPart, part);
             _mostMembers = Math.Max(_mostMembers, members);
 
             if (part != previous && _logger.IsEnabled(LogLevel.Debug))
             {
-                _logger.LogDebug($"Shared parallel budget '{_name}': {members} test {(members == 1 ? "process shares" : "processes share")} a budget of {_budget}, so this one runs at most {part} tests in parallel");
+                _logger.LogDebug($"Shared parallel budget '{_name}': {members} test {(members == 1 ? "process shares" : "processes share")} a budget of {_budget}, so this one's part is {part} tests in parallel");
             }
         }
     }
 
-    internal static string FormatSummary(string name, int budget, int lowestPart, int highestPart, int mostMembers)
+    /// <param name="name">The budget's name.</param>
+    /// <param name="budget">The number of parallel tests the members split.</param>
+    /// <param name="lowestPart">The smallest part this process had.</param>
+    /// <param name="highestPart">The largest part this process had.</param>
+    /// <param name="mostMembers">The most processes that shared the budget at once.</param>
+    /// <param name="adaptive">Whether adaptive parallelism moved the limit from the part, so the part is not the most tests that ran.</param>
+    internal static string FormatSummary(string name, int budget, int lowestPart, int highestPart, int mostMembers, bool adaptive = false)
     {
-        var parts = lowestPart == highestPart
-            ? $"at most {lowestPart} tests in parallel"
-            : $"at most {lowestPart} to {highestPart} tests in parallel";
+        var range = lowestPart == highestPart ? $"{lowestPart}" : $"{lowestPart} to {highestPart}";
+
+        var parts = adaptive
+            ? $"started from a part of {range} tests in parallel, which adaptive parallelism moved the limit from"
+            : $"ran at most {range} tests in parallel";
 
         return mostMembers <= 1
-            ? $"Shared parallel budget '{name}': no other test process shared the budget of {budget}, so this one ran {parts}"
-            : $"Shared parallel budget '{name}': up to {mostMembers} test processes shared a budget of {budget}, and this one ran {parts}";
+            ? $"Shared parallel budget '{name}': no other test process shared the budget of {budget}, so this one {parts}"
+            : $"Shared parallel budget '{name}': up to {mostMembers} test processes shared a budget of {budget}, and this one {parts}";
     }
 
     public void Dispose()
@@ -264,11 +292,14 @@ internal sealed class SharedParallelBudget : IDisposable
 
             // From here a refresh that outlived the join can no longer change the limit.
             _stopped = true;
-            summary = FormatSummary(_name, _budget, _lowestPart, _highestPart, _mostMembers);
+            summary = FormatSummary(_name, _budget, _lowestPart, _highestPart, _mostMembers, _limiter.Limits.IsAdaptive);
         }
 
         // The other processes take this one's part once its file is closed.
         _membership.Dispose();
+
+        // Processes started from here on are not started by a member.
+        Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, null);
 
         // Information, not Debug: a failure that depends on how many tests ran at once can
         // only be understood from a log that says how many did.

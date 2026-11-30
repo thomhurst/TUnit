@@ -63,6 +63,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
     // Guards the fields below, so no limit change lands after Dispose has reported the summary.
     private readonly Lock _stateLock = new();
+    private readonly int _startLimit;
     private int _lowestLimit;
     private int _highestLimit;
     private int _changes;
@@ -83,7 +84,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
         _logger = logger;
         _lockProvider = lockProvider;
         _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger);
-        _lowestLimit = _highestLimit = limiter.CurrentLimit;
+        // The limit as it is now: this process's part, when it shares a budget.
+        _startLimit = _lowestLimit = _highestLimit = limiter.CurrentLimit;
     }
 #endif
 
@@ -246,6 +248,13 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
         // Null when only the limits of [ParallelLimiter]s can change.
         var policy = limits.IsAdaptive ? new AdaptiveParallelismPolicy(limits, processorCount) : null;
+        var knownLimit = _limiter.CurrentLimit;
+
+        if (policy is not null && knownLimit != limits.Initial)
+        {
+            // A budget shared with other test processes has this one start at its part.
+            policy.Rebase(TimeSpan.Zero, knownLimit);
+        }
         var activity = _limiter.Activity;
         var previousCpuTime = getProcessCpuTime();
         var previousTimestamp = Stopwatch.GetTimestamp();
@@ -360,20 +369,36 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 // limit allows, a higher limit would start nothing.
                 var hasUnmetDemand = _limiter.HasUnmetDemand;
 
-                // The last sample ended with this count, after the policy's own change. A
-                // different count now means this process's part of a shared budget changed
-                // the number of slots since, so this sample was measured under more than one
-                // limit. It is discarded, along with the trial and the measurements it would
-                // add to.
-                var decision = _limiter.SlotChanges != previousSlotChanges
-                    ? policy.Abandon(elapsed)
-                    : policy.OnSample(reading with
+                AdaptiveDecision decision;
+
+                if (_limiter.SlotChanges != previousSlotChanges)
+                {
+                    // The last sample ended with this count, after the policy's own change.
+                    // A different count now means this process's part of a shared budget
+                    // changed the number of slots since, so this sample was measured under
+                    // more than one limit. It is discarded, along with the trial and the
+                    // measurements it would add to, and the policy goes on from the limit
+                    // the part left it at.
+                    var limitNow = _limiter.CurrentLimit;
+                    policy.Rebase(elapsed, limitNow);
+                    NoteLimitSetElsewhere(knownLimit, limitNow);
+                    decision = new AdaptiveDecision(limitNow, AdaptiveLimitChange.None);
+
+                    if (_logger.IsEnabled(LogLevel.Debug))
+                    {
+                        _logger.LogDebug($"Adaptive parallelism: limit {knownLimit} -> {limitNow} (this process's part of the shared parallel budget changed)");
+                    }
+                }
+                else
+                {
+                    decision = policy.OnSample(reading with
                     {
                         CompletedTests = releasedSlots - previousReleasedSlots,
                         LimitReached = hasUnmetDemand,
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,
                     });
+                }
 
                 if (decision.Change != AdaptiveLimitChange.None
                     && TrySetLimit(decision.Limit, AdaptiveParallelismSummary.IsPutBack(decision.Change), out var previousLimit, out var limit)
@@ -439,6 +464,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             var slotChanges = _limiter.SlotChanges;
             _limiterTrials?.Update(reading, policy?.IsBusy ?? false, sessionLimitChanged: slotChanges != previousSlotChanges, pressureOwner);
             previousSlotChanges = slotChanges;
+            knownLimit = _limiter.CurrentLimit;
 
             previousCpuTime = cpuTime;
             previousTimestamp = timestamp;
@@ -502,6 +528,23 @@ internal sealed class AdaptiveParallelismController : IDisposable
             }
 
             return true;
+        }
+    }
+
+    // The limit moved without a decision of this controller: counted for the summary's
+    // range and its time at each limit, not as one of its changes.
+    private void NoteLimitSetElsewhere(int previousLimit, int limit)
+    {
+        lock (_stateLock)
+        {
+            if (_stopped || limit == previousLimit)
+            {
+                return;
+            }
+
+            AddTimeAtLimit(previousLimit);
+            _lowestLimit = Math.Min(_lowestLimit, limit);
+            _highestLimit = Math.Max(_highestLimit, limit);
         }
     }
 
@@ -605,7 +648,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 : (AdaptiveRunStatistics?) null;
 
             moved = _changes > 0;
-            summary = AdaptiveParallelismSummary.Format(_limiter.Limits.Initial, _limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, statistics);
+            summary = AdaptiveParallelismSummary.Format(_startLimit, _limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, statistics);
             details = AdaptiveParallelismSummary.FormatDetails(_timeAtLimit, statistics);
 
             if (_failed)
