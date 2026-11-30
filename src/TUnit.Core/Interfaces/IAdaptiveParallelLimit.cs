@@ -19,9 +19,9 @@ namespace TUnit.Core.Interfaces;
 /// </para>
 /// <para>
 /// The limit is lowered only while the CPUs are saturated and most of the running tests are
-/// behind it. The lower limit is kept when throughput fell by no more than 7.5%, or, when too
-/// few tests finish to compare throughput, when the CPU time the test process and the
-/// processes it started use fell by no more than that. It is never lowered for throughput alone.
+/// behind it. The lower limit is kept when throughput fell by no more than 7.5%. When too few
+/// of its tests finish to compare throughput, the limit is not lowered. It is never lowered
+/// for throughput alone.
 /// </para>
 /// <para>
 /// A limiter that implements only <see cref="IParallelLimit"/> is never raised: under

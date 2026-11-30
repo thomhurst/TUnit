@@ -15,6 +15,7 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="FailedTests">How many of <paramref name="CompletedTests"/> failed, when the limit counts them.</param>
 /// <param name="OwnCores">How many processors' worth of CPU time this process and its child processes used.</param>
 /// <param name="PressureElsewhere">Whether saturated CPUs are another limit's to relieve, because most of the running tests are inside it.</param>
+/// <param name="OwnCoresChangedBasis">Whether <paramref name="OwnCores"/> started or stopped including child processes with this sample, so it cannot be compared with the samples before it.</param>
 /// <param name="OverLimit">Whether more tests are running than the limit admits: a lowered limit takes effect only as the tests that were already running finish.</param>
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
@@ -29,7 +30,8 @@ internal readonly record struct AdaptiveSample(
     long FailedTests = 0,
     double OwnCores = 0,
     bool PressureElsewhere = false,
-    bool OverLimit = false);
+    bool OverLimit = false,
+    bool OwnCoresChangedBasis = false);
 
 internal enum AdaptiveLimitChange
 {
@@ -58,6 +60,12 @@ internal enum AdaptiveLimitChange
 
     /// <summary>The last lowering for CPU saturation cost throughput, so it was undone.</summary>
     LowerReverted,
+
+    /// <summary>
+    /// The tests that were running outlasted the measurement of the last lowering, so nothing
+    /// was learned and it was undone.
+    /// </summary>
+    LowerNotJudged,
 
     /// <summary>
     /// The number of tests the session runs at once changed for another reason while a trial
@@ -513,6 +521,22 @@ internal sealed class AdaptiveParallelismPolicy
     {
         Advance(sample.Elapsed);
 
+        // Child processes are read only from the moment the CPUs are nearly saturated, which
+        // is also when a lowering can start. CPU time from before is this process alone,
+        // and from then on it includes the child processes: compared, every lowering would
+        // be kept on CPU time that was there all along but not counted. So what was
+        // measured before is dropped, and a lowering that is being judged by it is given up.
+        if (sample.OwnCoresChangedBasis)
+        {
+            ResetWork();
+            _workBeforeLowering = 0;
+
+            if (_trial == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork)
+            {
+                return GiveUpLowering();
+            }
+        }
+
         // Not held until the verdict: every test that fails meanwhile is a test the raise broke.
         if (TryRevertForFailures(sample.FailedTests) is { } failedRaise)
         {
@@ -551,10 +575,11 @@ internal sealed class AdaptiveParallelismPolicy
                     return NoChange();
                 }
 
-                // The tests run too long for this trial to learn anything.
+                // The tests run too long for this trial to learn anything. Nothing spoke
+                // against the lowering either, so it is not held against later trials.
                 if (_trial == AdaptiveLimitChange.CpuSaturation)
                 {
-                    return RejectLowering();
+                    return GiveUpLowering();
                 }
             }
 
@@ -820,6 +845,21 @@ internal sealed class AdaptiveParallelismPolicy
         {
             _explorationBudget.Advance(elapsed);
         }
+    }
+
+    /// <summary>
+    /// Puts back a lowering that could not be judged. Unlike one that was judged and lost,
+    /// it is not counted toward the allowance for trials that are put back, and the wait
+    /// before the next lowering does not grow: nothing was learned, as when a trial is
+    /// abandoned. The next lowering still waits, so tests that always outlast the
+    /// measurement do not have the limit going down and back without end.
+    /// </summary>
+    private AdaptiveDecision GiveUpLowering()
+    {
+        _trial = AdaptiveLimitChange.None;
+        _lowerHoldUntil = _clock + _lowerHold;
+        EndLoweringRunAt(_limitBeforeTrial);
+        return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.LowerNotJudged);
     }
 
     private AdaptiveDecision RejectLowering()

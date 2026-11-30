@@ -155,6 +155,26 @@ public class MaxParallelismLimiterTests
     }
 
     [Test]
+    public async Task A_Limit_That_Fell_Back_After_An_Error_Follows_Its_Share_Up_Again()
+    {
+        // Starting limit 8, part 4. Adaptive parallelism stops after an error and sets the
+        // fallback of 4. When the other process finishes, the part is 8 again, and nothing
+        // else would give this process the slots back.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
+
+        limiter.SetShare(4);
+        limiter.SetLimit(6);
+        limiter.SetLimit(limiter.FallbackLimit);
+
+        // Set by adaptive parallelism, so on its own it would stay.
+        await Assert.That(limiter.CurrentLimit).IsEqualTo(4);
+
+        limiter.FollowShare();
+
+        await Assert.That(limiter.SetShare(8)).IsEqualTo(8);
+    }
+
+    [Test]
     public async Task Leaving_A_Shared_Budget_Takes_The_Ceiling_Off_A_Fixed_Limit()
     {
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(8, 8, 8, SharedBudget: 8));

@@ -263,13 +263,13 @@ internal sealed class SharedParallelBudget : IDisposable
     /// <param name="lowestPart">The smallest part this process had.</param>
     /// <param name="highestPart">The largest part this process had.</param>
     /// <param name="mostMembers">The most processes that shared the budget at once.</param>
-    /// <param name="adaptive">Whether adaptive parallelism moved the limit from the part, so the part is not the most tests that ran.</param>
+    /// <param name="adaptive">Whether the limit is adaptive, so the part is where it starts and not the most tests that ran.</param>
     internal static string FormatSummary(string name, int budget, int lowestPart, int highestPart, int mostMembers, bool adaptive = false)
     {
         var range = lowestPart == highestPart ? $"{lowestPart}" : $"{lowestPart} to {highestPart}";
 
         var parts = adaptive
-            ? $"started from a part of {range} tests in parallel, which adaptive parallelism moved the limit from"
+            ? $"had a part of {range} tests in parallel, which is where its adaptive limit starts"
             : $"ran at most {range} tests in parallel";
 
         return mostMembers <= 1

@@ -516,7 +516,71 @@ public class AdaptiveParallelismPolicyTests
         // The tests outlast the trial, so nothing was learned and the limit goes back.
         simulation.RunUntilChanges(2);
 
-        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.LowerReverted));
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.LowerNotJudged));
+    }
+
+    [Test]
+    public async Task A_Lowering_That_Could_Not_Be_Judged_Is_Not_Held_Against_Later_Trials()
+    {
+        // Nothing spoke against it: the tests only ran longer than the measurement. Charged
+        // as a trial that was put back, about 45 s of it would block every raise for minutes.
+        var budget = new AdaptiveExplorationBudget();
+        var policy = new AdaptiveParallelismPolicy(Limits, processorCount: 4, startupLowerHold: TimeSpan.Zero, explorationBudget: budget);
+        var saturated = new AdaptiveSample(TimeSpan.FromMilliseconds(250), 1.0, 1.0, 0.3, TimeSpan.FromMilliseconds(150), CompletedTests: 0, LimitReached: true, OwnCores: 4);
+        var changes = new List<AdaptiveDecision>();
+
+        for (var i = 0; i < 2400 && changes.Count < 2; i++)
+        {
+            budget.Advance(saturated.Elapsed);
+
+            // Over the limit from the moment it is lowered: the tests never finish.
+            var decision = policy.OnSample(saturated with { OverLimit = changes.Count == 1 });
+
+            if (decision.Change != AdaptiveLimitChange.None)
+            {
+                changes.Add(decision);
+            }
+        }
+
+        await Assert.That(changes.Select(x => x.Change)).IsEquivalentTo([AdaptiveLimitChange.CpuSaturation, AdaptiveLimitChange.LowerNotJudged]);
+        await Assert.That(budget.IsSpent).IsFalse();
+    }
+
+    [Test]
+    public async Task Cpu_Time_From_Before_Child_Processes_Were_Counted_Is_Not_A_Baseline_For_A_Lowering()
+    {
+        // Browser tests: the test process alone uses under one processor. Child processes
+        // are read only from the moment the CPUs are saturated, which is when a lowering
+        // can start. Judged against a window from before, any lowering would be kept:
+        // six processors' worth against less than one.
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 1.0,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            Throughput = _ => 0.2,
+            OwnCores = _ => 0.8,
+        };
+
+        // A whole window of this process alone, and a lowering starts on it.
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes[0]).IsEqualTo(new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation));
+
+        // The reading of the child processes starts. Every test fewer is CPU time given up.
+        simulation.OwnCoresChangedBasis = true;
+        simulation.OwnCores = limit => limit * 0.375;
+        simulation.Step();
+        simulation.OwnCoresChangedBasis = false;
+
+        // The lowering in progress is given up: its baseline no longer means anything.
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.LowerNotJudged));
+
+        simulation.Run(TimeSpan.FromMinutes(5));
+
+        // Measured alike, 4.5 processors' worth at 12 is less than the 6 at 16, so every
+        // later lowering is put back, where the 0.8 from before would have kept it.
+        await Assert.That(simulation.Changes.Skip(2).Select(x => x.Change)).Contains(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Changes.Min(x => x.Limit)).IsEqualTo(12);
+        await Assert.That(simulation.Policy.Limit).IsGreaterThanOrEqualTo(12);
     }
 
     [Test]
@@ -1313,6 +1377,8 @@ public class AdaptiveParallelismPolicyTests
 
         public bool OverLimit { get; set; }
 
+        public bool OwnCoresChangedBasis { get; set; }
+
         public Func<int, long> FailuresPerSample { get; set; } = _ => 0;
 
         // Processors' worth of CPU time the process and its child processes use at a limit.
@@ -1337,7 +1403,8 @@ public class AdaptiveParallelismPolicyTests
                 FailuresPerSample(Policy.Limit),
                 OwnCores(Policy.Limit),
                 PressureElsewhere,
-                OverLimit));
+                OverLimit,
+                OwnCoresChangedBasis));
 
             if (decision.Change == AdaptiveLimitChange.None)
             {

@@ -409,7 +409,8 @@ internal static class AdaptiveParallelismSummary
         => change is AdaptiveLimitChange.ProbeReverted
             or AdaptiveLimitChange.ProbeAborted
             or AdaptiveLimitChange.ProbeRevertedForFailures
-            or AdaptiveLimitChange.LowerReverted;
+            or AdaptiveLimitChange.LowerReverted
+            or AdaptiveLimitChange.LowerNotJudged;
 
     internal static string FormatDuration(TimeSpan duration)
     {
@@ -446,6 +447,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.MemoryPressure => "memory pressure",
         AdaptiveLimitChange.CpuSaturation => "CPUs saturated; checking that fewer tests cost nothing",
         AdaptiveLimitChange.LowerReverted => "the lower limit cost throughput or left CPU time unused",
+        AdaptiveLimitChange.LowerNotJudged => "the tests that were running outlasted the measurement, so the lower limit could not be judged",
         AdaptiveLimitChange.TrialAbandoned => "the number of tests the session runs at once changed during the measurement",
         _ => change.ToString(),
     };

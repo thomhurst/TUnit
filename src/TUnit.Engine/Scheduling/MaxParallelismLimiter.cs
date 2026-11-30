@@ -384,6 +384,20 @@ internal sealed class MaxParallelismLimiter
     }
 
     /// <summary>
+    /// Has the limit follow this process's part of a shared budget again, when it has one:
+    /// for a limit that adaptive parallelism has stopped moving, after an error. Setting the
+    /// fallback limit made the limit adaptive parallelism's own, which a part that grows
+    /// does not raise, and the process would keep too few slots after the others had finished.
+    /// </summary>
+    public void FollowShare()
+    {
+        lock (_resizeLock)
+        {
+            _limitSetByShare = _share != int.MaxValue;
+        }
+    }
+
+    /// <summary>
     /// Gives this process its whole limit back after it has left a budget it shared with
     /// other test processes, and returns the new number of slots. A fixed limit loses its
     /// ceiling. An adaptive limit that had come down to its part returns to the limit the

@@ -218,6 +218,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 // Within this process's part of a shared budget, which is not a ceiling for
                 // an adaptive limit: nothing else would keep it there from now on.
                 TrySetLimit(_limiter.FallbackLimit, putBack: false, expectedSlotChanges: null, out _, out _);
+
+                // Nothing moves the limit from here on, so it follows the part again.
+                _limiter.FollowShare();
             }
 
             _limiterTrials?.Stop(resetLimits: true);
@@ -250,6 +253,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var childProcesses = new ChildProcessLoadTracker(ProcessTreeCpuSampler.Create(), SamplesPerChildProcessSample);
         var saidChildProcessesUnavailable = false;
         long childProcessesWantedUntil = 0;
+        var ownCoresIncludeChildProcesses = false;
 
         var processorCount = Environment.ProcessorCount;
 
@@ -337,6 +341,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
             }
 
             var ownCores = processCores + childProcessCores;
+
+            // Whether the figure covers child processes changes when their reading starts or
+            // stops. Samples on either side of that cannot be compared.
+            var ownCoresChangedBasis = childProcesses.HasReading != ownCoresIncludeChildProcesses;
+            ownCoresIncludeChildProcesses = childProcesses.HasReading;
             var processShare = GetProcessShare(ownCores, ownCapacity, machineCpuCount, machineCpuUtilization, machineLoad.CpuThrottled);
 
             // For the log and the summary, both as shares of the machine.
@@ -368,7 +377,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 CompletedTests: 0,
                 LimitReached: false,
                 machineLoad.CpuStalled,
-                OwnCores: ownCores);
+                OwnCores: ownCores,
+                OwnCoresChangedBasis: ownCoresChangedBasis);
 
             // Saturated CPUs lower the limit that admits the tests which cause them. While
             // most of the running tests are inside one [ParallelLimiter], that is its limit:

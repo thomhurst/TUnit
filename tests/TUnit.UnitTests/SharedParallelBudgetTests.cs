@@ -263,7 +263,7 @@ public class SharedParallelBudgetTests
         // The adaptive summary in #7915 said the limit "stayed at 8" while this line said
         // the process ran at most 4.
         await Assert.That(SharedParallelBudget.FormatSummary("ci", budget: 8, lowestPart: 2, highestPart: 4, mostMembers: 3, adaptive: true))
-            .IsEqualTo("Shared parallel budget 'ci': up to 3 test processes shared a budget of 8, and this one started from a part of 2 to 4 tests in parallel, which adaptive parallelism moved the limit from");
+            .IsEqualTo("Shared parallel budget 'ci': up to 3 test processes shared a budget of 8, and this one had a part of 2 to 4 tests in parallel, which is where its adaptive limit starts");
     }
 
     [Test]

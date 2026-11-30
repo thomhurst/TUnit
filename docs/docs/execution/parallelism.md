@@ -386,7 +386,7 @@ The processes find each other through files in the temporary directory that each
 Shared parallel budget 'ci-tests': up to 3 test processes shared a budget of 8, and this one ran at most 2 to 8 tests in parallel
 ```
 
-With adaptive parallelism it reads `this one started from a part of 2 to 8 tests in parallel, which adaptive parallelism moved the limit from`, and the adaptive parallelism summary says where the limit went.
+With adaptive parallelism it reads `this one had a part of 2 to 8 tests in parallel, which is where its adaptive limit starts`, and the adaptive parallelism summary says where the limit went.
 
 ## When to Use Which
 
