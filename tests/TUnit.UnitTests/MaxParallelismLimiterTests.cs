@@ -61,6 +61,34 @@ public class MaxParallelismLimiterTests
     }
 
     [Test]
+    public async Task A_Full_Budget_That_No_Test_Waits_For_Has_No_Unmet_Demand()
+    {
+        // Every slot is held, by the last tests there are: a higher limit would start
+        // nothing, so the budget is not what holds tests back and no reason is charged to it.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8));
+
+        await limiter.WaitAsync(CancellationToken.None);
+        await limiter.WaitAsync(CancellationToken.None);
+
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(0);
+        await Assert.That(limiter.HasUnmetDemand()).IsFalse();
+
+        // A test queued behind the budget's workers is one it holds back.
+        limiter.AddBacklog(1);
+        await Assert.That(limiter.HasUnmetDemand()).IsTrue();
+        limiter.AddBacklog(-1);
+
+        // And so is one that waits for a slot.
+        var waiting = limiter.WaitAsync(CancellationToken.None);
+        await Assert.That(limiter.Waiting).IsEqualTo(1);
+        await Assert.That(limiter.HasUnmetDemand()).IsTrue();
+
+        limiter.Release();
+        await waiting;
+        await Assert.That(limiter.HasUnmetDemand()).IsFalse();
+    }
+
+    [Test]
     public async Task Slots_And_Their_Change_Count_Are_Read_Together()
     {
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32));

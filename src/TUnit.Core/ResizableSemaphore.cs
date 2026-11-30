@@ -54,6 +54,13 @@ internal sealed class ResizableSemaphore
     /// The number of slots that are held right now. A slot that a shrink is waiting to take
     /// back still counts until its holder releases it.
     /// </summary>
+    /// <remarks>
+    /// Read without the resize lock, from three values that change separately, so it can be
+    /// off by a slot for a moment while a resize or a release is in progress. Adaptive
+    /// parallelism reads it once per sample to decide which limit most running tests are
+    /// inside and whether a lowered limit is in effect yet. Both are decisions over many
+    /// samples, which a reading that is off for one of them does not change.
+    /// </remarks>
     public int HeldSlots => Math.Max(0, Volatile.Read(ref _currentLimit) + Volatile.Read(ref _slotsToRetire) - _semaphore.CurrentCount);
 
     /// <summary>

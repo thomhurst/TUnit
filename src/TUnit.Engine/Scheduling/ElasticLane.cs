@@ -176,6 +176,10 @@ internal sealed class ElasticLane
                 }
 
                 var test = _tests[index];
+
+                // Before the wait for a slot, not after it: from here the test is a waiter
+                // on the limiter, which counts those itself. When the wait is cancelled the
+                // test never runs, and the run is over.
                 AddBacklog(-1);
 
                 await ParallelLimiterLanes.WaitForSlotAsync(_limiter, _turn, _cancellationToken).ConfigureAwait(false);

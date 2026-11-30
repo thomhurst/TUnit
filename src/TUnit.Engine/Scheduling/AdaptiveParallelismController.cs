@@ -257,6 +257,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
         // the policy starts from.
         var (previousSlotChanges, knownLimit) = _limiter.ReadSlots();
 
+        // The limit can have moved during the warm-up, when another process joined the
+        // budget: the summary's range has to include where it is now.
+        NoteLimitSetElsewhere(_startLimit, knownLimit);
+
         if (policy is not null && knownLimit != limits.Initial)
         {
             // A budget shared with other test processes has this one start at its part.
