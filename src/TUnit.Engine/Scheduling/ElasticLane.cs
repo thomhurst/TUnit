@@ -43,6 +43,9 @@ internal sealed class ElasticLane
     // Index of the last test a worker has taken. Past the end once every test is taken.
     private int _next = -1;
 
+    // Tests no worker will take any more, after a failure. Guarded by _workersLock.
+    private int _abandoned;
+
     private ElasticLane(
         ParallelLane lane,
         MaxParallelismLimiter limiter,
@@ -93,8 +96,24 @@ internal sealed class ElasticLane
             _limiterLock.LimitChanged += _onLimitChanged;
         }
 
+        // What tells adaptive parallelism that tests are waiting for this limit, and for no
+        // other: the lane's limiter when it has one, the session-wide budget otherwise.
+        AddBacklog(_tests.Length);
+
         AddWorkers();
         return _completion.Task;
+    }
+
+    private void AddBacklog(int tests)
+    {
+        if (_limiterLock is not null)
+        {
+            _limiterLock.AddBacklog(tests);
+        }
+        else
+        {
+            _limiter.AddBacklog(tests);
+        }
     }
 
     /// <summary>
@@ -154,6 +173,7 @@ internal sealed class ElasticLane
                 }
 
                 var test = _tests[index];
+                AddBacklog(-1);
 
                 await ParallelLimiterLanes.WaitForSlotAsync(_limiter, _turn, _cancellationToken).ConfigureAwait(false);
                 test.HoldsParallelSlot = true;
@@ -206,9 +226,12 @@ internal sealed class ElasticLane
         lock (_workersLock)
         {
             _failure ??= exception;
-        }
 
-        Volatile.Write(ref _next, _tests.Length);
+            // Every index up to the one read here was handed to a worker, and none after it
+            // will be: later increments start from the end of the tests.
+            var lastTaken = Interlocked.Exchange(ref _next, _tests.Length);
+            _abandoned += Math.Max(0, _tests.Length - 1 - lastTaken);
+        }
     }
 
     private void Leave()
@@ -226,6 +249,7 @@ internal sealed class ElasticLane
 
             _completed = true;
             failure = _failure;
+            AddBacklog(-_abandoned);
         }
 
         _limiter.LimitChanged -= _onLimitChanged;

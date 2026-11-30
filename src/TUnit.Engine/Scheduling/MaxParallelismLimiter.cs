@@ -69,6 +69,7 @@ internal sealed class MaxParallelismLimiter
     private int _ceiling = int.MaxValue;
 
     private long _slotChanges;
+    private int _backlog;
 
     /// <summary>
     /// Raised after the number of slots has changed, on the thread that changed it. Each
@@ -122,6 +123,36 @@ internal sealed class MaxParallelismLimiter
     /// The number of slots no test holds right now. Zero means the limit is what holds tests back.
     /// </summary>
     public int AvailableSlots => _semaphore.Value.AvailableSlots;
+
+    /// <summary>
+    /// The number of slots tests hold right now.
+    /// </summary>
+    public int HeldSlots => _semaphore.Value.HeldSlots;
+
+    /// <summary>
+    /// The number of tests waiting for a slot right now. A fixed budget does not count.
+    /// </summary>
+    public int Waiting => _semaphore.Value.Waiting;
+
+    /// <summary>
+    /// The number of tests with no [ParallelLimiter] of their own that are queued behind this
+    /// budget's workers and have not started. Counted only under a budget that can be resized.
+    /// </summary>
+    public int Backlog => Volatile.Read(ref _backlog);
+
+    public void AddBacklog(int tests) => Interlocked.Add(ref _backlog, tests);
+
+    /// <summary>
+    /// Whether every slot is held while more tests could start at once: the budget, and
+    /// nothing else, is what holds them back.
+    /// </summary>
+    public bool HasUnmetDemand => AvailableSlots == 0 && (Backlog > 0 || Waiting > 0);
+
+    /// <summary>
+    /// What the scheduler is doing that no parallel limit can change, for the adaptive
+    /// parallelism summary.
+    /// </summary>
+    public ParallelismActivity Activity { get; } = new();
 
     /// <summary>
     /// The number of slots a resizable budget has had released since the session started: one

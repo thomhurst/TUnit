@@ -24,6 +24,9 @@ internal sealed class ResizableSemaphore
 
     private long _countedReleases;
 
+    // Callers that are waiting for a slot right now. Counted only when resizable.
+    private int _waiting;
+
     /// <param name="initial">The number of slots to start with.</param>
     /// <param name="maximum">The most slots <see cref="SetLimit"/> can ever grow to.</param>
     /// <param name="resizable">Whether <see cref="SetLimit"/> may be called.</param>
@@ -48,9 +51,41 @@ internal sealed class ResizableSemaphore
     public long CountedReleases => Volatile.Read(ref _countedReleases);
 
     /// <summary>
+    /// The number of slots that are held right now. A slot that a shrink is waiting to take
+    /// back still counts until its holder releases it.
+    /// </summary>
+    public int HeldSlots => Math.Max(0, Volatile.Read(ref _currentLimit) + Volatile.Read(ref _slotsToRetire) - _semaphore.CurrentCount);
+
+    /// <summary>
+    /// The number of callers waiting for a slot right now. Always 0 unless resizable.
+    /// </summary>
+    public int Waiting => Volatile.Read(ref _waiting);
+
+    /// <summary>
     /// Waits for a slot. An uncontended wait completes synchronously without allocating.
     /// </summary>
-    public Task WaitAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
+    public Task WaitAsync(CancellationToken cancellationToken)
+    {
+        var wait = _semaphore.WaitAsync(cancellationToken);
+
+        // Only a wait that has to queue is counted, so the uncontended path costs the same
+        // whether or not the semaphore is resizable.
+        return !_resizable || wait.IsCompleted ? wait : CountWaitAsync(wait);
+    }
+
+    private async Task CountWaitAsync(Task wait)
+    {
+        Interlocked.Increment(ref _waiting);
+
+        try
+        {
+            await wait.ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
+    }
 
     /// <summary>
     /// Waits for a slot for at most <paramref name="millisecondsTimeout"/>. With 0 it never

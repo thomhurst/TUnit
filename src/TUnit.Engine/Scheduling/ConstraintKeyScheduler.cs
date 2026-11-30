@@ -152,11 +152,16 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         // directly, and a running test can release our keys between the loop queueing us and
         // this await. Awaiting that completed signal normally would run a synchronous test
         // body on the loop's thread and stall every test after it (#7075).
+        var activity = _maxParallelismLimiter.Activity;
+        var waitStartedAt = activity.BeginKeyWait();
+
 #if NET8_0_OR_GREATER
         await startSignal.Task.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 #else
         await new ForceYieldingTaskAwaitable(startSignal.Task);
 #endif
+
+        activity.EndKeyWait(waitStartedAt, constraintKeys);
 
         if (_logger.IsTraceEnabled)
             await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);

@@ -10,6 +10,16 @@ public class AdaptiveLimiterTrialsTests
 {
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMilliseconds(250);
 
+    // A machine with room to spare. Each limiter adds its own tests to the reading.
+    private static readonly AdaptiveSample Machine = new(
+        SampleInterval,
+        CpuUtilization: 0.2,
+        ProcessCpuUtilization: 0.2,
+        MemoryLoad: 0.3,
+        QueueDelay: TimeSpan.Zero,
+        CompletedTests: 0,
+        LimitReached: false);
+
     [Test]
     public async Task A_Fixed_Limiter_Is_Not_Adaptive_And_Counts_Nothing()
     {
@@ -85,15 +95,17 @@ public class AdaptiveLimiterTrialsTests
         for (var i = 0; i < 240; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(16);
 
         trials.Stop();
 
-        await Assert.That(logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message))
-            .IsEquivalentTo(["Adaptive [ParallelLimiter] FourToSixteen: the limit ranged from 4 to 16 over 4 changes and ended at 16"]);
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+
+        await Assert.That(summary).StartsWith("[ParallelLimiter] FourToSixteen: the limit went from 4 to 16 (lowest 4, highest 16, ");
+        await Assert.That(summary).Contains("Tests waited for it for 1m 0s");
     }
 
     [Test]
@@ -106,7 +118,7 @@ public class AdaptiveLimiterTrialsTests
         for (var i = 0; i < 240; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: true, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: true, sessionLimitChanged: false);
         }
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
@@ -127,7 +139,7 @@ public class AdaptiveLimiterTrialsTests
         {
             await first.StepAsync();
             await second.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
 
             // From the start of each trial to the end of its measurement, not only the
             // update in which a limit changes.
@@ -149,12 +161,12 @@ public class AdaptiveLimiterTrialsTests
         for (var i = 0; i < 240 && limiter.Lock.CurrentLimit == 4; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(6);
 
-        trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: true);
+        trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: true);
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
 
@@ -162,7 +174,7 @@ public class AdaptiveLimiterTrialsTests
         for (var i = 0; i < 240 && limiter.Lock.CurrentLimit == 4; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(6);
@@ -179,24 +191,26 @@ public class AdaptiveLimiterTrialsTests
         for (var i = 0; i < 240 && limiter.Lock.CurrentLimit == 4; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
         // A test fails during the raise, in the same update as the session limit changes.
         await limiter.StepAsync(failOne: true);
-        trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: true);
+        trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: true);
 
         for (var i = 0; i < 2400; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
 
         trials.Stop();
-        await Assert.That(logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message))
-            .IsEquivalentTo(["Adaptive [ParallelLimiter] FourToSixteen: the limit ranged from 4 to 6 over 2 changes (1 put back because it did not help) and ended at 4"]);
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+
+        await Assert.That(summary).StartsWith("[ParallelLimiter] FourToSixteen: the limit moved and ended back at 4 (lowest 4, highest 6, 2 changes, 1 put back).");
+        await Assert.That(summary).Contains("it was not raised mostly because tests failed after an earlier raise");
     }
 
     [Test]
@@ -209,7 +223,7 @@ public class AdaptiveLimiterTrialsTests
         for (var i = 0; i < 240 && limiter.Lock.CurrentLimit == 4; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
         trials.Stop(resetLimits: true);
@@ -218,20 +232,143 @@ public class AdaptiveLimiterTrialsTests
         for (var i = 0; i < 240; i++)
         {
             await limiter.StepAsync();
-            trials.Update(SampleInterval, sessionLimitBusy: false, sessionLimitChanged: false);
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
     }
 
     [Test]
-    public async Task Summary_Of_A_Limit_That_Never_Moved_And_Of_One_Put_Back()
+    public async Task Summary_Says_Where_The_Limit_Went_And_Why_It_Was_Not_Raised()
     {
-        await Assert.That(AdaptiveLimiterTrials.FormatSummary("Hosts", 4, 4, 4, changes: 0, changesPutBack: 0))
-            .IsEqualTo("Adaptive [ParallelLimiter] Hosts: the limit stayed at 4");
+        var moved = new AdaptiveLimiterSummary("Hosts", StartLimit: 4, CurrentLimit: 6, LowestLimit: 3, HighestLimit: 9, Changes: 4, ChangesPutBack: 2,
+            CanBeRaised: true, Waited: TimeSpan.FromSeconds(75), AdaptiveRaiseBlocker.TooFewTests);
 
-        await Assert.That(AdaptiveLimiterTrials.FormatSummary("Hosts", 4, 3, 6, changes: 4, changesPutBack: 2))
-            .IsEqualTo("Adaptive [ParallelLimiter] Hosts: the limit ranged from 3 to 6 over 4 changes (2 put back because they did not help) and ended at 4");
+        await Assert.That(AdaptiveLimiterTrials.FormatSummary(moved)).IsEqualTo(
+            "[ParallelLimiter] Hosts: the limit went from 4 to 6 (lowest 3, highest 9, 4 changes, 2 put back). "
+            + "Tests waited for it for 1m 15s; it was not raised mostly because too few tests finished to measure throughput.");
+
+        var idle = new AdaptiveLimiterSummary("Hosts", 4, 4, 4, 4, Changes: 0, ChangesPutBack: 0, CanBeRaised: true, Waited: TimeSpan.Zero);
+
+        await Assert.That(AdaptiveLimiterTrials.FormatSummary(idle)).IsEqualTo("[ParallelLimiter] Hosts: the limit stayed at 4.");
+        await Assert.That(idle.IsWorthReporting).IsFalse();
+    }
+
+    [Test]
+    public async Task Summary_Of_A_Declared_Limit_That_Tests_Waited_For_Says_That_It_Is_Never_Raised()
+    {
+        // The ModularPipelines report in #7915: an assembly-wide limit of 2 was what bound
+        // the run, and the summary blamed the CPUs.
+        var summary = new AdaptiveLimiterSummary("PipelineTestParallelLimit", 2, 2, 2, 2, Changes: 0, ChangesPutBack: 0,
+            CanBeRaised: false, Waited: TimeSpan.FromSeconds(150), CpuUtilizationWhileWaiting: 0.3);
+
+        await Assert.That(summary.IsWorthReporting).IsTrue();
+        await Assert.That(AdaptiveLimiterTrials.FormatSummary(summary)).IsEqualTo(
+            "[ParallelLimiter] PipelineTestParallelLimit: the limit stayed at 2. "
+            + "Tests waited for it for 2m 30s while the CPUs were 30% busy. "
+            + "Adaptive parallelism never raises a declared limit: raise it yourself if it is not a hard cap, or remove the limiter and let the session-wide limit manage the load.");
+    }
+
+    [Test]
+    public async Task A_Declared_Limit_Is_A_Ceiling_That_Is_Never_Raised()
+    {
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var logger = new RecordingLogger();
+        var trials = new AdaptiveLimiterTrials(provider, logger);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimit()));
+
+        await Assert.That(limiter.Lock.IsAdaptive).IsTrue();
+        await Assert.That(limiter.Lock.Maximum).IsEqualTo(4);
+
+        // Throughput follows the limit and the machine is idle: an adaptive limiter would go up.
+        for (var i = 0; i < 480; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
+        }
+
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
+
+        trials.Stop();
+
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        await Assert.That(summary).StartsWith("[ParallelLimiter] FixedLimit: the limit stayed at 4. Tests waited for it for 2m 0s while the CPUs were 20% busy.");
+    }
+
+    [Test]
+    public async Task A_Limit_Is_Not_Lowered_Without_Pressure_However_Throughput_Looks()
+    {
+        // The ModularPipelines report in #7915: a limiter went from 2 to 1 on a machine that
+        // was 19% busy, because a raise had been put back, and the run took a third longer.
+        var provider = new ParallelLimitLockProvider();
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger());
+
+        // Something behind the limiter serves 3 tests at a time, so no raise brings anything
+        // and fewer tests at once complete as many.
+        var limiter = new SimulatedLimiter(provider.GetLock(new FourToSixteen())) { Throughput = limit => Math.Min(limit, 3) * 10 };
+        var lowest = 4;
+
+        for (var i = 0; i < 2400; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
+            lowest = Math.Min(lowest, limiter.Lock.CurrentLimit);
+        }
+
+        await Assert.That(lowest).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Saturated_Cpus_Lower_The_Limiter_That_Most_Running_Tests_Are_Inside()
+    {
+        // The Reservoir report in #7915: tests behind a limiter each start a child process,
+        // those saturate the CPUs, and the session-wide limit was lowered, which changed
+        // nothing for tests that the limiter already held back.
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 4);
+        // Four processors' worth of work, whatever the limit: fewer tests at once lose nothing.
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight())) { Throughput = _ => 40 };
+
+        // Saturated by this process and its child processes, which use all four processors
+        // however many tests run.
+        var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 4 };
+
+        for (var i = 0; i < 480; i++)
+        {
+            await limiter.StepAsync();
+
+            // Every test that runs in the session is inside the limiter.
+            var owner = trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces);
+            await Assert.That(owner).IsSameReferenceAs(limiter.Lock);
+
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false, owner);
+        }
+
+        // Down to one test per processor and no further: below that, fewer tests would
+        // leave processors unused.
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Saturated_Cpus_Do_Not_Lower_A_Limiter_That_Few_Running_Tests_Are_Inside()
+    {
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 4);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight()));
+        var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 4 };
+
+        for (var i = 0; i < 240; i++)
+        {
+            await limiter.StepAsync();
+
+            // Eight of thirty-two: the load comes in through the session-wide limit.
+            var owner = trials.FindPressureOwner(runningTests: 32);
+            await Assert.That(owner).IsNull();
+
+            trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false, owner);
+        }
+
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(8);
     }
 
     /// <summary>
@@ -242,12 +379,23 @@ public class AdaptiveLimiterTrialsTests
     {
         private double _partialTests;
         private int _held;
+        private bool _queued;
 
         public ParallelLimitLock Lock { get; } = parallelLimitLock;
 
+        // Tests completed per second at a limit.
+        public Func<int, double> Throughput { get; set; } = limit => limit * 10;
+
         public async Task StepAsync(bool failOne = false)
         {
-            _partialTests += Lock.CurrentLimit * 10 * SampleInterval.TotalSeconds;
+            if (!_queued)
+            {
+                // More tests are queued behind the limiter than it admits, for the whole run.
+                _queued = true;
+                Lock.AddBacklog(1_000_000);
+            }
+
+            _partialTests += Throughput(Lock.CurrentLimit) * SampleInterval.TotalSeconds;
 
             for (; _partialTests >= 1; _partialTests--)
             {
@@ -282,6 +430,11 @@ public class AdaptiveLimiterTrialsTests
     private sealed class FixedLimit : IParallelLimit
     {
         public int Limit => 4;
+    }
+
+    private sealed class FixedLimitOfEight : IParallelLimit
+    {
+        public int Limit => 8;
     }
 
     private sealed class FourToSixteen : IAdaptiveParallelLimit

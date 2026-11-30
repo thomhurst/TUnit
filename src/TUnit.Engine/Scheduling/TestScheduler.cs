@@ -117,6 +117,11 @@ internal sealed class TestScheduler : ITestScheduler
         // which covers an adaptive limit that has grown since.
         using var starvationMonitor = ThreadPoolStarvationMonitor.Start(_maxParallelismLimiter.Limits.Initial, _logger);
 
+        // A [ParallelLimiter] with a fixed limit keeps it as a ceiling under adaptive
+        // parallelism: the limit can come down while its tests overload the machine, and
+        // never goes above what was declared. Set before any lock is created.
+        _parallelLimitLockProvider.FixedLimitsAreCeilings = _maxParallelismLimiter.Limits.IsAdaptive;
+
         // Disposed before the starvation monitor, and only after the session hooks have run.
         using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
 
@@ -672,12 +677,23 @@ internal sealed class TestScheduler : ITestScheduler
         AbstractExecutableTest[] tests,
         CancellationToken cancellationToken)
     {
-        foreach (var test in tests)
+        // Read by adaptive parallelism: while these run one at a time, no limit holds a test back.
+        var activity = _maxParallelismLimiter.Activity;
+        activity.EnterSequentialPhase();
+
+        try
         {
-            // Stop on a cancelled run instead of walking every remaining test into a cancelled
-            // lock wait. The tests left behind are reported once the run winds down.
-            cancellationToken.ThrowIfCancellationRequested();
-            await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
+            foreach (var test in tests)
+            {
+                // Stop on a cancelled run instead of walking every remaining test into a cancelled
+                // lock wait. The tests left behind are reported once the run winds down.
+                cancellationToken.ThrowIfCancellationRequested();
+                await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            activity.ExitSequentialPhase();
         }
     }
 
