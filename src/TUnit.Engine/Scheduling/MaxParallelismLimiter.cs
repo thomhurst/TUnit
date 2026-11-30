@@ -291,7 +291,8 @@ internal sealed class MaxParallelismLimiter
     /// </para>
     /// <para>
     /// An adaptive limit comes down to its part when the part shrinks, which makes room for
-    /// the process that has just started, and is free to move from there. With the machine
+    /// the process that has just started, and is free to move from there. While nothing has
+    /// moved it, it follows a part that grows again, up to the limit the run starts at. With the machine
     /// short of CPU it stays at its part, which is what the budget is for. With headroom it
     /// returns to the limit it would have alone, and beyond that on a measured gain. An equal
     /// part that could never be exceeded took slots from a process that waited on I/O and gave
@@ -319,6 +320,15 @@ internal sealed class MaxParallelismLimiter
             {
                 _requestedLimit = Math.Min(_requestedLimit, share);
             }
+            else if (share > _share && _requestedLimit == _share)
+            {
+                // Still at the part it was brought down to: nothing has moved it since, so
+                // it follows the part back up, as far as the limit the run starts at. That
+                // does not wait for adaptive parallelism, which may not be running (its
+                // warm-up, or after an error) or may be held back by busy CPUs that the
+                // process which just left was the cause of.
+                _requestedLimit = Math.Max(_requestedLimit, Math.Min(share, limits.Initial));
+            }
 
             _share = share;
             slots = Apply(semaphore, out changed);
@@ -330,6 +340,25 @@ internal sealed class MaxParallelismLimiter
         }
 
         return slots;
+    }
+
+    /// <summary>
+    /// The limit to fall back to when adaptive parallelism stops after an error: the limit
+    /// the run starts at, and no more than this process's part of a budget it shares with
+    /// other test processes. The part is not a ceiling for an adaptive limit, so falling
+    /// back to the starting limit alone would take the slots of the other processes.
+    /// </summary>
+    public int FallbackLimit
+    {
+        get
+        {
+            var limits = _limits.Value;
+
+            lock (_resizeLock)
+            {
+                return Math.Max(limits.Minimum, Math.Min(limits.Initial, _share));
+            }
+        }
     }
 
     /// <summary>

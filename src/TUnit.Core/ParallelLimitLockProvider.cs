@@ -98,11 +98,21 @@ internal sealed class ParallelLimitLock
 #pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
         if (parallelLimit is IAdaptiveParallelLimit adaptive)
         {
-            return new ParallelLimitLock(
-                parallelLimit.GetType(),
-                limit,
-                Math.Max(1, Math.Min(adaptive.MinimumLimit, limit)),
-                Math.Max(adaptive.MaximumLimit, limit));
+            var minimum = Math.Max(1, Math.Min(adaptive.MinimumLimit, limit));
+            var maximum = Math.Max(adaptive.MaximumLimit, limit);
+
+            // Bounds that leave the limit no room make it a declared limit like any other:
+            // followed, and lowered under pressure, where adaptive parallelism is on. It
+            // would otherwise get less than a plain IParallelLimit of the same size.
+            if (minimum == maximum && fixedLimitIsCeiling)
+            {
+                minimum = 1;
+            }
+
+            return new ParallelLimitLock(parallelLimit.GetType(), limit, minimum, maximum, observed: fixedLimitIsCeiling)
+            {
+                IsDeclaredAdaptive = true,
+            };
         }
 #pragma warning restore TUNITEXP001
 
@@ -130,6 +140,12 @@ internal sealed class ParallelLimitLock
     /// holds a run back.
     /// </summary>
     public bool IsObserved { get; }
+
+    /// <summary>
+    /// Whether the limiter is an <see cref="IAdaptiveParallelLimit"/>, whose own bounds
+    /// decide how far the limit can move.
+    /// </summary>
+    public bool IsDeclaredAdaptive { get; private init; }
 
     public int CurrentLimit => _semaphore.CurrentLimit;
 

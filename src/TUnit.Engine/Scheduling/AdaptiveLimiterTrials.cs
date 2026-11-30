@@ -120,11 +120,21 @@ internal sealed class AdaptiveLimiterTrials
     /// cut to 12 would stop none of them, and the session-wide limit is the one to lower.
     /// </remarks>
     /// <param name="runningTests">The number of tests that hold a slot of the session-wide limit.</param>
-    public ParallelLimitLock? FindPressureOwner(int runningTests)
+    /// <param name="sessionLimitBusy">
+    /// Whether a change of the session-wide limit is being measured. No limiter starts a
+    /// lowering meanwhile, so none is named: an owner that cannot act would only make the
+    /// session-wide limit forget the saturation it has seen.
+    /// </param>
+    public ParallelLimitLock? FindPressureOwner(int runningTests, bool sessionLimitBusy = false)
     {
         lock (_lock)
         {
             AddNewLimiters();
+
+            if (sessionLimitBusy)
+            {
+                return null;
+            }
 
             ParallelLimitLock? owner = null;
             var most = 0;
@@ -362,9 +372,13 @@ internal sealed class AdaptiveLimiterTrials
         }
         else
         {
-            // The declared limit is the user's to change, so say what the wait cost and what
-            // the machine was doing meanwhile.
-            text.Append(System.Globalization.CultureInfo.InvariantCulture, $" while the CPUs were {summary.CpuUtilizationWhileWaiting * 100:0}% busy. Adaptive parallelism never raises a declared limit: raise it yourself if it is not a hard cap, or remove the limiter and let the session-wide limit manage the load.");
+            // The limit is the user's to change, so say what the wait cost and what the
+            // machine was doing meanwhile.
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $" while the CPUs were {summary.CpuUtilizationWhileWaiting * 100:0}% busy. ");
+
+            text.Append(summary.DeclaredAdaptive
+                ? "Its MaximumLimit is the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it."
+                : "Adaptive parallelism never raises a declared limit: raise it yourself if it is not a hard cap, or remove the limiter and let the session-wide limit manage the load.");
         }
 
         return text.ToString();
@@ -483,6 +497,7 @@ internal sealed class AdaptiveLimiterTrials
             Changes,
             ChangesPutBack,
             CanBeRaised: Lock.Maximum > Lock.Initial,
+            DeclaredAdaptive: Lock.IsDeclaredAdaptive,
             _waited,
             AdaptiveParallelismSummary.MostCommon(_timeNotRaising),
             _waited > TimeSpan.Zero ? _cpuSecondsWhileWaiting / _waited.TotalSeconds : 0);
@@ -499,7 +514,8 @@ internal sealed class AdaptiveLimiterTrials
 /// <param name="HighestLimit">The highest limit of the run.</param>
 /// <param name="Changes">How many times the limit changed.</param>
 /// <param name="ChangesPutBack">How many of those changes undid one that did not help.</param>
-/// <param name="CanBeRaised">Whether the limit may go above where it started: false for a limiter with a declared, fixed limit.</param>
+/// <param name="CanBeRaised">Whether the limit may go above where it started: false for a limiter with a declared, fixed limit, and for an adaptive one whose highest limit is where it starts.</param>
+/// <param name="DeclaredAdaptive">Whether the limiter is an <see cref="TUnit.Core.Interfaces.IAdaptiveParallelLimit"/>, so its own bounds are what to change.</param>
 /// <param name="Waited">How long tests waited for the limiter while it was full.</param>
 /// <param name="MostCommonRaiseBlocker">The reason that kept the limit from being raised for the longest of that time.</param>
 /// <param name="CpuUtilizationWhileWaiting">Average share of the machine's CPU capacity in use over that time, 0 to 1.</param>
@@ -512,6 +528,7 @@ internal readonly record struct AdaptiveLimiterSummary(
     int Changes,
     int ChangesPutBack,
     bool CanBeRaised,
+    bool DeclaredAdaptive,
     TimeSpan Waited,
     AdaptiveRaiseBlocker MostCommonRaiseBlocker = AdaptiveRaiseBlocker.None,
     double CpuUtilizationWhileWaiting = 0)

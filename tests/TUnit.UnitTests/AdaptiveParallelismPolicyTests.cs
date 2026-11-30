@@ -326,6 +326,40 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Steps_Down_Judged_By_Cpu_Time_Are_All_Held_To_The_Cpu_Time_Before_The_First()
+    {
+        // Each step down gives 5% of the CPU time away: within the allowance of 7.5% alone,
+        // beyond it together. The baseline has to outlast a step that is put back, or every
+        // retry starts from a lower one and the run loses far more than the allowance.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 32, Minimum: 1, Maximum: 64))
+        {
+            CpuUtilization = 1.0,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            Throughput = _ => 0.2,
+            OwnCores = limit => limit switch
+            {
+                >= 32 => 4.0,
+                >= 24 => 3.8,
+                >= 18 => 3.6,
+                _ => 3.4,
+            },
+        };
+
+        simulation.Run(TimeSpan.FromMinutes(20));
+
+        // 32 to 24 is kept (5%). 24 to 18 is 10% against the 4.0 it began with, and is put
+        // back every time it is tried.
+        await Assert.That(simulation.Changes.Take(3)).IsEquivalentTo(
+        [
+            new AdaptiveDecision(24, AdaptiveLimitChange.CpuSaturation),
+            new AdaptiveDecision(18, AdaptiveLimitChange.CpuSaturation),
+            new AdaptiveDecision(24, AdaptiveLimitChange.LowerReverted),
+        ]);
+        await Assert.That(simulation.Changes.Min(x => x.Limit)).IsEqualTo(18);
+        await Assert.That(simulation.Policy.Limit).IsGreaterThanOrEqualTo(24);
+    }
+
+    [Test]
     public async Task Slow_Tests_Are_Never_Raised_For_Without_A_Measured_Gain()
     {
         // Idle CPUs and a full limit, with tests too slow to measure: nothing says more of

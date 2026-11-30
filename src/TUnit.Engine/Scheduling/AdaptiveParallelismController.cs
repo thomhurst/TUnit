@@ -215,7 +215,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             if (limits.IsAdaptive)
             {
-                TrySetLimit(limits.Initial, putBack: false, expectedSlotChanges: null, out _, out _);
+                // Within this process's part of a shared budget, which is not a ceiling for
+                // an adaptive limit: nothing else would keep it there from now on.
+                TrySetLimit(_limiter.FallbackLimit, putBack: false, expectedSlotChanges: null, out _, out _);
             }
 
             _limiterTrials?.Stop(resetLimits: true);
@@ -372,7 +374,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // most of the running tests are inside one [ParallelLimiter], that is its limit:
             // a lower session-wide limit would change nothing for tests that are already
             // held back further down.
-            var pressureOwner = _limiterTrials?.FindPressureOwner(_limiter.HeldSlots);
+            var pressureOwner = _limiterTrials?.FindPressureOwner(_limiter.HeldSlots, sessionLimitBusy: policy?.IsBusy ?? false);
 
             // Read once for the sample. The count this loop expects is the last one it read
             // plus the changes it made itself, so any other count means the number of slots

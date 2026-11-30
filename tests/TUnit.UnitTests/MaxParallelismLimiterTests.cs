@@ -103,6 +103,43 @@ public class MaxParallelismLimiterTests
     }
 
     [Test]
+    public async Task An_Adaptive_Limit_That_Nothing_Has_Moved_Follows_Its_Share_Back_Up()
+    {
+        // Budget 8: a second process joins, then exits. Adaptive parallelism may not be
+        // running, or may be held back by CPUs the other process kept busy, so the limit
+        // does not wait for it to return.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
+
+        await Assert.That(limiter.SetShare(4)).IsEqualTo(4);
+        await Assert.That(limiter.SetShare(8)).IsEqualTo(8);
+
+        // No further than the limit the run starts at: beyond it is the policy's to decide.
+        await Assert.That(limiter.SetShare(4)).IsEqualTo(4);
+        await Assert.That(limiter.SetShare(100)).IsEqualTo(8);
+
+        // A limit the policy has moved away from the share is left to the policy.
+        limiter.SetShare(4);
+        limiter.SetLimit(3);
+        await Assert.That(limiter.SetShare(8)).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task The_Fallback_After_An_Error_Stays_Within_This_Process_Share()
+    {
+        // Three processes share a budget of 8, and each has a part of 2. When adaptive
+        // parallelism stops in one of them, it must not go back to 16 tests.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 16, Minimum: 1, Maximum: 64, SharedBudget: 8));
+
+        await Assert.That(limiter.FallbackLimit).IsEqualTo(16);
+
+        limiter.SetShare(2);
+        await Assert.That(limiter.FallbackLimit).IsEqualTo(2);
+
+        limiter.ClearShare();
+        await Assert.That(limiter.FallbackLimit).IsEqualTo(16);
+    }
+
+    [Test]
     public async Task Leaving_A_Shared_Budget_Takes_The_Ceiling_Off_A_Fixed_Limit()
     {
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(8, 8, 8, SharedBudget: 8));

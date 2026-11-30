@@ -242,13 +242,13 @@ public class AdaptiveLimiterTrialsTests
     public async Task Summary_Says_Where_The_Limit_Went_And_Why_It_Was_Not_Raised()
     {
         var moved = new AdaptiveLimiterSummary("Hosts", StartLimit: 4, CurrentLimit: 6, LowestLimit: 3, HighestLimit: 9, Changes: 4, ChangesPutBack: 2,
-            CanBeRaised: true, Waited: TimeSpan.FromSeconds(75), AdaptiveRaiseBlocker.TooFewTests);
+            CanBeRaised: true, DeclaredAdaptive: true, Waited: TimeSpan.FromSeconds(75), AdaptiveRaiseBlocker.TooFewTests);
 
         await Assert.That(AdaptiveLimiterTrials.FormatSummary(moved)).IsEqualTo(
             "[ParallelLimiter] Hosts: the limit went from 4 to 6 (lowest 3, highest 9, 4 changes, 2 put back). "
             + "Tests waited for it for 1m 15s; it was not raised mostly because too few tests finished to measure throughput.");
 
-        var idle = new AdaptiveLimiterSummary("Hosts", 4, 4, 4, 4, Changes: 0, ChangesPutBack: 0, CanBeRaised: true, Waited: TimeSpan.Zero);
+        var idle = new AdaptiveLimiterSummary("Hosts", 4, 4, 4, 4, Changes: 0, ChangesPutBack: 0, CanBeRaised: true, DeclaredAdaptive: true, Waited: TimeSpan.Zero);
 
         await Assert.That(AdaptiveLimiterTrials.FormatSummary(idle)).IsEqualTo("[ParallelLimiter] Hosts: the limit stayed at 4.");
         await Assert.That(idle.IsWorthReporting).IsFalse();
@@ -260,7 +260,14 @@ public class AdaptiveLimiterTrialsTests
         // The ModularPipelines report in #7915: an assembly-wide limit of 2 was what bound
         // the run, and the summary blamed the CPUs.
         var summary = new AdaptiveLimiterSummary("PipelineTestParallelLimit", 2, 2, 2, 2, Changes: 0, ChangesPutBack: 0,
-            CanBeRaised: false, Waited: TimeSpan.FromSeconds(150), CpuUtilizationWhileWaiting: 0.3);
+            CanBeRaised: false, DeclaredAdaptive: false, Waited: TimeSpan.FromSeconds(150), CpuUtilizationWhileWaiting: 0.3);
+
+        // An adaptive limiter whose highest limit is where it starts: the bound to change
+        // is its own, not the limiter as a whole.
+        await Assert.That(AdaptiveLimiterTrials.FormatSummary(summary with { DeclaredAdaptive = true })).IsEqualTo(
+            "[ParallelLimiter] PipelineTestParallelLimit: the limit stayed at 2. "
+            + "Tests waited for it for 2m 30s while the CPUs were 30% busy. "
+            + "Its MaximumLimit is the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it.");
 
         await Assert.That(summary.IsWorthReporting).IsTrue();
         await Assert.That(AdaptiveLimiterTrials.FormatSummary(summary)).IsEqualTo(
@@ -502,6 +509,55 @@ public class AdaptiveLimiterTrialsTests
     }
 
     [Test]
+    public async Task No_Limiter_Takes_The_Pressure_While_The_Session_Limit_Is_Being_Measured()
+    {
+        // No limiter starts a lowering while the session-wide limit is on trial. Named as
+        // the owner all the same, it would make the session-wide limit forget the
+        // saturation it has seen, and neither would act.
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 4);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight())) { Throughput = _ => 40 };
+        var saturated = Machine with { CpuUtilization = 1.0, ProcessCpuUtilization = 1.0, QueueDelay = TimeSpan.FromSeconds(1), OwnCores = 4 };
+
+        // Past the startup hold, with throughput measured: ready to lower.
+        for (var i = 0; i < 56; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(saturated, sessionLimitBusy: true, sessionLimitChanged: false);
+        }
+
+        var running = limiter.Lock.HeldPlaces;
+
+        await Assert.That(trials.FindPressureOwner(running, sessionLimitBusy: true)).IsNull();
+        await Assert.That(trials.FindPressureOwner(running, sessionLimitBusy: false)).IsSameReferenceAs(limiter.Lock);
+    }
+
+    [Test]
+    public async Task An_Adaptive_Limiter_With_No_Room_Between_Its_Bounds_Is_Followed_Like_A_Declared_Limit()
+    {
+        // MinimumLimit == MaximumLimit == Limit. It got less than a plain limiter of the
+        // same size: not followed, never lowered, and no line in the summary.
+        var pinned = ParallelLimitLock.Create(new PinnedAtFour(), fixedLimitIsCeiling: true);
+
+        await Assert.That(pinned.IsObserved).IsTrue();
+        await Assert.That(pinned.IsDeclaredAdaptive).IsTrue();
+        await Assert.That(pinned.Minimum).IsEqualTo(1);
+        await Assert.That(pinned.Maximum).IsEqualTo(4);
+
+        // Without adaptive parallelism it stays exactly as declared.
+        var plain = ParallelLimitLock.Create(new PinnedAtFour());
+
+        await Assert.That(plain.IsObserved).IsFalse();
+        await Assert.That(plain.Minimum).IsEqualTo(4);
+
+        // And bounds that do leave room are the user's, with or without it.
+        var ranged = ParallelLimitLock.Create(new FourToSixteen(), fixedLimitIsCeiling: true);
+
+        await Assert.That(ranged.Minimum).IsEqualTo(2);
+        await Assert.That(ranged.Maximum).IsEqualTo(16);
+    }
+
+    [Test]
     public async Task A_Limiter_That_Is_Not_Full_Does_Not_Take_The_Pressure_From_The_Session_Limit()
     {
         // A session-wide limit of 8 and a limiter that admits 16: all eight running tests
@@ -619,6 +675,13 @@ public class AdaptiveLimiterTrialsTests
         public int Limit => 4;
         public int MinimumLimit => 2;
         public int MaximumLimit => 16;
+    }
+
+    private sealed class PinnedAtFour : IAdaptiveParallelLimit
+    {
+        public int Limit => 4;
+        public int MinimumLimit => 4;
+        public int MaximumLimit => 4;
     }
 
     private sealed class EightAtLeast : IAdaptiveParallelLimit

@@ -346,6 +346,7 @@ internal sealed class AdaptiveParallelismPolicy
     // throughput away. It lapses once the limit is back where the run began.
     private double _throughputBeforeLowering;
     private int _limitBeforeLowering;
+    private bool _inLoweringRun;
 
     // The limit divided by throughput: the average time a test holds a slot.
     private TimeSpan _averageSlotTime = MinimumWindow;
@@ -927,6 +928,12 @@ internal sealed class AdaptiveParallelismPolicy
         _loweringWindowsPassed = 0;
 
         // The next lowering is judged against a fresh measurement.
+        EndLoweringRun();
+    }
+
+    private void EndLoweringRun()
+    {
+        _inLoweringRun = false;
         _throughputBeforeLowering = 0;
         _workBeforeLowering = 0;
     }
@@ -955,10 +962,24 @@ internal sealed class AdaptiveParallelismPolicy
     {
         // A raise on trial leaves the run of lowerings open: if it is put back, the limit is
         // still below where the run began.
-        if (limit < _limit && _throughputBeforeLowering <= 0)
+        if (limit < _limit)
         {
-            _throughputBeforeLowering = throughput;
-            _limitBeforeLowering = _limit;
+            // Where the run began is set by its first step alone, whichever way that step is
+            // judged. A lowering judged by CPU time has no throughput to record, so a test
+            // on the throughput here would move the start of the run down with every step,
+            // and a later step that is put back would end the run and its baseline while
+            // the limit was still below where it began.
+            if (!_inLoweringRun)
+            {
+                _inLoweringRun = true;
+                _limitBeforeLowering = _limit;
+            }
+
+            // And each kind of baseline is the one from the first step that had it.
+            if (_throughputBeforeLowering <= 0)
+            {
+                _throughputBeforeLowering = throughput;
+            }
         }
 
         _trial = change;
@@ -1084,8 +1105,7 @@ internal sealed class AdaptiveParallelismPolicy
 
         // Whatever run of lowerings was in progress is over: the next one is judged
         // against a fresh measurement, of throughput or of CPU time.
-        _throughputBeforeLowering = 0;
-        _workBeforeLowering = 0;
+        EndLoweringRun();
         _keepingLowering = false;
         HoldRaisesUntil(_pressureCapUntil);
         _memoryHold = Double(_memoryHold);
@@ -1098,8 +1118,7 @@ internal sealed class AdaptiveParallelismPolicy
     {
         if (limit >= _limitBeforeLowering)
         {
-            _throughputBeforeLowering = 0;
-            _workBeforeLowering = 0;
+            EndLoweringRun();
         }
     }
 

@@ -155,13 +155,20 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         var activity = _maxParallelismLimiter.Activity;
         var waitStartedAt = activity.BeginKeyWait();
 
+        try
+        {
 #if NET8_0_OR_GREATER
-        await startSignal.Task.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            await startSignal.Task.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 #else
-        await new ForceYieldingTaskAwaitable(startSignal.Task);
+            await new ForceYieldingTaskAwaitable(startSignal.Task);
 #endif
-
-        activity.EndKeyWait(waitStartedAt, constraintKeys);
+        }
+        finally
+        {
+            // Also when the wait ends in an exception: a test left counted as waiting
+            // would have the summary blame a key for the rest of the run.
+            activity.EndKeyWait(waitStartedAt, constraintKeys);
+        }
 
         if (_logger.IsTraceEnabled)
             await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
