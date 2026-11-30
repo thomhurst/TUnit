@@ -1,66 +1,66 @@
 {
-  "timestamp": "2026-11-29T02:20:26.215Z",
+  "timestamp": "2026-11-30T02:22:51.412Z",
   "category": "CombinedWorkflow",
   "description": "Full workflow: create → setup → invoke → verify",
   "environment": {
     "benchmarkDotNetVersion": "BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)",
     "sdk": ".NET SDK 11.0.100",
-    "host": ".NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4"
+    "host": ".NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v3"
   },
   "results": [
     {
       "Method": "TUnit.Mocks",
-      "Mean": "1,353.5 ns",
-      "Error": "8.92 ns",
-      "StdDev": "8.34 ns",
-      "Gen0": "0.0439",
+      "Mean": "1,198.7 ns",
+      "Error": "9.17 ns",
+      "StdDev": "8.13 ns",
+      "Gen0": "0.2251",
       "Gen1": "-",
       "Allocated": "3.7 KB"
     },
     {
       "Method": "Imposter",
-      "Mean": "1,018.1 ns",
-      "Error": "11.81 ns",
-      "StdDev": "9.86 ns",
-      "Gen0": "0.0420",
-      "Gen1": "-",
+      "Mean": "840.4 ns",
+      "Error": "6.51 ns",
+      "StdDev": "6.09 ns",
+      "Gen0": "0.2108",
+      "Gen1": "0.0019",
       "Allocated": "3.45 KB"
     },
     {
       "Method": "Mockolate",
-      "Mean": "729.8 ns",
-      "Error": "6.27 ns",
-      "StdDev": "5.86 ns",
-      "Gen0": "0.0238",
+      "Mean": "659.0 ns",
+      "Error": "5.69 ns",
+      "StdDev": "4.75 ns",
+      "Gen0": "0.1192",
       "Gen1": "-",
       "Allocated": "1.96 KB"
     },
     {
       "Method": "Moq",
-      "Mean": "203,079.1 ns",
-      "Error": "1,305.57 ns",
-      "StdDev": "1,221.23 ns",
-      "Gen0": "0.2441",
-      "Gen1": "-",
-      "Allocated": "36.15 KB"
+      "Mean": "429,568.9 ns",
+      "Error": "2,610.30 ns",
+      "StdDev": "2,313.96 ns",
+      "Gen0": "1.9531",
+      "Gen1": "1.4648",
+      "Allocated": "36.33 KB"
     },
     {
       "Method": "NSubstitute",
-      "Mean": "17,945.5 ns",
-      "Error": "185.75 ns",
-      "StdDev": "164.66 ns",
-      "Gen0": "0.3052",
-      "Gen1": "-",
+      "Mean": "18,376.5 ns",
+      "Error": "65.87 ns",
+      "StdDev": "61.62 ns",
+      "Gen0": "1.6174",
+      "Gen1": "0.0305",
       "Allocated": "26.51 KB"
     },
     {
       "Method": "FakeItEasy",
-      "Mean": "13,632.6 ns",
-      "Error": "80.03 ns",
-      "StdDev": "70.94 ns",
-      "Gen0": "0.2899",
-      "Gen1": "0.0153",
-      "Allocated": "24.79 KB"
+      "Mean": "16,965.2 ns",
+      "Error": "65.45 ns",
+      "StdDev": "58.02 ns",
+      "Gen0": "1.5259",
+      "Gen1": "0.0305",
+      "Allocated": "25.09 KB"
     }
   ]
 }
