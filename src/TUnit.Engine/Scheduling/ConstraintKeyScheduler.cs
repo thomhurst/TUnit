@@ -191,7 +191,18 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             // are always running tests, never waiting on keys, so the two never deadlock.
             // Acquired before entering TestRunner so a dependency that reaches this test
             // first runs it inline instead of waiting behind a slot.
-            await _maxParallelismLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var wait = _maxParallelismLimiter.WaitAsync(cancellationToken);
+            var counted = _maxParallelismLimiter.BeginWait(wait);
+
+            try
+            {
+                await wait.ConfigureAwait(false);
+            }
+            finally
+            {
+                _maxParallelismLimiter.EndWait(counted);
+            }
+
             test.HoldsParallelSlot = true;
             try
             {

@@ -182,7 +182,20 @@ internal sealed class ElasticLane
                 // test never runs, and the run is over.
                 AddBacklog(-1);
 
-                await ParallelLimiterLanes.WaitForSlotAsync(_limiter, _turn, _cancellationToken).ConfigureAwait(false);
+                // Counted as waiting for the session-wide limit while it queues, for its
+                // turn or for a slot. Awaited here, where a state machine already exists.
+                var wait = ParallelLimiterLanes.WaitForSlotAsync(_limiter, _turn, _cancellationToken);
+                var counted = _limiter.BeginWait(wait);
+
+                try
+                {
+                    await wait.ConfigureAwait(false);
+                }
+                finally
+                {
+                    _limiter.EndWait(counted);
+                }
+
                 test.HoldsParallelSlot = true;
 
                 try

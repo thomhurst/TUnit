@@ -71,24 +71,33 @@ internal sealed class ResizableSemaphore
     /// <summary>
     /// Waits for a slot. An uncontended wait completes synchronously without allocating.
     /// </summary>
-    public Task WaitAsync(CancellationToken cancellationToken)
-    {
-        var wait = _semaphore.WaitAsync(cancellationToken);
+    public Task WaitAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
 
-        // Only a wait that has to queue is counted, so the uncontended path costs the same
-        // whether or not the semaphore is resizable.
-        return !_resizable || wait.IsCompleted ? wait : CountWaitAsync(wait);
+    /// <summary>
+    /// Counts the caller as waiting for a slot, when <paramref name="wait"/> has to queue
+    /// and the semaphore is resizable. Returns whether it was counted, which the caller
+    /// hands to <see cref="EndWait"/> once the wait is over, however it ended.
+    /// </summary>
+    /// <remarks>
+    /// The caller awaits the task itself, inside the async method it already is. Wrapping
+    /// the task here to keep the count would allocate a second state machine for every
+    /// test that has to queue.
+    /// </remarks>
+    public bool BeginWait(Task wait)
+    {
+        if (!_resizable || wait.IsCompleted)
+        {
+            return false;
+        }
+
+        Interlocked.Increment(ref _waiting);
+        return true;
     }
 
-    private async Task CountWaitAsync(Task wait)
+    /// <param name="counted">What <see cref="BeginWait"/> returned for the wait.</param>
+    public void EndWait(bool counted)
     {
-        Interlocked.Increment(ref _waiting);
-
-        try
-        {
-            await wait.ConfigureAwait(false);
-        }
-        finally
+        if (counted)
         {
             Interlocked.Decrement(ref _waiting);
         }

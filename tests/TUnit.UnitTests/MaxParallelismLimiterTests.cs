@@ -168,12 +168,25 @@ public class MaxParallelismLimiterTests
 
         // And so is one that waits for a slot.
         var waiting = limiter.WaitAsync(CancellationToken.None);
+        var counted = limiter.BeginWait(waiting);
+
+        await Assert.That(counted).IsTrue();
         await Assert.That(limiter.Waiting).IsEqualTo(1);
         await Assert.That(limiter.HasUnmetDemand()).IsTrue();
 
         limiter.Release();
         await waiting;
+        limiter.EndWait(counted);
+
+        await Assert.That(limiter.Waiting).IsEqualTo(0);
         await Assert.That(limiter.HasUnmetDemand()).IsFalse();
+
+        // A wait that does not have to queue is not counted.
+        limiter.Release();
+        var immediate = limiter.WaitAsync(CancellationToken.None);
+
+        await Assert.That(limiter.BeginWait(immediate)).IsFalse();
+        await Assert.That(limiter.Waiting).IsEqualTo(0);
     }
 
     [Test]

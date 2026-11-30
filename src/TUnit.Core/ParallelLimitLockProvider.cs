@@ -161,6 +161,12 @@ internal sealed class ParallelLimitLock
     /// </summary>
     public int Waiting => _semaphore.Waiting;
 
+    /// <inheritdoc cref="ResizableSemaphore.BeginWait"/>
+    public bool BeginWait(Task wait) => _semaphore.BeginWait(wait);
+
+    /// <inheritdoc cref="ResizableSemaphore.EndWait"/>
+    public void EndWait(bool counted) => _semaphore.EndWait(counted);
+
     /// <summary>
     /// The number of this limiter's tests that are queued behind its workers and have not
     /// started. Counted only for a lock whose tests are started by workers that follow a limit.

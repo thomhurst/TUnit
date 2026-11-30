@@ -360,6 +360,55 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task A_Raise_That_Was_Put_Back_Does_Not_Hold_A_Lowering_For_Saturated_Cpus_Back()
+    {
+        // The allowance for trials is spent on a raise that brought nothing. Then the suite
+        // saturates the CPUs: the limit has to come down all the same, not minutes later.
+        var simulation = new Simulation(Limits) { Throughput = _ => 16 * TestsPerSecondPerSlot };
+
+        simulation.RunUntilChanges(2);
+        await Assert.That(simulation.Changes[1].Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+
+        simulation.CpuUtilization = 0.99;
+        simulation.QueueDelay = TimeSpan.FromMilliseconds(150);
+        simulation.Run(TimeSpan.FromSeconds(5));
+
+        await Assert.That(simulation.Changes[2]).IsEqualTo(new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation));
+    }
+
+    [Test]
+    public async Task A_Lowering_Judged_By_Cpu_Time_Does_Not_Record_Throughput_From_Another_Limit()
+    {
+        // Steady at 32 with 320 tests a second. Memory pressure takes the limit to 16, and
+        // the tests that follow are slow ones that saturate the CPUs.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 32, Minimum: 1, Maximum: 32));
+
+        simulation.Run(TimeSpan.FromSeconds(4));
+        simulation.MemoryLoad = 1.1;
+        simulation.RunUntilChange();
+        simulation.MemoryLoad = 0.3;
+
+        await Assert.That(simulation.Changes[0]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.MemoryPressure));
+
+        simulation.CpuUtilization = 1.0;
+        simulation.QueueDelay = TimeSpan.FromMilliseconds(150);
+        simulation.Throughput = _ => 0.2;
+        simulation.OwnCores = _ => 4;
+        simulation.RunUntilChanges(2);
+
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation));
+
+        // The suite turns to quick tests whose throughput does not depend on the limit, so
+        // the next step down is judged by throughput. Compared with the 320 a second from
+        // the limit of 32, it would be put back, and its wait would double.
+        simulation.Throughput = _ => 40;
+        simulation.Run(TimeSpan.FromMinutes(2));
+
+        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Policy.Limit).IsLessThan(12);
+    }
+
+    [Test]
     public async Task Slow_Tests_Are_Never_Raised_For_Without_A_Measured_Gain()
     {
         // Idle CPUs and a full limit, with tests too slow to measure: nothing says more of

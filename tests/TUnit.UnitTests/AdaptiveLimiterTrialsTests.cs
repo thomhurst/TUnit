@@ -251,7 +251,8 @@ public class AdaptiveLimiterTrialsTests
         var idle = new AdaptiveLimiterSummary("Hosts", 4, 4, 4, 4, Changes: 0, ChangesPutBack: 0, CanBeRaised: true, DeclaredAdaptive: true, Waited: TimeSpan.Zero);
 
         await Assert.That(AdaptiveLimiterTrials.FormatSummary(idle)).IsEqualTo("[ParallelLimiter] Hosts: the limit stayed at 4.");
-        await Assert.That(idle.IsWorthReporting).IsFalse();
+        await Assert.That(idle.IsWorthReporting(TimeSpan.FromMinutes(5))).IsFalse();
+        await Assert.That(moved.IsWorthReporting(TimeSpan.FromHours(5))).IsTrue();
     }
 
     [Test]
@@ -269,11 +270,27 @@ public class AdaptiveLimiterTrialsTests
             + "Tests waited for it for 2m 30s while the CPUs were 30% busy. "
             + "Its MaximumLimit is the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it.");
 
-        await Assert.That(summary.IsWorthReporting).IsTrue();
+        await Assert.That(summary.IsWorthReporting(TimeSpan.FromSeconds(159))).IsTrue();
         await Assert.That(AdaptiveLimiterTrials.FormatSummary(summary)).IsEqualTo(
             "[ParallelLimiter] PipelineTestParallelLimit: the limit stayed at 2. "
             + "Tests waited for it for 2m 30s while the CPUs were 30% busy. "
-            + "Adaptive parallelism never raises a declared limit: raise it yourself if it is not a hard cap, or remove the limiter and let the session-wide limit manage the load.");
+            + "Adaptive parallelism never raises a declared limit. If it is not a hard cap, a higher limit, or no limiter, may shorten the run.");
+    }
+
+    [Test]
+    public async Task A_Declared_Limit_That_Tests_Waited_For_A_Little_Does_Not_Get_A_Line_On_Every_Run()
+    {
+        // A deliberate cap, such as one database connection: its owner can do nothing with
+        // advice to raise it, so it is reported only when the wait is a share of the run
+        // worth acting on.
+        var cap = new AdaptiveLimiterSummary("SingleDbConnection", 1, 1, 1, 1, Changes: 0, ChangesPutBack: 0,
+            CanBeRaised: false, DeclaredAdaptive: false, Waited: TimeSpan.FromSeconds(20));
+
+        await Assert.That(cap.IsWorthReporting(TimeSpan.FromMinutes(10))).IsFalse();
+        await Assert.That(cap.IsWorthReporting(TimeSpan.FromMinutes(3))).IsTrue();
+
+        // A limit that can be raised says why it was not, whatever the share.
+        await Assert.That((cap with { CanBeRaised = true }).IsWorthReporting(TimeSpan.FromMinutes(10))).IsTrue();
     }
 
     [Test]

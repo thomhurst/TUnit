@@ -74,8 +74,9 @@ internal readonly record struct AdaptiveDecision(int Limit, AdaptiveLimitChange 
 /// time, but trials of different limits add up, so they are held to one allowance together.
 /// </summary>
 /// <remarks>
-/// It decides whether a new trial may start, and no more than that. A trial in progress runs
-/// to its verdict, and the first trial of a run is always allowed, so a short run can spend
+/// It decides whether a raise may be tried, and no more than that. A trial in progress runs
+/// to its verdict, a lowering for saturated CPUs is never held back by it, and the first
+/// raise of a run is always allowed, so a short run can spend
 /// a larger share than <see cref="AdaptiveParallelismPolicy.ExplorationShare"/> on it.
 /// Not thread-safe: every policy of a run is driven from one thread.
 /// </remarks>
@@ -191,8 +192,9 @@ internal enum AdaptiveRaiseBlocker
 /// </para>
 /// <para>
 /// Trials that are put back cost time at a limit that did not help. While they add up to more
-/// than <see cref="ExplorationShare"/> of the run so far, no new trial starts, which keeps a
-/// run of failed trials from costing much against a fixed limit.
+/// than <see cref="ExplorationShare"/> of the run so far, no raise is tried, which keeps a
+/// run of failed trials from costing much against a fixed limit. A lowering for saturated
+/// CPUs still starts: it has its own wait after one that was put back.
 /// </para>
 /// </remarks>
 internal sealed class AdaptiveParallelismPolicy
@@ -236,8 +238,8 @@ internal sealed class AdaptiveParallelismPolicy
     internal const double StrongIncreaseFactor = 2;
     internal const double StrongGainShare = 0.7;
 
-    // No new trial starts while trials that were put back add up to more than this share of
-    // the run so far. A trial holds the limit where it did not help for its whole length,
+    // No raise is tried while trials that were put back add up to more than this share of
+    // the run so far. A lowering for saturated CPUs is not held back by it. A trial holds the limit where it did not help for its whole length,
     // and a lowering that is put back ran a quarter fewer tests meanwhile. Short trials stay
     // under the share through their waits alone. It is what holds back a suite of slow
     // tests, where one trial takes most of a minute.
@@ -474,8 +476,7 @@ internal sealed class AdaptiveParallelismPolicy
             && _trial == AdaptiveLimitChange.None
             && !_settling
             && (_steadyLimit == _limit || (_workLimit == _limit && _workCores > 0))
-            && _clock >= _lowerHoldUntil
-            && !IsOverExplorationBudget;
+            && _clock >= _lowerHoldUntil;
 
     /// <summary>
     /// Whether a lowering for saturated CPUs is being measured.
@@ -1042,8 +1043,7 @@ internal sealed class AdaptiveParallelismPolicy
             && !_settling
             && !sample.TrialsBlocked
             && (!judgedByWork || (_workLimit == _limit && _workCores > 0))
-            && _clock >= _lowerHoldUntil
-            && !IsOverExplorationBudget)
+            && _clock >= _lowerHoldUntil)
         {
             _saturatedSamples = 0;
             _trialJudgedByWork = judgedByWork;
@@ -1055,7 +1055,12 @@ internal sealed class AdaptiveParallelismPolicy
 
             // From above the starting limit, one step goes no further down than back to it.
             var floor = _limit > _limits.Initial ? Math.Max(_cpuSaturationFloor, _limits.Initial) : _cpuSaturationFloor;
-            return StartTrial(Math.Max(floor, LowerBy(CpuDecreaseFactor)), AdaptiveLimitChange.CpuSaturation, _steadyThroughput);
+            // The allowance for trials that are put back does not hold this back: it bounds
+            // what raises cost, and a raise that was put back is no reason to leave the CPUs
+            // oversubscribed for minutes. A lowering that is put back still counts toward
+            // it, and waits for its own hold. Judged by CPU time, it has no throughput to
+            // be compared with: the last steady one can be from another limit.
+            return StartTrial(Math.Max(floor, LowerBy(CpuDecreaseFactor)), AdaptiveLimitChange.CpuSaturation, judgedByWork ? 0 : _steadyThroughput);
         }
 
         return null;
@@ -1140,6 +1145,9 @@ internal sealed class AdaptiveParallelismPolicy
         RaiseBlocker = AdaptiveRaiseBlocker.None;
         _lastLimit = 0;
         _steadyLimit = 0;
+
+        // With the limit it was measured at: nothing may take it for this limit's.
+        _steadyThroughput = 0;
         _settling = true;
         _settleRemaining = TimeSpan.FromTicks(Math.Min(Math.Max(_averageSlotTime.Ticks, MinimumWindow.Ticks), MaximumSettle.Ticks));
         ResetWork();

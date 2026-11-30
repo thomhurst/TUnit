@@ -340,9 +340,14 @@ internal sealed class AdaptiveLimiterTrials
                 // A limiter that never moved and that no test waited for has nothing to say.
                 // Information for the others, not Debug: a failure that depends on how many
                 // tests ran at once can only be understood from a log that says how many did.
-                if (summary.IsWorthReporting)
+                if (summary.IsWorthReporting(_elapsed))
                 {
                     _logger.LogSessionMessage(FormatSummary(summary));
+                }
+                else if (summary.Waited > TimeSpan.Zero && _logger.IsEnabled(LogLevel.Debug))
+                {
+                    // A deliberate cap that tests waited for a little: there for whoever asks.
+                    _logger.LogDebug(FormatSummary(summary));
                 }
             }
         }
@@ -378,7 +383,7 @@ internal sealed class AdaptiveLimiterTrials
 
             text.Append(summary.DeclaredAdaptive
                 ? "Its MaximumLimit is the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it."
-                : "Adaptive parallelism never raises a declared limit: raise it yourself if it is not a hard cap, or remove the limiter and let the session-wide limit manage the load.");
+                : "Adaptive parallelism never raises a declared limit. If it is not a hard cap, a higher limit, or no limiter, may shorten the run.");
         }
 
         return text.ToString();
@@ -533,7 +538,30 @@ internal readonly record struct AdaptiveLimiterSummary(
     AdaptiveRaiseBlocker MostCommonRaiseBlocker = AdaptiveRaiseBlocker.None,
     double CpuUtilizationWhileWaiting = 0)
 {
-    // A second of waiting is a couple of samples: shorter than that is the limiter doing its job.
-    public bool IsWorthReporting => Changes > 0 || Waited >= TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// Whether the limiter gets a line in the output of every run.
+    /// </summary>
+    /// <param name="runTime">How long limits were followed for.</param>
+    /// <remarks>
+    /// A limit that moved always does. One that can be raised does when tests waited for it:
+    /// a second is a couple of samples, and shorter than that is the limiter doing its job.
+    /// A declared limit that stayed where it was is often a deliberate cap, such as one
+    /// database connection, and its owner can do nothing with a line about it on every
+    /// run. It is reported only when the wait is a share of the run worth acting on.
+    /// </remarks>
+    public bool IsWorthReporting(TimeSpan runTime)
+    {
+        if (Changes > 0)
+        {
+            return true;
+        }
+
+        if (Waited < TimeSpan.FromSeconds(1))
+        {
+            return false;
+        }
+
+        return CanBeRaised || Waited.Ticks >= runTime.Ticks * AdaptiveParallelismSummary.NotableShare;
+    }
 }
 #endif
