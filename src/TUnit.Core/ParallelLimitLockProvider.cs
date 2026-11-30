@@ -101,14 +101,10 @@ internal sealed class ParallelLimitLock
             var minimum = Math.Max(1, Math.Min(adaptive.MinimumLimit, limit));
             var maximum = Math.Max(adaptive.MaximumLimit, limit);
 
-            // Bounds that leave the limit no room make it a declared limit like any other:
-            // followed, and lowered under pressure, where adaptive parallelism is on. It
-            // would otherwise get less than a plain IParallelLimit of the same size.
-            if (minimum == maximum && fixedLimitIsCeiling)
-            {
-                minimum = 1;
-            }
-
+            // The bounds are the user's, also when they leave the limit no room: MinimumLimit
+            // is documented as the lowest limit TUnit goes to, so equal bounds pin it. Where
+            // adaptive parallelism is on, such a limiter is still followed, so the summary
+            // can say when tests waited for it.
             return new ParallelLimitLock(parallelLimit.GetType(), limit, minimum, maximum, observed: fixedLimitIsCeiling)
             {
                 IsDeclaredAdaptive = true,

@@ -533,16 +533,18 @@ public class AdaptiveLimiterTrialsTests
     }
 
     [Test]
-    public async Task An_Adaptive_Limiter_With_No_Room_Between_Its_Bounds_Is_Followed_Like_A_Declared_Limit()
+    public async Task An_Adaptive_Limiter_With_No_Room_Between_Its_Bounds_Is_Followed_And_Stays_Pinned()
     {
-        // MinimumLimit == MaximumLimit == Limit. It got less than a plain limiter of the
-        // same size: not followed, never lowered, and no line in the summary.
+        // MinimumLimit == MaximumLimit == Limit. It was not followed at all, so it had no
+        // line in the summary when tests waited for it. Its bounds are the user's: the
+        // limit is documented not to go below MinimumLimit, so it is never lowered.
         var pinned = ParallelLimitLock.Create(new PinnedAtFour(), fixedLimitIsCeiling: true);
 
         await Assert.That(pinned.IsObserved).IsTrue();
         await Assert.That(pinned.IsDeclaredAdaptive).IsTrue();
-        await Assert.That(pinned.Minimum).IsEqualTo(1);
+        await Assert.That(pinned.Minimum).IsEqualTo(4);
         await Assert.That(pinned.Maximum).IsEqualTo(4);
+        await Assert.That(pinned.SetLimit(1)).IsEqualTo(4);
 
         // Without adaptive parallelism it stays exactly as declared.
         var plain = ParallelLimitLock.Create(new PinnedAtFour());
