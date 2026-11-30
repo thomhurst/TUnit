@@ -828,6 +828,12 @@ internal class TestExecutor
             {
                 var instance = test.Context.Metadata.TestDetails.ClassInstance;
 
+                if (test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+                {
+                    await DisposeInstanceWithExecutor(executor, test.Context, instance).ConfigureAwait(false);
+                    return;
+                }
+
                 switch (instance)
                 {
                     case IAsyncDisposable asyncDisposable:
@@ -842,6 +848,22 @@ internal class TestExecutor
             {
                 // Swallow disposal errors - they shouldn't fail the test
             }
+        }
+    }
+
+    private static ValueTask DisposeInstanceWithExecutor(ITestInstanceExecutor executor, TestContext context, object instance)
+        => executor.DisposeTestInstance(context, () => DisposeInstanceCoreAsync(instance));
+
+    private static async ValueTask DisposeInstanceCoreAsync(object instance)
+    {
+        switch (instance)
+        {
+            case IAsyncDisposable asyncDisposable:
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                break;
+            case IDisposable disposable:
+                disposable.Dispose();
+                break;
         }
     }
 }

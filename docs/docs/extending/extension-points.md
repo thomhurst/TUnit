@@ -5,7 +5,7 @@ TUnit provides several extension points that allow you to customize and extend t
 
 ## ITestExecutor
 
-The `ITestExecutor` interface allows you to customize how tests are executed. This is useful for scenarios like:
+The `ITestExecutor` interface allows you to customize how test method bodies are executed. This is useful for scenarios like:
 - Adding custom logging or telemetry
 - Implementing custom retry logic
 - Wrapping test execution with special context
@@ -99,6 +99,35 @@ public async Task Without_STA()
     await Assert.That(Thread.CurrentThread.GetApartmentState()).IsEqualTo(ApartmentState.MTA);
 }
 ```
+
+## ITestInstanceExecutor
+
+An executor selected through `[TestExecutor<T>]` or `TestRegisteredContext.SetTestExecutor` can also implement `ITestInstanceExecutor` to control where the test-class instance is constructed, receives injected properties, initializes, and disposes. This is useful for UI frameworks and other resources that require a particular thread or synchronization context for the instance's entire lifetime.
+
+`ITestInstanceExecutor` is an optional capability of the selected test executor. It does not replace the class constructor, add another executor-selection mechanism, or change existing executors that do not implement it.
+
+| Method | Operation supplied by TUnit |
+| --- | --- |
+| `CreateTestInstance(TestContext, Func<ValueTask<object>>)` | Invoke the selected native class constructor or generated/reflection instance factory and return the created instance. |
+| `SetTestInstanceProperties(TestContext, Func<ValueTask>)` | Apply the already-resolved injected property values to this instance. |
+| `InitializeTestInstance(TestContext, Func<ValueTask>)` | Initialize this instance through TUnit's existing initializer and deduplication path. |
+| `DisposeTestInstance(TestContext, Func<ValueTask>)` | Dispose this instance through TUnit's existing asynchronous-or-synchronous disposal path. |
+
+Each method must invoke its supplied action exactly once and await its completion. `CreateTestInstance` returns `ValueTask<object>`; the other methods return `ValueTask`. An executor may dispatch the action to its own thread or synchronization context, but TUnit continues to own the instance, retries, dependencies, and exception handling. The executor should preserve the caller's execution context when crossing threads and can use `context.MakeCurrent()` while invoking the action.
+
+This capability covers the **test-class instance**. It does not move discovery, data-source construction, shared dependency initialization/disposal, event receivers, or class/assembly/session hooks into that instance's execution context. Constructor-argument initialization retains its existing order and execution environment. In the standard builder path it runs before the instance-creation action. Nested and tracked dependencies retain their existing initialization scopes. Test hooks still use `IHookExecutor`, and the test body still uses `ITestExecutor`.
+
+Each retry re-enters construction and follows TUnit's normal instance lifecycle. Native class constructors retain responsibility for the instances they return. A test skipped before construction does not enter this lifecycle. Existing failure and cancellation semantics are preserved, including the existing handling of exceptions from instance disposal; implementing this interface does not change the final-result policy.
+
+Dependency graph traversal may read injected property getters outside these callbacks. A getter that itself accesses a thread-bound UI object is therefore outside this contract; the property-assignment callback controls setters. The interface does not marshal every access the engine makes to the instance or its object graph.
+
+### Resources spanning the complete test
+
+`TestRegisteredContext.Events` exposes the test's lifecycle events during registration. During an execution request, TUnit raises `OnDispose` after the final attempt, including when a selected test is skipped or construction fails. Discovery-only requests also invoke registration receivers and do not raise `OnDispose`.
+
+Use `TestRegisteredContext.RegisterCleanup(Func<ValueTask>)` to release a dispatcher after the native factory's cleanup. TUnit awaits all ordinary `OnDispose` handlers first, including handlers the factory registers later at maximum priority. It then awaits registration cleanup callbacks in registration order. During discovery-only requests and for deferred-enumeration placeholders, TUnit invokes registration cleanup when registration finishes. Create execution resources lazily if discovery does not need them.
+
+Each attempt owns its fixture as soon as the native creation action returns. If the executor subsequently throws or cancels, TUnit invokes the instance disposal operation before propagating that failure or beginning a retry.
 
 ## IHookExecutor
 

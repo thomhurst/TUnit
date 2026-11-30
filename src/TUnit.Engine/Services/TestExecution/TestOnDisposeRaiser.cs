@@ -25,20 +25,11 @@ internal static class TestOnDisposeRaiser
             return;
         }
 
-        foreach (var invocation in onDispose?.InvocationList ?? [])
+        if (onDispose is not null)
         {
-            try
-            {
-                await invocation.InvokeAsync(test.Context, test.Context).ConfigureAwait(false);
-            }
-            catch (Exception disposeEx)
-            {
-#if NET
-                TUnitActivitySource.RecordException(System.Diagnostics.Activity.Current, disposeEx);
-#endif
-                await logger.LogErrorAsync($"Error during OnDispose for {test.TestId}: {disposeEx}").ConfigureAwait(false);
-            }
+            await InvokeHandlersAsync(test, onDispose, logger, "OnDispose").ConfigureAwait(false);
         }
+        await CompleteRegistrationAsync(test, logger).ConfigureAwait(false);
         // Tests bypassing the coordinator have no tracked graph to release. Release their row
         // scopes here; the coordinator dispatches these after its depth-ordered graph cleanup.
         if (disposeDataRow && test.Context.InternalEventsIfCreated?.DataRowScopes is { } scopes)
@@ -49,6 +40,31 @@ internal static class TestOnDisposeRaiser
                 {
                     await logger.LogErrorAsync($"Error during row cleanup for {test.TestId}: {exception}").ConfigureAwait(false);
                 }
+            }
+        }
+    }
+
+    internal static ValueTask CompleteRegistrationAsync(AbstractExecutableTest test, TUnitFrameworkLogger logger)
+    {
+        if (test.Context.RegistrationCleanup is not { } cleanup) return default;
+        test.Context.RegistrationCleanup = null;
+        return InvokeHandlersAsync(test, cleanup, logger, "registration cleanup");
+    }
+
+    private static async ValueTask InvokeHandlersAsync(AbstractExecutableTest test, AsyncEvent<TestContext> handlers, TUnitFrameworkLogger logger, string phase)
+    {
+        foreach (var invocation in handlers.InvocationList)
+        {
+            try
+            {
+                await invocation.InvokeAsync(test.Context, test.Context).ConfigureAwait(false);
+            }
+            catch (Exception disposeEx)
+            {
+#if NET
+                TUnitActivitySource.RecordException(System.Diagnostics.Activity.Current, disposeEx);
+#endif
+                await logger.LogErrorAsync($"Error during {phase} for {test.TestId}: {disposeEx}").ConfigureAwait(false);
             }
         }
     }
