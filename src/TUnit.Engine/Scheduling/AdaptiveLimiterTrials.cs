@@ -35,6 +35,10 @@ internal sealed class AdaptiveLimiterTrials
     private readonly ILogger _logger;
     private readonly int _processorCount;
 
+    // Shared with the session-wide limit's policy when there is one, which then advances it.
+    private readonly AdaptiveExplorationBudget _explorationBudget;
+    private readonly bool _ownsExplorationBudget;
+
     // Guards everything below, so no limit changes after Stop has reported the summaries.
     private readonly Lock _lock = new();
     private readonly List<Limiter> _limiters = [];
@@ -43,11 +47,20 @@ internal sealed class AdaptiveLimiterTrials
     // The limiter that gets the first chance to start a trial, so they take turns.
     private int _nextToTry;
 
-    public AdaptiveLimiterTrials(ParallelLimitLockProvider lockProvider, ILogger logger, int? processorCount = null)
+    /// <param name="lockProvider">Where the limiters' locks are found.</param>
+    /// <param name="logger">Where changes and summaries are written.</param>
+    /// <param name="processorCount">The number of processors this process may use. The machine's unless given.</param>
+    /// <param name="explorationBudget">
+    /// The allowance for trials that are put back, shared with the session-wide limit, whose
+    /// owner advances it once per sample. Without one the limiters share their own.
+    /// </param>
+    public AdaptiveLimiterTrials(ParallelLimitLockProvider lockProvider, ILogger logger, int? processorCount = null, AdaptiveExplorationBudget? explorationBudget = null)
     {
         _lockProvider = lockProvider;
         _logger = logger;
         _processorCount = processorCount ?? Environment.ProcessorCount;
+        _explorationBudget = explorationBudget ?? new AdaptiveExplorationBudget();
+        _ownsExplorationBudget = explorationBudget is null;
     }
 
     /// <summary>
@@ -86,10 +99,16 @@ internal sealed class AdaptiveLimiterTrials
     }
 
     /// <summary>
-    /// The limiter that most of the running tests are inside, or <c>null</c> when no limiter
-    /// holds that many. Saturated CPUs are that limiter's to relieve: lowering the
-    /// session-wide limit would change nothing while its tests are the ones that run.
+    /// The limiter that most of the running tests are inside and whose limit can still come
+    /// down, or <c>null</c> when there is none. Saturated CPUs are that limiter's to
+    /// relieve: lowering the session-wide limit would change nothing while its tests are the
+    /// ones that run.
     /// </summary>
+    /// <remarks>
+    /// A limiter that cannot go lower is never the owner, however many tests are inside it:
+    /// nothing would relieve the CPUs then, because the session-wide limit, which could, is
+    /// told the pressure is another limit's.
+    /// </remarks>
     /// <param name="runningTests">The number of tests that hold a slot of the session-wide limit.</param>
     public ParallelLimitLock? FindPressureOwner(int runningTests)
     {
@@ -104,7 +123,9 @@ internal sealed class AdaptiveLimiterTrials
             {
                 var inside = limiter.Lock.HeldPlaces;
 
-                if (inside > most && inside >= Math.Max(1, runningTests) * PressureOwnerShare)
+                if (inside > most
+                    && inside >= Math.Max(1, runningTests) * PressureOwnerShare
+                    && limiter.Policy.CanLowerForCpu)
                 {
                     owner = limiter.Lock;
                     most = inside;
@@ -169,6 +190,11 @@ internal sealed class AdaptiveLimiterTrials
 
             AddNewLimiters();
 
+            if (_ownsExplorationBudget)
+            {
+                _explorationBudget.Advance(machine.Elapsed);
+            }
+
             if (_limiters.Count == 0)
             {
                 return;
@@ -211,6 +237,7 @@ internal sealed class AdaptiveLimiterTrials
                     // Its own trial in progress is not blocked: only another limit's is.
                     TrialsBlocked = sessionLimitBusy || (anyBusy && !wasBusy),
                     PressureElsewhere = !ReferenceEquals(pressureOwner, limiter.Lock),
+                    OverLimit = limiter.Lock.HeldPlaces > limiter.Lock.CurrentLimit,
                 });
 
                 limiter.PreviousFinished = finished;
@@ -305,7 +332,7 @@ internal sealed class AdaptiveLimiterTrials
 
         for (var i = _limiters.Count; i < locks.Length; i++)
         {
-            _limiters.Add(new Limiter(locks[i], _processorCount));
+            _limiters.Add(new Limiter(locks[i], _processorCount, _explorationBudget));
         }
     }
 
@@ -354,7 +381,7 @@ internal sealed class AdaptiveLimiterTrials
         }
     }
 
-    private sealed class Limiter(ParallelLimitLock parallelLimitLock, int processorCount)
+    private sealed class Limiter(ParallelLimitLock parallelLimitLock, int processorCount, AdaptiveExplorationBudget explorationBudget)
     {
         private readonly TimeSpan[] _timeNotRaising = new TimeSpan[AdaptiveParallelismSummary.RaiseBlockerCount];
         private TimeSpan _waited;
@@ -365,7 +392,8 @@ internal sealed class AdaptiveLimiterTrials
         public AdaptiveParallelismPolicy Policy { get; } = new(
             new ParallelismLimits(parallelLimitLock.Initial, parallelLimitLock.Minimum, parallelLimitLock.Maximum),
             processorCount,
-            relievesMemoryPressure: false);
+            relievesMemoryPressure: false,
+            explorationBudget: explorationBudget);
 
         public long PreviousFinished { get; set; }
         public long PreviousFailed { get; set; }
@@ -385,7 +413,13 @@ internal sealed class AdaptiveLimiterTrials
             // and whatever kept it from being raised then did not matter.
             _waited += elapsed;
             _cpuSecondsWhileWaiting += cpuUtilization * elapsed.TotalSeconds;
-            _timeNotRaising[(int) Policy.RaiseBlocker] += elapsed;
+
+            // The policy's reason is from its last whole window. "Fewer tests were ready"
+            // cannot explain a sample in which tests are waiting, so it is not charged with it.
+            if (Policy.RaiseBlocker != AdaptiveRaiseBlocker.LimitNotReached)
+            {
+                _timeNotRaising[(int) Policy.RaiseBlocker] += elapsed;
+            }
         }
 
         public AdaptiveLimiterSummary ToSummary() => new(

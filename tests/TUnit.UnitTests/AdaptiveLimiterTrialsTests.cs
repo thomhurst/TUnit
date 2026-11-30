@@ -367,8 +367,11 @@ public class AdaptiveLimiterTrialsTests
             await limiter.StepAsync();
 
             // Every test that runs in the session is inside the limiter.
+            // Its pressure to relieve for as long as it can go lower. At one test per
+            // processor it cannot, and the pressure goes back to the session-wide limit.
+            var canGoLower = limiter.Lock.CurrentLimit > 4;
             var owner = trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces);
-            await Assert.That(owner).IsSameReferenceAs(limiter.Lock);
+            await Assert.That(owner).IsSameReferenceAs(canGoLower ? limiter.Lock : null);
 
             trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false, owner);
         }
@@ -376,6 +379,23 @@ public class AdaptiveLimiterTrialsTests
         // Down to one test per processor and no further: below that, fewer tests would
         // leave processors unused.
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task A_Limiter_That_Cannot_Go_Lower_Does_Not_Take_The_Pressure_From_The_Session_Limit()
+    {
+        // Eight processors and a declared limit of eight: one test per processor already.
+        // As the owner of the pressure it could not relieve the CPUs, and the session-wide
+        // limit, which could, would be told to leave them alone.
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var trials = new AdaptiveLimiterTrials(provider, new RecordingLogger(), processorCount: 8);
+        var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight()));
+
+        await limiter.StepAsync();
+
+        // Eight of twelve running tests are inside it: more than the share that makes an owner.
+        await Assert.That(limiter.Lock.HeldPlaces).IsEqualTo(8);
+        await Assert.That(trials.FindPressureOwner(runningTests: 12)).IsNull();
     }
 
     [Test]

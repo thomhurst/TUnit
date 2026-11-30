@@ -74,8 +74,14 @@ internal sealed class AdaptiveRunTotals
         {
             // The reason counts only while tests wait for the limit. The rest of the time
             // the limit holds nothing back, and a reason for not raising it would mislead:
-            // "the CPUs have no headroom" over a run that was mostly idle (#7915).
-            _timeNotRaising[(int) raiseBlocker] += elapsed;
+            // "the CPUs have no headroom" over a run that was mostly idle (#7915). And the
+            // policy's reason is from its last whole window, so "fewer tests were ready"
+            // cannot explain a sample in which tests are waiting.
+            if (raiseBlocker != AdaptiveRaiseBlocker.LimitNotReached)
+            {
+                _timeNotRaising[(int) raiseBlocker] += elapsed;
+            }
+
             _cpuSecondsWhileWaiting += machineCpuUtilization * elapsed.TotalSeconds;
         }
         else if (bottleneck == ParallelismBottleneck.Limiter && limiter is not null)
@@ -130,6 +136,7 @@ internal sealed class AdaptiveRunTotals
             CpuUtilizationWhileWaiting = waitedForLimit > TimeSpan.Zero ? _cpuSecondsWhileWaiting / waitedForLimit.TotalSeconds : 0,
             WaitedForLimiter = _timeByBottleneck[(int) ParallelismBottleneck.Limiter],
             MostWaitedLimiter = limiter,
+            LimitersWaitedFor = _timeByLimiter?.Count ?? 0,
             NotInParallel = _timeByBottleneck[(int) ParallelismBottleneck.NotInParallel],
             WaitedForKeys = _timeByBottleneck[(int) ParallelismBottleneck.NotInParallelKey],
         };
@@ -167,6 +174,9 @@ internal readonly record struct AdaptiveRunStatistics(
 
     /// <summary>The limiter they waited for the longest.</summary>
     public string? MostWaitedLimiter { get; init; }
+
+    /// <summary>How many limiters they waited for.</summary>
+    public int LimitersWaitedFor { get; init; }
 
     /// <summary>How long the tests marked [NotInParallel] without a key ran, one at a time.</summary>
     public TimeSpan NotInParallel { get; init; }
@@ -225,7 +235,9 @@ internal static class AdaptiveParallelismSummary
     /// </summary>
     internal static void AppendLimit(StringBuilder text, int startLimit, int currentLimit, int lowestLimit, int highestLimit, int changes, int changesPutBack)
     {
-        if (changes == 0)
+        // The range as well as the count: a limit can move without a change of the policy's
+        // own, when this process's part of a shared budget shrinks.
+        if (changes == 0 && lowestLimit == highestLimit && currentLimit == startLimit)
         {
             text.Append("stayed at ").Append(currentLimit).Append('.');
             return;
@@ -240,8 +252,12 @@ internal static class AdaptiveParallelismSummary
             text.Append("went from ").Append(startLimit).Append(" to ").Append(currentLimit);
         }
 
-        text.Append(" (lowest ").Append(lowestLimit).Append(", highest ").Append(highestLimit)
-            .Append(", ").Append(changes).Append(changes == 1 ? " change" : " changes");
+        text.Append(" (lowest ").Append(lowestLimit).Append(", highest ").Append(highestLimit);
+
+        if (changes > 0)
+        {
+            text.Append(", ").Append(changes).Append(changes == 1 ? " change" : " changes");
+        }
 
         if (changesPutBack > 0)
         {
@@ -285,13 +301,18 @@ internal static class AdaptiveParallelismSummary
             summary.Append(" For ").Append(FormatDuration(longest)).Append(" of ").Append(total)
                 .Append(", tests waited for ");
 
-            if (run.MostWaitedLimiter is { } limiter)
+            if (run.MostWaitedLimiter is not { } limiter)
             {
-                summary.Append("[ParallelLimiter] ").Append(limiter);
+                summary.Append("a [ParallelLimiter]");
+            }
+            else if (run.LimitersWaitedFor > 1)
+            {
+                // The time is the total over all of them, so it is not given to one.
+                summary.Append(run.LimitersWaitedFor).Append(" [ParallelLimiter] limits (").Append(limiter).Append(" the most)");
             }
             else
             {
-                summary.Append("a [ParallelLimiter]");
+                summary.Append("[ParallelLimiter] ").Append(limiter);
             }
 
             summary.Append(", not for this limit.");

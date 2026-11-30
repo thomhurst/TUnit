@@ -85,6 +85,33 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Summary_Of_A_Limit_That_A_Shared_Budget_Moved_Does_Not_Say_It_Stayed()
+    {
+        // No change of the policy's own, but this process's part of the budget went from 8 to 4.
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 4, 4, 8, changes: 0, changesPutBack: 0))
+            .IsEqualTo("Adaptive parallelism: the parallel test limit went from 8 to 4 (lowest 4, highest 8).");
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 4, 8, changes: 0, changesPutBack: 0))
+            .IsEqualTo("Adaptive parallelism: the parallel test limit moved and ended back at 8 (lowest 4, highest 8).");
+    }
+
+    [Test]
+    public async Task Summary_Does_Not_Give_One_Limiter_The_Time_Tests_Waited_For_Several()
+    {
+        var statistics = new AdaptiveRunStatistics(0.3, 0.16, TimeSpan.Zero, AdaptiveRaiseBlocker.None)
+        {
+            Sampled = TimeSpan.FromSeconds(20),
+            WaitedForLimiter = TimeSpan.FromSeconds(10),
+            MostWaitedLimiter = "Hosts",
+            LimitersWaitedFor = 2,
+        };
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics)).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "For 10s of 20s, tests waited for 2 [ParallelLimiter] limits (Hosts the most), not for this limit.");
+    }
+
+    [Test]
     public async Task Summary_Names_Tests_That_Ran_One_At_A_Time_When_They_Held_The_Run_Back()
     {
         // The Dekaf unit test report in #7915: 44 of 109 seconds had one test running, and
@@ -131,6 +158,7 @@ public class AdaptiveParallelismControllerTests
             Sampled = TimeSpan.FromSeconds(159),
             WaitedForLimiter = TimeSpan.FromSeconds(150),
             MostWaitedLimiter = "PipelineTestParallelLimit",
+            LimitersWaitedFor = 1,
         };
 
         var summary = AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics);
@@ -274,15 +302,20 @@ public class AdaptiveParallelismControllerTests
         // reason happens to be the CPUs: nothing waited for the limit, so it does not count.
         totals.Add(TimeSpan.FromSeconds(30), 0.25, 0.2, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.NotInParallel);
         totals.Add(TimeSpan.FromSeconds(5), 0.9, 0.8, AdaptiveRaiseBlocker.TooFewTests, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.SessionLimit);
+
+        // Tests wait for the limit while the policy's reason, from its last whole window, is
+        // that fewer were ready: the wait counts, the reason cannot explain it.
+        totals.Add(TimeSpan.FromSeconds(9), 0.9, 0.8, AdaptiveRaiseBlocker.LimitNotReached, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.SessionLimit);
         totals.Add(TimeSpan.FromSeconds(8), 0.1, 0.1, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.Limiter, limiter: "Hosts");
         totals.Add(TimeSpan.FromSeconds(2), 0.1, 0.1, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.Limiter, limiter: "Databases");
         totals.Add(TimeSpan.FromSeconds(3), 0.1, 0.1, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.NotInParallelKey);
 
         var statistics = totals.ToStatistics()!.Value;
 
-        await Assert.That(statistics.Sampled).IsEqualTo(TimeSpan.FromSeconds(48));
+        await Assert.That(statistics.Sampled).IsEqualTo(TimeSpan.FromSeconds(57));
         await Assert.That(statistics.MostCommonRaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.TooFewTests);
-        await Assert.That(statistics.WaitedForLimit).IsEqualTo(TimeSpan.FromSeconds(5));
+        await Assert.That(statistics.WaitedForLimit).IsEqualTo(TimeSpan.FromSeconds(14));
+        await Assert.That(statistics.LimitersWaitedFor).IsEqualTo(2);
         await Assert.That(statistics.CpuUtilizationWhileWaiting).IsEqualTo(0.9).Within(0.0001);
         await Assert.That(statistics.NotInParallel).IsEqualTo(TimeSpan.FromSeconds(30));
         await Assert.That(statistics.WaitedForLimiter).IsEqualTo(TimeSpan.FromSeconds(10));

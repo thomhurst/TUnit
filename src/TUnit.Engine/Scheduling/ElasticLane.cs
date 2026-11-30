@@ -96,8 +96,10 @@ internal sealed class ElasticLane
             _limiterLock.LimitChanged += _onLimitChanged;
         }
 
-        // What tells adaptive parallelism that tests are waiting for this limit, and for no
-        // other: the lane's limiter when it has one, the session-wide budget otherwise.
+        // What tells adaptive parallelism that tests are waiting for a limit. Counted for
+        // the session-wide budget and for the lane's limiter, because either can be what
+        // caps the lane's workers: each of them asks whether it is full before it counts
+        // this as tests it holds back.
         AddBacklog(_tests.Length);
 
         AddWorkers();
@@ -106,14 +108,11 @@ internal sealed class ElasticLane
 
     private void AddBacklog(int tests)
     {
-        if (_limiterLock is not null)
-        {
-            _limiterLock.AddBacklog(tests);
-        }
-        else
-        {
-            _limiter.AddBacklog(tests);
-        }
+        // A lane behind a limiter of 16 under a session-wide limit of 8 has 8 workers. Its
+        // queued tests wait for the session-wide limit, not for the limiter, which has
+        // places free: counted only for the limiter, nothing would ever ask for a raise.
+        _limiter.AddBacklog(tests);
+        _limiterLock?.AddBacklog(tests);
     }
 
     /// <summary>

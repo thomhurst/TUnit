@@ -138,8 +138,9 @@ internal sealed class MaxParallelismLimiter
     public int Waiting => _semaphore.Value.Waiting;
 
     /// <summary>
-    /// The number of tests with no [ParallelLimiter] of their own that are queued behind this
-    /// budget's workers and have not started. Counted only under a budget that can be resized.
+    /// The number of tests that are queued behind the workers of a lane and have not
+    /// started, with or without a [ParallelLimiter] of their own. Counted only under a budget
+    /// that can be resized.
     /// </summary>
     public int Backlog => Volatile.Read(ref _backlog);
 

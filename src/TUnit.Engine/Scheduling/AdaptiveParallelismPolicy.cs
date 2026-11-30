@@ -15,6 +15,7 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="FailedTests">How many of <paramref name="CompletedTests"/> failed, when the limit counts them.</param>
 /// <param name="OwnCores">How many processors' worth of CPU time this process and its child processes used.</param>
 /// <param name="PressureElsewhere">Whether saturated CPUs are another limit's to relieve, because most of the running tests are inside it.</param>
+/// <param name="OverLimit">Whether more tests are running than the limit admits: a lowered limit takes effect only as the tests that were already running finish.</param>
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
     double CpuUtilization,
@@ -27,7 +28,8 @@ internal readonly record struct AdaptiveSample(
     bool TrialsBlocked = false,
     long FailedTests = 0,
     double OwnCores = 0,
-    bool PressureElsewhere = false);
+    bool PressureElsewhere = false,
+    bool OverLimit = false);
 
 internal enum AdaptiveLimitChange
 {
@@ -65,6 +67,35 @@ internal enum AdaptiveLimitChange
 }
 
 internal readonly record struct AdaptiveDecision(int Limit, AdaptiveLimitChange Change);
+
+/// <summary>
+/// How much of a run trials that were put back have taken up, counted across every limit of
+/// the run: the session-wide one and each [ParallelLimiter]. Only one limit is on trial at a
+/// time, but trials of different limits add up, so they are held to one allowance together.
+/// </summary>
+/// <remarks>
+/// It decides whether a new trial may start, and no more than that. A trial in progress runs
+/// to its verdict, and the first trial of a run is always allowed, so a short run can spend
+/// a larger share than <see cref="AdaptiveParallelismPolicy.ExplorationShare"/> on it.
+/// Not thread-safe: every policy of a run is driven from one thread.
+/// </remarks>
+internal sealed class AdaptiveExplorationBudget
+{
+    private TimeSpan _elapsed;
+    private TimeSpan _putBack;
+
+    /// <param name="elapsed">Time since the previous sample of the run.</param>
+    public void Advance(TimeSpan elapsed) => _elapsed += elapsed;
+
+    /// <param name="trial">How long a trial that was put back lasted.</param>
+    public void AddPutBack(TimeSpan trial) => _putBack += trial;
+
+    /// <summary>
+    /// Whether trials that were put back have taken more than their share of the run so far,
+    /// so no new trial should start.
+    /// </summary>
+    public bool IsSpent => _putBack.Ticks > _elapsed.Ticks * AdaptiveParallelismPolicy.ExplorationShare;
+}
 
 /// <summary>
 /// Why the latest measurement window did not end in a raise.
@@ -159,9 +190,9 @@ internal enum AdaptiveRaiseBlocker
 /// fewer tests. A raise always needs a measured gain in throughput.
 /// </para>
 /// <para>
-/// Trials that are put back cost time at a limit that did not help. They may use at most
-/// <see cref="ExplorationShare"/> of the run, which bounds what adaptive parallelism can cost
-/// against a fixed limit.
+/// Trials that are put back cost time at a limit that did not help. While they add up to more
+/// than <see cref="ExplorationShare"/> of the run so far, no new trial starts, which keeps a
+/// run of failed trials from costing much against a fixed limit.
 /// </para>
 /// </remarks>
 internal sealed class AdaptiveParallelismPolicy
@@ -205,12 +236,13 @@ internal sealed class AdaptiveParallelismPolicy
     internal const double StrongIncreaseFactor = 2;
     internal const double StrongGainShare = 0.7;
 
-    // The share of the run that trials which are put back may take up. A trial holds the
-    // limit where it did not help for its whole length, and a lowering that is put back ran
-    // a quarter fewer tests meanwhile, so this bounds what failed trials can cost a run: a
-    // quarter of this share at worst. Short trials stay under it through their waits alone.
-    // It is what holds back a suite of slow tests, where one trial takes most of a minute.
-    // The first trial is always allowed.
+    // No new trial starts while trials that were put back add up to more than this share of
+    // the run so far. A trial holds the limit where it did not help for its whole length,
+    // and a lowering that is put back ran a quarter fewer tests meanwhile. Short trials stay
+    // under the share through their waits alone. It is what holds back a suite of slow
+    // tests, where one trial takes most of a minute.
+    // A threshold for starting a trial, not a cap on the time spent: a trial in progress
+    // runs to its verdict, and the first trial of a run is always allowed.
     internal const double ExplorationShare = 0.1;
 
     // A raise is kept when throughput rose by at least this share of it: a 50% raise must
@@ -340,9 +372,11 @@ internal sealed class AdaptiveParallelismPolicy
     // Whether the last raise that was kept brought most of itself in throughput.
     private bool _strongGain;
 
-    // When the trial in progress began, and how long trials that were put back have taken.
+    // When the trial in progress began, and what trials that were put back have taken of
+    // the run, across every limit of it.
     private TimeSpan _trialStartedAt;
-    private TimeSpan _revertedTrialTime;
+    private readonly AdaptiveExplorationBudget _explorationBudget;
+    private readonly bool _ownsExplorationBudget;
 
     // CPU time this process and its child processes used, as processors' worth, over the
     // latest whole WorkWindow, and the limit it was measured at: 0 when there is none.
@@ -389,8 +423,19 @@ internal sealed class AdaptiveParallelismPolicy
     /// limit does: it covers every test, so it is the one that frees memory.
     /// </param>
     /// <param name="startupLowerHold">How long no lowering for saturated CPUs starts. <see cref="StartupLowerHold"/> unless given.</param>
-    public AdaptiveParallelismPolicy(ParallelismLimits limits, int processorCount, bool relievesMemoryPressure = true, TimeSpan? startupLowerHold = null)
+    /// <param name="explorationBudget">
+    /// The allowance for trials that are put back, shared by every limit of the run. Whoever
+    /// shares it advances it once per sample. A policy without one keeps its own.
+    /// </param>
+    public AdaptiveParallelismPolicy(
+        ParallelismLimits limits,
+        int processorCount,
+        bool relievesMemoryPressure = true,
+        TimeSpan? startupLowerHold = null,
+        AdaptiveExplorationBudget? explorationBudget = null)
     {
+        _explorationBudget = explorationBudget ?? new AdaptiveExplorationBudget();
+        _ownsExplorationBudget = explorationBudget is null;
         _limits = limits;
         _relievesMemoryPressure = relievesMemoryPressure;
         _lowerHoldUntil = startupLowerHold ?? StartupLowerHold;
@@ -399,6 +444,12 @@ internal sealed class AdaptiveParallelismPolicy
     }
 
     public int Limit => _limit;
+
+    /// <summary>
+    /// Whether saturated CPUs could take this limit lower. False at one test per processor,
+    /// or at the limit's lowest: lowering it further would only leave processors unused.
+    /// </summary>
+    public bool CanLowerForCpu => _limit > _cpuSaturationFloor;
 
     /// <summary>
     /// Whether a change is being measured, so no other limit should change meanwhile.
@@ -418,7 +469,7 @@ internal sealed class AdaptiveParallelismPolicy
 
     public AdaptiveDecision OnSample(AdaptiveSample sample)
     {
-        _clock += sample.Elapsed;
+        Advance(sample.Elapsed);
 
         // Not held until the verdict: every test that fails meanwhile is a test the raise broke.
         if (TryRevertForFailures(sample.FailedTests) is { } failedRaise)
@@ -441,12 +492,33 @@ internal sealed class AdaptiveParallelismPolicy
         if (_settling)
         {
             _settleRemaining -= sample.Elapsed;
-            if (_settleRemaining <= TimeSpan.Zero)
+
+            if (_settleRemaining > TimeSpan.Zero)
             {
-                _settling = false;
-                ResetWindow();
+                return NoChange();
             }
 
+            // A lowered limit admits fewer tests only once the tests that were running have
+            // finished. Until then nothing measured is measured under it, and with tests that
+            // run for a minute a lowering would be judged, and kept, on the CPU time of the
+            // limit it came from.
+            if (sample.OverLimit)
+            {
+                if (_settleRemaining > -MaximumWindow)
+                {
+                    return NoChange();
+                }
+
+                // The tests run too long for this trial to learn anything.
+                if (_trial == AdaptiveLimitChange.CpuSaturation)
+                {
+                    return RejectLowering();
+                }
+            }
+
+            _settling = false;
+            ResetWindow();
+            ResetWork();
             return NoChange();
         }
 
@@ -692,16 +764,26 @@ internal sealed class AdaptiveParallelismPolicy
     private void CountRevertedRaise()
     {
         _strongGain = false;
-        _revertedTrialTime += _clock - _trialStartedAt;
+        _explorationBudget.AddPutBack(_clock - _trialStartedAt);
     }
 
-    // Zero until a trial has been put back, so the first trial is always allowed.
-    private bool IsOverExplorationBudget => _revertedTrialTime.Ticks > _clock.Ticks * ExplorationShare;
+    // Nothing is spent until a trial has been put back, so the first trial is always allowed.
+    private bool IsOverExplorationBudget => _explorationBudget.IsSpent;
+
+    private void Advance(TimeSpan elapsed)
+    {
+        _clock += elapsed;
+
+        if (_ownsExplorationBudget)
+        {
+            _explorationBudget.Advance(elapsed);
+        }
+    }
 
     private AdaptiveDecision RejectLowering()
     {
         _trial = AdaptiveLimitChange.None;
-        _revertedTrialTime += _clock - _trialStartedAt;
+        _explorationBudget.AddPutBack(_clock - _trialStartedAt);
         _lowerHoldUntil = _clock + _lowerHold;
         _lowerHold = Double(_lowerHold);
         _recoveryHold = InitialRecoveryHold;
@@ -766,7 +848,7 @@ internal sealed class AdaptiveParallelismPolicy
     /// <param name="failedTests">Tests that failed since the previous sample. A failure during a raise still counts against it.</param>
     public AdaptiveDecision Abandon(TimeSpan elapsed, long failedTests = 0)
     {
-        _clock += elapsed;
+        Advance(elapsed);
         ResetMeasurements();
 
         if (_trial == AdaptiveLimitChange.None)
@@ -796,7 +878,7 @@ internal sealed class AdaptiveParallelismPolicy
     /// <param name="limit">The limit as it is now.</param>
     public void Rebase(TimeSpan elapsed, int limit)
     {
-        _clock += elapsed;
+        Advance(elapsed);
         ResetMeasurements();
         _trial = AdaptiveLimitChange.None;
         ChangeLimit(Math.Min(Math.Max(limit, _limits.Minimum), _limits.Maximum), AdaptiveLimitChange.None);
@@ -969,7 +1051,11 @@ internal sealed class AdaptiveParallelismPolicy
         _pressureCooldownUntil = _clock + PressureCooldown;
         _saturatedSamples = 0;
         _trial = AdaptiveLimitChange.None;
+
+        // Whatever run of lowerings was in progress is over: the next one is judged
+        // against a fresh measurement, of throughput or of CPU time.
         _throughputBeforeLowering = 0;
+        _workBeforeLowering = 0;
         _keepingLowering = false;
         HoldRaisesUntil(_pressureCapUntil);
         _memoryHold = Double(_memoryHold);

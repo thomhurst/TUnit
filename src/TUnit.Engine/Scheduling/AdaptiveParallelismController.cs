@@ -55,6 +55,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private readonly AdaptiveLimiterTrials? _limiterTrials;
     private readonly ParallelLimitLockProvider? _lockProvider;
 
+    // One allowance for trials that are put back, whichever limit they were of.
+    private readonly AdaptiveExplorationBudget _explorationBudget = new();
+
     // 1 once the thread has been started.
     private int _threadStarted;
 
@@ -85,7 +88,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         _limiter = limiter;
         _logger = logger;
         _lockProvider = lockProvider;
-        _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger);
+        _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger, explorationBudget: _explorationBudget);
         // The limit as it is now: this process's part, when it shares a budget.
         _startLimit = _lowestLimit = _highestLimit = limiter.CurrentLimit;
     }
@@ -249,7 +252,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         var processorCount = Environment.ProcessorCount;
 
         // Null when only the limits of [ParallelLimiter]s can change.
-        var policy = limits.IsAdaptive ? new AdaptiveParallelismPolicy(limits, processorCount) : null;
+        var policy = limits.IsAdaptive ? new AdaptiveParallelismPolicy(limits, processorCount, explorationBudget: _explorationBudget) : null;
         var knownLimit = _limiter.CurrentLimit;
 
         if (policy is not null && knownLimit != limits.Initial)
@@ -346,6 +349,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             }
 
             var queueDelay = SampleQueueDelay(timestamp);
+            _explorationBudget.Advance(elapsed);
 
             // The reading every limit is decided from. Each policy adds its own tests to it.
             var reading = new AdaptiveSample(
@@ -399,6 +403,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         LimitReached = hasUnmetDemand,
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,
+                        OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
                     });
                 }
 

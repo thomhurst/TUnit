@@ -216,6 +216,9 @@ internal sealed class SharedParallelBudget : IDisposable
             _logger.LogDebug($"Shared parallel budget '{_name}' stopped after an error; this process left the budget and uses its whole limit again: {ex}");
             _membership.Dispose();
 
+            // No longer a member, so a test process started from here on is not started by one.
+            Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, null);
+
             lock (_stateLock)
             {
                 if (!_stopped)
