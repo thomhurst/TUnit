@@ -137,6 +137,34 @@ internal sealed class AdaptiveLimiterTrials
     }
 
     /// <summary>
+    /// Whether tests are queued behind a limiter that has places free. A lane behind a
+    /// limiter of 16 under a session-wide limit of 8 has 8 workers: its queued tests wait
+    /// for the session-wide limit, and without this nothing would ever ask for a raise.
+    /// </summary>
+    /// <remarks>
+    /// A limiter that is full is left out. Its queued tests wait for the limiter, and a
+    /// raise of the session-wide limit would start none of them: put back, it would only
+    /// use up the allowance the limiter's own raise needs.
+    /// </remarks>
+    public bool HasQueuedTestsWithFreePlaces()
+    {
+        lock (_lock)
+        {
+            AddNewLimiters();
+
+            foreach (var limiter in _limiters)
+            {
+                if (limiter.Lock.Backlog > 0 && !limiter.Lock.IsFull)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Whether tests are waiting for a limiter right now, and for which one: the one with
     /// the most tests held back, or <c>null</c> when none holds any back.
     /// </summary>

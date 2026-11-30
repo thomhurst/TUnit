@@ -138,9 +138,9 @@ internal sealed class MaxParallelismLimiter
     public int Waiting => _semaphore.Value.Waiting;
 
     /// <summary>
-    /// The number of tests that are queued behind the workers of a lane and have not
-    /// started, with or without a [ParallelLimiter] of their own. Counted only under a budget
-    /// that can be resized.
+    /// The number of tests with no [ParallelLimiter] of their own that are queued behind this
+    /// budget's workers and have not started. Counted only under a budget that can be resized.
+    /// Tests queued behind a limiter are counted by its lock.
     /// </summary>
     public int Backlog => Volatile.Read(ref _backlog);
 
@@ -150,7 +150,12 @@ internal sealed class MaxParallelismLimiter
     /// Whether every slot is held while more tests could start at once: the budget, and
     /// nothing else, is what holds them back.
     /// </summary>
-    public bool HasUnmetDemand => AvailableSlots == 0 && (Backlog > 0 || Waiting > 0);
+    /// <param name="limiterTestsQueued">
+    /// Whether tests are queued behind a [ParallelLimiter] that has places free. Those wait
+    /// for a slot of this budget: their lane has no more workers than the budget has slots.
+    /// </param>
+    public bool HasUnmetDemand(bool limiterTestsQueued = false)
+        => AvailableSlots == 0 && (Backlog > 0 || Waiting > 0 || limiterTestsQueued);
 
     /// <summary>
     /// What the scheduler is doing that no parallel limit can change, for the adaptive

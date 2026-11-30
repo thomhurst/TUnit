@@ -95,11 +95,12 @@ public class ParallelLimiterLanesTests
     public async Task RunAsync_TestsQueuedBehindAWiderLimiter_CountAsWaitingForTheSessionLimit()
     {
         // A session-wide limit of 2 and a limiter that admits 8: the lane has two workers,
-        // and the tests behind them wait for the session-wide limit. Counted only for the
-        // limiter, which has places free, nothing would ever ask for a raise.
+        // and the tests behind them wait for the session-wide limit. The limiter has places
+        // free, so on its own count nothing would ever ask for a raise.
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8));
         var lockProvider = new ParallelLimitLockProvider();
         var limiterLock = lockProvider.GetLock(new EightToTwelve());
+        var trials = new AdaptiveLimiterTrials(lockProvider, new TUnit.Core.Logging.NullLogger());
         var twoRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = 0;
@@ -129,9 +130,19 @@ public class ParallelLimiterLanesTests
         {
             await twoRunning.Task.WaitAsync(HangTimeout);
 
-            await Assert.That(limiter.Backlog).IsEqualTo(8);
-            await Assert.That(limiter.HasUnmetDemand).IsTrue();
+            await Assert.That(limiterLock.Backlog).IsEqualTo(8);
             await Assert.That(limiterLock.HasUnmetDemand).IsFalse();
+            await Assert.That(trials.HasQueuedTestsWithFreePlaces()).IsTrue();
+            await Assert.That(limiter.HasUnmetDemand(trials.HasQueuedTestsWithFreePlaces())).IsTrue();
+
+            // With the limiter as full as the session-wide limit, the queued tests wait for
+            // the limiter: a raise of the session-wide limit would start none of them, and
+            // putting it back would use up the allowance the limiter's own raise needs.
+            limiterLock.SetLimit(2);
+
+            await Assert.That(limiterLock.HasUnmetDemand).IsTrue();
+            await Assert.That(trials.HasQueuedTestsWithFreePlaces()).IsFalse();
+            await Assert.That(limiter.HasUnmetDemand(trials.HasQueuedTestsWithFreePlaces())).IsFalse();
         }
         finally
         {
@@ -304,6 +315,9 @@ public class ParallelLimiterLanesTests
         // The two that were running finished, and no other test started.
         await Assert.That(executed).IsEqualTo(2);
         await Assert.That(limiter.AvailableSlots).IsEqualTo(2);
+
+        // The tests that never started no longer count as waiting for the limit.
+        await Assert.That(limiter.Backlog).IsEqualTo(0);
     }
 
     [Test]

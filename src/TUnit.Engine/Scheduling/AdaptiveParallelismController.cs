@@ -373,7 +373,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             {
                 // Every slot in use is not enough: with fewer tests ready to run than the
                 // limit allows, a higher limit would start nothing.
-                var hasUnmetDemand = _limiter.HasUnmetDemand;
+                var hasUnmetDemand = _limiter.HasUnmetDemand(_limiterTrials?.HasQueuedTestsWithFreePlaces() ?? false);
 
                 AdaptiveDecision decision;
 
