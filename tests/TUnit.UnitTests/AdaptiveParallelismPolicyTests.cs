@@ -72,6 +72,43 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task A_Lowering_That_Is_Kept_Ends_The_Doubling_Of_Raises()
+    {
+        // 16 to 24 with a strong gain, so the next raise would double. Then the CPUs
+        // saturate and a lowering to 18 is kept. With headroom again, the next raise goes to
+        // 27: doubled, it would go to 36, well past where the CPUs had just saturated.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 16, Minimum: 4, Maximum: 64));
+
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes[0]).IsEqualTo(new AdaptiveDecision(24, AdaptiveLimitChange.Probe));
+
+        simulation.TrialsBlocked = true;
+        simulation.Run(TimeSpan.FromSeconds(6));
+        simulation.TrialsBlocked = false;
+
+        // The CPUs are what bounds the tests now: as many finish with fewer of them at once.
+        simulation.CpuUtilization = 0.99;
+        simulation.Throughput = _ => 24 * TestsPerSecondPerSlot;
+        simulation.RunUntilChanges(2);
+
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(18, AdaptiveLimitChange.CpuSaturation));
+
+        // Long enough for the lowering to be kept, then headroom and a throughput that
+        // follows the limit again.
+        simulation.TrialsBlocked = true;
+        simulation.Run(TimeSpan.FromSeconds(8));
+        simulation.TrialsBlocked = false;
+
+        simulation.CpuUtilization = 0.2;
+        simulation.Throughput = limit => limit * TestsPerSecondPerSlot;
+        simulation.Run(TimeSpan.FromMinutes(2));
+
+        var nextRaise = simulation.Changes.Skip(2).First(x => x.Change == AdaptiveLimitChange.Probe);
+
+        await Assert.That(nextRaise.Limit).IsEqualTo(27);
+    }
+
+    [Test]
     public async Task A_Raise_That_Brought_Only_A_Fair_Share_Is_Followed_By_One_Of_A_Half()
     {
         // Half of each raise arrives as throughput: enough to keep it, not enough to double.

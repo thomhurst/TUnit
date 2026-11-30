@@ -160,8 +160,16 @@ internal readonly record struct AdaptiveRunStatistics(
     TimeSpan ChildProcessesMeasured = default,
     double ChildProcessCpuUtilization = 0)
 {
-    /// <summary>How long the run was measured for. The controller reports against the whole run instead.</summary>
+    /// <summary>How long the run was measured for: what the waits below are shares of.</summary>
     public TimeSpan Sampled { get; init; }
+
+    /// <summary>
+    /// How long the run lasted, with the time before measuring began. It is the duration
+    /// the reader sees next to the summary, so the summary gives waits "of" this. Whether a
+    /// wait is worth a sentence is still decided against <see cref="Sampled"/>, the time
+    /// it was measured over. <see cref="Sampled"/> when not set.
+    /// </summary>
+    public TimeSpan RunTime { get; init; }
 
     /// <summary>How long tests waited for a slot of the session-wide limit.</summary>
     public TimeSpan WaitedForLimit { get; init; }
@@ -271,7 +279,7 @@ internal static class AdaptiveParallelismSummary
     private static void AppendBottleneck(StringBuilder summary, AdaptiveRunStatistics run)
     {
         var longest = Max(run.WaitedForLimit, run.WaitedForLimiter, run.NotInParallel, run.WaitedForKeys);
-        var total = FormatDuration(run.Sampled);
+        var total = FormatDuration(run.RunTime > TimeSpan.Zero ? run.RunTime : run.Sampled);
 
         if (longest.Ticks < run.Sampled.Ticks * NotableShare)
         {

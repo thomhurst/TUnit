@@ -225,6 +225,27 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Summary_Decides_Whether_A_Wait_Matters_Against_The_Time_It_Was_Measured_Over()
+    {
+        // A 6 s run: 2 s of warm-up and 4 s measured, in which tests waited 0.55 s for the
+        // limit. That is 14% of the time measured, though under a tenth of the whole run.
+        var statistics = new AdaptiveRunStatistics(0.5, 0.4, TimeSpan.Zero, AdaptiveRaiseBlocker.TooFewTests)
+        {
+            Sampled = TimeSpan.FromSeconds(4),
+            RunTime = TimeSpan.FromSeconds(6),
+            WaitedForLimit = TimeSpan.FromSeconds(0.55),
+            CpuUtilizationWhileWaiting = 0.5,
+        };
+
+        var summary = AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics);
+
+        // Given "of" the whole run, which is the duration the reader sees next to it.
+        await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "Tests waited for it for 1s of 6s, with the CPUs 50% busy; it was not raised mostly because too few tests finished to measure throughput.");
+    }
+
+    [Test]
     public async Task Summary_Is_Short_Enough_For_A_Ci_Log()
     {
         // The lines in #7915 ran past 600 characters, and CI log viewers cut them off.

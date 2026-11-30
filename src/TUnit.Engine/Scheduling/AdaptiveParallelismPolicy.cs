@@ -878,6 +878,10 @@ internal sealed class AdaptiveParallelismPolicy
         _trial = AdaptiveLimitChange.None;
         _lowerHold = InitialLowerHold;
 
+        // The gain that earned a doubling was measured before the CPUs saturated: the next
+        // raise from here is an ordinary one.
+        _strongGain = false;
+
         if (_limitBeforeTrial > _limits.Initial)
         {
             // Fewer tests did as well above the starting limit, so the raise that led there
@@ -970,6 +974,7 @@ internal sealed class AdaptiveParallelismPolicy
     {
         ResetWindow();
         ResetWork();
+        _strongGain = false;
         _lastThroughput = 0;
         _lastLimit = 0;
         _steadyThroughput = 0;
@@ -1165,6 +1170,7 @@ internal sealed class AdaptiveParallelismPolicy
         // Whatever run of lowerings was in progress is over: the next one is judged
         // against a fresh measurement, of throughput or of CPU time.
         EndLoweringRun();
+        _strongGain = false;
         _keepingLowering = false;
         HoldRaisesUntil(_pressureCapUntil);
         _memoryHold = Double(_memoryHold);

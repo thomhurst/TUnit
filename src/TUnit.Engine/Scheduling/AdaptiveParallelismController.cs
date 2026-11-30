@@ -699,7 +699,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // Against the whole run, warm-up included: that is the duration the reader
             // sees next to this line.
             var statistics = _totals.ToStatistics() is { } totals
-                ? totals with { Sampled = Stopwatch.GetElapsedTime(_startedAt), MostWaitedKey = _limiter.Activity.MostWaitedKey?.Key }
+                ? totals with { RunTime = Stopwatch.GetElapsedTime(_startedAt), MostWaitedKey = _limiter.Activity.MostWaitedKey?.Key }
                 : (AdaptiveRunStatistics?) null;
 
             moved = _changes > 0;

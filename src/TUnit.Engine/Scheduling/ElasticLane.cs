@@ -157,7 +157,10 @@ internal sealed class ElasticLane
     {
         if (_executionContext is { } context)
         {
-            ExecutionContext.Run(context, static lane => _ = Task.Run(((ElasticLane) lane!)._work, CancellationToken.None), this);
+            // A copy for each worker: on .NET Framework a captured context can be the
+            // argument of Run only once, and the second worker would throw. On .NET the
+            // copy is the context itself.
+            ExecutionContext.Run(context.CreateCopy(), static lane => _ = Task.Run(((ElasticLane) lane!)._work, CancellationToken.None), this);
         }
         else
         {
