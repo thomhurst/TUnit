@@ -153,7 +153,7 @@ internal readonly record struct AdaptiveRunStatistics(
     TimeSpan ChildProcessesMeasured = default,
     double ChildProcessCpuUtilization = 0)
 {
-    /// <summary>How long the run was measured for.</summary>
+    /// <summary>How long the run was measured for. The controller reports against the whole run instead.</summary>
     public TimeSpan Sampled { get; init; }
 
     /// <summary>How long tests waited for a slot of the session-wide limit.</summary>

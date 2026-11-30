@@ -1,5 +1,6 @@
 using TUnit.Core;
 using TUnit.Core.Logging;
+using TUnit.Engine.Logging;
 #if NET
 using System.Diagnostics;
 using System.Runtime.Versioning;
@@ -74,6 +75,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     // How long the run spent at each limit, for the summary.
     private readonly SortedDictionary<int, TimeSpan> _timeAtLimit = [];
     private long _limitSince = Stopwatch.GetTimestamp();
+    private readonly long _startedAt = Stopwatch.GetTimestamp();
 
     // What the samples added up to, for the summary.
     private readonly AdaptiveRunTotals _totals = new();
@@ -643,8 +645,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             AddTimeAtLimit(_limiter.CurrentLimit);
 
+            // Against the whole run, warm-up included: that is the duration the reader
+            // sees next to this line.
             var statistics = _totals.ToStatistics() is { } totals
-                ? totals with { MostWaitedKey = _limiter.Activity.MostWaitedKey?.Key }
+                ? totals with { Sampled = Stopwatch.GetElapsedTime(_startedAt), MostWaitedKey = _limiter.Activity.MostWaitedKey?.Key }
                 : (AdaptiveRunStatistics?) null;
 
             moved = _changes > 0;
@@ -659,13 +663,13 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
         // Information, not Debug: a failure that depends on how many tests ran at once can
         // only be understood from a log that says how many did.
-        _logger.LogInformation(summary);
+        _logger.LogSessionMessage(summary);
 
         // The figures behind it matter when the limit moved. For a limit that stayed where a
         // fixed one would be, they are there for whoever asks for them.
         if (moved)
         {
-            _logger.LogInformation(details);
+            _logger.LogSessionMessage(details);
         }
         else
         {

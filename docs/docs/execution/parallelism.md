@@ -205,19 +205,19 @@ A limiter's limit is often a guess. It usually protects something TUnit cannot o
 
 Use the type with `[ParallelLimiter<T>]` as you would any other limiter. No command-line flag is needed, and adaptive parallelism does not have to be on.
 
-TUnit measures how many of the tests behind the limiter finish per second, and only while the limiter is full, so that the limit is what holds tests back:
+TUnit decides the limit of an adaptive limiter the same way it decides the session-wide limit under [adaptive parallelism](#adaptive-parallelism), from the same reading of the machine. The measure of throughput is how many of the tests behind the limiter finish per second, and it counts only while tests wait for the limiter, so that the limit is what holds them back:
 
-- **Raising.** Once two measurements in a row agree, TUnit raises the limit by half and measures again. It keeps the raise only if throughput rose by a fair share of it: 15% more for a 50% raise. Otherwise it puts the limit back.
-- **Lowering.** After a raise was put back, TUnit tries a quarter fewer from the same limit, and keeps the lower limit if throughput held: the tests are waiting on something other than the limiter, and fewer of them at once each spend less time waiting inside their bodies. A limit that has never had a raise rejected is not lowered.
+- **Raising.** Once two measurements in a row agree, and the machine has CPU and memory to spare, TUnit raises the limit by half and measures again. It keeps the raise only if throughput rose by a fair share of it: 15% more for a 50% raise. Otherwise it puts the limit back. When too few tests finish to measure throughput, the limit is not raised.
+- **Lowering.** The limit comes down only when the CPUs are saturated and most of the running tests are inside this limiter, so its tests are what causes the load. TUnit then tries a quarter fewer and keeps the lower limit if nothing was lost. Without that pressure the limit is never lowered, whatever throughput looks like: with a mix of quick and slow tests, a few seconds can look as fast with fewer tests while the whole run gets slower.
 - **Failing tests.** When tests behind the limiter fail during a raise that is being measured, and none failed in the measurements before it, TUnit puts the limit back at once and does not raise it past that point again in the run. Those tests still fail: set `MaximumLimit` to a value the protected resource can take. Tests that were already failing before the raise do not count against it, and then only throughput decides.
-- **Waiting.** After a change that was put back, TUnit waits 10 seconds before trying the same direction again, doubling up to 2 minutes.
+- **Waiting.** After a raise that was put back, TUnit waits 5 seconds before trying again, doubling up to 30 seconds. Changes that are put back may take up a tenth of the run at most.
 
 Only one limit is tried at a time. While a limiter is being measured, no other limiter is, and adaptive parallelism does not start a trial of the session-wide limit, because each change would alter the throughput the other is judged by. When the number of tests the session runs at once changes anyway (memory pressure, or another process joining a [shared budget](#sharing-the-limit-between-test-processes)), the measurement in progress is dropped, the limit goes back, and the trial starts again later.
 
-Each adaptive limiter gets a line at the end of the run, and `--log-level Debug` shows every change with its reason:
+A limiter whose limit changed, or that tests waited for, gets a line at the end of the run. `--log-level Debug` shows every change with its reason:
 
 ```text
-Adaptive [ParallelLimiter] PostgresHosts: the limit ranged from 4 to 9 over 3 changes (1 put back because it did not help) and ended at 6
+[ParallelLimiter] PostgresHosts: the limit went from 4 to 6 (lowest 4, highest 9, 3 changes, 1 put back). Tests waited for it for 1m 12s; it was not raised mostly because an earlier raise did not help, or memory was short.
 ```
 
 Adaptive limiters require .NET 8 or later and run on Windows, Linux and macOS. Elsewhere the limit stays at `Limit`.
@@ -254,10 +254,14 @@ TUNIT_ADAPTIVE_PARALLELISM=1 dotnet run --project MyTests
 
 You can also set `context.Settings.Parallelism.Adaptive = true` in a `[Before(HookType.TestDiscovery)]` hook.
 
-The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. A move away from that limit has to pay for itself in completed tests per second. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. It starts only once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles. After a change that did not help, it waits before trying another. For a raise the wait is 5 seconds at first, doubling up to 30 seconds. For a lowering it is 15 seconds at first, doubling up to 2 minutes.
+The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. While the limit stays there, the run costs what it costs with a fixed limit. A move away from that limit has to pay for itself. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. It starts only once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles. After a change that did not help, it waits before trying another. For a raise the wait is 5 seconds at first, doubling up to 30 seconds. For a lowering it is 15 seconds at first, doubling up to 2 minutes. Changes that are put back may take up a tenth of the run at most, which bounds what adaptive parallelism can cost against a fixed limit.
 
-- **Raising.** When every slot is in use, CPU use is below 80%, memory use is below about 80%, and nothing is waiting for a CPU, TUnit raises the limit by half. It keeps the raise only if throughput rose by a fair share of it: 15% more for a 50% raise. A raise above the starting limit that leaves the CPUs 90% busy or more is put back within about half a second, without waiting for the measurement.
-- **Lowering for CPU.** When the CPUs are saturated, work is waiting for one, and the test process together with the processes it started uses at least half of the machine's CPU capacity, TUnit lowers the limit by a quarter. It keeps the lower limit only if throughput held in two measurements in a row: one or more steps down may cost at most 7.5% in total. CPU-bound tests lose nothing with fewer running at once, so the lower limit stays. Tests that mostly wait on I/O do lose, so the limit goes back. Above the starting limit, saturated CPUs are enough to try a lower limit, whether or not work is waiting and whichever process uses them. TUnit never lowers the limit below the processor count for this reason.
+Nothing is measured in the first 2 seconds of a run, so a test project that finishes within them is not affected at all.
+
+- **Raising.** When tests are waiting for the limit, CPU use is below 80%, memory use is below about 80%, and nothing is waiting for a CPU, TUnit raises the limit by half. It keeps the raise only if throughput rose by a fair share of it: 15% more for a 50% raise. After a raise that brought most of itself in throughput, the next raise doubles the limit. A raise above the starting limit that leaves the CPUs 90% busy or more is put back within about half a second, without waiting for the measurement. When too few tests finish to measure throughput, the limit is not raised.
+- **Lowering for CPU.** When the CPUs are saturated, work is waiting for one, and the test process together with the processes it started uses at least half of the machine's CPU capacity, TUnit lowers the limit by a quarter. It keeps the lower limit only if throughput held in two measurements in a row: one or more steps down may cost at most 7.5% in total. CPU-bound tests lose nothing with fewer running at once, so the lower limit stays. Tests that mostly wait on I/O do lose, so the limit goes back. Above the starting limit, saturated CPUs are enough to try a lower limit, whether or not work is waiting and whichever process uses them. TUnit never lowers the limit below the processor count for this reason, and does not lower it for this reason in the first 10 seconds it measures, while the first tests are compiled and fixtures start.
+- **Lowering for CPU with slow tests.** Tests that take many seconds finish too rarely for throughput to be compared. The lowering is then judged by the CPU time the test process and the processes it started use. When that does not fall, the CPUs stayed busy with fewer tests, so nothing was lost and the lower limit stays. When it falls, the limit goes back.
+- **The limit that admits the load.** When most of the running tests are inside one `[ParallelLimiter<T>]`, saturated CPUs lower that limiter's limit and leave the session-wide limit alone: a lower session-wide limit changes nothing for tests that a limiter already holds back.
 - **Holding under other processes' load.** At the starting limit or below it, when the CPUs are saturated but the test process and the processes it started use less than half of the machine's CPU capacity, the limit stays where it is. Running fewer tests could not relieve the CPUs, and throughput measured while other processes move the load says little. This is the usual case on a CI runner that runs several test processes at once. Browsers and other programs the tests start count as the test process's own load, and so does whatever those start. Containers do not, because they are children of the container runtime, and neither does a process whose parent has exited. Suites that spend most of their CPU time in containers are therefore not lowered for CPU. When a container CPU quota is what throttles the test process, the share is measured against the quota instead of the machine, so a process at its quota always counts as the cause.
 - **Lowering for memory.** When the machine or container is nearly out of memory, TUnit halves the limit at once, without a trial, because swapping or an out-of-memory kill costs more than a slower run.
 - **Returning.** After memory pressure, TUnit steps back up as soon as the machine has headroom. After a lowering for CPU that was kept, it steps back up once the CPUs have gone 15 seconds without being saturated, and otherwise tries the step up like any other raise after the same wait. The wait doubles, up to 2 minutes, each time the way back fails: the limit came back and was lowered again, or the trial was put back. Tests that alternate between CPU-bound work and waiting therefore settle at the lower limit and do not move back and forth.
@@ -284,6 +288,18 @@ The highest bound wins when the two cross, and the start moves inside them. The 
 
 Adaptive parallelism reacts to memory pressure after it appears, so tests that each start a large process (a browser, for example) can still exhaust memory before the limit comes down. For those, also start low with `--maximum-parallel-tests`, or cap them with `[ParallelLimiter<T>]`.
 
+### Limiters With a Declared Limit
+
+A `[ParallelLimiter<T>]` whose type implements only `IParallelLimit` keeps its declared limit as a ceiling under adaptive parallelism. TUnit never raises it, because the limit can be a hard cap on something TUnit cannot see, such as the connections a database accepts, and exceeding it fails tests. TUnit can lower it while the CPUs are saturated and most of the running tests are inside it, and returns it to the declared limit afterwards.
+
+When tests waited for such a limiter, the summary says so:
+
+```text
+[ParallelLimiter] DatabaseLimit: the limit stayed at 2. Tests waited for it for 2m 30s while the CPUs were 30% busy. Adaptive parallelism never raises a declared limit: raise it yourself if it is not a hard cap, or remove the limiter and let the session-wide limit manage the load.
+```
+
+If a limiter is there only to keep the load on the machine down, remove it and let adaptive parallelism manage the load. Keep limiters for hard caps.
+
 ### What TUnit measures
 
 The readings cover the whole machine, not only the test process, because other test processes, child processes and containers share it.
@@ -298,27 +314,40 @@ On every system, thread pool work that waits 100 ms or more for a thread while t
 
 Machine load alone does not move the limit. Tests that wait on a shared resource, such as a database connection pool, leave the CPU idle, but running more of them only makes each one wait longer. Tests on a machine that other processes keep busy see saturated CPUs, but running fewer of them only gives throughput away, so TUnit holds the limit there. Because TUnit keeps a change only when the measurement supports it, such suites stay at the starting limit. `[ParallelLimiter<T>]` is still the right tool when you know a group of tests shares limited capacity.
 
-The summary at the end of the run reports the range the limit moved in, how many changes were put back, and how long the run spent at each limit. It then gives the average CPU use of the machine and of the test process, how long saturated CPUs were left alone because other processes caused the load, and the reason that most often kept the limit from being raised:
+### The Summary
+
+The run ends with one line that says where the limit went and what held the run back the most. A limit that tests did not wait for is not worth tuning, so the line names what they did wait for:
 
 ```text
-Adaptive parallelism: the parallel test limit ranged from 16 to 36 over 3 changes (1 put back because it did not help) and ended at 24. Time at each limit: 16 for 12s, 24 for 1m 40s, 36 for 4s. The machine's CPUs were 71% busy on average, and this process alone used 58% of them. Most common reason for not raising the limit: the CPUs have no headroom
+Adaptive parallelism: the parallel test limit went from 8 to 18 (lowest 6, highest 27, 12 changes, 5 put back). Tests waited for it for 9m 40s of 13m 10s, with the CPUs 24% busy; it was not raised mostly because throughput kept changing between measurements.
 ```
 
-On a machine that other test processes share, it reads like this:
+| The line says | What it means |
+|---|---|
+| `Tests waited for it for ...` | The session-wide limit held tests back, with the CPU use over that time and the reason it was most often not raised. |
+| `tests marked [NotInParallel] ran one at a time` | Tests marked `[NotInParallel]` without a key ran alone for that long. No limit changes that. Give them constraint keys, or remove the attribute where it is not needed. |
+| `tests waited for a [NotInParallel] key` | Tests that share a key ran one after another while the limit had room. The key that tests waited for the longest is named. |
+| `tests waited for [ParallelLimiter] X, not for this limit` | That limiter held tests back while the session-wide limit had room. The limiter has a line of its own. |
+| `Tests seldom waited for it` | Fewer tests were ready to run than the limit allows for most of the run. |
+| `The tests are probably waiting on something other than the CPUs or this limit` | Raises brought nothing while the CPUs were mostly idle. The tests wait on something TUnit cannot see, such as a lock or a semaphore taken in a hook, a shared fixture, or an external service. |
+
+When the limit moved, a second line gives the figures: how long the run spent at each limit, the average CPU use of the machine and of the test process, and how long saturated CPUs were left alone because other processes caused the load. When the limit did not move, that line is written at `--log-level Debug`.
 
 ```text
-Adaptive parallelism: the parallel test limit stayed at 8. The machine's CPUs were 98% busy on average, and this process alone used 12% of them. For 3m 20s the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered for CPU saturation. Most common reason for not raising the limit: the CPUs have no headroom
+Adaptive parallelism details: time at each limit: 6 for 2s, 8 for 28s, 12 for 59s, 18 for 11m 18s, 27 for 19s. The machine's CPUs were 24% busy on average, and this process alone used 21% of them.
 ```
 
-The test process's figure does not include the processes the tests start, such as browsers. TUnit reads those only while the figure can change a decision: while the CPUs are nearly saturated and the test process alone uses less than half of them. When it has read them, the summary adds their share over that time:
+Both lines are also shown when `dotnet test` runs several test projects at once.
+
+The test process's figure does not include the processes the tests start, such as browsers. TUnit reads those from the moment the CPUs are nearly saturated while the test process alone uses less than half of them, and for a minute after that. When it has read them, the details line adds their share over that time:
 
 ```text
-The machine's CPUs were 97% busy on average, and this process alone used 4% of them. Its child processes used 61% in the 2m 10s they were measured, which is while the CPUs were nearly saturated
+The machine's CPUs were 97% busy on average, and this process alone used 4% of them. Its child processes used 61% over the 2m 10s they were measured.
 ```
 
 Containers are never included in either figure. A database or another service that the tests start in a container runs under the container runtime, not under the test process, so a suite whose CPU time goes to containers reads as a small share of a busy machine, and its limit is held, not lowered.
 
-Run with `--log-level Debug`, or set `TUNIT_LOG_LEVEL=Debug` when you cannot change the arguments, to see each change and its reason, with the CPU use of the whole machine and of the test process. A busy machine with an idle test process means the load comes from elsewhere, such as other test processes on the same machine. The same log says why the limit is not being raised whenever that reason changes, for example `not raising the limit of 36: the CPUs have no headroom`, so a limit that never moved is explained too. If a test fails only under adaptive parallelism, rerun with `--maximum-parallel-tests` set to the highest limit reported to reproduce that level of concurrency with a fixed limit.
+Run with `--log-level Debug`, or set `TUNIT_LOG_LEVEL=Debug` when you cannot change the arguments, to see each change and its reason, with the CPU use of the whole machine and of the test process. A busy machine with an idle test process means the load comes from elsewhere, such as other test processes on the same machine. The same log says why the limit is not being raised whenever that reason changes, for example `not raising the limit of 36: the CPUs had no headroom`, so a limit that never moved is explained too. If a test fails only under adaptive parallelism, rerun with `--maximum-parallel-tests` set to the highest limit reported to reproduce that level of concurrency with a fixed limit.
 
 Adaptive parallelism requires .NET 8 or later and runs on Windows, Linux and macOS. Elsewhere the limit stays fixed.
 
@@ -347,13 +376,17 @@ wait
 
 The parts are equal whatever each process has left to run: a process whose remaining tests are few, or held by a `[NotInParallel]` constraint, keeps its part until it finishes.
 
-With [adaptive parallelism](#adaptive-parallelism), a process's part is the most it runs, and the adaptive limit moves below it.
+With [adaptive parallelism](#adaptive-parallelism), a process's part is where its limit starts, not the most it runs. When another process joins, the limit comes down to the smaller part at once. From there it moves as the machine allows: while the CPUs are busy it stays at the part, and once they have room it returns to the limit the process would have alone, and goes beyond that on a measured gain. So test processes that use the CPUs keep to their parts, and test processes that mostly wait on I/O do not lose slots that nothing else can use.
+
+A test process that one of the tests starts does not join the budget, although it inherits the variable. It runs inside that test, and as a member it would take a part away from the process that started it.
 
 The processes find each other through files in the temporary directory that each holds open, so they must run on the same machine, as the same user, and see the same temporary directory. Processes in separate containers do not share a budget. When the temporary directory cannot be written, or is on a file system that does not lock open files, the process logs a warning and uses its whole limit. The summary at the end of the run says how the budget was split:
 
 ```text
 Shared parallel budget 'ci-tests': up to 3 test processes shared a budget of 8, and this one ran at most 2 to 8 tests in parallel
 ```
+
+With adaptive parallelism it reads `this one started from a part of 2 to 8 tests in parallel, which adaptive parallelism moved the limit from`, and the adaptive parallelism summary says where the limit went.
 
 ## When to Use Which
 
@@ -363,6 +396,7 @@ Shared parallel budget 'ci-tests': up to 3 test processes shared a budget of 8, 
 | Groups of tests can overlap internally but must be isolated from other groups | `[ParallelGroup("key")]` |
 | Tests can overlap but you need to cap concurrency (e.g., limited external connections) | `[ParallelLimiter<T>]` |
 | Same, but the right cap is a guess | `[ParallelLimiter<T>]` with an [adaptive limiter](#adaptive-limiter) |
+| Tests are heavy on CPU or memory and you only want to keep the load down | No attribute: [adaptive parallelism](#adaptive-parallelism) |
 | Several test processes run at once on one machine | [`TUNIT_SHARED_PARALLEL_BUDGET`](#sharing-the-limit-between-test-processes) |
 | Disable all parallelism for an assembly | `[assembly: NotInParallel]` |
 

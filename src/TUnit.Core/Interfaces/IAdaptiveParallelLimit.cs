@@ -9,12 +9,21 @@ namespace TUnit.Core.Interfaces;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The run starts at <see cref="IParallelLimit.Limit"/>. TUnit measures how many of the tests
-/// behind this limit finish per second, changes the limit, measures again, and puts the limit
-/// back when the change did not help. When tests fail while a raise is being measured, and
-/// none failed in the measurements before it, the raise is put back and the limit is not
-/// raised past that point again in the run. Tests that were already failing before the raise
-/// do not count against it.
+/// The run starts at <see cref="IParallelLimit.Limit"/>. While tests wait for this limit and
+/// the machine has CPU and memory to spare, TUnit measures how many of the tests behind it
+/// finish per second, raises the limit, measures again, and puts the limit back when the
+/// raise did not help. When tests fail while a raise is being measured, and none failed in
+/// the measurements before it, the raise is put back and the limit is not raised past that
+/// point again in the run. Tests that were already failing before the raise do not count
+/// against it.
+/// </para>
+/// <para>
+/// The limit is lowered only while the CPUs are saturated and most of the running tests are
+/// behind it, and only when that costs nothing. It is never lowered for throughput alone.
+/// </para>
+/// <para>
+/// A limiter that implements only <see cref="IParallelLimit"/> is never raised: under
+/// adaptive parallelism its limit is a ceiling.
 /// </para>
 /// <para>
 /// This needs .NET 8 or later. Elsewhere the limit stays at <see cref="IParallelLimit.Limit"/>.

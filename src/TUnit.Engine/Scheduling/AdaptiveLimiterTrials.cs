@@ -1,6 +1,7 @@
 #if NET
 using TUnit.Core;
 using TUnit.Core.Logging;
+using TUnit.Engine.Logging;
 
 namespace TUnit.Engine.Scheduling;
 
@@ -259,7 +260,7 @@ internal sealed class AdaptiveLimiterTrials
                 // tests ran at once can only be understood from a log that says how many did.
                 if (summary.IsWorthReporting)
                 {
-                    _logger.LogInformation(FormatSummary(summary));
+                    _logger.LogSessionMessage(FormatSummary(summary));
                 }
             }
         }
