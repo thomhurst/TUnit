@@ -369,6 +369,18 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // held back further down.
             var pressureOwner = _limiterTrials?.FindPressureOwner(_limiter.HeldSlots);
 
+            // Read once for the sample. The count this loop expects is the last one it read
+            // plus the changes it made itself, so any other count means the number of slots
+            // was changed from elsewhere: this process's part of a budget it shares with
+            // other test processes. A count of the changes, not the number of slots: a part
+            // that went down and came back between two samples still spoils the measurement.
+            // A change that lands after this read is seen by the next sample, which is why
+            // the count is never read again further down.
+            var slotChanges = _limiter.SlotChanges;
+            var slotsSetElsewhere = slotChanges != previousSlotChanges;
+            var slotsSetHere = false;
+            previousSlotChanges = slotChanges;
+
             if (policy is not null)
             {
                 // Every slot in use is not enough: with fewer tests ready to run than the
@@ -377,14 +389,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
                 AdaptiveDecision decision;
 
-                if (_limiter.SlotChanges != previousSlotChanges)
+                if (slotsSetElsewhere)
                 {
-                    // The last sample ended with this count, after the policy's own change.
-                    // A different count now means this process's part of a shared budget
-                    // changed the number of slots since, so this sample was measured under
-                    // more than one limit. It is discarded, along with the trial and the
-                    // measurements it would add to, and the policy goes on from the limit
-                    // the part left it at.
+                    // This sample was measured under more than one limit. It is discarded,
+                    // along with the trial and the measurements it would add to, and the
+                    // policy goes on from the limit the part left it at.
                     var limitNow = _limiter.CurrentLimit;
                     policy.Rebase(elapsed, limitNow);
                     NoteLimitSetElsewhere(knownLimit, limitNow);
@@ -394,6 +403,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     {
                         _logger.LogDebug($"Adaptive parallelism: limit {knownLimit} -> {limitNow} (this process's part of the shared parallel budget changed)");
                     }
+
+                    knownLimit = limitNow;
                 }
                 else
                 {
@@ -408,12 +419,21 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 }
 
                 if (decision.Change != AdaptiveLimitChange.None
-                    && TrySetLimit(decision.Limit, AdaptiveParallelismSummary.IsPutBack(decision.Change), out var previousLimit, out var limit)
-                    && _logger.IsEnabled(LogLevel.Debug))
+                    && TrySetLimit(decision.Limit, AdaptiveParallelismSummary.IsPutBack(decision.Change), out var previousLimit, out var limit))
                 {
-                    // Both CPU figures: a busy machine with an idle test process means the load
-                    // comes from elsewhere, such as other test processes.
-                    _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%");
+                    // One change of the number of slots, and this loop's own: counted here,
+                    // not read back, so a change from elsewhere in the meantime still shows
+                    // as a difference to the next sample.
+                    previousSlotChanges++;
+                    slotsSetHere = true;
+                    knownLimit = limit;
+
+                    if (_logger.IsEnabled(LogLevel.Debug))
+                    {
+                        // Both CPU figures: a busy machine with an idle test process means the load
+                        // comes from elsewhere, such as other test processes.
+                        _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%");
+                    }
                 }
 
                 // What holds tests back right now, for the summary. The session-wide limit
@@ -463,15 +483,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 }
             }
 
-            // The number of slots, which is what the limiters' tests compete for. It changes
-            // with the policy's decisions, and with this process's part of a budget it
-            // shares with other test processes.
-            // A count of the changes, not the number itself: a part that went down and came
-            // back between two samples still spoils the measurement.
-            var slotChanges = _limiter.SlotChanges;
-            _limiterTrials?.Update(reading, policy?.IsBusy ?? false, sessionLimitChanged: slotChanges != previousSlotChanges, pressureOwner);
-            previousSlotChanges = slotChanges;
-            knownLimit = _limiter.CurrentLimit;
+            // The number of slots is what the limiters' tests compete for. It changes with
+            // the policy's decisions, and with this process's part of a budget it shares
+            // with other test processes.
+            _limiterTrials?.Update(reading, policy?.IsBusy ?? false, sessionLimitChanged: slotsSetElsewhere || slotsSetHere, pressureOwner);
 
             previousCpuTime = cpuTime;
             previousTimestamp = timestamp;

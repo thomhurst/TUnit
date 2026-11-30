@@ -240,6 +240,7 @@ internal sealed class ElasticLane
     private void Leave()
     {
         Exception? failure;
+        int abandoned;
 
         lock (_workersLock)
         {
@@ -252,8 +253,13 @@ internal sealed class ElasticLane
 
             _completed = true;
             failure = _failure;
-            AddBacklog(-_abandoned);
+            abandoned = _abandoned;
         }
+
+        // Outside the lock, like everything that reaches into a limit: LimitChanged is
+        // raised by whoever changed a limit and takes this lock, so nothing of a limit's is
+        // called while holding it.
+        AddBacklog(-abandoned);
 
         _limiter.LimitChanged -= _onLimitChanged;
 
