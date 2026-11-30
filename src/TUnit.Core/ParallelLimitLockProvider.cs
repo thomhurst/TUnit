@@ -29,12 +29,13 @@ public class ParallelLimitLockProvider
     }
 
     /// <summary>
-    /// The locks created so far whose limit can be adjusted, in the order they were created.
+    /// The locks created so far that adaptive parallelism follows, in the order they were
+    /// created: those whose limit can be adjusted, and those it only reports on.
     /// </summary>
     internal ParallelLimitLock[] AdaptiveLocks => _adaptiveLocks;
 
     /// <summary>
-    /// Called each time a lock whose limit can be adjusted is created.
+    /// Called each time a lock that adaptive parallelism follows is created.
     /// </summary>
     internal Action? AdaptiveLockCreated { get; set; }
 
@@ -42,7 +43,7 @@ public class ParallelLimitLockProvider
     {
         var parallelLimitLock = ParallelLimitLock.Create(parallelLimit, FixedLimitsAreCeilings);
 
-        if (parallelLimitLock.IsAdaptive)
+        if (parallelLimitLock.IsObserved)
         {
             lock (_adaptiveLocksLock)
             {
@@ -71,13 +72,17 @@ internal sealed class ParallelLimitLock
     // Tests of this limiter that are queued behind its workers and have not started.
     private int _backlog;
 
-    private ParallelLimitLock(Type limitType, int initial, int minimum, int maximum)
+    private ParallelLimitLock(Type limitType, int initial, int minimum, int maximum, bool observed = false)
     {
         LimitType = limitType;
         Initial = initial;
         Minimum = minimum;
         Maximum = maximum;
-        _semaphore = new ResizableSemaphore(initial, maximum, resizable: minimum < maximum);
+        IsObserved = observed || minimum < maximum;
+
+        // Resizable also when the limit cannot move: that is what makes the semaphore count
+        // the tests that wait for it, which is how a limit of 1 shows up as what held a run back.
+        _semaphore = new ResizableSemaphore(initial, maximum, resizable: IsObserved);
     }
 
     /// <param name="parallelLimit">The limiter the lock is for.</param>
@@ -101,7 +106,7 @@ internal sealed class ParallelLimitLock
         }
 #pragma warning restore TUNITEXP001
 
-        return new ParallelLimitLock(parallelLimit.GetType(), limit, fixedLimitIsCeiling ? 1 : limit, limit);
+        return new ParallelLimitLock(parallelLimit.GetType(), limit, fixedLimitIsCeiling ? 1 : limit, limit, observed: fixedLimitIsCeiling);
     }
 
     public Type LimitType { get; }
@@ -118,6 +123,14 @@ internal sealed class ParallelLimitLock
     /// </summary>
     public bool IsAdaptive => Minimum < Maximum;
 
+    /// <summary>
+    /// Whether adaptive parallelism follows this lock: it counts the tests that wait for it
+    /// and that leave it. True for every lock whose limit can change, and for a declared
+    /// limit of 1 under adaptive parallelism, which cannot go lower but can still be what
+    /// holds a run back.
+    /// </summary>
+    public bool IsObserved { get; }
+
     public int CurrentLimit => _semaphore.CurrentLimit;
 
     /// <summary>
@@ -132,13 +145,13 @@ internal sealed class ParallelLimitLock
     public int HeldPlaces => _semaphore.HeldSlots;
 
     /// <summary>
-    /// The number of tests waiting to enter an adaptive lock right now.
+    /// The number of tests waiting to enter the lock right now. Counted only when <see cref="IsObserved"/>.
     /// </summary>
     public int Waiting => _semaphore.Waiting;
 
     /// <summary>
     /// The number of this limiter's tests that are queued behind its workers and have not
-    /// started. Counted only for a lock whose limit can change.
+    /// started. Counted only for a lock whose tests are started by workers that follow a limit.
     /// </summary>
     public int Backlog => Volatile.Read(ref _backlog);
 
@@ -151,8 +164,8 @@ internal sealed class ParallelLimitLock
     public bool HasUnmetDemand => IsFull && (Backlog > 0 || Waiting > 0);
 
     /// <summary>
-    /// The number of tests that have left an adaptive lock, and how many of them failed, read
-    /// together. A fixed lock does not count.
+    /// The number of tests that have left the lock, and how many of them failed, read
+    /// together. Counted only when <see cref="IsObserved"/>.
     /// </summary>
     public (long Finished, long Failed) ReadCounts()
     {
@@ -168,10 +181,10 @@ internal sealed class ParallelLimitLock
 
     public Task EnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
 
-    /// <param name="testFailed">Whether the test that leaves failed. Counted for an adaptive lock only.</param>
+    /// <param name="testFailed">Whether the test that leaves failed. Counted only when <see cref="IsObserved"/>.</param>
     public void Exit(bool testFailed)
     {
-        if (IsAdaptive)
+        if (IsObserved)
         {
             Interlocked.Add(ref _counts, testFailed ? (1L << 32) + 1 : 1);
         }

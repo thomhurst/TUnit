@@ -296,6 +296,35 @@ public class AdaptiveLimiterTrialsTests
     }
 
     [Test]
+    public async Task A_Declared_Limit_Of_One_Is_Followed_So_It_Can_Be_Named_As_What_Held_Tests_Back()
+    {
+        // It cannot go lower, and is never raised, but a run can spend most of its time
+        // waiting for it all the same.
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var logger = new RecordingLogger();
+        var trials = new AdaptiveLimiterTrials(provider, logger);
+        var limiter = new SimulatedLimiter(provider.GetLock(new LimitOfOne()));
+
+        await Assert.That(limiter.Lock.IsAdaptive).IsFalse();
+        await Assert.That(limiter.Lock.IsObserved).IsTrue();
+
+        for (var i = 0; i < 40; i++)
+        {
+            await limiter.StepAsync();
+            trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
+
+            await Assert.That(trials.FindBindingLimiter()).IsSameReferenceAs(limiter.Lock);
+        }
+
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(1);
+
+        trials.Stop();
+
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        await Assert.That(summary).StartsWith("[ParallelLimiter] LimitOfOne: the limit stayed at 1. Tests waited for it for 10s while the CPUs were 20% busy.");
+    }
+
+    [Test]
     public async Task A_Limit_Is_Not_Lowered_Without_Pressure_However_Throughput_Looks()
     {
         // The ModularPipelines report in #7915: a limiter went from 2 to 1 on a machine that
@@ -435,6 +464,11 @@ public class AdaptiveLimiterTrialsTests
     private sealed class FixedLimitOfEight : IParallelLimit
     {
         public int Limit => 8;
+    }
+
+    private sealed class LimitOfOne : IParallelLimit
+    {
+        public int Limit => 1;
     }
 
     private sealed class FourToSixteen : IAdaptiveParallelLimit
