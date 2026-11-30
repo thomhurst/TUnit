@@ -152,11 +152,23 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         // directly, and a running test can release our keys between the loop queueing us and
         // this await. Awaiting that completed signal normally would run a synchronous test
         // body on the loop's thread and stall every test after it (#7075).
+        var activity = _maxParallelismLimiter.Activity;
+        var waitStartedAt = activity.BeginKeyWait(startSignal.Task);
+
+        try
+        {
 #if NET8_0_OR_GREATER
-        await startSignal.Task.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            await startSignal.Task.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 #else
-        await new ForceYieldingTaskAwaitable(startSignal.Task);
+            await new ForceYieldingTaskAwaitable(startSignal.Task);
 #endif
+        }
+        finally
+        {
+            // Also when the wait ends in an exception: a test left counted as waiting
+            // would have the summary blame a key for the rest of the run.
+            activity.EndKeyWait(waitStartedAt, constraintKeys);
+        }
 
         if (_logger.IsTraceEnabled)
             await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
@@ -179,7 +191,18 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             // are always running tests, never waiting on keys, so the two never deadlock.
             // Acquired before entering TestRunner so a dependency that reaches this test
             // first runs it inline instead of waiting behind a slot.
-            await _maxParallelismLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var wait = _maxParallelismLimiter.WaitAsync(cancellationToken);
+            var counted = _maxParallelismLimiter.BeginWait(wait);
+
+            try
+            {
+                await wait.ConfigureAwait(false);
+            }
+            finally
+            {
+                _maxParallelismLimiter.EndWait(counted);
+            }
+
             test.HoldsParallelSlot = true;
             try
             {

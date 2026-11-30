@@ -484,6 +484,7 @@ public class ProcessTreeCpuSamplerTests
         })!;
 
         var childId = child.Id;
+        var childStartTime = 0L;
         var processes = new Dictionary<int, ProcessCpuTime>();
 
         try
@@ -495,6 +496,8 @@ public class ProcessTreeCpuSamplerTests
             // The read's time is on the clock of the start times: no process starts after it.
             await Assert.That(processes[childId].StartTime).IsGreaterThan(0);
             await Assert.That(processes[childId].StartTime).IsLessThanOrEqualTo(now);
+
+            childStartTime = processes[childId].StartTime;
         }
         finally
         {
@@ -509,7 +512,13 @@ public class ProcessTreeCpuSamplerTests
         processes.Clear();
 
         await Assert.That(reader.TryRead(processes, out _)).IsTrue();
-        await Assert.That(processes.Keys).DoesNotContain(childId);
+
+        // By ID and start time together: the operating system reuses process IDs quickly,
+        // and other tests start child processes at the same time, so the ID alone can be
+        // that of a new process (#7909).
+        var stillListed = processes.TryGetValue(childId, out var listed) && listed.StartTime == childStartTime;
+
+        await Assert.That(stillListed).IsFalse();
     }
 
     private static async Task AssertProcessors(double? actual, double expected)

@@ -185,6 +185,18 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
                     return false;
                 }
 
+                // A process that has exited stays in the snapshot, with its times readable,
+                // for as long as anything holds a handle to it: its parent, antivirus, a
+                // debugger. It uses no CPU any more, and counted as running it would keep an
+                // exited child among this process's children (#7909). Asked through its exit
+                // code: the exit time GetProcessTimes returns is undefined while the process
+                // runs, and a live child skipped by mistake would have its CPU time left out.
+                // A process that cannot be asked counts as running, as it did before.
+                if (GetExitCodeProcess(handle, out var exitCode) && exitCode != StillActive)
+                {
+                    return false;
+                }
+
                 cpuTicks = kernelTime + userTime;
                 return true;
             }
@@ -211,6 +223,13 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
         [DllImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernelTime, out long userTime);
+
+        // What GetExitCodeProcess reports for a process that has not exited.
+        private const uint StillActive = 259;
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
 
         [DllImport("kernel32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]

@@ -217,6 +217,56 @@ public class SharedParallelBudgetTests
     }
 
     [Test]
+    public async Task A_Fixed_Limit_Is_Held_To_Its_Share()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(8, 8, 8, SharedBudget: 8));
+
+        await Assert.That(limiter.SetShare(4)).IsEqualTo(4);
+        await Assert.That(limiter.SetLimit(8)).IsEqualTo(4);
+        await Assert.That(limiter.SetShare(8)).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task An_Adaptive_Limit_Comes_Down_To_A_Share_That_Shrinks_And_Is_Free_To_Move_From_There()
+    {
+        // The report in #7915 on the shared budget: an equal part that adaptive parallelism
+        // could never exceed made a suite that waits on I/O slower, on a machine at half load.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
+
+        // Another process joins: room is made for it at once.
+        await Assert.That(limiter.SetShare(4)).IsEqualTo(4);
+
+        // The machine has headroom, so adaptive parallelism takes the limit back up, past the share.
+        await Assert.That(limiter.SetLimit(8)).IsEqualTo(8);
+        await Assert.That(limiter.SetLimit(12)).IsEqualTo(12);
+
+        // The same share again changes nothing, and neither does a larger one: the policy
+        // decides how far the limit returns.
+        await Assert.That(limiter.SetShare(4)).IsEqualTo(12);
+        await Assert.That(limiter.SetShare(8)).IsEqualTo(12);
+
+        // A third process joins.
+        await Assert.That(limiter.SetShare(3)).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task A_Share_Never_Takes_An_Adaptive_Limit_Below_Its_Lowest()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32, SharedBudget: 8));
+
+        await Assert.That(limiter.SetShare(1)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Summary_With_Adaptive_Parallelism_Says_The_Part_Is_Where_The_Limit_Started()
+    {
+        // The adaptive summary in #7915 said the limit "stayed at 8" while this line said
+        // the process ran at most 4.
+        await Assert.That(SharedParallelBudget.FormatSummary("ci", budget: 8, lowestPart: 2, highestPart: 4, mostMembers: 3, adaptive: true))
+            .IsEqualTo("Shared parallel budget 'ci': up to 3 test processes shared a budget of 8, and this one had a part of 2 to 4 tests in parallel, which is where its adaptive limit starts");
+    }
+
+    [Test]
     public async Task A_Member_That_Has_Left_Does_Not_Join_Again()
     {
         using var directory = new TemporaryDirectory();

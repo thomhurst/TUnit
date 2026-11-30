@@ -140,12 +140,18 @@ public sealed class TestRunner
 
     private async ValueTask AwaitWithoutSlotAsync(Task execution, AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
     {
+        // This test's worker is busy without a slot from here. Its lane has as many workers
+        // as there are slots, so it is told to start another: the slot that was given back
+        // would otherwise stay free while the lane still has tests queued.
+        _maxParallelismLimiter.BeginDependencyWait();
+
         try
         {
             await execution.ConfigureAwait(false);
         }
         finally
         {
+            _maxParallelismLimiter.EndDependencyWait();
             await TakeSlotAgainAsync(slotOwner, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -166,7 +172,18 @@ public sealed class TestRunner
     // not return one it no longer has.
     private async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
     {
-        await _maxParallelismLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var wait = _maxParallelismLimiter.WaitAsync(cancellationToken);
+        var counted = _maxParallelismLimiter.BeginWait(wait);
+
+        try
+        {
+            await wait.ConfigureAwait(false);
+        }
+        finally
+        {
+            _maxParallelismLimiter.EndWait(counted);
+        }
+
         slotOwner.HoldsParallelSlot = true;
     }
 
@@ -224,7 +241,21 @@ public sealed class TestRunner
                         // below: tests queued behind that lock hold their slots, so a test
                         // must never wait for a slot while it is inside the lock.
                         var gaveSlotBack = TryGiveSlotBack(slotOwner);
-                        await limiter.EnterAsync(cancellationToken).ConfigureAwait(false);
+
+                        // Counted as waiting for the limiter, which is how adaptive
+                        // parallelism knows that this limit holds tests back.
+                        var entering = limiter.EnterAsync(cancellationToken);
+                        var counted = limiter.BeginWait(entering);
+
+                        try
+                        {
+                            await entering.ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            limiter.EndWait(counted);
+                        }
+
                         acquiredLimiter = limiter;
 
                         if (gaveSlotBack)

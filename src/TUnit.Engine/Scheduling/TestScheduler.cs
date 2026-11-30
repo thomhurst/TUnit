@@ -117,12 +117,19 @@ internal sealed class TestScheduler : ITestScheduler
         // which covers an adaptive limit that has grown since.
         using var starvationMonitor = ThreadPoolStarvationMonitor.Start(_maxParallelismLimiter.Limits.Initial, _logger);
 
-        // Disposed before the starvation monitor, and only after the session hooks have run.
-        using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
+        // A [ParallelLimiter] with a fixed limit keeps it as a ceiling under adaptive
+        // parallelism: the limit can come down while its tests overload the machine, and
+        // never goes above what was declared. Set before any lock is created.
+        _parallelLimitLockProvider.FixedLimitsAreCeilings = _maxParallelismLimiter.Limits.IsAdaptive;
 
         // Joined only now, so a process that is still building or discovering tests takes
-        // no part of a budget it shares with other test processes.
+        // no part of a budget it shares with other test processes. Before adaptive
+        // parallelism starts, which takes the limit over from this process's part.
         using var sharedParallelBudget = SharedParallelBudget.Start(_maxParallelismLimiter, _logger);
+
+        // Disposed before the shared budget and the starvation monitor, and only after the
+        // session hooks have run.
+        using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
 
         // Initialize static properties before tests run
         try
@@ -664,7 +671,7 @@ internal sealed class TestScheduler : ITestScheduler
         // (ProcessorCount * 2) there rather than being a separate code path.
         // Tests with a [ParallelLimiter] get workers of their own, so the ones waiting for
         // their limiter do not keep the other tests from starting.
-        return ParallelLimiterLanes.RunAsync(tests, _maxParallelismLimiter, _executeScheduledTest ??= ExecuteScheduledTestAsync, cancellationToken);
+        return ParallelLimiterLanes.RunAsync(tests, _maxParallelismLimiter, _executeScheduledTest ??= ExecuteScheduledTestAsync, cancellationToken, _parallelLimitLockProvider);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
@@ -672,12 +679,23 @@ internal sealed class TestScheduler : ITestScheduler
         AbstractExecutableTest[] tests,
         CancellationToken cancellationToken)
     {
-        foreach (var test in tests)
+        // Read by adaptive parallelism: while these run one at a time, no limit holds a test back.
+        var activity = _maxParallelismLimiter.Activity;
+        activity.EnterSequentialPhase();
+
+        try
         {
-            // Stop on a cancelled run instead of walking every remaining test into a cancelled
-            // lock wait. The tests left behind are reported once the run winds down.
-            cancellationToken.ThrowIfCancellationRequested();
-            await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
+            foreach (var test in tests)
+            {
+                // Stop on a cancelled run instead of walking every remaining test into a cancelled
+                // lock wait. The tests left behind are reported once the run winds down.
+                cancellationToken.ThrowIfCancellationRequested();
+                await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            activity.ExitSequentialPhase();
         }
     }
 
