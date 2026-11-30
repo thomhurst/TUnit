@@ -122,8 +122,8 @@ internal sealed class AdaptiveLimiterTrials
     /// A limiter whose policy would not lower it now is never the owner, however many tests
     /// are inside it: nothing would relieve the CPUs then, because the session-wide limit,
     /// which could, is told the pressure is another limit's. That covers a limit at its
-    /// lowest, and one that is waiting after a lowering that was put back, has no
-    /// measurement to judge a lowering against yet, or has no allowance left for a trial.
+    /// lowest, and one that is waiting after a lowering that was put back or has no
+    /// measurement to judge a lowering against yet.
     /// A limiter that is lowering already stays the owner until its verdict. While another
     /// limiter is on trial, none is named, because only one limit changes at a time.
     /// The same goes for a limiter that is not full.

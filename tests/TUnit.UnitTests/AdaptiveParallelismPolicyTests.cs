@@ -280,6 +280,36 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task A_Limit_Above_Where_It_Started_Comes_Back_Down_Although_Another_Limit_Admits_The_Load()
+    {
+        // The session-wide limit starts at 16, and a raise to 24 is kept. Later most of the
+        // running tests are inside a [ParallelLimiter] and the CPUs saturate. The limiter is
+        // lowered, and the slots it frees go to the extra tests the raised limit admits, so
+        // the CPUs stay oversubscribed unless this limit comes back as well.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 16, Minimum: 4, Maximum: 24));
+
+        simulation.RunUntilChange();
+        simulation.Run(TimeSpan.FromSeconds(10));
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(24);
+
+        simulation.CpuUtilization = 0.99;
+        simulation.PressureElsewhere = true;
+        simulation.Throughput = _ => 16 * TestsPerSecondPerSlot;
+        simulation.RunUntilChanges(2);
+
+        // A quarter down, as for any lowering.
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(18, AdaptiveLimitChange.CpuSaturation));
+
+        // And on down to where it started. There the pressure is the other limit's again,
+        // so it goes no further.
+        simulation.Run(TimeSpan.FromMinutes(2));
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(16);
+        await Assert.That(simulation.Changes.Min(x => x.Limit)).IsEqualTo(16);
+    }
+
+    [Test]
     public async Task Slow_Tests_That_Saturate_The_Cpus_Lower_The_Limit_While_Cpu_Time_Holds()
     {
         // The Reservoir report in #7915: 22 tests that each run a child process for up to

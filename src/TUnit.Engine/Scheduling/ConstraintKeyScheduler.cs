@@ -153,7 +153,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         // this await. Awaiting that completed signal normally would run a synchronous test
         // body on the loop's thread and stall every test after it (#7075).
         var activity = _maxParallelismLimiter.Activity;
-        var waitStartedAt = activity.BeginKeyWait();
+        var waitStartedAt = activity.BeginKeyWait(startSignal.Task);
 
         try
         {

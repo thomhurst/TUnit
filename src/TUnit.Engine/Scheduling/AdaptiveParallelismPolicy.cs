@@ -1061,8 +1061,12 @@ internal sealed class AdaptiveParallelismPolicy
             && sample.ProcessCpuUtilization < OwnSaturationShare;
 
         // And when most of the running tests are inside another limit, that limit is the
-        // one that admits the load: lowering this one would change nothing.
-        saturated &= !HeldForOutsideLoad && !sample.PressureElsewhere;
+        // one that admits the load: lowering this one would change nothing. At the starting
+        // limit or below it only, like the load of other processes. A limit above it is
+        // there on the strength of one trial, and the tests it admits beyond the start take
+        // whatever slots the other limit frees, so saturation from any source sends it back.
+        var pressureElsewhere = sample.PressureElsewhere && _limit <= _limits.Initial;
+        saturated &= !HeldForOutsideLoad && !pressureElsewhere;
 
         _saturatedSamples = saturated ? _saturatedSamples + 1 : 0;
 

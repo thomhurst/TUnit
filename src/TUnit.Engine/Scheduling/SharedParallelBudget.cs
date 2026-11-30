@@ -48,6 +48,10 @@ internal sealed class SharedParallelBudget : IDisposable
     private readonly int _budget;
     private readonly SharedParallelBudgetMembership _membership;
 
+    // What the member variable held when this process started: set when it was started by a
+    // member of another budget. Put back when this process leaves its own.
+    private string? _inheritedMemberOf;
+
     // Never disposed: the refresh thread may still be waiting on it after Dispose returns.
     private readonly ManualResetEventSlim _stopSignal = new(false);
     private Thread? _thread;
@@ -148,6 +152,7 @@ internal sealed class SharedParallelBudget : IDisposable
             return null;
         }
 
+        budget._inheritedMemberOf = Environment.GetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember);
         Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, name);
 
         // A dedicated thread: the part must follow the other processes while every pool
@@ -216,8 +221,9 @@ internal sealed class SharedParallelBudget : IDisposable
             _logger.LogDebug($"Shared parallel budget '{_name}' stopped after an error; this process left the budget and uses its whole limit again: {ex}");
             _membership.Dispose();
 
-            // No longer a member, so a test process started from here on is not started by one.
-            Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, null);
+            // No longer a member, so a test process started from here on is not started by
+            // one of this budget. It may still run under a member of another.
+            Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, _inheritedMemberOf);
 
             lock (_stateLock)
             {
@@ -302,8 +308,9 @@ internal sealed class SharedParallelBudget : IDisposable
         // The other processes take this one's part once its file is closed.
         _membership.Dispose();
 
-        // Processes started from here on are not started by a member.
-        Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, null);
+        // Processes started from here on are not started by a member of this budget. The
+        // value this process inherited is put back: it may run under a member of another.
+        Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, _inheritedMemberOf);
 
         // Information, not Debug: a failure that depends on how many tests ran at once can
         // only be understood from a log that says how many did.

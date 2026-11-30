@@ -48,9 +48,13 @@ internal sealed class ParallelismActivity
     /// Records that a test starts waiting for its keys. Returns the timestamp to hand to
     /// <see cref="EndKeyWait"/>, or 0 when nothing is recorded.
     /// </summary>
-    public long BeginKeyWait()
+    /// <param name="startSignal">What the test waits for: completed once its keys are free.</param>
+    public long BeginKeyWait(Task startSignal)
     {
-        if (!_isObserved)
+        // A signal that has already completed is no wait: the keys were released between
+        // the test being queued and this call. Counted, a sample taken across the yield
+        // that follows would name a key that held nothing back.
+        if (!_isObserved || startSignal.IsCompleted)
         {
             return 0;
         }
