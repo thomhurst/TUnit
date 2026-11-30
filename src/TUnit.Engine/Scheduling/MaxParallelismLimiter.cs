@@ -76,6 +76,7 @@ internal sealed class MaxParallelismLimiter
 
     private long _slotChanges;
     private int _backlog;
+    private int _dependencyWaits;
 
     /// <summary>
     /// Raised after the number of slots has changed, on the thread that changed it. Each
@@ -197,6 +198,36 @@ internal sealed class MaxParallelismLimiter
     /// work, so its slot goes to a test that can. The caller waits for a slot again afterwards.
     /// </summary>
     public void ReleaseWhileWaiting() => _semaphore.Value.Release(count: false);
+
+    /// <summary>
+    /// The number of tests that have given their slot back to wait for another test that
+    /// is already running, and are still waiting. Each of them keeps a worker of its lane
+    /// busy without using a slot, so a lane may have that many workers more than slots.
+    /// </summary>
+    public int DependencyWaits => Volatile.Read(ref _dependencyWaits);
+
+    /// <summary>
+    /// Raised when a test starts such a wait. A lane has as many workers as there are slots,
+    /// so without another worker the slot that was just given back would stay free while
+    /// the lane still has tests queued.
+    /// </summary>
+    public event Action? DependencyWaitStarted;
+
+    /// <summary>
+    /// Counts a test that has given its slot back with <see cref="ReleaseWhileWaiting"/> to
+    /// wait for another test. Paired with <see cref="EndDependencyWait"/>.
+    /// </summary>
+    /// <remarks>
+    /// Not for a test that waits for its [ParallelLimiter]: another worker of its lane
+    /// would find the same limiter full and give its slot back too.
+    /// </remarks>
+    public void BeginDependencyWait()
+    {
+        Interlocked.Increment(ref _dependencyWaits);
+        DependencyWaitStarted?.Invoke();
+    }
+
+    public void EndDependencyWait() => Interlocked.Decrement(ref _dependencyWaits);
 
     /// <summary>
     /// Resizes the budget, clamped to <see cref="Limits"/>, and returns the new number of

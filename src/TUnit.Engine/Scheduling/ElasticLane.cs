@@ -88,7 +88,18 @@ internal sealed class ElasticLane
     /// admits, and no more than the session-wide budget has slots.
     /// </summary>
     private int WantedWorkers
-        => Math.Max(1, Math.Min(_limiter.CurrentLimit, _limiterLock?.CurrentLimit ?? _mostWorkers));
+    {
+        get
+        {
+            var wanted = Math.Min(_limiter.CurrentLimit, _limiterLock?.CurrentLimit ?? _mostWorkers);
+
+            // A worker whose test waits for another test has given its slot back. One more
+            // worker for each, so that slot is used while the lane has tests queued. They
+            // retire again as the waits end. Counted for the whole session, so a lane can
+            // have a worker more than it can use for a moment: it waits for a slot.
+            return Math.Max(1, wanted + _limiter.DependencyWaits);
+        }
+    }
 
     private Task Start()
     {
@@ -98,20 +109,23 @@ internal sealed class ElasticLane
         // had when it started this batch, and which tests got them would depend on timing.
         _executionContext = ExecutionContext.Capture();
 
-        // Subscribed before the first workers start, so no raise is missed in between.
-        _limiter.LimitChanged += _onLimitChanged;
-
-        if (_limiterLock is not null)
-        {
-            _limiterLock.LimitChanged += _onLimitChanged;
-        }
-
         // What tells adaptive parallelism that tests are waiting for a limit. Counted for
         // the lane's limiter when it has one, and for the session-wide budget otherwise.
         // Which of the two holds a limiter's queued tests back is decided when it is asked:
         // the limiter while it is full, the session-wide budget while the limiter has
         // places free (AdaptiveLimiterTrials.HasQueuedTestsWithFreePlaces).
+        // Before the lane can be told of a limit change: a worker started by one takes a
+        // test off the count, which must not go below zero and hide another lane's queue.
         AddBacklog(_tests.Length);
+
+        // Subscribed before the first workers start, so no raise is missed in between.
+        _limiter.LimitChanged += _onLimitChanged;
+        _limiter.DependencyWaitStarted += _onLimitChanged;
+
+        if (_limiterLock is not null)
+        {
+            _limiterLock.LimitChanged += _onLimitChanged;
+        }
 
         AddWorkers();
         return _completion.Task;
@@ -305,6 +319,7 @@ internal sealed class ElasticLane
         AddBacklog(-abandoned);
 
         _limiter.LimitChanged -= _onLimitChanged;
+        _limiter.DependencyWaitStarted -= _onLimitChanged;
 
         if (_limiterLock is not null)
         {

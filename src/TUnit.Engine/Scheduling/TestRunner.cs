@@ -140,12 +140,18 @@ public sealed class TestRunner
 
     private async ValueTask AwaitWithoutSlotAsync(Task execution, AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
     {
+        // This test's worker is busy without a slot from here. Its lane has as many workers
+        // as there are slots, so it is told to start another: the slot that was given back
+        // would otherwise stay free while the lane still has tests queued.
+        _maxParallelismLimiter.BeginDependencyWait();
+
         try
         {
             await execution.ConfigureAwait(false);
         }
         finally
         {
+            _maxParallelismLimiter.EndDependencyWait();
             await TakeSlotAgainAsync(slotOwner, cancellationToken).ConfigureAwait(false);
         }
     }

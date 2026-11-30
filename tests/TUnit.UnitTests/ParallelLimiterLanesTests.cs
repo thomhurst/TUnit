@@ -222,6 +222,64 @@ public class ParallelLimiterLanesTests
     }
 
     [Test]
+    public async Task RunAsync_UnderAResizableBudget_UsesASlotThatATestGaveBackToWaitForAnotherTest()
+    {
+        // Two slots, and the first two tests each wait for a test that runs elsewhere, as
+        // one with [DependsOn] does: they give their slots back. With two workers for two
+        // slots, both workers are waiting, and the lane's other tests could not start
+        // although both slots are free.
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8));
+        var othersStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int started = 0, others = 0, executed = 0;
+
+        var tests = Enumerable.Range(0, 8).Select(i => CreateTest($"test-{i}")).ToArray();
+
+        var run = ParallelLimiterLanes.RunAsync(tests, limiter, async (test, cancellationToken) =>
+        {
+            if (Interlocked.Increment(ref started) <= 2)
+            {
+                // What TestRunner does around a wait for a running dependency.
+                test.HoldsParallelSlot = false;
+                limiter.ReleaseWhileWaiting();
+                limiter.BeginDependencyWait();
+
+                try
+                {
+                    // The dependency finishes only once two other tests of the lane have
+                    // started, which needs workers beyond the two that are waiting here.
+                    await othersStarted.Task;
+                }
+                finally
+                {
+                    limiter.EndDependencyWait();
+                    await limiter.WaitAsync(cancellationToken);
+                    test.HoldsParallelSlot = true;
+                }
+            }
+            else if (Interlocked.Increment(ref others) >= 2)
+            {
+                othersStarted.TrySetResult();
+            }
+
+            Interlocked.Increment(ref executed);
+        }, CancellationToken.None);
+
+        try
+        {
+            await run.WaitAsync(HangTimeout);
+        }
+        finally
+        {
+            othersStarted.TrySetResult();
+        }
+
+        await Assert.That(executed).IsEqualTo(8);
+        await Assert.That(limiter.DependencyWaits).IsEqualTo(0);
+        await Assert.That(limiter.AvailableSlots).IsEqualTo(2);
+        await Assert.That(limiter.Backlog).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task RunAsync_UnderAResizableBudget_RunsNoMoreTestsThanALoweredLimit()
     {
         var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(Initial: 4, Minimum: 1, Maximum: 8));
