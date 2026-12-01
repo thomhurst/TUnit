@@ -74,6 +74,9 @@ internal sealed class MaxParallelismLimiter
     private int _share = int.MaxValue;
     private bool _limitSetByShare;
 
+    // How many test processes share that budget, this one included.
+    private int _shareMembers = 1;
+
     private long _slotChanges;
     private int _backlog;
     private int _dependencyWaits;
@@ -340,14 +343,18 @@ internal sealed class MaxParallelismLimiter
     /// An adaptive limit comes down to its part when the part shrinks, which makes room for
     /// the process that has just started, and is free to move from there. While nothing has
     /// moved it, it follows a part that grows again, up to the limit the run starts at. With the machine
-    /// short of CPU it stays at its part, which is what the budget is for. With headroom it
+    /// short of CPU because of the budget's members it stays at its part, which is what the
+    /// budget is for. With headroom, or with CPUs that something else keeps busy, it
     /// returns to the limit it would have alone, and beyond that on a measured gain. An equal
     /// part that could never be exceeded took slots from a process that waited on I/O and gave
     /// them to one that could not use them, on a machine that was half idle (#7915).
     /// </para>
     /// </remarks>
-    public int SetShare(int share)
+    /// <param name="share">This process's part of the budget.</param>
+    /// <param name="members">How many test processes share the budget, this one included.</param>
+    public int SetShare(int share, int members = 1)
     {
+        Volatile.Write(ref _shareMembers, Math.Max(1, members));
         var limits = _limits.Value;
 
         if (!limits.IsAdaptive)
@@ -401,6 +408,12 @@ internal sealed class MaxParallelismLimiter
     /// other test processes. The part is not a ceiling for an adaptive limit, so falling
     /// back to the starting limit alone would take the slots of the other processes.
     /// </summary>
+    /// <summary>
+    /// How many test processes share the budget this process has a part of, this one
+    /// included. 1 when it shares none.
+    /// </summary>
+    public int ShareMembers => Volatile.Read(ref _shareMembers);
+
     public int FallbackLimit
     {
         get
@@ -437,6 +450,7 @@ internal sealed class MaxParallelismLimiter
     /// </summary>
     public int ClearShare()
     {
+        Volatile.Write(ref _shareMembers, 1);
         var limits = _limits.Value;
 
         if (!limits.IsAdaptive)

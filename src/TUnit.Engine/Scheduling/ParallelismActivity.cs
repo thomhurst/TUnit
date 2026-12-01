@@ -90,6 +90,11 @@ internal sealed class ParallelismActivity
     }
 
     /// <summary>
+    /// How many [NotInParallel] keys tests waited for.
+    /// </summary>
+    public int KeysWaitedFor => _keyWaitTicks?.Count ?? 0;
+
+    /// <summary>
     /// The [NotInParallel] key that tests waited for the longest in total, or <c>null</c>
     /// when none waited.
     /// </summary>

@@ -30,7 +30,8 @@ public class AdaptiveParallelismControllerTests
         // enough pressure to move the limit while the controller ran.
         var summaries = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).ToArray();
         await Assert.That(summaries).HasSingleItem();
-        await Assert.That(summaries[0]).StartsWith("Adaptive parallelism: the parallel test limit ");
+        // With the test project's name: several test processes print between each other's lines.
+        await Assert.That(summaries[0]).StartsWith($"Adaptive parallelism ({TestProcessName.Current}): the parallel test limit ");
     }
 
     [Test]
@@ -67,7 +68,7 @@ public class AdaptiveParallelismControllerTests
     {
         var summary = AdaptiveParallelismSummary.Format(36, 36, 36, 36, changes: 0, changesPutBack: 0);
 
-        await Assert.That(summary).IsEqualTo("Adaptive parallelism: the parallel test limit stayed at 36.");
+        await Assert.That(summary).IsEqualTo("Adaptive parallelism: the parallel test limit stayed at 36. The run was too short to measure.");
     }
 
     [Test]
@@ -89,10 +90,10 @@ public class AdaptiveParallelismControllerTests
     {
         // No change of the policy's own, but this process's part of the budget went from 8 to 4.
         await Assert.That(AdaptiveParallelismSummary.Format(8, 4, 4, 8, changes: 0, changesPutBack: 0))
-            .IsEqualTo("Adaptive parallelism: the parallel test limit went from 8 to 4 (lowest 4, highest 8).");
+            .IsEqualTo("Adaptive parallelism: the parallel test limit went from 8 to 4 (lowest 4, highest 8). The run was too short to measure.");
 
         await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 4, 8, changes: 0, changesPutBack: 0))
-            .IsEqualTo("Adaptive parallelism: the parallel test limit moved and ended back at 8 (lowest 4, highest 8).");
+            .IsEqualTo("Adaptive parallelism: the parallel test limit moved and ended back at 8 (lowest 4, highest 8). The run was too short to measure.");
     }
 
     [Test]
@@ -128,7 +129,8 @@ public class AdaptiveParallelismControllerTests
 
         await Assert.That(summary).IsEqualTo(
             "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 6, highest 12, 5 changes, 2 put back). "
-            + "For 44s of 1m 49s, tests marked [NotInParallel] ran one at a time, which no limit changes.");
+            + "For 44s of 1m 49s, tests marked [NotInParallel] ran one at a time, which no limit changes. "
+            + "Also, for 30s, tests waited for this limit.");
     }
 
     [Test]
@@ -145,6 +147,11 @@ public class AdaptiveParallelismControllerTests
         var summary = AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics);
 
         await Assert.That(summary).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "For 10m 11s of 10m 50s, tests waited for the [NotInParallel] key \"Resilience\", which no limit changes.");
+
+        // "The most" only when there was more than one.
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics with { KeysWaitedFor = 3 })).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
             + "For 10m 11s of 10m 50s, tests waited for a [NotInParallel] key (\"Resilience\" the most), which no limit changes.");
     }
@@ -177,13 +184,15 @@ public class AdaptiveParallelismControllerTests
             Sampled = TimeSpan.FromSeconds(242),
             WaitedForLimit = TimeSpan.FromSeconds(240),
             CpuUtilizationWhileWaiting = 1.0,
+            OutsideLoadWhileCpuBusy = true,
         };
 
         var summary = AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics);
 
         await Assert.That(summary).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
-            + "Tests waited for it for 4m 0s of 4m 2s, with the CPUs 100% busy; it was not raised mostly because the CPUs had no headroom.");
+            + "Tests waited for it for 4m 0s of 4m 2s, with the CPUs 100% busy; it was not raised mostly because the CPUs had no headroom; "
+            + "most of their load came from other processes or containers.");
     }
 
     [Test]
@@ -283,7 +292,7 @@ public class AdaptiveParallelismControllerTests
             "Adaptive parallelism details: time at each limit: 4 for 12s, 6 for 30s, 8 for 3m 10s. "
             + "The machine's CPUs were 98% busy on average, and this process alone used 12% of them. "
             + "Its child processes used 61% over the 2m 10s they were measured. "
-            + "For 3m 20s the CPUs were saturated while this process and its child processes used less than half of them, so the limit was not lowered.");
+            + "For 3m 20s the CPUs were saturated mostly by other processes or containers (this process and its child processes used less than half of them), which is no reason to lower the limit.");
     }
 
     [Test]
@@ -456,6 +465,255 @@ public class AdaptiveParallelismControllerTests
     }
 
 #pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
+    [Test]
+    public async Task Summary_Says_Not_Raised_Further_After_A_Raise_That_Was_Kept()
+    {
+        // The Kevlar report in #7915: "went from 8 to 12 ... it was not raised" read as a contradiction.
+        var statistics = new AdaptiveRunStatistics(0.5, 0.4, TimeSpan.Zero, AdaptiveRaiseBlocker.CpuBusy)
+        {
+            Sampled = TimeSpan.FromSeconds(15),
+            WaitedForLimit = TimeSpan.FromSeconds(9),
+            CpuUtilizationWhileWaiting = 0.76,
+            CpuUtilizationWhileBlocked = 0.8,
+        };
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 12, 8, 12, changes: 1, changesPutBack: 0, statistics)).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 8, highest 12, 1 change). "
+            + "Tests waited for it for 9s of 15s, with the CPUs 76% busy; it was not raised further mostly because the CPUs had no headroom.");
+    }
+
+    [Test]
+    public async Task Summary_Says_So_When_Too_Little_Was_Measured_To_Try_A_Raise()
+    {
+        // The shared budget report in #7915: "waited for it for 24s of 30s, with the CPUs 100% busy." and no reason.
+        var statistics = new AdaptiveRunStatistics(1.0, 0.6, TimeSpan.Zero, AdaptiveRaiseBlocker.None)
+        {
+            Sampled = TimeSpan.FromSeconds(28),
+            RunTime = TimeSpan.FromSeconds(30),
+            WaitedForLimit = TimeSpan.FromSeconds(24),
+            CpuUtilizationWhileWaiting = 1.0,
+        };
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics)).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "Tests waited for it for 24s of 30s, with the CPUs 100% busy; too few measurements completed to try a raise.");
+    }
+
+    [Test]
+    public async Task Summary_Points_Away_From_The_Limit_When_Throughput_Never_Settles_On_An_Idle_Machine()
+    {
+        // The Dekaf 1.90.1 report in #7915: the hook semaphore again, but no raise was tried
+        // this time, so the reason was "throughput kept changing" and the hint was missing.
+        var statistics = new AdaptiveRunStatistics(0.08, 0.03, TimeSpan.Zero, AdaptiveRaiseBlocker.ThroughputNotSteady)
+        {
+            Sampled = TimeSpan.FromSeconds(183),
+            WaitedForLimit = TimeSpan.FromSeconds(167),
+            CpuUtilizationWhileWaiting = 0.08,
+        };
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics)).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "Tests waited for it for 2m 47s of 3m 3s, with the CPUs 8% busy; it was not raised mostly because throughput kept changing between measurements. "
+            + "The tests are probably waiting on something other than the CPUs or this limit, such as a lock, a fixture or an external service.");
+
+        // Not after a raise that was kept: more tests at once did help, so they waited for the limit.
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 12, 8, 12, changes: 1, changesPutBack: 0, statistics)).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 8, highest 12, 1 change). "
+            + "Tests waited for it for 2m 47s of 3m 3s, with the CPUs 8% busy; it was not raised further mostly because throughput kept changing between measurements.");
+    }
+
+    [Test]
+    public async Task Summary_Leaves_Out_A_Wait_That_Rounds_To_No_Time()
+    {
+        // The Respire report in #7915: "For 0s of 3s, tests waited for [ParallelLimiter] ...".
+        var statistics = new AdaptiveRunStatistics(0.3, 0.2, TimeSpan.Zero, AdaptiveRaiseBlocker.None)
+        {
+            Sampled = TimeSpan.FromSeconds(3),
+            WaitedForLimiter = TimeSpan.FromSeconds(0.4),
+            MostWaitedLimiter = "StreamingTestParallelLimit",
+            LimitersWaitedFor = 1,
+        };
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics)).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "The run was too short to measure.");
+    }
+
+    [Test]
+    public async Task Summary_Names_The_Test_Process_It_Is_From()
+    {
+        // The Relayer report in #7915: 18 lines from 4 test processes at a time, and nothing to match them by.
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, processName: "Relayer.Kafka.Tests, net10.0"))
+            .IsEqualTo("Adaptive parallelism (Relayer.Kafka.Tests, net10.0): the parallel test limit stayed at 8. The run was too short to measure.");
+
+        await Assert.That(TestProcessName.Format("MyTests", ".NETCoreApp,Version=v10.0")).IsEqualTo("MyTests, net10.0");
+        await Assert.That(TestProcessName.Format("MyTests", ".NETFramework,Version=v4.7.2")).IsEqualTo("MyTests, net472");
+        await Assert.That(TestProcessName.Format("MyTests", null)).IsEqualTo("MyTests");
+        await Assert.That(TestProcessName.Format(null, ".NETCoreApp,Version=v10.0")).IsNull();
+    }
+
+    [Test]
+    public async Task No_Headroom_Is_Charged_Only_To_Samples_In_Which_The_Cpus_Were_Busy()
+    {
+        // The Dekaf and Relayer reports in #7915: "with the CPUs 42% busy; it was not raised
+        // mostly because the CPUs had no headroom". The reason is from the policy's last
+        // whole window, and the tests had gone from computing to waiting since.
+        var totals = new AdaptiveRunTotals();
+        totals.Add(TimeSpan.FromSeconds(1), 0.95, 0.9, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, cpuBusy: true);
+        totals.Add(TimeSpan.FromSeconds(3), 0.07, 0.02, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, cpuBusy: false);
+
+        var statistics = totals.ToStatistics()!.Value;
+
+        await Assert.That(statistics.CpuUtilizationWhileBlocked).IsEqualTo(0.95).Within(0.0001);
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics)).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "Tests waited for it for 4s of 4s, with the CPUs 29% busy; it was not raised mostly because the CPUs had no headroom (95% busy at those times).");
+    }
+
+    [Test]
+    public async Task Whose_Load_Kept_The_Cpus_Busy_Is_Judged_Over_The_Time_They_Were_Busy()
+    {
+        // This process saturates the CPUs for 10 s while tests wait for the limit. Then
+        // other programs do for 90 s, while no test waits. Over the whole run this process
+        // used a tenth of the load, but the time the line is about was all its own.
+        var totals = new AdaptiveRunTotals();
+        totals.Add(TimeSpan.FromSeconds(10), 0.9, 0.9, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false);
+        totals.Add(TimeSpan.FromSeconds(90), 0.9, 0.0, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.None);
+
+        await Assert.That(totals.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
+
+        // And the other way round: containers keep the CPUs busy while tests wait, and
+        // the child processes that were read then count as this process's own.
+        var outside = new AdaptiveRunTotals();
+        outside.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: true, childProcessCpuUtilization: 0.1);
+        await Assert.That(outside.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsTrue();
+
+        // The same load before the child processes have been read is not known to be
+        // someone else's, so it is not said to be.
+        var unread = new AdaptiveRunTotals();
+        unread.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false);
+        await Assert.That(unread.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
+
+        // One sample that was read and shows outside load does not speak for nine that
+        // were not: child processes may have caused the load in those.
+        var mixed = new AdaptiveRunTotals();
+        mixed.Add(TimeSpan.FromSeconds(1), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, childProcessCpuUtilization: 0.1);
+        mixed.Add(TimeSpan.FromSeconds(9), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false);
+        await Assert.That(mixed.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
+
+        var children = new AdaptiveRunTotals();
+        children.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, childProcessCpuUtilization: 0.7);
+        await Assert.That(children.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
+    }
+
+    [Test]
+    public async Task Summary_Does_Not_Say_Too_Little_Was_Measured_When_The_Last_Measurement_Found_The_Cpus_Busy()
+    {
+        // The policy's reason is from its last whole window. When the CPUs go idle after
+        // it, that reason is not charged, and nothing else is: measurements did complete.
+        var totals = new AdaptiveRunTotals();
+        totals.Add(TimeSpan.FromSeconds(20), 0.1, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, cpuBusy: false);
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, totals.ToStatistics())).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "Tests waited for it for 20s of 20s, with the CPUs 10% busy; the CPUs had no headroom when it was last measured, and no measurement completed after they went idle.");
+
+        // A later measurement ends in a raise, which clears the policy's reason. The old
+        // one no longer describes the run, and after a change "too few measurements" would not either.
+        totals.Add(TimeSpan.FromSeconds(5), 0.1, 0.05, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, cpuBusy: false);
+
+        await Assert.That(totals.ToStatistics()!.Value.CpuBusyWhenLastMeasured).IsFalse();
+
+        // So does a later measurement that found fewer tests ready than the limit allows.
+        var later = new AdaptiveRunTotals();
+        later.Add(TimeSpan.FromSeconds(20), 0.1, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, cpuBusy: false);
+        later.Add(TimeSpan.FromSeconds(5), 0.1, 0.05, AdaptiveRaiseBlocker.LimitNotReached, heldForOutsideLoad: false, cpuBusy: false);
+        await Assert.That(later.ToStatistics()!.Value.CpuBusyWhenLastMeasured).IsFalse();
+
+        // And one that ended after the tests had stopped waiting for the limit.
+        var stopped = new AdaptiveRunTotals();
+        stopped.Add(TimeSpan.FromSeconds(20), 0.1, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, cpuBusy: false);
+        stopped.Add(TimeSpan.FromSeconds(5), 0.1, 0.05, AdaptiveRaiseBlocker.LimitNotReached, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.None, cpuBusy: false);
+        await Assert.That(stopped.ToStatistics()!.Value.CpuBusyWhenLastMeasured).IsFalse();
+
+        // With a limit that never moved, that run is not one in which too little was measured.
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, stopped.ToStatistics())).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "Tests waited for it for 20s of 25s, with the CPUs 10% busy.");
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 12, 8, 12, changes: 1, changesPutBack: 0, totals.ToStatistics())).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 8, highest 12, 1 change). "
+            + "Tests waited for it for 25s of 25s, with the CPUs 10% busy.");
+    }
+
+    [Test]
+    public async Task Change_Kinds_And_Raise_Reasons_Count_Up_From_Zero_Without_Gaps()
+    {
+        // Both index arrays in the sampling loop, where an index out of range would stop
+        // adaptive parallelism for the rest of the run.
+        await Assert.That(Enum.GetValues<AdaptiveLimitChange>().Select(x => (int) x))
+            .IsEquivalentTo(Enumerable.Range(0, Enum.GetValues<AdaptiveLimitChange>().Length));
+        await Assert.That(Enum.GetValues<AdaptiveRaiseBlocker>().Select(x => (int) x))
+            .IsEquivalentTo(Enumerable.Range(0, Enum.GetValues<AdaptiveRaiseBlocker>().Length));
+    }
+
+    [Test]
+    public async Task Summary_Of_A_Wait_Too_Short_To_Give_Does_Not_Say_Tests_Seldom_Waited()
+    {
+        // One sample of a run that ended just after the warm-up: tests waited for all of it.
+        var statistics = new AdaptiveRunStatistics(0.9, 0.8, TimeSpan.Zero, AdaptiveRaiseBlocker.None)
+        {
+            Sampled = TimeSpan.FromMilliseconds(250),
+            WaitedForLimit = TimeSpan.FromMilliseconds(250),
+            CpuUtilizationWhileWaiting = 0.9,
+        };
+
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics))
+            .IsEqualTo("Adaptive parallelism: the parallel test limit stayed at 8. The run was too short to measure.");
+    }
+
+    [Test]
+    public async Task Details_Say_Why_The_Limit_Changed_And_Mark_A_Change_Made_As_The_Run_Ended()
+    {
+        // The Relayer report in #7915: lowered to 2 for 57 s with no reason given, and a
+        // line that said "went from 8 to 6" for a change with "6 for 0s".
+        var timeAtLimit = new SortedDictionary<int, TimeSpan>
+        {
+            [2] = TimeSpan.FromSeconds(57),
+            [3] = TimeSpan.FromSeconds(0.3),
+            [6] = TimeSpan.FromSeconds(0.2),
+            [8] = TimeSpan.FromSeconds(42),
+        };
+
+        var changes = new int[Enum.GetValues<AdaptiveLimitChange>().Length];
+        changes[(int) AdaptiveLimitChange.MemoryPressure] = 1;
+        changes[(int) AdaptiveLimitChange.Recovery] = 2;
+        changes[(int) AdaptiveLimitChange.Probe] = 1;
+        changes[(int) AdaptiveLimitChange.ProbeReverted] = 1;
+
+        // Saturated by other processes for a third of a second: not worth a sentence.
+        var statistics = new AdaptiveRunStatistics(0.8, 0.06, TimeSpan.FromSeconds(0.3), AdaptiveRaiseBlocker.MemoryBusy);
+
+        await Assert.That(AdaptiveParallelismSummary.FormatDetails(timeAtLimit, statistics, changes, finalLimit: 6)).IsEqualTo(
+            "Adaptive parallelism details: time at each limit: 2 for 57s, 6 as the run ended, 8 for 42s. "
+            + "Changes: 1x raised to try more tests, 1x raise put back for no gain in throughput, 1x lowered for memory pressure, 2x raised back after pressure eased. "
+            + "The machine's CPUs were 80% busy on average, and this process alone used 6% of them.");
+    }
+
+    [Test]
+    [Arguments(true, false, 0.51, false)]
+    [Arguments(true, false, 0.85, true)]
+    [Arguments(true, true, 0.3, true)]
+    [Arguments(false, false, 0.99, false)]
+    public async Task Tasks_Waiting_For_A_Cpu_Count_Only_While_The_Cpus_Are_Busy_Or_A_Quota_Throttles(
+        bool stalled, bool throttled, double cpuUtilization, bool expected)
+    {
+        // The Dekaf report in #7915: the limit went 8 -> 6 -> 4 "for saturated CPUs" at 51%
+        // and 63% CPU, on the operating system's count of tasks that waited for a processor.
+        var load = new MachineLoad(cpuUtilization, MemoryUsed: null, CpuStalled: stalled, MemoryStalled: false, CpuThrottled: throttled);
+
+        await Assert.That(AdaptiveParallelismController.IsCpuStalled(load, cpuUtilization)).IsEqualTo(expected);
+    }
+
     private sealed class ThreeToNine : TUnit.Core.Interfaces.IAdaptiveParallelLimit
     {
         public int Limit => 3;

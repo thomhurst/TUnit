@@ -1307,6 +1307,213 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Undoes_A_Kept_Lowering_Early_When_It_Starts_To_Cost_Throughput_On_Idle_Cpus()
+    {
+        // The Dekaf unit test report in #7915: lowered while the CPUs were busy, then the
+        // slots filled with tests that wait on timeouts. For ten seconds 30 tests started
+        // where thousands had, at 2% CPU, and the limit stayed down for the whole wait.
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes).IsEquivalentTo([new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation)]);
+
+        // The lowering costs nothing and is kept.
+        simulation.CpuUtilization = 0.02;
+        simulation.QueueDelay = TimeSpan.Zero;
+        simulation.Run(TimeSpan.FromSeconds(3));
+        await Assert.That(simulation.Changes.Count).IsEqualTo(1);
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.KeepingLowerLimit);
+
+        // Now slow tests hold the slots: a quarter of the throughput, with tests waiting.
+        simulation.Throughput = _ => TestsPerSecondPerSlot;
+        simulation.Run(TimeSpan.FromSeconds(5));
+
+        // Back up well inside InitialRecoveryHold, which idle CPUs alone must wait out.
+        await Assert.That(simulation.Changes.Count).IsEqualTo(2);
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.Recovery));
+    }
+
+    [Test]
+    public async Task Leaves_Its_Part_Of_A_Shared_Budget_When_The_Busy_Cpus_Are_Not_The_Members_Doing()
+    {
+        // The shared budget report in #7915: two I/O-bound test processes on a runner that
+        // containers kept at 92% CPU. Each used 12% of it, started at a part of 4, and
+        // stayed there because no raise could show a gain. Without a budget they ran at 8
+        // and finished 20 to 50 seconds sooner.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.92,
+            ProcessCpuUtilization = 0.12,
+            BudgetMembers = 2,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+
+        simulation.Run(TimeSpan.FromSeconds(30));
+
+        // Back to where it would be without a budget, and no further: above that a raise
+        // needs headroom and a measured gain, as for any process.
+        await Assert.That(simulation.Changes).IsEquivalentTo(
+        [
+            new AdaptiveDecision(6, AdaptiveLimitChange.PartOutgrown),
+            new AdaptiveDecision(8, AdaptiveLimitChange.PartOutgrown),
+        ]);
+    }
+
+    [Test]
+    public async Task Still_Leaves_Its_Part_After_A_Raise_To_The_Starting_Limit_Was_Put_Back()
+    {
+        // The members keep the CPUs busy, so the way up from the part is a trial. It
+        // reaches the starting limit, brings nothing, and is put back.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 6, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.97,
+            ProcessCpuUtilization = 0.45,
+            BudgetMembers = 2,
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+        simulation.RunUntilChanges(2);
+
+        await Assert.That(simulation.Changes).IsEquivalentTo(
+        [
+            new AdaptiveDecision(6, AdaptiveLimitChange.Probe),
+            new AdaptiveDecision(4, AdaptiveLimitChange.ProbeReverted),
+        ]);
+
+        // The limit is still where the part put it. When the load turns out to be someone
+        // else's, it leaves the part as it would have before the trial.
+        simulation.ProcessCpuUtilization = 0.12;
+        simulation.RunUntilChanges(3);
+
+        await Assert.That(simulation.Changes[2]).IsEqualTo(new AdaptiveDecision(6, AdaptiveLimitChange.PartOutgrown));
+    }
+
+    [Test]
+    public async Task Still_Leaves_Its_Part_After_A_Lowering_From_It_Was_Put_Back()
+    {
+        // A part of 8 of a starting limit of 16. The process saturates the CPUs, so a
+        // lowering to 6 is tried. It costs throughput and is put back.
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            BudgetMembers = 2,
+
+            // Too little free memory to try a raise, which would otherwise come first.
+            MemoryLoad = 0.9,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 8);
+        simulation.RunUntilChanges(2);
+
+        await Assert.That(simulation.Changes).IsEquivalentTo(
+        [
+            new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation),
+            new AdaptiveDecision(8, AdaptiveLimitChange.LowerReverted),
+        ]);
+
+        // Back at the part, and still there because of the part: when other load is what
+        // keeps the CPUs busy, the limit leaves it.
+        simulation.CpuUtilization = 0.92;
+        simulation.QueueDelay = TimeSpan.Zero;
+        simulation.ProcessCpuUtilization = 0.12;
+        simulation.MemoryLoad = 0.3;
+        simulation.RunUntilChanges(3);
+
+        await Assert.That(simulation.Changes[2]).IsEqualTo(new AdaptiveDecision(12, AdaptiveLimitChange.PartOutgrown));
+    }
+
+    [Test]
+    public async Task Does_Not_Leave_Its_Part_On_A_Cpu_Share_From_Before_Child_Processes_Were_Counted()
+    {
+        // Tests that drive browsers: the test process alone uses 2% of the CPUs, and with
+        // its child processes 45%. Their reading starts partway through a window, and the
+        // average over the whole window would pass for a process that causes little load.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.97,
+            ProcessCpuUtilization = 0.02,
+            BudgetMembers = 2,
+
+            // Slow enough that a window lasts several samples, and the same at every
+            // limit, so a raise that is tried brings nothing and is put back.
+            Throughput = _ => 8,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+
+        // Past the settling time and into the first window, then the child processes are read.
+        simulation.Run(TimeSpan.FromSeconds(1.5));
+        simulation.ProcessCpuUtilization = 0.45;
+        simulation.OwnCoresChangedBasis = true;
+        simulation.Step();
+        simulation.OwnCoresChangedBasis = false;
+
+        simulation.Run(TimeSpan.FromSeconds(30));
+
+        // Raises may be tried, as for any limit. The part is not left on the mixed figure.
+        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.PartOutgrown);
+    }
+
+    [Test]
+    public async Task Does_Not_Leave_Its_Part_Before_Its_Child_Processes_Have_Been_Read()
+    {
+        // The CPUs are 85% busy and the test process alone uses 2% of them. Whether its
+        // browsers use the rest is not known yet, so the part holds.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.85,
+            ProcessCpuUtilization = 0.02,
+            ProcessShareCountsChildProcesses = false,
+            BudgetMembers = 2,
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+        simulation.Run(TimeSpan.FromSeconds(20));
+
+        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.PartOutgrown);
+
+        // Read, and they turn out to use little: the load is someone else's.
+        simulation.ProcessShareCountsChildProcesses = true;
+        simulation.OwnCoresChangedBasis = true;
+        simulation.Step();
+        simulation.OwnCoresChangedBasis = false;
+        simulation.Run(TimeSpan.FromSeconds(20));
+
+        await Assert.That(simulation.Changes.Select(x => x.Change)).Contains(AdaptiveLimitChange.PartOutgrown);
+    }
+
+    [Test]
+    public async Task Stays_At_Its_Part_Of_A_Shared_Budget_When_The_Members_Keep_The_Cpus_Busy()
+    {
+        // What the budget is for: two CPU-bound test processes that would oversubscribe the
+        // machine between them. More tests bring nothing, so the part holds.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.97,
+            ProcessCpuUtilization = 0.45,
+            BudgetMembers = 2,
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+
+        // The first window that ends says why: the CPUs, not "throughput kept changing".
+        for (var i = 0; i < 40 && simulation.Policy.RaiseBlocker == AdaptiveRaiseBlocker.None; i++)
+        {
+            simulation.Step();
+        }
+
+        await Assert.That(simulation.Policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.CpuBusy);
+
+        simulation.Run(TimeSpan.FromSeconds(60));
+
+        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.PartOutgrown);
+        await Assert.That(simulation.Policy.Limit).IsLessThanOrEqualTo(6);
+    }
+
+    [Test]
     public async Task Settles_When_The_Cpus_Alternate_Between_Busy_And_Idle()
     {
         // Regression test for #7889: tests that alternate between CPU-bound work and waiting,
@@ -1446,6 +1653,10 @@ public class AdaptiveParallelismPolicyTests
 
         public bool OwnCoresChangedBasis { get; set; }
 
+        public int BudgetMembers { get; set; }
+
+        public bool ProcessShareCountsChildProcesses { get; set; } = true;
+
         public Func<int, long> FailuresPerSample { get; set; } = _ => 0;
 
         // Processors' worth of CPU time the process and its child processes use at a limit.
@@ -1471,7 +1682,9 @@ public class AdaptiveParallelismPolicyTests
                 OwnCores(Policy.Limit),
                 PressureElsewhere,
                 OverLimit,
-                OwnCoresChangedBasis));
+                OwnCoresChangedBasis,
+                BudgetMembers,
+                ProcessShareCountsChildProcesses));
 
             if (decision.Change == AdaptiveLimitChange.None)
             {

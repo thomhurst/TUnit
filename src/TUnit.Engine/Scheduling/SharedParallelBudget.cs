@@ -252,7 +252,7 @@ internal sealed class SharedParallelBudget : IDisposable
 
             var previous = _part;
             _part = part;
-            _limiter.SetShare(part);
+            _limiter.SetShare(part, members);
             _lowestPart = Math.Min(_lowestPart, part);
             _highestPart = Math.Max(_highestPart, part);
             _mostMembers = Math.Max(_mostMembers, members);
@@ -270,17 +270,23 @@ internal sealed class SharedParallelBudget : IDisposable
     /// <param name="highestPart">The largest part this process had.</param>
     /// <param name="mostMembers">The most processes that shared the budget at once.</param>
     /// <param name="adaptive">Whether the limit is adaptive, so the part is where it starts and not the most tests that ran.</param>
-    internal static string FormatSummary(string name, int budget, int lowestPart, int highestPart, int mostMembers, bool adaptive = false)
+    /// <param name="processName">The test process the line is from.</param>
+    internal static string FormatSummary(string name, int budget, int lowestPart, int highestPart, int mostMembers, bool adaptive = false, string? processName = null)
     {
         var range = lowestPart == highestPart ? $"{lowestPart}" : $"{lowestPart} to {highestPart}";
 
+        // A range reads as a setting unless the line says what moved it.
+        var grows = lowestPart == highestPart ? "" : " (the part grows as other processes finish)";
+
         var parts = adaptive
-            ? $"had a part of {range} tests in parallel, which is where its adaptive limit starts"
+            ? $"had a part of {range} tests in parallel{grows}, which is where its adaptive limit starts"
             : $"ran at most {range} tests in parallel";
 
+        var source = processName is null ? "" : $" ({processName})";
+
         return mostMembers <= 1
-            ? $"Shared parallel budget '{name}': no other test process shared the budget of {budget}, so this one {parts}"
-            : $"Shared parallel budget '{name}': up to {mostMembers} test processes shared a budget of {budget}, and this one {parts}";
+            ? $"Shared parallel budget '{name}'{source}: no other test process shared the budget of {budget}, so this one {parts}"
+            : $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes shared a budget of {budget}, and this one {parts}";
     }
 
     public void Dispose()
@@ -302,7 +308,7 @@ internal sealed class SharedParallelBudget : IDisposable
 
             // From here a refresh that outlived the join can no longer change the limit.
             _stopped = true;
-            summary = FormatSummary(_name, _budget, _lowestPart, _highestPart, _mostMembers, _limiter.Limits.IsAdaptive);
+            summary = FormatSummary(_name, _budget, _lowestPart, _highestPart, _mostMembers, _limiter.Limits.IsAdaptive, TestProcessName.Current);
         }
 
         // The other processes take this one's part once its file is closed.

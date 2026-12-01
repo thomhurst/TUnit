@@ -378,6 +378,10 @@ internal sealed class AdaptiveLimiterTrials
             // A limiter whose first test arrived after the last update is reported too.
             AddNewLimiters();
 
+            // What to do about a declared limit is said once, on the first line that needs
+            // it: on every line it was half of each of them (#7915).
+            var adviceGiven = false;
+
             foreach (var limiter in _limiters)
             {
                 if (resetLimits)
@@ -392,21 +396,28 @@ internal sealed class AdaptiveLimiterTrials
                 // tests ran at once can only be understood from a log that says how many did.
                 if (summary.IsWorthReporting(_elapsed))
                 {
-                    _logger.LogSessionMessage(FormatSummary(summary));
+                    _logger.LogSessionMessage(FormatSummary(summary, TestProcessName.Current, includeAdvice: !adviceGiven));
+                    adviceGiven |= summary.HasAdvice;
                 }
                 else if (summary.Waited > TimeSpan.Zero && _logger.IsEnabled(LogLevel.Debug))
                 {
                     // A deliberate cap that tests waited for a little: there for whoever asks.
-                    _logger.LogDebug(FormatSummary(summary));
+                    // It neither carries the advice nor counts as having given it: the
+                    // advice belongs on a line every run shows, and those say it once.
+                    _logger.LogDebug(FormatSummary(summary, TestProcessName.Current, includeAdvice: false));
                 }
             }
         }
     }
 
-    internal static string FormatSummary(AdaptiveLimiterSummary summary)
+    /// <param name="summary">Where the limiter's limit went.</param>
+    /// <param name="processName">The test process the line is from.</param>
+    /// <param name="includeAdvice">Whether to say what to do about a declared limit that tests waited for. False once another limiter's line has said it.</param>
+    internal static string FormatSummary(AdaptiveLimiterSummary summary, string? processName = null, bool includeAdvice = true)
     {
         var text = new System.Text.StringBuilder();
-        text.Append("[ParallelLimiter] ").Append(summary.Name).Append(": the limit ");
+        text.Append("[ParallelLimiter] ").Append(summary.Name);
+        TestProcessName.AppendTo(text, processName).Append(": the limit ");
         AdaptiveParallelismSummary.AppendLimit(text, summary.StartLimit, summary.CurrentLimit, summary.LowestLimit, summary.HighestLimit, summary.Changes, summary.ChangesPutBack);
 
         if (summary.Waited <= TimeSpan.Zero)
@@ -429,18 +440,24 @@ internal sealed class AdaptiveLimiterTrials
         {
             // The limit is the user's to change, so say what the wait cost and what the
             // machine was doing meanwhile.
-            text.Append(System.Globalization.CultureInfo.InvariantCulture, $" while the CPUs were {summary.CpuUtilizationWhileWaiting * 100:0}% busy. ");
+            text.Append(System.Globalization.CultureInfo.InvariantCulture, $" while the CPUs were {summary.CpuUtilizationWhileWaiting * 100:0}% busy.");
 
             // Part of the wait is adaptive parallelism's own doing when it took the limit
             // down: say so before any advice about the limit as declared.
             if (summary.LowestLimit < summary.StartLimit)
             {
-                text.Append("Adaptive parallelism lowered it while its tests saturated the CPUs, which is part of that wait. ");
+                text.Append(" Adaptive parallelism lowered it while its tests saturated the CPUs, which is part of that wait.");
             }
 
-            text.Append(summary.DeclaredAdaptive
-                ? "Its MaximumLimit is not above the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it."
-                : "Adaptive parallelism never raises a declared limit. If it is not a hard cap, a higher limit, or no limiter, may shorten the run.");
+            if (summary.DeclaredAdaptive)
+            {
+                // About this limiter's own bounds, so it is said for each.
+                text.Append(" Its MaximumLimit is not above the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it.");
+            }
+            else if (includeAdvice && summary.HasAdvice)
+            {
+                text.Append(" Adaptive parallelism never raises a declared limit. If it is not a hard cap, a higher limit, or no limiter, may shorten the run.");
+            }
         }
 
         return text.ToString();
@@ -599,6 +616,12 @@ internal readonly record struct AdaptiveLimiterSummary(
     AdaptiveRaiseBlocker MostCommonRaiseBlocker = AdaptiveRaiseBlocker.None,
     double CpuUtilizationWhileWaiting = 0)
 {
+    /// <summary>
+    /// Whether the line ends with advice that is the same for every declared limit, so one
+    /// line of a run is enough to carry it.
+    /// </summary>
+    public bool HasAdvice => Waited > TimeSpan.Zero && !CanBeRaised && !DeclaredAdaptive;
+
     /// <summary>
     /// Whether the limiter gets a line in the output of every run.
     /// </summary>
