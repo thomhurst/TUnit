@@ -594,6 +594,13 @@ public class AdaptiveParallelismControllerTests
         unread.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false);
         await Assert.That(unread.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
 
+        // One sample that was read and shows outside load does not speak for nine that
+        // were not: child processes may have caused the load in those.
+        var mixed = new AdaptiveRunTotals();
+        mixed.Add(TimeSpan.FromSeconds(1), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, childProcessCpuUtilization: 0.1);
+        mixed.Add(TimeSpan.FromSeconds(9), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false);
+        await Assert.That(mixed.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
+
         var children = new AdaptiveRunTotals();
         children.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, childProcessCpuUtilization: 0.7);
         await Assert.That(children.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();

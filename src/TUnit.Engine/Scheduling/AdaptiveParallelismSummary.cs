@@ -111,17 +111,20 @@ internal sealed class AdaptiveRunTotals
                 _timeNotRaising[(int) raiseBlocker] += elapsed;
                 _cpuSecondsNotRaising[(int) raiseBlocker] += cpuForDecision * elapsed.TotalSeconds;
 
-                // Child processes are read from the moment the CPUs are nearly saturated
-                // while this process alone uses little, and their first reading comes a
-                // sample or two later. A sample without one counts only when this process
-                // alone is the cause: otherwise child processes that were not read would
-                // pass for other programs.
-                if (raiseBlocker == AdaptiveRaiseBlocker.CpuBusy
-                    && (childProcessCpuUtilization is not null
-                        || processCpuUtilization >= machineCpuUtilization * AdaptiveParallelismPolicy.OwnSaturationShare))
+                if (raiseBlocker == AdaptiveRaiseBlocker.CpuBusy)
                 {
+                    // Child processes are read from the moment the CPUs are nearly
+                    // saturated while this process alone uses little, their first reading
+                    // comes a sample or two later, and a reading can fail. Without one,
+                    // the whole load of the sample counts as this process's own: the
+                    // line names other programs only when what was read leaves no doubt,
+                    // whatever the unread samples held.
+                    var own = childProcessCpuUtilization is { } children
+                        ? processCpuUtilization + children
+                        : Math.Max(processCpuUtilization, machineCpuUtilization);
+
                     _machineCpuSecondsWhileBusy += machineCpuUtilization * elapsed.TotalSeconds;
-                    _ownCpuSecondsWhileBusy += (processCpuUtilization + (childProcessCpuUtilization ?? 0)) * elapsed.TotalSeconds;
+                    _ownCpuSecondsWhileBusy += own * elapsed.TotalSeconds;
                 }
             }
 

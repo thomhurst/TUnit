@@ -1438,10 +1438,8 @@ public class AdaptiveParallelismPolicyTests
             ProcessCpuUtilization = 0.02,
             BudgetMembers = 2,
 
-            // Too little free memory to try a raise, so only leaving the part could move the limit.
-            MemoryLoad = 0.9,
-
-            // Slow enough that a window lasts several samples.
+            // Slow enough that a window lasts several samples, and the same at every
+            // limit, so a raise that is tried brings nothing and is put back.
             Throughput = _ => 8,
         };
         simulation.Policy.Rebase(TimeSpan.Zero, 4);
@@ -1455,7 +1453,8 @@ public class AdaptiveParallelismPolicyTests
 
         simulation.Run(TimeSpan.FromSeconds(30));
 
-        await Assert.That(simulation.Changes).IsEmpty();
+        // Raises may be tried, as for any limit. The part is not left on the mixed figure.
+        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.PartOutgrown);
     }
 
     [Test]
