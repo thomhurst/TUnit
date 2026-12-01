@@ -102,7 +102,7 @@ public class AdaptiveLimiterTrialsTests
 
         trials.Stop();
 
-        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => WithoutProcessName(x.Message)).Single();
 
         await Assert.That(summary).StartsWith("[ParallelLimiter] FourToSixteen: the limit went from 4 to 16 (lowest 4, highest 16, ");
         await Assert.That(summary).Contains("Tests waited for it for 1m 0s");
@@ -207,7 +207,7 @@ public class AdaptiveLimiterTrialsTests
         await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(4);
 
         trials.Stop();
-        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => WithoutProcessName(x.Message)).Single();
 
         await Assert.That(summary).StartsWith("[ParallelLimiter] FourToSixteen: the limit moved and ended back at 4 (lowest 4, highest 6, 2 changes, 1 put back).");
         await Assert.That(summary).Contains("it was not raised mostly because tests failed after an earlier raise");
@@ -278,6 +278,13 @@ public class AdaptiveLimiterTrialsTests
             + "Adaptive parallelism lowered it while its tests saturated the CPUs, which is part of that wait. "
             + "Adaptive parallelism never raises a declared limit. If it is not a hard cap, a higher limit, or no limiter, may shorten the run.");
 
+        // The advice is the same for every declared limit, so only the first line of a
+        // run carries it. Each line names the test process it is from.
+        await Assert.That(summary.HasAdvice).IsTrue();
+        await Assert.That(AdaptiveLimiterTrials.FormatSummary(summary, processName: "Suite.Tests, net10.0", includeAdvice: false)).IsEqualTo(
+            "[ParallelLimiter] PipelineTestParallelLimit (Suite.Tests, net10.0): the limit stayed at 2. "
+            + "Tests waited for it for 2m 30s while the CPUs were 30% busy.");
+
         await Assert.That(summary.IsWorthReporting(TimeSpan.FromSeconds(159))).IsTrue();
         await Assert.That(AdaptiveLimiterTrials.FormatSummary(summary)).IsEqualTo(
             "[ParallelLimiter] PipelineTestParallelLimit: the limit stayed at 2. "
@@ -323,7 +330,7 @@ public class AdaptiveLimiterTrialsTests
 
         trials.Stop();
 
-        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => WithoutProcessName(x.Message)).Single();
         await Assert.That(summary).StartsWith("[ParallelLimiter] FixedLimit: the limit stayed at 4. Tests waited for it for 2m 0s while the CPUs were 20% busy.");
     }
 
@@ -352,7 +359,7 @@ public class AdaptiveLimiterTrialsTests
 
         trials.Stop();
 
-        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => WithoutProcessName(x.Message)).Single();
         await Assert.That(summary).StartsWith("[ParallelLimiter] LimitOfOne: the limit stayed at 1. Tests waited for it for 10s while the CPUs were 20% busy.");
     }
 
@@ -506,7 +513,7 @@ public class AdaptiveLimiterTrialsTests
 
         trials.Stop();
 
-        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => x.Message).Single();
+        var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => WithoutProcessName(x.Message)).Single();
         await Assert.That(summary).StartsWith("[ParallelLimiter] FixedLimit: the limit stayed at 4. Tests waited for it for 10s");
     }
 
@@ -723,6 +730,10 @@ public class AdaptiveLimiterTrialsTests
     /// Tests behind a limiter that each take 100 ms: every sample, each place in the limiter
     /// completes two and a half of them, and the limiter stays full.
     /// </summary>
+    // The lines carry the test project's name and target framework, which differ by run.
+    private static string WithoutProcessName(string message)
+        => TestProcessName.Current is { } name ? message.Replace($" ({name})", "") : message;
+
     private sealed class SimulatedLimiter(ParallelLimitLock parallelLimitLock)
     {
         private double _partialTests;

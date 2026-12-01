@@ -72,6 +72,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private int _highestLimit;
     private int _changes;
     private int _changesPutBack;
+
+    // How many changes of each kind were made, for the summary's details.
+    private readonly int[] _changesByKind = new int[Enum.GetValues<AdaptiveLimitChange>().Length];
     private bool _stopped;
     private bool _failed;
 
@@ -217,7 +220,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             {
                 // Within this process's part of a shared budget, which is not a ceiling for
                 // an adaptive limit: nothing else would keep it there from now on.
-                TrySetLimit(_limiter.FallbackLimit, putBack: false, expectedSlotChanges: null, out _, out _);
+                TrySetLimit(_limiter.FallbackLimit, AdaptiveLimitChange.None, expectedSlotChanges: null, out _, out _);
 
                 // Nothing moves the limit from here on, so it follows the part again.
                 _limiter.FollowShare();
@@ -365,6 +368,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             }
 
             var queueDelay = SampleQueueDelay(timestamp);
+            var cpuStalled = IsCpuStalled(machineLoad, cpuUtilization);
             _explorationBudget.Advance(elapsed);
 
             // The reading every limit is decided from. Each policy adds its own tests to it.
@@ -376,7 +380,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 queueDelay,
                 CompletedTests: 0,
                 LimitReached: false,
-                machineLoad.CpuStalled,
+                cpuStalled,
                 OwnCores: ownCores,
                 OwnCoresChangedBasis: ownCoresChangedBasis);
 
@@ -434,11 +438,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,
                         OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
+                        BudgetMembers = _limiter.ShareMembers,
                     });
                 }
 
                 if (decision.Change != AdaptiveLimitChange.None
-                    && TrySetLimit(decision.Limit, AdaptiveParallelismSummary.IsPutBack(decision.Change), previousSlotChanges, out var previousLimit, out var limit))
+                    && TrySetLimit(decision.Limit, decision.Change, previousSlotChanges, out var previousLimit, out var limit))
                 {
                     // One change of the number of slots, and this loop's own: counted here,
                     // not read back, so a change from elsewhere in the meantime still shows
@@ -475,7 +480,13 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         policy.HeldForOutsideLoad,
                         childProcesses.HasReading ? childProcessCpu : null,
                         bottleneck,
-                        bindingLimiter?.LimitType.Name);
+                        bindingLimiter?.LimitType.Name,
+                        // The figure the policy decides from, which is the higher one for a
+                        // process bound to some of the processors or held to a CPU quota.
+                        decisionCpuUtilization: cpuUtilization,
+                        cpuBusy: cpuStalled
+                            || cpuUtilization >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
+                            || queueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit);
                 }
 
                 // Said once: the state can come and go with every sample, and the summary has the total.
@@ -538,10 +549,23 @@ internal sealed class AdaptiveParallelismController : IDisposable
     }
 
     /// <summary>
+    /// Whether tasks waiting for a CPU count as the CPUs being short. A quota that throttles
+    /// the process always does. Tasks that wait while the CPUs are mostly idle do not: on a
+    /// machine with a few processors, tests that wake up together wait for one for a moment
+    /// however little work there is, and a limit lowered for that ran half as many tests at
+    /// half the CPU use (#7915).
+    /// </summary>
+    /// <param name="load">The reading of the machine.</param>
+    /// <param name="cpuUtilization">Share of the CPU capacity in use, 0 to 1.</param>
+    internal static bool IsCpuStalled(MachineLoad load, double cpuUtilization)
+        => load.CpuThrottled
+            || (load.CpuStalled && cpuUtilization >= AdaptiveParallelismPolicy.CpuHeadroomUtilization);
+
+    /// <summary>
     /// Resizes the limiter unless the controller has stopped. Returns whether the limit changed.
     /// </summary>
     /// <param name="requestedLimit">The limit the policy decided.</param>
-    /// <param name="putBack">Whether the change undoes one that did not help.</param>
+    /// <param name="change">Why it changes, or <see cref="AdaptiveLimitChange.None"/> when no policy decided it.</param>
     /// <param name="expectedSlotChanges">
     /// The count of slot changes the decision was made under, or <c>null</c> to resize
     /// whatever happened since. With another count the limit is left as it is: the sample
@@ -549,7 +573,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     /// </param>
     /// <param name="previousLimit">The limit before the call.</param>
     /// <param name="limit">The limit after it.</param>
-    private bool TrySetLimit(int requestedLimit, bool putBack, long? expectedSlotChanges, out int previousLimit, out int limit)
+    private bool TrySetLimit(int requestedLimit, AdaptiveLimitChange change, long? expectedSlotChanges, out int previousLimit, out int limit)
     {
         lock (_stateLock)
         {
@@ -574,8 +598,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
             _lowestLimit = Math.Min(_lowestLimit, limit);
             _highestLimit = Math.Max(_highestLimit, limit);
             _changes++;
+            _changesByKind[(int) change]++;
 
-            if (putBack)
+            if (AdaptiveParallelismSummary.IsPutBack(change))
             {
                 _changesPutBack++;
             }
@@ -699,12 +724,17 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // Against the whole run, warm-up included: that is the duration the reader
             // sees next to this line.
             var statistics = _totals.ToStatistics() is { } totals
-                ? totals with { RunTime = Stopwatch.GetElapsedTime(_startedAt), MostWaitedKey = _limiter.Activity.MostWaitedKey?.Key }
+                ? totals with
+                {
+                    RunTime = Stopwatch.GetElapsedTime(_startedAt),
+                    MostWaitedKey = _limiter.Activity.MostWaitedKey?.Key,
+                    KeysWaitedFor = _limiter.Activity.KeysWaitedFor,
+                }
                 : (AdaptiveRunStatistics?) null;
 
             moved = _changes > 0;
-            summary = AdaptiveParallelismSummary.Format(_startLimit, _limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, statistics);
-            details = AdaptiveParallelismSummary.FormatDetails(_timeAtLimit, statistics);
+            summary = AdaptiveParallelismSummary.Format(_startLimit, _limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, statistics, TestProcessName.Current);
+            details = AdaptiveParallelismSummary.FormatDetails(_timeAtLimit, statistics, _changesByKind, _limiter.CurrentLimit, TestProcessName.Current);
 
             if (_failed)
             {
