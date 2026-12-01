@@ -91,6 +91,13 @@ internal sealed class AdaptiveRunTotals
         _processCpuSeconds += processCpuUtilization * elapsed.TotalSeconds;
         _timeByBottleneck[(int) bottleneck] += elapsed;
 
+        // Any other reason means a measurement has ended since the one that found the CPUs
+        // busy, whether or not tests wait for the limit in this sample.
+        if (raiseBlocker != AdaptiveRaiseBlocker.CpuBusy)
+        {
+            _cpuBusyReasonIsStale = false;
+        }
+
         if (bottleneck == ParallelismBottleneck.SessionLimit)
         {
             // The reason counts only while tests wait for the limit. The rest of the time

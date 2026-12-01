@@ -402,8 +402,9 @@ internal sealed class AdaptiveLimiterTrials
                 else if (summary.Waited > TimeSpan.Zero && _logger.IsEnabled(LogLevel.Debug))
                 {
                     // A deliberate cap that tests waited for a little: there for whoever asks.
-                    _logger.LogDebug(FormatSummary(summary, TestProcessName.Current, includeAdvice: !adviceGiven));
-                    adviceGiven |= summary.HasAdvice;
+                    // It neither carries the advice nor counts as having given it: the
+                    // advice belongs on a line every run shows, and those say it once.
+                    _logger.LogDebug(FormatSummary(summary, TestProcessName.Current, includeAdvice: false));
                 }
             }
         }
