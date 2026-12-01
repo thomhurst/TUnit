@@ -402,7 +402,8 @@ internal sealed class AdaptiveLimiterTrials
                 else if (summary.Waited > TimeSpan.Zero && _logger.IsEnabled(LogLevel.Debug))
                 {
                     // A deliberate cap that tests waited for a little: there for whoever asks.
-                    _logger.LogDebug(FormatSummary(summary));
+                    _logger.LogDebug(FormatSummary(summary, TestProcessName.Current, includeAdvice: !adviceGiven));
+                    adviceGiven |= summary.HasAdvice;
                 }
             }
         }
@@ -452,7 +453,7 @@ internal sealed class AdaptiveLimiterTrials
                 // About this limiter's own bounds, so it is said for each.
                 text.Append(" Its MaximumLimit is not above the limit it starts at, so it could not be raised: set a higher MaximumLimit to let it.");
             }
-            else if (includeAdvice)
+            else if (includeAdvice && summary.HasAdvice)
             {
                 text.Append(" Adaptive parallelism never raises a declared limit. If it is not a hard cap, a higher limit, or no limiter, may shorten the run.");
             }

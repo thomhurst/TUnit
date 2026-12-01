@@ -35,6 +35,7 @@ internal readonly record struct AdaptiveSample(
     bool OwnCoresChangedBasis = false,
     int BudgetMembers = 0);
 
+// Values count up from 0 with no gaps: they index arrays that count changes by kind.
 internal enum AdaptiveLimitChange
 {
     None,
@@ -117,6 +118,7 @@ internal sealed class AdaptiveExplorationBudget
 /// <summary>
 /// Why the latest measurement window did not end in a raise.
 /// </summary>
+// Values count up from 0 with no gaps: they index arrays that add up time by reason.
 internal enum AdaptiveRaiseBlocker
 {
     /// <summary>No window has ended yet, or the latest one ended in a change.</summary>
@@ -721,6 +723,7 @@ internal sealed class AdaptiveParallelismPolicy
                 _memoryHold = MemoryPressureHold;
                 _recoveryHold = InitialRecoveryHold;
                 _strongGain = throughput >= _throughputBeforeTrial * (1 + change * StrongGainShare);
+                _belowStartForPart &= _limit < _limits.Initial;
                 EndLoweringRunAt(_limit);
             }
             else
@@ -1277,7 +1280,14 @@ internal sealed class AdaptiveParallelismPolicy
     private AdaptiveDecision ChangeLimit(int limit, AdaptiveLimitChange change)
     {
         _limit = limit;
-        _belowStartForPart &= limit < _limits.Initial;
+
+        // Not while a raise is on trial: one that reaches the starting limit and is put
+        // back leaves the limit where the part put it, and it must still count as that.
+        if (_trial == AdaptiveLimitChange.None)
+        {
+            _belowStartForPart &= limit < _limits.Initial;
+        }
+
         RaiseBlocker = AdaptiveRaiseBlocker.None;
         _lastLimit = 0;
         _steadyLimit = 0;

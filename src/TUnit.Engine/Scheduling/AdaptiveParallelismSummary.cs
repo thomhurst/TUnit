@@ -38,6 +38,14 @@ internal sealed class AdaptiveRunTotals
     private double _processCpuSeconds;
     private double _cpuSecondsWhileWaiting;
     private readonly double[] _cpuSecondsNotRaising = new double[AdaptiveParallelismSummary.RaiseBlockerCount];
+
+    // Over the samples charged to "the CPUs had no headroom" only: what the machine used and
+    // what this process and its child processes used, to say whose load it was at those times.
+    private double _machineCpuSecondsWhileBusy;
+    private double _ownCpuSecondsWhileBusy;
+
+    // How long "the CPUs had no headroom" was the policy's reason while they had it.
+    private TimeSpan _staleCpuBusy;
     private TimeSpan _heldForOutsideLoad;
     private TimeSpan _childProcessesMeasured;
     private double _childProcessCpuSeconds;
@@ -90,11 +98,23 @@ internal sealed class AdaptiveRunTotals
             // cannot explain a sample in which tests are waiting.
             // Nor can "the CPUs had no headroom" explain a sample in which they have it:
             // the tests that fill the slots may have gone from computing to waiting since.
-            if (raiseBlocker != AdaptiveRaiseBlocker.LimitNotReached
-                && (raiseBlocker != AdaptiveRaiseBlocker.CpuBusy || cpuBusy))
+            if (raiseBlocker == AdaptiveRaiseBlocker.CpuBusy && !cpuBusy)
+            {
+                _staleCpuBusy += elapsed;
+            }
+            else if (raiseBlocker != AdaptiveRaiseBlocker.LimitNotReached)
             {
                 _timeNotRaising[(int) raiseBlocker] += elapsed;
                 _cpuSecondsNotRaising[(int) raiseBlocker] += cpuForDecision * elapsed.TotalSeconds;
+
+                if (raiseBlocker == AdaptiveRaiseBlocker.CpuBusy)
+                {
+                    // Child processes are read from the moment the CPUs are nearly
+                    // saturated while this process alone uses little, which is when the
+                    // answer depends on them.
+                    _machineCpuSecondsWhileBusy += machineCpuUtilization * elapsed.TotalSeconds;
+                    _ownCpuSecondsWhileBusy += (processCpuUtilization + (childProcessCpuUtilization ?? 0)) * elapsed.TotalSeconds;
+                }
             }
 
             _cpuSecondsWhileWaiting += cpuForDecision * elapsed.TotalSeconds;
@@ -154,6 +174,9 @@ internal sealed class AdaptiveRunTotals
             CpuUtilizationWhileBlocked = mostCommonBlocker != AdaptiveRaiseBlocker.None && blockedFor > TimeSpan.Zero
                 ? _cpuSecondsNotRaising[(int) mostCommonBlocker] / blockedFor.TotalSeconds
                 : 0,
+            OutsideLoadWhileCpuBusy = _machineCpuSecondsWhileBusy > 0
+                && _ownCpuSecondsWhileBusy < _machineCpuSecondsWhileBusy * AdaptiveParallelismPolicy.OwnSaturationShare,
+            CpuBusyWhenLastMeasured = _staleCpuBusy > TimeSpan.Zero,
             WaitedForLimiter = _timeByBottleneck[(int) ParallelismBottleneck.Limiter],
             MostWaitedLimiter = limiter,
             LimitersWaitedFor = _timeByLimiter?.Count ?? 0,
@@ -202,6 +225,18 @@ internal readonly record struct AdaptiveRunStatistics(
     /// limit from being raised. 0 when nothing did.
     /// </summary>
     public double CpuUtilizationWhileBlocked { get; init; }
+
+    /// <summary>
+    /// Whether, over the time the CPUs had no headroom while tests waited for the limit,
+    /// this process and its child processes used less than half of what was in use.
+    /// </summary>
+    public bool OutsideLoadWhileCpuBusy { get; init; }
+
+    /// <summary>
+    /// Whether the policy's latest reason was "the CPUs had no headroom" at a time when
+    /// they had it: measurements did complete, and the tests have changed since.
+    /// </summary>
+    public bool CpuBusyWhenLastMeasured { get; init; }
 
     /// <summary>How long tests waited for a [ParallelLimiter] while the session-wide limit had room.</summary>
     public TimeSpan WaitedForLimiter { get; init; }
@@ -354,9 +389,17 @@ internal static class AdaptiveParallelismSummary
 
         var (kind, time) = bottlenecks[longest];
 
-        if (!IsNotable(time, run, NotableShare))
+        if (time.Ticks < run.Sampled.Ticks * NotableShare)
         {
             summary.Append(" Tests seldom waited for it: fewer were ready to run than it allows.");
+            return;
+        }
+
+        if (!IsNotable(time, run, NotableShare))
+        {
+            // A fair share of a measurement that lasted a second or two: tests did wait,
+            // so "seldom" would be wrong, and "for 0s" says nothing.
+            summary.Append(" The run was too short to measure.");
             return;
         }
 
@@ -436,7 +479,13 @@ internal static class AdaptiveParallelismSummary
 
         var blocker = run.MostCommonRaiseBlocker;
 
-        if (blocker == AdaptiveRaiseBlocker.None)
+        if (blocker == AdaptiveRaiseBlocker.None && run.CpuBusyWhenLastMeasured)
+        {
+            // Measurements did complete, and the last one found the CPUs busy. The tests
+            // went from computing to waiting after it, and no measurement has ended since.
+            summary.Append("; the CPUs had no headroom when it was last measured, and no measurement completed after they went idle.");
+        }
+        else if (blocker == AdaptiveRaiseBlocker.None)
         {
             // No measurement ended: a raise is tried only on throughput that has been
             // measured twice, and a short run, or one of slow tests, never gets that far.
@@ -460,7 +509,7 @@ internal static class AdaptiveParallelismSummary
 
                 // Containers and other programs are not this process's load, and nothing
                 // else in the line says where a busy machine's load came from.
-                if (run.ProcessCpuUtilization + run.ChildProcessCpuUtilization < run.MachineCpuUtilization * AdaptiveParallelismPolicy.OwnSaturationShare)
+                if (run.OutsideLoadWhileCpuBusy)
                 {
                     summary.Append("; most of their load came from other processes or containers");
                 }

@@ -1364,6 +1364,35 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Still_Leaves_Its_Part_After_A_Raise_To_The_Starting_Limit_Was_Put_Back()
+    {
+        // The members keep the CPUs busy, so the way up from the part is a trial. It
+        // reaches the starting limit, brings nothing, and is put back.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 6, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.97,
+            ProcessCpuUtilization = 0.45,
+            BudgetMembers = 2,
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+        simulation.RunUntilChanges(2);
+
+        await Assert.That(simulation.Changes).IsEquivalentTo(
+        [
+            new AdaptiveDecision(6, AdaptiveLimitChange.Probe),
+            new AdaptiveDecision(4, AdaptiveLimitChange.ProbeReverted),
+        ]);
+
+        // The limit is still where the part put it. When the load turns out to be someone
+        // else's, it leaves the part as it would have before the trial.
+        simulation.ProcessCpuUtilization = 0.12;
+        simulation.RunUntilChanges(3);
+
+        await Assert.That(simulation.Changes[2]).IsEqualTo(new AdaptiveDecision(6, AdaptiveLimitChange.PartOutgrown));
+    }
+
+    [Test]
     public async Task Stays_At_Its_Part_Of_A_Shared_Budget_When_The_Members_Keep_The_Cpus_Busy()
     {
         // What the budget is for: two CPU-bound test processes that would oversubscribe the
