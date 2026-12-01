@@ -1393,6 +1393,40 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Still_Leaves_Its_Part_After_A_Lowering_From_It_Was_Put_Back()
+    {
+        // A part of 8 of a starting limit of 16. The process saturates the CPUs, so a
+        // lowering to 6 is tried. It costs throughput and is put back.
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 0.99,
+            QueueDelay = TimeSpan.FromMilliseconds(150),
+            BudgetMembers = 2,
+
+            // Too little free memory to try a raise, which would otherwise come first.
+            MemoryLoad = 0.9,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 8);
+        simulation.RunUntilChanges(2);
+
+        await Assert.That(simulation.Changes).IsEquivalentTo(
+        [
+            new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation),
+            new AdaptiveDecision(8, AdaptiveLimitChange.LowerReverted),
+        ]);
+
+        // Back at the part, and still there because of the part: when other load is what
+        // keeps the CPUs busy, the limit leaves it.
+        simulation.CpuUtilization = 0.92;
+        simulation.QueueDelay = TimeSpan.Zero;
+        simulation.ProcessCpuUtilization = 0.12;
+        simulation.MemoryLoad = 0.3;
+        simulation.RunUntilChanges(3);
+
+        await Assert.That(simulation.Changes[2]).IsEqualTo(new AdaptiveDecision(12, AdaptiveLimitChange.PartOutgrown));
+    }
+
+    [Test]
     public async Task Stays_At_Its_Part_Of_A_Shared_Budget_When_The_Members_Keep_The_Cpus_Busy()
     {
         // What the budget is for: two CPU-bound test processes that would oversubscribe the

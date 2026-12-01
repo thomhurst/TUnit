@@ -44,8 +44,10 @@ internal sealed class AdaptiveRunTotals
     private double _machineCpuSecondsWhileBusy;
     private double _ownCpuSecondsWhileBusy;
 
-    // How long "the CPUs had no headroom" was the policy's reason while they had it.
-    private TimeSpan _staleCpuBusy;
+    // Whether, in the latest sample in which tests waited for the limit, "the CPUs had no
+    // headroom" was still the policy's reason while they had it. Any later reason, or a
+    // change of the limit, means a measurement has ended since.
+    private bool _cpuBusyReasonIsStale;
     private TimeSpan _heldForOutsideLoad;
     private TimeSpan _childProcessesMeasured;
     private double _childProcessCpuSeconds;
@@ -98,9 +100,11 @@ internal sealed class AdaptiveRunTotals
             // cannot explain a sample in which tests are waiting.
             // Nor can "the CPUs had no headroom" explain a sample in which they have it:
             // the tests that fill the slots may have gone from computing to waiting since.
-            if (raiseBlocker == AdaptiveRaiseBlocker.CpuBusy && !cpuBusy)
+            _cpuBusyReasonIsStale = raiseBlocker == AdaptiveRaiseBlocker.CpuBusy && !cpuBusy;
+
+            if (_cpuBusyReasonIsStale)
             {
-                _staleCpuBusy += elapsed;
+                // Charged to nothing.
             }
             else if (raiseBlocker != AdaptiveRaiseBlocker.LimitNotReached)
             {
@@ -176,7 +180,7 @@ internal sealed class AdaptiveRunTotals
                 : 0,
             OutsideLoadWhileCpuBusy = _machineCpuSecondsWhileBusy > 0
                 && _ownCpuSecondsWhileBusy < _machineCpuSecondsWhileBusy * AdaptiveParallelismPolicy.OwnSaturationShare,
-            CpuBusyWhenLastMeasured = _staleCpuBusy > TimeSpan.Zero,
+            CpuBusyWhenLastMeasured = _cpuBusyReasonIsStale,
             WaitedForLimiter = _timeByBottleneck[(int) ParallelismBottleneck.Limiter],
             MostWaitedLimiter = limiter,
             LimitersWaitedFor = _timeByLimiter?.Count ?? 0,
@@ -233,8 +237,9 @@ internal readonly record struct AdaptiveRunStatistics(
     public bool OutsideLoadWhileCpuBusy { get; init; }
 
     /// <summary>
-    /// Whether the policy's latest reason was "the CPUs had no headroom" at a time when
-    /// they had it: measurements did complete, and the tests have changed since.
+    /// Whether, the last time tests waited for the limit, the policy's reason was still "the
+    /// CPUs had no headroom" while they had it: a measurement found them busy, the tests
+    /// have changed since, and no measurement has ended after that.
     /// </summary>
     public bool CpuBusyWhenLastMeasured { get; init; }
 
@@ -305,7 +310,7 @@ internal static class AdaptiveParallelismSummary
 
         if (statistics is { } run && run.Sampled > TimeSpan.Zero)
         {
-            AppendBottleneck(summary, run, raised: currentLimit > startLimit);
+            AppendBottleneck(summary, run, raised: currentLimit > startLimit, moved: changes > 0);
         }
         else if (changes == 0)
         {
@@ -356,7 +361,7 @@ internal static class AdaptiveParallelismSummary
 
     // One sentence for whatever held tests back the longest, and a clause for the runner-up
     // when that is a fair share of the run too.
-    private static void AppendBottleneck(StringBuilder summary, AdaptiveRunStatistics run, bool raised)
+    private static void AppendBottleneck(StringBuilder summary, AdaptiveRunStatistics run, bool raised, bool moved)
     {
         // In the order that decides a tie: what no limit changes comes first.
         ReadOnlySpan<(ParallelismBottleneck Kind, TimeSpan Time)> bottlenecks =
@@ -407,7 +412,7 @@ internal static class AdaptiveParallelismSummary
 
         if (kind == ParallelismBottleneck.SessionLimit)
         {
-            AppendWaitForLimit(summary, run, time, total, raised);
+            AppendWaitForLimit(summary, run, time, total, raised, moved);
         }
         else
         {
@@ -470,7 +475,7 @@ internal static class AdaptiveParallelismSummary
         }
     }
 
-    private static void AppendWaitForLimit(StringBuilder summary, AdaptiveRunStatistics run, TimeSpan waited, string total, bool raised)
+    private static void AppendWaitForLimit(StringBuilder summary, AdaptiveRunStatistics run, TimeSpan waited, string total, bool raised, bool moved)
     {
         var invariant = CultureInfo.InvariantCulture;
 
@@ -484,6 +489,12 @@ internal static class AdaptiveParallelismSummary
             // Measurements did complete, and the last one found the CPUs busy. The tests
             // went from computing to waiting after it, and no measurement has ended since.
             summary.Append("; the CPUs had no headroom when it was last measured, and no measurement completed after they went idle.");
+        }
+        else if (blocker == AdaptiveRaiseBlocker.None && moved)
+        {
+            // Nothing stood in the way for long: each measurement ended in a change, and
+            // the changes are in the line already and in the details.
+            summary.Append('.');
         }
         else if (blocker == AdaptiveRaiseBlocker.None)
         {

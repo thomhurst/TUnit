@@ -949,6 +949,10 @@ internal sealed class AdaptiveParallelismPolicy
     private void AcceptLowering()
     {
         _trial = AdaptiveLimitChange.None;
+
+        // From here the limit is where this policy's own measurement put it. Not before:
+        // a lowering that is put back leaves the limit where the part put it.
+        _belowStartForPart = false;
         _lowerHold = InitialLowerHold;
 
         // The gain that earned a doubling was measured before the CPUs saturated: the next
@@ -1094,9 +1098,6 @@ internal sealed class AdaptiveParallelismPolicy
         // still below where the run began.
         if (limit < _limit)
         {
-            // From here the limit is where this policy's own measurement put it.
-            _belowStartForPart = false;
-
             // Where the run began is set by its first step alone, whichever way that step is
             // judged. A lowering judged by CPU time has no throughput to record, so a test
             // on the throughput here would move the start of the run down with every step,

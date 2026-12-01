@@ -604,6 +604,26 @@ public class AdaptiveParallelismControllerTests
         await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, totals.ToStatistics())).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
             + "Tests waited for it for 20s of 20s, with the CPUs 10% busy; the CPUs had no headroom when it was last measured, and no measurement completed after they went idle.");
+
+        // A later measurement ends in a raise, which clears the policy's reason. The old
+        // one no longer describes the run, and after a change "too few measurements" would not either.
+        totals.Add(TimeSpan.FromSeconds(5), 0.1, 0.05, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, cpuBusy: false);
+
+        await Assert.That(totals.ToStatistics()!.Value.CpuBusyWhenLastMeasured).IsFalse();
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 12, 8, 12, changes: 1, changesPutBack: 0, totals.ToStatistics())).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 8, highest 12, 1 change). "
+            + "Tests waited for it for 25s of 25s, with the CPUs 10% busy.");
+    }
+
+    [Test]
+    public async Task Change_Kinds_And_Raise_Reasons_Count_Up_From_Zero_Without_Gaps()
+    {
+        // Both index arrays in the sampling loop, where an index out of range would stop
+        // adaptive parallelism for the rest of the run.
+        await Assert.That(Enum.GetValues<AdaptiveLimitChange>().Select(x => (int) x))
+            .IsEquivalentTo(Enumerable.Range(0, Enum.GetValues<AdaptiveLimitChange>().Length));
+        await Assert.That(Enum.GetValues<AdaptiveRaiseBlocker>().Select(x => (int) x))
+            .IsEquivalentTo(Enumerable.Range(0, Enum.GetValues<AdaptiveRaiseBlocker>().Length));
     }
 
     [Test]
