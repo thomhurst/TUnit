@@ -452,7 +452,10 @@ internal sealed class AdaptiveParallelismPolicy
     private TimeSpan _windowElapsed;
     private long _windowCompleted;
     private double _windowCpuSeconds;
+    // Over the samples since the figure last started or stopped including child processes,
+    // which can be fewer than the window's.
     private double _windowProcessCpuSeconds;
+    private TimeSpan _windowProcessElapsed;
     private double _windowMaxMemoryLoad;
     private int _windowSamples;
     private int _windowLimitReachedSamples;
@@ -563,6 +566,12 @@ internal sealed class AdaptiveParallelismPolicy
             ResetWork();
             _workBeforeLowering = 0;
 
+            // The share of the CPUs is the same figure, so its average starts over too: a
+            // window of two seconds without the child processes and one with them would
+            // read as a third of what they use.
+            _windowProcessCpuSeconds = 0;
+            _windowProcessElapsed = TimeSpan.Zero;
+
             if (_trial == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork)
             {
                 return GiveUpLowering();
@@ -645,7 +654,12 @@ internal sealed class AdaptiveParallelismPolicy
         var measurable = _windowCompleted >= MinimumWindowCompletions && limitReached;
 
         var cpuUtilization = _windowCpuSeconds / _windowElapsed.TotalSeconds;
-        var processCpuUtilization = _windowProcessCpuSeconds / _windowElapsed.TotalSeconds;
+
+        // With nothing measured on the current basis, the share counts as all of the CPUs:
+        // nothing is done on the strength of a figure that is not there.
+        var processCpuUtilization = _windowProcessElapsed > TimeSpan.Zero
+            ? _windowProcessCpuSeconds / _windowProcessElapsed.TotalSeconds
+            : 1;
         var cpuStalled = _windowCpuStalledSamples * 4 >= _windowSamples;
 
         var hasMemoryHeadroom = _windowMaxMemoryLoad < MemoryHeadroomLoad;
@@ -1309,6 +1323,7 @@ internal sealed class AdaptiveParallelismPolicy
         _windowCompleted += sample.CompletedTests;
         _windowCpuSeconds += sample.CpuUtilization * sample.Elapsed.TotalSeconds;
         _windowProcessCpuSeconds += sample.ProcessCpuUtilization * sample.Elapsed.TotalSeconds;
+        _windowProcessElapsed += sample.Elapsed;
         _windowMaxMemoryLoad = Math.Max(_windowMaxMemoryLoad, sample.MemoryLoad);
         _windowSamples++;
 
@@ -1371,6 +1386,7 @@ internal sealed class AdaptiveParallelismPolicy
         _windowCompleted = 0;
         _windowCpuSeconds = 0;
         _windowProcessCpuSeconds = 0;
+        _windowProcessElapsed = TimeSpan.Zero;
         _windowMaxMemoryLoad = 0;
         _windowSamples = 0;
         _windowLimitReachedSamples = 0;

@@ -111,11 +111,15 @@ internal sealed class AdaptiveRunTotals
                 _timeNotRaising[(int) raiseBlocker] += elapsed;
                 _cpuSecondsNotRaising[(int) raiseBlocker] += cpuForDecision * elapsed.TotalSeconds;
 
-                if (raiseBlocker == AdaptiveRaiseBlocker.CpuBusy)
+                // Child processes are read from the moment the CPUs are nearly saturated
+                // while this process alone uses little, and their first reading comes a
+                // sample or two later. A sample without one counts only when this process
+                // alone is the cause: otherwise child processes that were not read would
+                // pass for other programs.
+                if (raiseBlocker == AdaptiveRaiseBlocker.CpuBusy
+                    && (childProcessCpuUtilization is not null
+                        || processCpuUtilization >= machineCpuUtilization * AdaptiveParallelismPolicy.OwnSaturationShare))
                 {
-                    // Child processes are read from the moment the CPUs are nearly
-                    // saturated while this process alone uses little, which is when the
-                    // answer depends on them.
                     _machineCpuSecondsWhileBusy += machineCpuUtilization * elapsed.TotalSeconds;
                     _ownCpuSecondsWhileBusy += (processCpuUtilization + (childProcessCpuUtilization ?? 0)) * elapsed.TotalSeconds;
                 }
@@ -682,8 +686,10 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.ProbeReverted => "raise put back for no gain in throughput",
         AdaptiveLimitChange.ProbeAborted => "raise put back because it left the CPUs busy",
         AdaptiveLimitChange.ProbeRevertedForFailures => "raise put back after tests failed",
-        AdaptiveLimitChange.CpuSaturation => "lowered for CPUs that its own tests saturated",
-        AdaptiveLimitChange.LowerReverted => "lowering put back because it cost throughput",
+        // Not "that its own tests saturated": above the starting limit, saturated CPUs
+        // send the limit back whoever uses them.
+        AdaptiveLimitChange.CpuSaturation => "lowered for saturated CPUs",
+        AdaptiveLimitChange.LowerReverted => "lowering put back because it cost throughput or left CPU time unused",
         AdaptiveLimitChange.LowerNotJudged => "lowering put back because it could not be judged",
         AdaptiveLimitChange.MemoryPressure => "lowered for memory pressure",
         AdaptiveLimitChange.Recovery => "raised back after pressure eased",

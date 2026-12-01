@@ -343,7 +343,7 @@ Every line names the test project and target framework it is from, because `dotn
 When the limit moved, a second line gives the figures: how long the run spent at each limit, how many changes of each kind were made, the average CPU use of the machine and of the test process, and how long saturated CPUs were left alone because other processes caused the load. When the limit did not move, that line is written at `--log-level Debug`.
 
 ```text
-Adaptive parallelism details (MyTests, net10.0): time at each limit: 6 for 2s, 8 for 28s, 12 for 59s, 18 for 11m 18s, 27 for 19s. Changes: 7x raised to try more tests, 4x raise put back for no gain in throughput, 1x raise put back because it left the CPUs busy, 2x lowered for CPUs that its own tests saturated, 2x raised back after pressure eased. The machine's CPUs were 64% busy on average, and this process alone used 58% of them.
+Adaptive parallelism details (MyTests, net10.0): time at each limit: 6 for 2s, 8 for 28s, 12 for 59s, 18 for 11m 18s, 27 for 19s. Changes: 7x raised to try more tests, 4x raise put back for no gain in throughput, 1x raise put back because it left the CPUs busy, 2x lowered for saturated CPUs, 2x raised back after pressure eased. The machine's CPUs were 64% busy on average, and this process alone used 58% of them.
 ```
 
 A limit that changed as the last tests finished reads `6 as the run ended`: that change never took effect.

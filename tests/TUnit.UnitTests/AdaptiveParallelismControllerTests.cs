@@ -588,6 +588,12 @@ public class AdaptiveParallelismControllerTests
         outside.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: true, childProcessCpuUtilization: 0.1);
         await Assert.That(outside.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsTrue();
 
+        // The same load before the child processes have been read is not known to be
+        // someone else's, so it is not said to be.
+        var unread = new AdaptiveRunTotals();
+        unread.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false);
+        await Assert.That(unread.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
+
         var children = new AdaptiveRunTotals();
         children.Add(TimeSpan.FromSeconds(10), 0.95, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, childProcessCpuUtilization: 0.7);
         await Assert.That(children.ToStatistics()!.Value.OutsideLoadWhileCpuBusy).IsFalse();
@@ -610,6 +616,12 @@ public class AdaptiveParallelismControllerTests
         totals.Add(TimeSpan.FromSeconds(5), 0.1, 0.05, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, cpuBusy: false);
 
         await Assert.That(totals.ToStatistics()!.Value.CpuBusyWhenLastMeasured).IsFalse();
+
+        // So does a later measurement that found fewer tests ready than the limit allows.
+        var later = new AdaptiveRunTotals();
+        later.Add(TimeSpan.FromSeconds(20), 0.1, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, cpuBusy: false);
+        later.Add(TimeSpan.FromSeconds(5), 0.1, 0.05, AdaptiveRaiseBlocker.LimitNotReached, heldForOutsideLoad: false, cpuBusy: false);
+        await Assert.That(later.ToStatistics()!.Value.CpuBusyWhenLastMeasured).IsFalse();
         await Assert.That(AdaptiveParallelismSummary.Format(8, 12, 8, 12, changes: 1, changesPutBack: 0, totals.ToStatistics())).IsEqualTo(
             "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 8, highest 12, 1 change). "
             + "Tests waited for it for 25s of 25s, with the CPUs 10% busy.");

@@ -1427,6 +1427,38 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Does_Not_Leave_Its_Part_On_A_Cpu_Share_From_Before_Child_Processes_Were_Counted()
+    {
+        // Tests that drive browsers: the test process alone uses 2% of the CPUs, and with
+        // its child processes 45%. Their reading starts partway through a window, and the
+        // average over the whole window would pass for a process that causes little load.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.97,
+            ProcessCpuUtilization = 0.02,
+            BudgetMembers = 2,
+
+            // Too little free memory to try a raise, so only leaving the part could move the limit.
+            MemoryLoad = 0.9,
+
+            // Slow enough that a window lasts several samples.
+            Throughput = _ => 8,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+
+        // Past the settling time and into the first window, then the child processes are read.
+        simulation.Run(TimeSpan.FromSeconds(1.5));
+        simulation.ProcessCpuUtilization = 0.45;
+        simulation.OwnCoresChangedBasis = true;
+        simulation.Step();
+        simulation.OwnCoresChangedBasis = false;
+
+        simulation.Run(TimeSpan.FromSeconds(30));
+
+        await Assert.That(simulation.Changes).IsEmpty();
+    }
+
+    [Test]
     public async Task Stays_At_Its_Part_Of_A_Shared_Budget_When_The_Members_Keep_The_Cpus_Busy()
     {
         // What the budget is for: two CPU-bound test processes that would oversubscribe the
