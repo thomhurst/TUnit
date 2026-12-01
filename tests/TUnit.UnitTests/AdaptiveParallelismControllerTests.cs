@@ -635,6 +635,11 @@ public class AdaptiveParallelismControllerTests
         stopped.Add(TimeSpan.FromSeconds(20), 0.1, 0.05, AdaptiveRaiseBlocker.CpuBusy, heldForOutsideLoad: false, cpuBusy: false);
         stopped.Add(TimeSpan.FromSeconds(5), 0.1, 0.05, AdaptiveRaiseBlocker.LimitNotReached, heldForOutsideLoad: false, bottleneck: ParallelismBottleneck.None, cpuBusy: false);
         await Assert.That(stopped.ToStatistics()!.Value.CpuBusyWhenLastMeasured).IsFalse();
+
+        // With a limit that never moved, that run is not one in which too little was measured.
+        await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, stopped.ToStatistics())).IsEqualTo(
+            "Adaptive parallelism: the parallel test limit stayed at 8. "
+            + "Tests waited for it for 20s of 25s, with the CPUs 10% busy.");
         await Assert.That(AdaptiveParallelismSummary.Format(8, 12, 8, 12, changes: 1, changesPutBack: 0, totals.ToStatistics())).IsEqualTo(
             "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 8, highest 12, 1 change). "
             + "Tests waited for it for 25s of 25s, with the CPUs 10% busy.");

@@ -18,6 +18,7 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="OwnCoresChangedBasis">Whether <paramref name="OwnCores"/> started or stopped including child processes with this sample, so it cannot be compared with the samples before it.</param>
 /// <param name="OverLimit">Whether more tests are running than the limit admits: a lowered limit takes effect only as the tests that were already running finish.</param>
 /// <param name="BudgetMembers">How many test processes share the budget that this limit's start is a part of, this one included. 0 or 1 when it shares none.</param>
+/// <param name="ProcessShareCountsChildProcesses">Whether <paramref name="ProcessCpuUtilization"/> includes the child processes, or they cannot be read on this machine at all. False while they have not been read yet, when the figure may leave out most of this process's load.</param>
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
     double CpuUtilization,
@@ -33,7 +34,8 @@ internal readonly record struct AdaptiveSample(
     bool PressureElsewhere = false,
     bool OverLimit = false,
     bool OwnCoresChangedBasis = false,
-    int BudgetMembers = 0);
+    int BudgetMembers = 0,
+    bool ProcessShareCountsChildProcesses = true);
 
 // Values count up from 0 with no gaps: they index arrays that count changes by kind.
 internal enum AdaptiveLimitChange
@@ -456,6 +458,9 @@ internal sealed class AdaptiveParallelismPolicy
     // which can be fewer than the window's.
     private double _windowProcessCpuSeconds;
     private TimeSpan _windowProcessElapsed;
+
+    // Whether any of those samples left the child processes out because they were not read.
+    private bool _windowProcessShareIncomplete;
     private double _windowMaxMemoryLoad;
     private int _windowSamples;
     private int _windowLimitReachedSamples;
@@ -571,6 +576,7 @@ internal sealed class AdaptiveParallelismPolicy
             // read as a third of what they use.
             _windowProcessCpuSeconds = 0;
             _windowProcessElapsed = TimeSpan.Zero;
+            _windowProcessShareIncomplete = false;
 
             if (_trial == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork)
             {
@@ -660,6 +666,10 @@ internal sealed class AdaptiveParallelismPolicy
         var processCpuUtilization = _windowProcessElapsed > TimeSpan.Zero
             ? _windowProcessCpuSeconds / _windowProcessElapsed.TotalSeconds
             : 1;
+
+        // Tests that drive browsers use their CPU time in child processes. Until those have
+        // been read, a small share says nothing about whose load keeps the CPUs busy.
+        var processShareKnown = !_windowProcessShareIncomplete;
         var cpuStalled = _windowCpuStalledSamples * 4 >= _windowSamples;
 
         var hasMemoryHeadroom = _windowMaxMemoryLoad < MemoryHeadroomLoad;
@@ -840,6 +850,7 @@ internal sealed class AdaptiveParallelismPolicy
             // taken to use what this one does, which is all it can know of them.
             if (_belowStartForPart
                 && limitReached
+                && processShareKnown
                 && processCpuUtilization * Math.Max(1, sample.BudgetMembers) < OwnSaturationShare)
             {
                 return ChangeLimit(higher, AdaptiveLimitChange.PartOutgrown);
@@ -1324,6 +1335,7 @@ internal sealed class AdaptiveParallelismPolicy
         _windowCpuSeconds += sample.CpuUtilization * sample.Elapsed.TotalSeconds;
         _windowProcessCpuSeconds += sample.ProcessCpuUtilization * sample.Elapsed.TotalSeconds;
         _windowProcessElapsed += sample.Elapsed;
+        _windowProcessShareIncomplete |= !sample.ProcessShareCountsChildProcesses;
         _windowMaxMemoryLoad = Math.Max(_windowMaxMemoryLoad, sample.MemoryLoad);
         _windowSamples++;
 
@@ -1387,6 +1399,7 @@ internal sealed class AdaptiveParallelismPolicy
         _windowCpuSeconds = 0;
         _windowProcessCpuSeconds = 0;
         _windowProcessElapsed = TimeSpan.Zero;
+        _windowProcessShareIncomplete = false;
         _windowMaxMemoryLoad = 0;
         _windowSamples = 0;
         _windowLimitReachedSamples = 0;

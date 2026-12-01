@@ -48,6 +48,9 @@ internal sealed class AdaptiveRunTotals
     // headroom" was still the policy's reason while they had it. Any later reason, or a
     // change of the limit, means a measurement has ended since.
     private bool _cpuBusyReasonIsStale;
+
+    // Whether the policy ever gave a reason for not raising, in any sample.
+    private bool _measurementsCompleted;
     private TimeSpan _heldForOutsideLoad;
     private TimeSpan _childProcessesMeasured;
     private double _childProcessCpuSeconds;
@@ -97,6 +100,9 @@ internal sealed class AdaptiveRunTotals
         {
             _cpuBusyReasonIsStale = false;
         }
+
+        // The policy gives a reason only when a measurement has ended.
+        _measurementsCompleted |= raiseBlocker != AdaptiveRaiseBlocker.None;
 
         if (bottleneck == ParallelismBottleneck.SessionLimit)
         {
@@ -195,6 +201,7 @@ internal sealed class AdaptiveRunTotals
             OutsideLoadWhileCpuBusy = _machineCpuSecondsWhileBusy > 0
                 && _ownCpuSecondsWhileBusy < _machineCpuSecondsWhileBusy * AdaptiveParallelismPolicy.OwnSaturationShare,
             CpuBusyWhenLastMeasured = _cpuBusyReasonIsStale,
+            MeasurementsCompleted = _measurementsCompleted,
             WaitedForLimiter = _timeByBottleneck[(int) ParallelismBottleneck.Limiter],
             MostWaitedLimiter = limiter,
             LimitersWaitedFor = _timeByLimiter?.Count ?? 0,
@@ -256,6 +263,11 @@ internal readonly record struct AdaptiveRunStatistics(
     /// have changed since, and no measurement has ended after that.
     /// </summary>
     public bool CpuBusyWhenLastMeasured { get; init; }
+
+    /// <summary>
+    /// Whether any measurement ended during the run, whatever tests were waiting for then.
+    /// </summary>
+    public bool MeasurementsCompleted { get; init; }
 
     /// <summary>How long tests waited for a [ParallelLimiter] while the session-wide limit had room.</summary>
     public TimeSpan WaitedForLimiter { get; init; }
@@ -504,10 +516,11 @@ internal static class AdaptiveParallelismSummary
             // went from computing to waiting after it, and no measurement has ended since.
             summary.Append("; the CPUs had no headroom when it was last measured, and no measurement completed after they went idle.");
         }
-        else if (blocker == AdaptiveRaiseBlocker.None && moved)
+        else if (blocker == AdaptiveRaiseBlocker.None && (moved || run.MeasurementsCompleted))
         {
-            // Nothing stood in the way for long: each measurement ended in a change, and
-            // the changes are in the line already and in the details.
+            // Measurements did end, in a change (the changes are in the line already, and
+            // in the details) or at a time when no test waited for the limit. No reason
+            // applied while tests waited, so none is given.
             summary.Append('.');
         }
         else if (blocker == AdaptiveRaiseBlocker.None)

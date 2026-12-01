@@ -1458,6 +1458,34 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Does_Not_Leave_Its_Part_Before_Its_Child_Processes_Have_Been_Read()
+    {
+        // The CPUs are 85% busy and the test process alone uses 2% of them. Whether its
+        // browsers use the rest is not known yet, so the part holds.
+        var simulation = new Simulation(new ParallelismLimits(Initial: 8, Minimum: 2, Maximum: 32))
+        {
+            CpuUtilization = 0.85,
+            ProcessCpuUtilization = 0.02,
+            ProcessShareCountsChildProcesses = false,
+            BudgetMembers = 2,
+            Throughput = _ => 4 * TestsPerSecondPerSlot,
+        };
+        simulation.Policy.Rebase(TimeSpan.Zero, 4);
+        simulation.Run(TimeSpan.FromSeconds(20));
+
+        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.PartOutgrown);
+
+        // Read, and they turn out to use little: the load is someone else's.
+        simulation.ProcessShareCountsChildProcesses = true;
+        simulation.OwnCoresChangedBasis = true;
+        simulation.Step();
+        simulation.OwnCoresChangedBasis = false;
+        simulation.Run(TimeSpan.FromSeconds(20));
+
+        await Assert.That(simulation.Changes.Select(x => x.Change)).Contains(AdaptiveLimitChange.PartOutgrown);
+    }
+
+    [Test]
     public async Task Stays_At_Its_Part_Of_A_Shared_Budget_When_The_Members_Keep_The_Cpus_Busy()
     {
         // What the budget is for: two CPU-bound test processes that would oversubscribe the
@@ -1627,6 +1655,8 @@ public class AdaptiveParallelismPolicyTests
 
         public int BudgetMembers { get; set; }
 
+        public bool ProcessShareCountsChildProcesses { get; set; } = true;
+
         public Func<int, long> FailuresPerSample { get; set; } = _ => 0;
 
         // Processors' worth of CPU time the process and its child processes use at a limit.
@@ -1653,7 +1683,8 @@ public class AdaptiveParallelismPolicyTests
                 PressureElsewhere,
                 OverLimit,
                 OwnCoresChangedBasis,
-                BudgetMembers));
+                BudgetMembers,
+                ProcessShareCountsChildProcesses));
 
             if (decision.Change == AdaptiveLimitChange.None)
             {

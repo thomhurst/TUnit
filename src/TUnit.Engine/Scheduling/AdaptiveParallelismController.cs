@@ -327,8 +327,15 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             // Tests that drive browsers or other programs use most of their CPU time there.
             // It is this process's load all the same: fewer tests would start fewer of them.
+            // With a shared budget they are read from the level at which the CPUs have no
+            // headroom: from there the limit can leave its part on the strength of this
+            // process's share alone, which must not leave out the browsers its tests drive.
+            var childProcessSamplingFrom = _limiter.ShareMembers > 1
+                ? AdaptiveParallelismPolicy.CpuHeadroomUtilization
+                : ChildProcessSamplingCpuUtilization;
+
             if (GetProcessShare(processCores, ownCapacity, machineCpuCount, machineCpuUtilization, machineLoad.CpuThrottled) < AdaptiveParallelismPolicy.OwnSaturationShare
-                && (machineLoad.CpuStalled || cpuUtilization >= ChildProcessSamplingCpuUtilization))
+                && (machineLoad.CpuStalled || cpuUtilization >= childProcessSamplingFrom))
             {
                 childProcessesWantedUntil = timestamp + (long) (ChildProcessSamplingHold.TotalSeconds * Stopwatch.Frequency);
             }
@@ -439,6 +446,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         PressureElsewhere = pressureOwner is not null,
                         OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
                         BudgetMembers = _limiter.ShareMembers,
+                        ProcessShareCountsChildProcesses = childProcesses.HasReading || childProcesses.Unavailable,
                     });
                 }
 
