@@ -59,6 +59,28 @@ public class LogVerificationTests
     }
 
     [Test]
+    public void PropertyFiltersMatchAllKeysAndDistinguishNullFromMissing()
+    {
+        var logger = Mock.Logger();
+        using (logger.BeginScope(new Dictionary<string, object?> { ["Tenant"] = null }))
+        {
+            logger.LogWarning("Field {Field} expected {Expected}", "Amount", null);
+            logger.LogWarning("Field {Field}", "Amount");
+            logger.LogWarning("Field {Field} expected {Expected}", "Price", null);
+        }
+        logger.LogWarning("Field {Field} expected {Expected}", "Amount", null);
+
+        logger.VerifyLog()
+            .AtLevel(LogLevel.Warning)
+            .WithProperty("Field", "Amount")
+            .WithProperty("Expected", null)
+            .WithScopeProperty("Tenant", null)
+            .WasCalled(Times.Once);
+        logger.VerifyLog().WithProperty("Tenant", null).WasNeverCalled();
+        logger.VerifyLog().WithScopeProperty("Field", "Amount").WasNeverCalled();
+    }
+
+    [Test]
     public void VerifyLogThrowsOnMismatch()
     {
         var logger = Mock.Logger();
