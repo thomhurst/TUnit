@@ -70,7 +70,6 @@ Treat every problem you notice as work to act on, whether you find it while test
 - If the fix is trivial and low-risk, fix it as part of the current work and mention it in the PR description.
 - If the fix is out of scope for the current work, raise a GitHub issue at the point you discover it so it can be fixed later. Include what you saw, where you saw it (file and line, command, or CI run), how to reproduce it, and the expected behavior. Search existing issues first, and add to a matching issue instead of opening a duplicate. Write it as [Writing issues](#writing-issues) describes.
 - Do not ignore a problem because it existed before your change or is unrelated to it.
-- Label every issue with a priority: `P0` (wrong test results or broken builds or runs, no workaround), `P1` (high), `P2` (medium), `P3` (low). Design issues and drift are always `P1` or higher: a flawed design, behavior that differs between source-generated and reflection modes, or code, docs, snapshots, analyzers or these instructions that no longer agree with each other. Raise an existing issue of this kind to `P1` when you find it at a lower priority.
 
 ### Writing issues
 
