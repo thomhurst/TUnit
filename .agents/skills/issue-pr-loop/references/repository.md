@@ -14,6 +14,10 @@ Read [AGENTS.md](../../../../AGENTS.md) first; it is canon for validation, snaps
 
 Lock owner variable: `TUNIT_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID`).
 
+## Priority labels
+
+TUnit uses `P0`, `P1`, `P2` and `P3` for the `priority:critical`, `priority:high`, `priority:medium` and `priority:low` tiers of [pick-an-issue.md](pick-an-issue.md). Design issues and drift are `P1` or higher, as `AGENTS.md` § Autonomous self-improvement defines them; when triage finds one below `P1`, relabel it before choosing.
+
 ## Owner-reserved decisions
 
 TUnit ships public NuGet packages. Defer as `[human]` with `needs-human`: a breaking change to a shipped public API (anything in the `tests/TUnit.PublicAPI` snapshots) outside a planned major release, dropping a target framework, giving up Native AOT or trimming compatibility, adding a new package, or a new dependency in a shipped package. Code that does not ship (tests, scripts, benchmarks, docs tooling) has no compatibility contract.
