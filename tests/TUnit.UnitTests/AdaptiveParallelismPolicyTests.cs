@@ -33,7 +33,8 @@ public class AdaptiveParallelismPolicyTests
             simulation.Run(TimeSpan.FromSeconds(1));
         }
 
-        await Assert.That(simulation.Changes.Count(x => x.Change == AdaptiveLimitChange.Probe)).IsEqualTo(1);
+        await Assert.That(simulation.Changes.Count(x => x.Change == AdaptiveLimitChange.NoisyProbe)).IsEqualTo(1);
+        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.Probe);
         await Assert.That(simulation.Policy.Limit).IsEqualTo(scales ? 24 : Limits.Initial);
     }
 
@@ -840,11 +841,11 @@ public class AdaptiveParallelismPolicyTests
 
         await Assert.That(simulation.Changes).IsEmpty();
 
-        // Once throughput settles, the limit is probed as usual.
+        // With tests completing again, the pooled baseline can support an exploratory raise.
         simulation.Throughput = limit => limit * TestsPerSecondPerSlot;
         simulation.Run(TimeSpan.FromSeconds(4));
 
-        await Assert.That(simulation.Changes.Select(x => x.Change)).Contains(AdaptiveLimitChange.Probe);
+        await Assert.That(simulation.Changes.Select(x => x.Change)).Contains(AdaptiveLimitChange.NoisyProbe);
     }
 
     [Test]
@@ -1076,7 +1077,7 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
-    public async Task Cpu_Saturation_Lowers_The_Limit_Once_Throughput_Has_Been_Measured()
+    public async Task Cpu_Lowering_Requires_Five_Continuous_Seconds_Of_Saturation()
     {
         var simulation = new Simulation(Limits)
         {
@@ -1084,12 +1085,31 @@ public class AdaptiveParallelismPolicyTests
             QueueDelay = TimeSpan.FromMilliseconds(150),
         };
 
-        // Two windows that agree measure what the lowering will be judged against.
-        simulation.Run(TimeSpan.FromSeconds(2));
+        // Enough completions to judge a lowering, but neither burst lasts five seconds.
+        simulation.Run(TimeSpan.FromSeconds(4.75));
+        simulation.QueueDelay = TimeSpan.Zero;
+        simulation.Step();
+        simulation.QueueDelay = TimeSpan.FromMilliseconds(150);
+        simulation.Run(TimeSpan.FromSeconds(4.75));
         await Assert.That(simulation.Changes).IsEmpty();
 
         simulation.Step();
         await Assert.That(simulation.Changes).IsEquivalentTo([new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation)]);
+    }
+
+    [Test]
+    public async Task One_Delayed_Saturated_Sample_Cannot_Start_A_Lowering()
+    {
+        var simulation = new Simulation(Limits) { CpuUtilization = 0.85 };
+        simulation.Run(TimeSpan.FromSeconds(3));
+
+        var sample = new AdaptiveSample(TimeSpan.FromSeconds(5), 1, 1, 0.3,
+            TimeSpan.FromMilliseconds(150), CompletedTests: 800, LimitReached: true);
+        var first = simulation.Policy.OnSample(sample);
+        await Assert.That(first.Change).IsEqualTo(AdaptiveLimitChange.None);
+
+        var second = simulation.Policy.OnSample(sample with { Elapsed = TimeSpan.FromMilliseconds(250), CompletedTests = 40 });
+        await Assert.That(second).IsEqualTo(new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation));
     }
 
     [Test]
@@ -1240,7 +1260,7 @@ public class AdaptiveParallelismPolicyTests
 
         simulation.Run(TimeSpan.FromSeconds(60));
 
-        // Lowered at about 2 s, 21 s (15 s hold) and 55 s (30 s hold), and put back each time.
+        // Each rejected lowering doubles the hold, first to 15 seconds and then to 30.
         await Assert.That(simulation.Changes.Count(x => x.Change == AdaptiveLimitChange.CpuSaturation)).IsEqualTo(3);
         await Assert.That(simulation.Changes.Min(x => x.Limit)).IsEqualTo(12);
     }
@@ -1256,7 +1276,7 @@ public class AdaptiveParallelismPolicyTests
             Throughput = _ => 4 * TestsPerSecondPerSlot,
         };
 
-        simulation.Run(TimeSpan.FromSeconds(3));
+        simulation.RunUntilChange();
 
         await Assert.That(simulation.Changes).IsEquivalentTo([new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation)]);
     }
@@ -1289,7 +1309,7 @@ public class AdaptiveParallelismPolicyTests
             },
         };
 
-        simulation.Run(TimeSpan.FromSeconds(9));
+        simulation.RunUntilChanges(3);
 
         await Assert.That(simulation.Changes).IsEquivalentTo(
         [

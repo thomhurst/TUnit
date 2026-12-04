@@ -675,6 +675,7 @@ internal static class AdaptiveParallelismSummary
     private static readonly AdaptiveLimitChange[] ChangeOrder =
     [
         AdaptiveLimitChange.Probe,
+        AdaptiveLimitChange.NoisyProbe,
         AdaptiveLimitChange.ProbeReverted,
         AdaptiveLimitChange.ProbeAborted,
         AdaptiveLimitChange.ProbeRevertedForFailures,
@@ -716,6 +717,7 @@ internal static class AdaptiveParallelismSummary
     private static string DescribeCounted(AdaptiveLimitChange change) => change switch
     {
         AdaptiveLimitChange.Probe => "raised to try more tests",
+        AdaptiveLimitChange.NoisyProbe => "tried a higher limit despite variable throughput (tests were queued and CPU use was low)",
         AdaptiveLimitChange.ProbeReverted => "raise put back for no gain in throughput",
         AdaptiveLimitChange.ProbeAborted => "raise put back because it left the CPUs busy",
         AdaptiveLimitChange.ProbeRevertedForFailures => "raise put back after tests failed",
@@ -782,6 +784,7 @@ internal static class AdaptiveParallelismSummary
     internal static string Describe(AdaptiveLimitChange change) => change switch
     {
         AdaptiveLimitChange.Probe => "trying more tests at once",
+        AdaptiveLimitChange.NoisyProbe => "trying a higher limit despite variable throughput (queued tests, low CPU use, comparing pooled throughput)",
         AdaptiveLimitChange.ProbeReverted => "the last raise did not improve throughput",
         AdaptiveLimitChange.ProbeAborted => "the last raise left the CPUs busy",
         AdaptiveLimitChange.ProbeRevertedForFailures => "tests failed after the last raise; the limit will not go higher again in this run",

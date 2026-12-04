@@ -484,9 +484,8 @@ public class AdaptiveLimiterTrialsTests
 
         var limiter = new SimulatedLimiter(provider.GetLock(new FixedLimitOfEight())) { Throughput = _ => 40 };
 
-        // Two windows to measure throughput, then the lowering: about two seconds, where
-        // the startup hold alone would be ten.
-        for (var i = 0; i < 16 && limiter.Lock.CurrentLimit == 8; i++)
+        // The limiter can measure throughput and observe sustained pressure before another startup hold would expire.
+        for (var elapsed = saturated.Elapsed; elapsed < AdaptiveParallelismPolicy.StartupLowerHold && limiter.Lock.CurrentLimit == 8; elapsed += saturated.Elapsed)
         {
             await limiter.StepAsync();
             trials.Update(saturated, sessionLimitBusy: false, sessionLimitChanged: false, trials.FindPressureOwner(runningTests: limiter.Lock.HeldPlaces));
