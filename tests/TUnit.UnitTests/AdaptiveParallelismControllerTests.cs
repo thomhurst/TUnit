@@ -746,6 +746,7 @@ public class AdaptiveParallelismControllerTests
         changes[(int) AdaptiveLimitChange.MemoryPressure] = 1;
         changes[(int) AdaptiveLimitChange.Recovery] = 2;
         changes[(int) AdaptiveLimitChange.Probe] = 1;
+        changes[(int) AdaptiveLimitChange.NoisyProbe] = 1;
         changes[(int) AdaptiveLimitChange.ProbeReverted] = 1;
 
         // Saturated by other processes for a third of a second: not worth a sentence.
@@ -753,7 +754,7 @@ public class AdaptiveParallelismControllerTests
 
         await Assert.That(AdaptiveParallelismSummary.FormatDetails(timeAtLimit, statistics, changes, finalLimit: 6)).IsEqualTo(
             "Adaptive parallelism details: time at each limit: 2 for 57s, 6 as the run ended, 8 for 42s. "
-            + "Changes: 1x raised to try more tests, 1x raise put back for no gain in throughput, 1x lowered for memory pressure, 2x raised back after pressure eased. "
+            + "Changes: 1x raised to try more tests, 1x tried a higher limit despite variable throughput (tests were queued and CPU use was low), 1x raise put back for no gain in throughput, 1x lowered for memory pressure, 2x raised back after pressure eased. "
             + "The machine's CPUs were 80% busy on average, and this process alone used 6% of them.");
     }
 

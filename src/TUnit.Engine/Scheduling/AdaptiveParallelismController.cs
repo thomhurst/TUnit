@@ -472,7 +472,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     {
                         // Both CPU figures: a busy machine with an idle test process means the load
                         // comes from elsewhere, such as other test processes.
-                        _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%.{pressureEvidence}{(policy.IsNoisyProbe ? " Comparing pooled throughput for a noisy I/O workload." : "")}");
+                        _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%.{pressureEvidence}");
                     }
                 }
 

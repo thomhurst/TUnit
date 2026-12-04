@@ -45,6 +45,9 @@ internal enum AdaptiveLimitChange
     /// <summary>Raised to find out whether more concurrent tests complete more tests per second.</summary>
     Probe,
 
+    /// <summary>Raised on a pooled baseline while throughput varied and CPUs had spare capacity.</summary>
+    NoisyProbe,
+
     /// <summary>The last probe did not raise throughput enough, so its raise was undone.</summary>
     ProbeReverted,
 
@@ -260,8 +263,9 @@ internal sealed class AdaptiveParallelismPolicy
     // Longer than OS scheduling jitter, shorter than a delay a timing-sensitive test would notice.
     internal static readonly TimeSpan QueueDelayLimit = TimeSpan.FromMilliseconds(100);
 
-    // One saturated sample can be a burst (a JIT spike, a GC). Two in a row is sustained.
-    internal const int SaturatedSamplesBeforeDecrease = 2;
+    // A delayed sample can span the whole window. Require a second reading as well.
+    private const int MinimumPressureSamples = 2;
+    private static readonly TimeSpan MinimumCpuSaturationDuration = TimeSpan.FromSeconds(5);
 
     // Memory pressure risks swapping or an out-of-memory kill, so it halves the limit at once.
     // CPU saturation only slows tests down, so it takes a quarter, on trial.
@@ -525,7 +529,6 @@ internal sealed class AdaptiveParallelismPolicy
 
     public int Limit => _limit;
     public TimeSpan SaturationDuration { get; private set; }
-    public bool IsNoisyProbe => _noisyTrialWindow > TimeSpan.Zero;
 
     /// <summary>
     /// Whether saturated CPUs could take this limit lower. False at the lowest the limit
@@ -571,6 +574,7 @@ internal sealed class AdaptiveParallelismPolicy
     public AdaptiveDecision OnSample(AdaptiveSample sample)
     {
         Advance(sample.Elapsed);
+        ObserveCpuSaturation(sample);
 
         // Child processes are read only from the moment the CPUs are nearly saturated, which
         // is also when a lowering can start. CPU time from before is this process alone,
@@ -927,7 +931,7 @@ internal sealed class AdaptiveParallelismPolicy
         {
             _triedNoisyRaise = true;
             _noisyTrialWindow = _idleDemandTime < MaximumWindow ? _idleDemandTime : MaximumWindow;
-            return StartTrial(higher, AdaptiveLimitChange.Probe, _idleDemandCompletions / _idleDemandTime.TotalSeconds);
+            return StartTrial(higher, AdaptiveLimitChange.NoisyProbe, _idleDemandCompletions / _idleDemandTime.TotalSeconds);
         }
 
         return StartTrial(higher, AdaptiveLimitChange.Probe, _steadyThroughput);
@@ -1127,6 +1131,7 @@ internal sealed class AdaptiveParallelismPolicy
         _lastLimit = 0;
         _steadyThroughput = 0;
         _steadyLimit = 0;
+        SaturationDuration = TimeSpan.Zero;
         _saturatedSamples = 0;
         _probeBusySamples = 0;
         _loweringWindowsPassed = 0;
@@ -1186,7 +1191,8 @@ internal sealed class AdaptiveParallelismPolicy
             }
         }
 
-        _trial = change;
+        // Both raises use the same rollback rules. Keep their reasons distinct in the decision.
+        _trial = change == AdaptiveLimitChange.NoisyProbe ? AdaptiveLimitChange.Probe : change;
         _probeBusySamples = 0;
         _loweringWindowsPassed = 0;
         _limitBeforeTrial = _limit;
@@ -1197,7 +1203,7 @@ internal sealed class AdaptiveParallelismPolicy
         return ChangeLimit(limit, change);
     }
 
-    private AdaptiveDecision? TryRelievePressure(AdaptiveSample sample)
+    private void ObserveCpuSaturation(AdaptiveSample sample)
     {
         // Either the CPUs are all busy while work queues for a thread, or the operating
         // system says outright that tasks are waiting for a CPU. Above the starting limit busy
@@ -1228,7 +1234,10 @@ internal sealed class AdaptiveParallelismPolicy
         {
             _lastSaturatedAt = _clock;
         }
+    }
 
+    private AdaptiveDecision? TryRelievePressure(AdaptiveSample sample)
+    {
         if (_limit <= _limits.Minimum || _clock < _pressureCooldownUntil)
         {
             return null;
@@ -1245,7 +1254,8 @@ internal sealed class AdaptiveParallelismPolicy
         // processes used.
         var judgedByWork = _steadyLimit != _limit;
 
-        if (_saturatedSamples >= SaturatedSamplesBeforeDecrease
+        if (SaturationDuration >= MinimumCpuSaturationDuration
+            && _saturatedSamples >= MinimumPressureSamples
             && _limit > _cpuSaturationFloor
             && _trial == AdaptiveLimitChange.None
             && !_settling
@@ -1291,7 +1301,7 @@ internal sealed class AdaptiveParallelismPolicy
         var busy = sample.CpuStalled || sample.CpuUtilization >= ProbeCpuCeiling;
         _probeBusySamples = busy ? _probeBusySamples + 1 : 0;
 
-        if (_probeBusySamples < SaturatedSamplesBeforeDecrease)
+        if (_probeBusySamples < MinimumPressureSamples)
         {
             return null;
         }
@@ -1352,7 +1362,7 @@ internal sealed class AdaptiveParallelismPolicy
     private AdaptiveDecision ChangeLimit(int limit, AdaptiveLimitChange change)
     {
         ResetIdleDemand();
-        if (change != AdaptiveLimitChange.Probe)
+        if (change != AdaptiveLimitChange.NoisyProbe)
         {
             _noisyTrialWindow = TimeSpan.Zero;
         }
