@@ -69,8 +69,11 @@ The default is TestResults in the directory that contains the test application.
 A global test execution timeout.
 Takes one argument as string in the format [h|m|s] where 'value' is float.
 
+--parallel-constraint-report
+Experimental. Report contention for each parallel constraint in this run
+
 --adaptive-parallelism
-Experimental. Adjust the number of parallel tests while running, based on machine load and throughput
+Experimental. Adjust parallelism using machine load and throughput, and favor tests holding keys needed by other tests
 Programmatic equivalent: context.Settings.Parallelism.Adaptive
 
 --adaptive-min-parallel-tests
