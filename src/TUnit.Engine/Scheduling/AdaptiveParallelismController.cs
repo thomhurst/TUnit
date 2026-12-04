@@ -72,6 +72,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private int _highestLimit;
     private int _changes;
     private int _changesPutBack;
+    private BelowStartCause _belowStartCause;
+    private long? _decisionSlotChanges;
+    private string? _lastCpuLowering;
+    private double? _peakMemoryUsed;
+    private string? _memoryAtLowering;
 
     // How many changes of each kind were made, for the summary's details.
     private readonly int[] _changesByKind = new int[Enum.GetValues<AdaptiveLimitChange>().Length];
@@ -136,17 +141,16 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
         var adjustsSessionLimit = limiter.Limits.IsAdaptive;
 
-        if (!adjustsSessionLimit && lockProvider is null)
+        if (!adjustsSessionLimit && lockProvider is null && limiter.Report is null)
         {
             return null;
         }
 
         var controller = new AdaptiveParallelismController(limiter, logger, lockProvider);
 
-        if (adjustsSessionLimit)
+        if (adjustsSessionLimit || limiter.Report is not null)
         {
-            // From here the scheduler records what holds tests back that no limit can change.
-            limiter.Activity.IsObserved = true;
+            limiter.Activity.IsObserved = adjustsSessionLimit;
             controller.StartThread();
         }
         else
@@ -362,12 +366,13 @@ internal sealed class AdaptiveParallelismController : IDisposable
             var processCpu = Math.Min(1, processCores / machineCpuCount);
             var childProcessCpu = Math.Min(1 - processCpu, childProcessCores / machineCpuCount);
 
-            var memoryLoad = machineLoad.MemoryUsed is { } memoryUsed
+            var measuredMemoryLoad = machineLoad.MemoryUsed is { } memoryUsed
                 ? memoryUsed / HighMemoryUse
                 : ReadRuntimeMemoryLoad();
 
             // One stalled sample can be a single burst of reclaim. Two in a row is the machine
             // short of memory, whatever the share in use says.
+            var memoryLoad = measuredMemoryLoad;
             memoryStalledSamples = machineLoad.MemoryStalled ? memoryStalledSamples + 1 : 0;
             if (memoryStalledSamples >= 2)
             {
@@ -395,6 +400,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // most of the running tests are inside one [ParallelLimiter], that is its limit:
             // a lower session-wide limit would change nothing for tests that are already
             // held back further down.
+            _limiter.Report?.Sample(elapsed, hasMachineCpuReading ? machineCpuUtilization : null, _limiter.AvailableSlots > 0);
             var pressureOwner = _limiterTrials?.FindPressureOwner(_limiter.HeldSlots, sessionLimitBusy: policy?.IsBusy ?? false);
 
             // Read once for the sample. The count this loop expects is the last one it read
@@ -456,6 +462,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     // One change of the number of slots, and this loop's own: counted here,
                     // not read back, so a change from elsewhere in the meantime still shows
                     // as a difference to the next sample.
+                    var pressureEvidence = RecordPressureDecision(decision.Change, policy.SaturationDuration, reading,
+                        machineLoad.MemoryUsed, measuredMemoryLoad, memoryStalledSamples >= 2);
                     previousSlotChanges++;
                     slotsSetHere = true;
                     knownLimit = limit;
@@ -464,7 +472,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     {
                         // Both CPU figures: a busy machine with an idle test process means the load
                         // comes from elsewhere, such as other test processes.
-                        _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%");
+                        _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%.{pressureEvidence}{(policy.IsNoisyProbe ? " Comparing pooled throughput for a noisy I/O workload." : "")}");
                     }
                 }
 
@@ -480,6 +488,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
                 lock (_stateLock)
                 {
+                    if (machineLoad.MemoryUsed is { } used)
+                    {
+                        _peakMemoryUsed = Math.Max(_peakMemoryUsed ?? 0, used);
+                    }
+
                     _totals.Add(
                         elapsed,
                         hasMachineCpuReading ? machineCpuUtilization : cpuUtilization,
@@ -605,6 +618,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
             AddTimeAtLimit(previousLimit);
             _lowestLimit = Math.Min(_lowestLimit, limit);
             _highestLimit = Math.Max(_highestLimit, limit);
+            // A partial recovery can leave the run below its start. Keep the reason
+            // for the pressure reduction until a shared-budget change supersedes it.
+            _decisionSlotChanges = expectedSlotChanges + 1;
+            _belowStartCause.Record(change, limit < _startLimit, limit > previousLimit);
             _changes++;
             _changesByKind[(int) change]++;
 
@@ -623,6 +640,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     {
         lock (_stateLock)
         {
+            _belowStartCause = default;
             if (_stopped || limit == previousLimit)
             {
                 return;
@@ -631,6 +649,54 @@ internal sealed class AdaptiveParallelismController : IDisposable
             AddTimeAtLimit(previousLimit);
             _lowestLimit = Math.Min(_lowestLimit, limit);
             _highestLimit = Math.Max(_highestLimit, limit);
+        }
+    }
+
+    internal struct BelowStartCause
+    {
+        public AdaptiveLimitChange Current { get; private set; }
+        private AdaptiveLimitChange _beforeCpuTrial;
+
+        public void Record(AdaptiveLimitChange change, bool belowStart, bool raised)
+        {
+            switch (change)
+            {
+                case AdaptiveLimitChange.CpuSaturation:
+                    _beforeCpuTrial = Current;
+                    if (belowStart) Current = change;
+                    break;
+                case AdaptiveLimitChange.MemoryPressure when belowStart:
+                    Current = change;
+                    break;
+                case AdaptiveLimitChange.LowerReverted:
+                case AdaptiveLimitChange.LowerNotJudged:
+                case AdaptiveLimitChange.TrialAbandoned when raised:
+                    Current = _beforeCpuTrial;
+                    break;
+            }
+        }
+    }
+
+    private string? RecordPressureDecision(AdaptiveLimitChange change, TimeSpan saturationDuration, AdaptiveSample sample,
+        double? memoryUsed, double measuredMemoryLoad, bool memoryStalled)
+    {
+        lock (_stateLock)
+        {
+            if (change == AdaptiveLimitChange.CpuSaturation)
+            {
+                var signal = sample.CpuStalled ? "OS reported CPU stalls"
+                    : sample.QueueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit ? "thread-pool work queued"
+                    : "above starting limit";
+                return _lastCpuLowering = FormattableString.Invariant(
+                    $" Last CPU lowering: {saturationDuration.TotalSeconds:0.##}s of saturation, CPUs {sample.CpuUtilization:0%} busy, test process and children {sample.ProcessCpuUtilization:0%} of capacity ({signal}).");
+            }
+            if (change == AdaptiveLimitChange.MemoryPressure)
+            {
+                var memory = memoryUsed is { } fraction ? FormattableString.Invariant($"{fraction:0%} memory in use")
+                    : FormattableString.Invariant($"{measuredMemoryLoad:0%} of the runtime pressure threshold");
+                return _memoryAtLowering = $" Last memory lowering: {memory}" + (memoryStalled ? ", with memory reclaim stalls." : ".");
+            }
+            return null;
         }
     }
 
@@ -727,7 +793,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // From here a sample that outlived the join can no longer change the limit.
             _stopped = true;
 
-            AddTimeAtLimit(_limiter.CurrentLimit);
+            var (slotChanges, finalLimit) = _limiter.ReadSlots();
+            AddTimeAtLimit(finalLimit);
 
             // Against the whole run, warm-up included: that is the duration the reader
             // sees next to this line.
@@ -741,8 +808,15 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 : (AdaptiveRunStatistics?) null;
 
             moved = _changes > 0;
-            summary = AdaptiveParallelismSummary.Format(_startLimit, _limiter.CurrentLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, statistics, TestProcessName.Current);
-            details = AdaptiveParallelismSummary.FormatDetails(_timeAtLimit, statistics, _changesByKind, _limiter.CurrentLimit, TestProcessName.Current);
+            var cause = slotChanges == _decisionSlotChanges ? _belowStartCause.Current : AdaptiveLimitChange.None;
+            summary = AdaptiveParallelismSummary.Format(_startLimit, finalLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, statistics, TestProcessName.Current, cause);
+            details = AdaptiveParallelismSummary.FormatDetails(_timeAtLimit, statistics, _changesByKind, finalLimit, TestProcessName.Current);
+
+            if (_peakMemoryUsed is { } peak)
+            {
+                details += FormattableString.Invariant($" Peak sampled memory use: {peak:0%}.");
+            }
+            details += _memoryAtLowering + _lastCpuLowering;
 
             if (_failed)
             {

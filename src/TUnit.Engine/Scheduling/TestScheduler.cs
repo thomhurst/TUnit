@@ -129,6 +129,8 @@ internal sealed class TestScheduler : ITestScheduler
 
         // Disposed before the shared budget and the starvation monitor, and only after the
         // session hooks have run.
+        using var report = _maxParallelismLimiter.Limits.ReportConstraints ? new ConstraintReport(_logger) : null;
+        _maxParallelismLimiter.Report = report;
         using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
 
         // Initialize static properties before tests run
@@ -442,6 +444,11 @@ internal sealed class TestScheduler : ITestScheduler
         // concurrently instead. ParallelGroups still serialize (cross-group exclusion).
         // Global NotInParallel runs last in declared [NotInParallel(Order)] order; the
         // "alone" semantic is enforced at runtime by NotInParallelLock, not by this phase.
+        if (groupedTests.KeyedNotInParallel.Length > 0)
+        {
+            _maxParallelismLimiter.EnableKeyedAdmission();
+        }
+
         Task? parallelPhase = null;
         if (groupedTests.Parallel.Length > 0)
         {
@@ -730,7 +737,10 @@ internal sealed class TestScheduler : ITestScheduler
     /// </summary>
     internal static ParallelismLimits GetParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions)
     {
-        var limits = GetOwnParallelismLimits(logger, commandLineOptions, out var maxParallelism);
+        var limits = GetOwnParallelismLimits(logger, commandLineOptions, out var maxParallelism) with
+        {
+            ReportConstraints = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.ConstraintReport)
+        };
 
         // The budget is the fixed limit, not the adaptive start: adaptive bounds can move the
         // start, and differ between processes that otherwise agree.
@@ -815,7 +825,7 @@ internal sealed class TestScheduler : ITestScheduler
         var maximum = adaptiveMaximum ?? configuredMaxParallelism ?? processorCount * 8;
         var initial = Math.Min(configuredMaxParallelism ?? processorCount * 2, maximum);
         var minimum = Math.Min(adaptiveMinimum ?? Math.Max(1, Math.Min(initial, processorCount * 2) / 4), maximum);
-        return new ParallelismLimits(Math.Max(initial, minimum), minimum, maximum);
+        return new ParallelismLimits(Math.Max(initial, minimum), minimum, maximum) { PreferKeyedChains = true };
     }
 
     private static int GetMaxParallelism(ILogger logger, ICommandLineOptions commandLineOptions, out bool isConfigured)

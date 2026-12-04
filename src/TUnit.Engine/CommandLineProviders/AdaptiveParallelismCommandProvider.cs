@@ -7,6 +7,7 @@ namespace TUnit.Engine.CommandLineProviders;
 internal class AdaptiveParallelismCommandProvider(IExtension extension) : ICommandLineOptionsProvider
 {
     public const string AdaptiveParallelism = "adaptive-parallelism";
+    public const string ConstraintReport = "parallel-constraint-report";
     public const string AdaptiveMinParallelTests = "adaptive-min-parallel-tests";
     public const string AdaptiveMaxParallelTests = "adaptive-max-parallel-tests";
 
@@ -27,7 +28,8 @@ internal class AdaptiveParallelismCommandProvider(IExtension extension) : IComma
     {
         return
         [
-            new CommandLineOption(AdaptiveParallelism, "Experimental. Adjust the number of parallel tests while running, based on machine load and throughput", ArgumentArity.Zero, false),
+            new CommandLineOption(ConstraintReport, "Experimental. Report contention for each parallel constraint in this run", ArgumentArity.Zero, false),
+            new CommandLineOption(AdaptiveParallelism, "Experimental. Adjust parallelism using machine load and throughput, and favor tests holding keys needed by other tests", ArgumentArity.Zero, false),
             new CommandLineOption(AdaptiveMinParallelTests, "Experimental. The lowest number of parallel tests --adaptive-parallelism goes to (defaults to a quarter of the starting limit)", ArgumentArity.ExactlyOne, false),
             new CommandLineOption(AdaptiveMaxParallelTests, "Experimental. The highest number of parallel tests --adaptive-parallelism goes to (defaults to --maximum-parallel-tests, or 8 per processor)", ArgumentArity.ExactlyOne, false)
         ];

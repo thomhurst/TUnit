@@ -21,6 +21,38 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task One_Pooled_Trial_For_Noisy_Io(bool scales)
+    {
+        var simulation = new Simulation(Limits);
+        for (var second = 0; second < 30; second++)
+        {
+            var rate = second % 2 == 0 ? 80 : 160;
+            simulation.Throughput = limit => scales ? rate * limit / Limits.Initial : rate;
+            simulation.Run(TimeSpan.FromSeconds(1));
+        }
+
+        await Assert.That(simulation.Changes.Count(x => x.Change == AdaptiveLimitChange.Probe)).IsEqualTo(1);
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(scales ? 24 : Limits.Initial);
+    }
+
+    [Test]
+    public async Task Noisy_Baseline_Does_Not_Span_A_Demand_Gap()
+    {
+        var simulation = new Simulation(Limits);
+        for (var second = 0; second < 30; second++)
+        {
+            simulation.LimitReached = second % 5 != 0;
+            var rate = second % 2 == 0 ? 80 : 160;
+            simulation.Throughput = _ => rate;
+            simulation.Run(TimeSpan.FromSeconds(1));
+        }
+
+        await Assert.That(simulation.Changes).IsEmpty();
+    }
+
+    [Test]
     public async Task Reverts_A_Raise_That_Brings_No_Throughput()
     {
         // Something outside the process serves 16 tests at a time, whatever the limit.
@@ -369,6 +401,24 @@ public class AdaptiveParallelismPolicyTests
 
         // One test per processor: below that, fewer tests would leave processors unused.
         await Assert.That(simulation.Policy.Limit).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Saturation_Duration_Spans_A_Cpu_Trial_Until_Pressure_Eases()
+    {
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 1, CpuStalled = true, OwnCores = _ => 4,
+        };
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes.Single().Change).IsEqualTo(AdaptiveLimitChange.CpuSaturation);
+        var before = simulation.Policy.SaturationDuration;
+        simulation.Run(TimeSpan.FromSeconds(1));
+        await Assert.That(simulation.Policy.SaturationDuration).IsEqualTo(before + TimeSpan.FromSeconds(1));
+        simulation.CpuStalled = false;
+        simulation.CpuUtilization = 0.1;
+        simulation.Step();
+        await Assert.That(simulation.Policy.SaturationDuration).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]
@@ -800,11 +850,11 @@ public class AdaptiveParallelismPolicyTests
     [Test]
     [Arguments(120, false)]
     [Arguments(150, true)]
-    public async Task Raises_Only_When_Consecutive_Windows_Are_Within_The_Gain_A_Raise_Must_Show(int otherWindowThroughput, bool raises)
+    public async Task Above_Idle_Cpu_Raises_Only_When_Consecutive_Windows_Are_Within_The_Gain_A_Raise_Must_Show(int otherWindowThroughput, bool raises)
     {
         // One-second windows that alternate between 160 tests per second and the other figure:
         // 25% apart, or 6%. A raise has to show 15%.
-        var simulation = new Simulation(Limits);
+        var simulation = new Simulation(Limits) { CpuUtilization = 0.6 };
 
         for (var second = 0; second < 20 && simulation.Changes.Count == 0; second++)
         {

@@ -42,6 +42,7 @@ internal sealed class ElasticLane
     private readonly Lock _workersLock = new();
     private int _workers;
     private bool _completed;
+    private IDisposable? _observedLane;
     private Exception? _failure;
 
     // Index of the last test a worker has taken. Past the end once every test is taken.
@@ -117,6 +118,10 @@ internal sealed class ElasticLane
         // Before the lane can be told of a limit change: a worker started by one takes a
         // test off the count, which must not go below zero and hide another lane's queue.
         AddBacklog(_tests.Length);
+        if (_limiterLock is not null && _limiter.Report is { } report)
+        {
+            _observedLane = report.ObserveLane(_limiterLock, _tests, () => Volatile.Read(ref _next) + 1);
+        }
 
         // Subscribed before the first workers start, so no raise is missed in between.
         _limiter.LimitChanged += _onLimitChanged;
@@ -136,6 +141,7 @@ internal sealed class ElasticLane
         if (_limiterLock is not null)
         {
             _limiterLock.AddBacklog(tests);
+            _limiter.Report?.LimiterChanged(_limiterLock);
         }
         else
         {
@@ -224,7 +230,7 @@ internal sealed class ElasticLane
 
                 // Counted as waiting for the session-wide limit while it queues, for its
                 // turn or for a slot. Awaited here, where a state machine already exists.
-                var wait = ParallelLimiterLanes.WaitForSlotAsync(_limiter, _turn, _cancellationToken);
+                var wait = ParallelLimiterLanes.WaitForSlotAsync(_limiter, _turn, _cancellationToken, test);
                 var counted = _limiter.BeginWait(wait);
 
                 try
@@ -316,6 +322,7 @@ internal sealed class ElasticLane
         // Outside the lock, like everything that reaches into a limit: LimitChanged is
         // raised by whoever changed a limit and takes this lock, so nothing of a limit's is
         // called while holding it.
+        _observedLane?.Dispose();
         AddBacklog(-abandoned);
 
         _limiter.LimitChanged -= _onLimitChanged;
