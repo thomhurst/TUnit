@@ -63,7 +63,7 @@ Please note that for the coverage and trx report, you need to install [additiona
         Takes one argument as string in the format [h|m|s] where 'value' is float.
 
     --parallel-constraint-report
-        Report contention for each parallel constraint in this run
+        Experimental. Report contention for each parallel constraint in this run
 
     --prioritize-parallel-constraints
         Experimental. Prefer ready tests that hold a key needed by other selected tests

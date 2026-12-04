@@ -267,6 +267,48 @@ public class TestRunnerTests
     }
 
     [Test]
+    public async Task Key_Holder_Reports_Slot_Reacquisition_After_A_Dependency()
+    {
+        // Only the keyed slot wait reads the clock after the dependency is released.
+        // Signal that read so the test advances simulated time inside the wait.
+        long tick = 0;
+        var reacquiring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var report = new ConstraintReport(new TUnit.Core.Logging.NullLogger(), () =>
+        {
+            var now = Volatile.Read(ref tick);
+            if (now == 1) reacquiring.TrySetResult();
+            return now * System.Diagnostics.Stopwatch.Frequency;
+        });
+        var budget = new MaxParallelismLimiter(() => 1) { Report = report };
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dependency = CreateTest("dependency");
+        var owner = CreateTest("owner", [dependency]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([owner]);
+        coordinator.SetExecutionTask(dependency, gate.Task);
+        var batch = new WaitingTestIndex();
+        var observeSlotWait = report.SlotWaitObserver(["key"], batch);
+        using var blocked = report.Wait(ConstraintReport.KeyName("key"), "queued", batch);
+        var running = runner.ExecuteTestAsync(dependency, CancellationToken.None).AsTask();
+        var execution = RunInSlotAsync(runner, budget, owner, observeSlotWait: observeSlotWait);
+
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+        try
+        {
+            Volatile.Write(ref tick, 1);
+            gate.TrySetResult();
+            await reacquiring.Task.WaitAsync(HangTimeout);
+            Volatile.Write(ref tick, 6);
+        }
+        finally
+        {
+            budget.Release();
+        }
+        await Task.WhenAll(running, execution).WaitAsync(HangTimeout);
+        await Assert.That(report.Lines().Single()).Contains("with tests behind it 5s");
+    }
+
+    [Test]
     public async Task ExecuteTestAsync_CancelledAfterGivingItsSlotBack_ReturnsNoSlotAndFreesTheLimiter()
     {
         var budget = new MaxParallelismLimiter(() => 1);
@@ -309,14 +351,15 @@ public class TestRunnerTests
         TestRunner runner,
         MaxParallelismLimiter budget,
         AbstractExecutableTest test,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<IDisposable>? observeSlotWait = null)
     {
         await budget.WaitAsync(CancellationToken.None);
         test.HoldsParallelSlot = true;
 
         try
         {
-            await runner.ExecuteTestAsync(test, slotOwner: test, cancellationToken);
+            await runner.ExecuteTestAsync(test, slotOwner: test, cancellationToken, observeSlotWait);
         }
         finally
         {

@@ -1221,7 +1221,7 @@ internal sealed class AdaptiveParallelismPolicy
         var pressureElsewhere = sample.PressureElsewhere && _limit <= _limits.Initial;
         saturated &= !HeldForOutsideLoad && !pressureElsewhere;
 
-        SaturationDuration = saturated ? (_saturatedSamples == 0 ? sample.Elapsed : SaturationDuration + sample.Elapsed) : TimeSpan.Zero;
+        SaturationDuration = saturated ? SaturationDuration + sample.Elapsed : TimeSpan.Zero;
         _saturatedSamples = saturated ? _saturatedSamples + 1 : 0;
 
         if (saturated)

@@ -214,8 +214,9 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                     }
                 }
             }
+            var observeSlotWait = _maxParallelismLimiter.Report?.SlotWaitObserver(constraintKeys, waitingTestIndex);
             var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, test, backlog);
-            var slotWait = wait.IsCompleted ? null : _maxParallelismLimiter.Report?.WaitForSlot(constraintKeys, waitingTestIndex);
+            var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
             var counted = _maxParallelismLimiter.BeginWait(wait);
 
             try
@@ -231,7 +232,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             test.HoldsParallelSlot = true;
             try
             {
-                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: test, cancellationToken).ConfigureAwait(false);
+                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: test, cancellationToken, observeSlotWait).ConfigureAwait(false);
             }
             finally
             {

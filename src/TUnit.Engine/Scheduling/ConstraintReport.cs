@@ -130,6 +130,11 @@ internal sealed class ConstraintReport(ILogger logger, Func<long>? timestamp = n
         }
     }
 
+    // The same key holder can wait for admission more than once as it executes
+    // dependencies. Keep that holder's own keys and batch for its entire call.
+    public Func<IDisposable> SlotWaitObserver(IReadOnlyList<string> keys, WaitingTestIndex batch)
+        => () => WaitForSlot(keys, batch);
+
     public IDisposable WaitForSlot(IReadOnlyList<string> keys, WaitingTestIndex batch)
     {
         lock (_lock)

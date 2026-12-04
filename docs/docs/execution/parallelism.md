@@ -238,6 +238,10 @@ You can also set this programmatically via `context.Settings.Parallelism.Maximum
 
 ## Finding expensive parallel constraints
 
+:::caution Experimental
+Both `--parallel-constraint-report` and `--prioritize-parallel-constraints` are experimental. Their behavior and output may change between releases.
+:::
+
 Run a representative selection with `--parallel-constraint-report`. It works with fixed and adaptive limits. Each project prints one row per observed key or limiter, and a separate row for tests that run alone under bare `[NotInParallel]`. Rows with the most sampled time while session slots were free appear first.
 
 - **Tests observed** counts distinct tests held back by that constraint. For bare `[NotInParallel]`, it counts the tests that ran alone.

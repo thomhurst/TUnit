@@ -44,6 +44,20 @@ public class AdaptiveParallelismControllerTests
     }
 
     [Test]
+    public async Task Undoing_A_Cpu_Trial_Restores_The_Cause_Of_The_Previous_Limit()
+    {
+        foreach (var rollback in new[] { AdaptiveLimitChange.LowerReverted, AdaptiveLimitChange.LowerNotJudged, AdaptiveLimitChange.TrialAbandoned })
+        {
+            var cause = new AdaptiveParallelismController.BelowStartCause();
+            cause.Record(AdaptiveLimitChange.MemoryPressure, belowStart: true, raised: false);
+            cause.Record(AdaptiveLimitChange.CpuSaturation, belowStart: true, raised: false);
+            await Assert.That(cause.Current).IsEqualTo(AdaptiveLimitChange.CpuSaturation);
+            cause.Record(rollback, belowStart: true, raised: true);
+            await Assert.That(cause.Current).IsEqualTo(AdaptiveLimitChange.MemoryPressure);
+        }
+    }
+
+    [Test]
     public async Task Headline_Explains_A_Final_Memory_Reduction()
     {
         var text = AdaptiveParallelismSummary.Format(8, 4, 4, 8, 1, 0, belowStartCause: AdaptiveLimitChange.MemoryPressure);

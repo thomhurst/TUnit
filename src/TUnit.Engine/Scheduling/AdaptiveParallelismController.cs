@@ -72,7 +72,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private int _highestLimit;
     private int _changes;
     private int _changesPutBack;
-    private AdaptiveLimitChange _belowStartCause;
+    private BelowStartCause _belowStartCause;
     private long? _decisionSlotChanges;
     private string? _lastCpuLowering;
     private double? _peakMemoryUsed;
@@ -621,10 +621,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // A partial recovery can leave the run below its start. Keep the reason
             // for the pressure reduction until a shared-budget change supersedes it.
             _decisionSlotChanges = expectedSlotChanges + 1;
-            if (limit < _startLimit && change is AdaptiveLimitChange.MemoryPressure or AdaptiveLimitChange.CpuSaturation)
-            {
-                _belowStartCause = change;
-            }
+            _belowStartCause.Record(change, limit < _startLimit, limit > previousLimit);
             _changes++;
             _changesByKind[(int) change]++;
 
@@ -643,7 +640,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     {
         lock (_stateLock)
         {
-            _belowStartCause = AdaptiveLimitChange.None;
+            _belowStartCause = default;
             if (_stopped || limit == previousLimit)
             {
                 return;
@@ -652,6 +649,31 @@ internal sealed class AdaptiveParallelismController : IDisposable
             AddTimeAtLimit(previousLimit);
             _lowestLimit = Math.Min(_lowestLimit, limit);
             _highestLimit = Math.Max(_highestLimit, limit);
+        }
+    }
+
+    internal struct BelowStartCause
+    {
+        public AdaptiveLimitChange Current { get; private set; }
+        private AdaptiveLimitChange _beforeCpuTrial;
+
+        public void Record(AdaptiveLimitChange change, bool belowStart, bool raised)
+        {
+            switch (change)
+            {
+                case AdaptiveLimitChange.CpuSaturation:
+                    _beforeCpuTrial = Current;
+                    if (belowStart) Current = change;
+                    break;
+                case AdaptiveLimitChange.MemoryPressure when belowStart:
+                    Current = change;
+                    break;
+                case AdaptiveLimitChange.LowerReverted:
+                case AdaptiveLimitChange.LowerNotJudged:
+                case AdaptiveLimitChange.TrialAbandoned when raised:
+                    Current = _beforeCpuTrial;
+                    break;
+            }
         }
     }
 
@@ -786,7 +808,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 : (AdaptiveRunStatistics?) null;
 
             moved = _changes > 0;
-            var cause = slotChanges == _decisionSlotChanges ? _belowStartCause : AdaptiveLimitChange.None;
+            var cause = slotChanges == _decisionSlotChanges ? _belowStartCause.Current : AdaptiveLimitChange.None;
             summary = AdaptiveParallelismSummary.Format(_startLimit, finalLimit, _lowestLimit, _highestLimit, _changes, _changesPutBack, statistics, TestProcessName.Current, cause);
             details = AdaptiveParallelismSummary.FormatDetails(_timeAtLimit, statistics, _changesByKind, finalLimit, TestProcessName.Current);
 

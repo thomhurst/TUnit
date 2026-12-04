@@ -404,6 +404,24 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Saturation_Duration_Spans_A_Cpu_Trial_Until_Pressure_Eases()
+    {
+        var simulation = new Simulation(Limits)
+        {
+            CpuUtilization = 1, CpuStalled = true, OwnCores = _ => 4,
+        };
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes.Single().Change).IsEqualTo(AdaptiveLimitChange.CpuSaturation);
+        var before = simulation.Policy.SaturationDuration;
+        simulation.Run(TimeSpan.FromSeconds(1));
+        await Assert.That(simulation.Policy.SaturationDuration).IsEqualTo(before + TimeSpan.FromSeconds(1));
+        simulation.CpuStalled = false;
+        simulation.CpuUtilization = 0.1;
+        simulation.Step();
+        await Assert.That(simulation.Policy.SaturationDuration).IsEqualTo(TimeSpan.Zero);
+    }
+
+    [Test]
     public async Task Puts_Back_A_Lowering_Of_Slow_Tests_That_Leaves_Cpu_Time_Unused()
     {
         // Each test uses a quarter of a processor, so every test fewer is CPU time given away.

@@ -29,7 +29,7 @@ internal class AdaptiveParallelismCommandProvider(IExtension extension) : IComma
     {
         return
         [
-            new CommandLineOption(ConstraintReport, "Report contention for each parallel constraint in this run", ArgumentArity.Zero, false),
+            new CommandLineOption(ConstraintReport, "Experimental. Report contention for each parallel constraint in this run", ArgumentArity.Zero, false),
             new CommandLineOption(PreferKeyedChains, "Experimental. Prefer ready tests that hold a key needed by other selected tests", ArgumentArity.Zero, false),
             new CommandLineOption(AdaptiveParallelism, "Experimental. Adjust the number of parallel tests while running, based on machine load and throughput", ArgumentArity.Zero, false),
             new CommandLineOption(AdaptiveMinParallelTests, "Experimental. The lowest number of parallel tests --adaptive-parallelism goes to (defaults to a quarter of the starting limit)", ArgumentArity.ExactlyOne, false),
