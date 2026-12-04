@@ -187,9 +187,11 @@ internal enum AdaptiveRaiseBlocker
 /// <para>
 /// A trial compares two windows, so it means something only while the tests themselves are not
 /// changing. Tests that all wait on one shared fixture and then finish together look like a
-/// gain to whichever trial is running. So a trial starts only after two windows in a row agree
+/// gain to whichever trial is running. So a trial normally starts after two windows in a row agree
 /// on throughput, and a raise above the starting limit is also held to what it does to the
-/// CPUs: it is undone as soon as they are busy, without waiting for the verdict.
+/// CPUs: it is undone as soon as they are busy, without waiting for the verdict. At the
+/// starting session limit, persistent idle capacity and queued work can earn one trial
+/// against pooled throughput when individual windows disagree.
 /// </para>
 /// <para>
 /// There are two exceptions. Memory pressure lowers the limit at once, because swapping or an
@@ -300,6 +302,7 @@ internal sealed class AdaptiveParallelismPolicy
     // fixture starting, a different kind of test coming up), and a verdict would be noise.
     internal const double SteadyThroughputTolerance = (IncreaseFactor - 1) * MinimumGainShare;
 
+    private static readonly TimeSpan NoisyBaselineMinimum = TimeSpan.FromSeconds(6);
     internal static readonly TimeSpan MinimumWindow = TimeSpan.FromSeconds(1);
     internal static readonly TimeSpan MaximumWindow = TimeSpan.FromSeconds(30);
 
@@ -370,7 +373,7 @@ internal sealed class AdaptiveParallelismPolicy
     private int _lastLimit;
 
     // The mean of the latest two windows when they agree, and the limit both were measured
-    // at: 0 when they do not. A trial starts only from a steady measurement at the current limit.
+    // at: 0 when they do not. The one noisy I/O trial uses its own pooled baseline.
     private double _steadyThroughput;
     private int _steadyLimit;
 
@@ -450,6 +453,11 @@ internal sealed class AdaptiveParallelismPolicy
     private TimeSpan _pressureCapUntil;
     private TimeSpan _pressureCooldownUntil;
     private int _saturatedSamples;
+    private TimeSpan _idleDemandTime;
+    private long _idleDemandCompletions;
+    private int _idleDemandWindows;
+    private TimeSpan _noisyTrialWindow;
+    private bool _triedNoisyRaise;
 
     private TimeSpan _windowElapsed;
     private long _windowCompleted;
@@ -466,6 +474,7 @@ internal sealed class AdaptiveParallelismPolicy
     private int _windowLimitReachedSamples;
     private int _windowCpuStalledSamples;
     private int _windowQueueDelayedSamples;
+    private bool _windowHadCompetingTrial;
     private long _windowFailed;
 
     /// <param name="limits">The limits to move between, and where to start.</param>
@@ -515,6 +524,8 @@ internal sealed class AdaptiveParallelismPolicy
     }
 
     public int Limit => _limit;
+    public TimeSpan SaturationDuration { get; private set; }
+    public bool IsNoisyProbe => _noisyTrialWindow > TimeSpan.Zero;
 
     /// <summary>
     /// Whether saturated CPUs could take this limit lower. False at the lowest the limit
@@ -651,7 +662,9 @@ internal sealed class AdaptiveParallelismPolicy
             return NoChange();
         }
 
-        var throughput = _windowCompleted / _windowElapsed.TotalSeconds;
+        var windowDuration = _windowElapsed;
+        var completions = _windowCompleted;
+        var throughput = completions / windowDuration.TotalSeconds;
         var hadFailures = _windowFailed > 0;
 
         // Throughput is comparable between windows only when the limit, not a shortage of
@@ -680,6 +693,22 @@ internal sealed class AdaptiveParallelismPolicy
         var hasCpuHeadroom = cpuUtilization < CpuHeadroomUtilization
             && !queueDelayed
             && !cpuStalled;
+
+        // A noisy suite still gives a usable pooled baseline when successive complete
+        // windows all show queued demand and ample headroom. Discard partial evidence
+        // across trials, idle queues, stalls and changes of limit.
+        if (!_triedNoisyRaise && _relievesMemoryPressure && _limit == _limits.Initial && _trial == AdaptiveLimitChange.None
+            && !_windowHadCompetingTrial && measurable && hasMemoryHeadroom && hasCpuHeadroom
+            && cpuUtilization < IdleCpuUtilization && !hadFailures)
+        {
+            _idleDemandTime += windowDuration;
+            _idleDemandCompletions += completions;
+            _idleDemandWindows++;
+        }
+        else
+        {
+            ResetIdleDemand();
+        }
 
         ResetWindow();
 
@@ -715,6 +744,7 @@ internal sealed class AdaptiveParallelismPolicy
             if (!lowerPending)
             {
                 _trial = AdaptiveLimitChange.None;
+                _noisyTrialWindow = TimeSpan.Zero;
             }
 
             if (failed)
@@ -760,6 +790,12 @@ internal sealed class AdaptiveParallelismPolicy
             && _lastLimit == _limit
             && Math.Abs(throughput - _lastThroughput) <= Math.Max(throughput, _lastThroughput) * SteadyThroughputTolerance;
 
+        if (steady)
+        {
+            // A later noisy window must build a fresh baseline even when a cooldown
+            // prevented this steady window from starting its usual trial.
+            ResetIdleDemand();
+        }
         _steadyThroughput = steady ? (throughput + _lastThroughput) / 2 : 0;
         _steadyLimit = steady ? _limit : 0;
         _steadyHadFailures = hadFailures || _lastWindowHadFailures;
@@ -866,7 +902,8 @@ internal sealed class AdaptiveParallelismPolicy
             return NoRaise(limitReached ? AdaptiveRaiseBlocker.CpuBusy : AdaptiveRaiseBlocker.LimitNotReached);
         }
 
-        if (_steadyLimit != _limit)
+        var tryNoisyRaise = _idleDemandWindows >= 3 && _idleDemandTime >= NoisyBaselineMinimum;
+        if (_steadyLimit != _limit && !tryNoisyRaise)
         {
             // Below the starting limit the busy CPUs are the reason, and the one to give:
             // "throughput kept changing" at 97% CPU sends the reader looking for unsteady
@@ -884,6 +921,13 @@ internal sealed class AdaptiveParallelismPolicy
         if (IsOverExplorationBudget)
         {
             return NoRaise(AdaptiveRaiseBlocker.ExplorationBudget);
+        }
+
+        if (_steadyLimit != _limit)
+        {
+            _triedNoisyRaise = true;
+            _noisyTrialWindow = _idleDemandTime < MaximumWindow ? _idleDemandTime : MaximumWindow;
+            return StartTrial(higher, AdaptiveLimitChange.Probe, _idleDemandCompletions / _idleDemandTime.TotalSeconds);
         }
 
         return StartTrial(higher, AdaptiveLimitChange.Probe, _steadyThroughput);
@@ -1075,6 +1119,7 @@ internal sealed class AdaptiveParallelismPolicy
 
     private void ResetMeasurements()
     {
+        ResetIdleDemand();
         ResetWindow();
         ResetWork();
         _strongGain = false;
@@ -1176,6 +1221,7 @@ internal sealed class AdaptiveParallelismPolicy
         var pressureElsewhere = sample.PressureElsewhere && _limit <= _limits.Initial;
         saturated &= !HeldForOutsideLoad && !pressureElsewhere;
 
+        SaturationDuration = saturated ? (_saturatedSamples == 0 ? sample.Elapsed : SaturationDuration + sample.Elapsed) : TimeSpan.Zero;
         _saturatedSamples = saturated ? _saturatedSamples + 1 : 0;
 
         if (saturated)
@@ -1305,6 +1351,11 @@ internal sealed class AdaptiveParallelismPolicy
 
     private AdaptiveDecision ChangeLimit(int limit, AdaptiveLimitChange change)
     {
+        ResetIdleDemand();
+        if (change != AdaptiveLimitChange.Probe)
+        {
+            _noisyTrialWindow = TimeSpan.Zero;
+        }
         _limit = limit;
 
         // Not while a raise is on trial: one that reaches the starting limit and is put
@@ -1338,6 +1389,7 @@ internal sealed class AdaptiveParallelismPolicy
         _windowProcessShareIncomplete |= !sample.ProcessShareCountsChildProcesses;
         _windowMaxMemoryLoad = Math.Max(_windowMaxMemoryLoad, sample.MemoryLoad);
         _windowSamples++;
+        _windowHadCompetingTrial |= sample.TrialsBlocked;
 
         if (sample.LimitReached)
         {
@@ -1390,7 +1442,14 @@ internal sealed class AdaptiveParallelismPolicy
     // at the maximum instead.
     private bool IsWindowComplete()
         => _windowElapsed >= MaximumWindow
-           || (_windowElapsed >= MinimumWindow && _windowCompleted >= Math.Max(MinimumWindowCompletions, _limit * 2L));
+           || (_windowElapsed >= MinimumWindow && _windowElapsed >= _noisyTrialWindow && _windowCompleted >= Math.Max(MinimumWindowCompletions, _limit * 2L));
+
+    private void ResetIdleDemand()
+    {
+        _idleDemandTime = TimeSpan.Zero;
+        _idleDemandCompletions = 0;
+        _idleDemandWindows = 0;
+    }
 
     private void ResetWindow()
     {
@@ -1405,6 +1464,7 @@ internal sealed class AdaptiveParallelismPolicy
         _windowLimitReachedSamples = 0;
         _windowCpuStalledSamples = 0;
         _windowQueueDelayedSamples = 0;
+        _windowHadCompetingTrial = false;
         _windowFailed = 0;
     }
 }

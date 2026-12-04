@@ -14,6 +14,9 @@ namespace TUnit.Engine.Scheduling;
 /// </param>
 internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum, int SharedBudget = 0)
 {
+    public bool ReportConstraints { get; init; }
+    public bool PreferKeyedChains { get; init; }
+
     public static ParallelismLimits Fixed(int maxParallelism) => new(maxParallelism, maxParallelism, maxParallelism);
 
     /// <summary>
@@ -111,6 +114,17 @@ internal sealed class MaxParallelismLimiter
         });
     }
 
+    public ConstraintReport? Report { get; set; }
+    private KeyedSlotQueue? _slotQueue;
+
+    public void EnableKeyedAdmission()
+    {
+        if (Limits.PreferKeyedChains && _slotQueue is null)
+        {
+            Interlocked.CompareExchange(ref _slotQueue, new KeyedSlotQueue(_semaphore.Value), null);
+        }
+    }
+
     public ParallelismLimits Limits => _limits.Value;
 
     /// <summary>
@@ -188,7 +202,10 @@ internal sealed class MaxParallelismLimiter
     /// <summary>
     /// Waits for a slot. An uncontended wait completes synchronously without allocating.
     /// </summary>
-    public Task WaitAsync(CancellationToken cancellationToken) => _semaphore.Value.WaitAsync(cancellationToken);
+    public Task WaitAsync(CancellationToken cancellationToken, AbstractExecutableTest? test = null, int backlog = 0)
+        => Volatile.Read(ref _slotQueue) is { } queue
+            ? queue.WaitAsync(test is null ? default : TestPriority.ForAdmission(test), backlog, cancellationToken)
+            : _semaphore.Value.WaitAsync(cancellationToken);
 
     /// <summary>
     /// Returns the slot of a test that has finished.

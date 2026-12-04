@@ -7,6 +7,50 @@ namespace TUnit.UnitTests;
 public class AdaptiveParallelismControllerTests
 {
     [Test]
+    public async Task Constraint_Report_Separates_Overlapping_Waits_And_Key_Holder_Delay()
+    {
+        long tick = 0;
+        using var report = new ConstraintReport(new NullLogger(), () => tick * System.Diagnostics.Stopwatch.Frequency);
+        var activity = new ParallelismActivity { IsObserved = true };
+        var test = new WaitingTest
+        {
+            TestId = "one", ConstraintKeys = ["A", "B"], Priority = 0,
+            StartSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+        var batch = new WaitingTestIndex();
+        test.SetBlocker("A", activity, report, batch);
+        tick = 2;
+        using (report.WaitForSlot(["A"], batch))
+        {
+            using var another = report.Wait(ConstraintReport.KeyName("A"), "two");
+            tick = 5;
+        }
+        report.Sample(TimeSpan.FromSeconds(1), 0.25, hasFreeSlots: true);
+        test.SetBlocker("B", activity, report, batch);
+        // A separate dynamic batch uses the same key but has nobody behind its holder.
+        using (report.WaitForSlot(["B"], new WaitingTestIndex()))
+        {
+            tick = 7;
+        }
+        test.SetBlocker(null, activity, report, batch);
+
+        var lines = report.Lines();
+        await Assert.That(lines.Length).IsEqualTo(2);
+        await Assert.That(lines[0]).Contains("key \"A\": 2 tests observed, elapsed 5s, sampled with free slots 1s");
+        await Assert.That(lines[0]).Contains("with tests behind it 3s");
+        await Assert.That(lines[1]).Contains("key \"B\": 1 test observed, elapsed 2s");
+        await Assert.That(lines[1]).Contains("with tests behind it 0s");
+        await Assert.That(activity.WaitingForKeys).IsZero();
+    }
+
+    [Test]
+    public async Task Headline_Explains_A_Final_Memory_Reduction()
+    {
+        var text = AdaptiveParallelismSummary.Format(8, 4, 4, 8, 1, 0, belowStartCause: AdaptiveLimitChange.MemoryPressure);
+        await Assert.That(text).Contains("Memory pressure lowered the limit below its start.");
+    }
+
+    [Test]
     public async Task Does_Not_Start_For_A_Fixed_Limit()
     {
         using var controller = AdaptiveParallelismController.Start(new MaxParallelismLimiter(() => 4), new NullLogger());
@@ -496,7 +540,7 @@ public class AdaptiveParallelismControllerTests
 
         await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, statistics)).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
-            + "Tests waited for it for 24s of 30s, with the CPUs 100% busy; too few measurements completed to try a raise.");
+            + "Tests waited for it for 24s of 30s, with the CPUs 100% busy; CPUs had little headroom during the wait, and too few measurements completed to try a raise.");
     }
 
     [Test]
@@ -639,10 +683,10 @@ public class AdaptiveParallelismControllerTests
         // With a limit that never moved, that run is not one in which too little was measured.
         await Assert.That(AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, stopped.ToStatistics())).IsEqualTo(
             "Adaptive parallelism: the parallel test limit stayed at 8. "
-            + "Tests waited for it for 20s of 25s, with the CPUs 10% busy.");
+            + "Tests waited for it for 20s of 25s, with the CPUs 10% busy; no measurement recorded a reason for holding the limit during this wait.");
         await Assert.That(AdaptiveParallelismSummary.Format(8, 12, 8, 12, changes: 1, changesPutBack: 0, totals.ToStatistics())).IsEqualTo(
             "Adaptive parallelism: the parallel test limit went from 8 to 12 (lowest 8, highest 12, 1 change). "
-            + "Tests waited for it for 25s of 25s, with the CPUs 10% busy.");
+            + "Tests waited for it for 25s of 25s, with the CPUs 10% busy; no measurement recorded a reason for holding the limit during this wait.");
     }
 
     [Test]

@@ -44,49 +44,24 @@ internal sealed class ParallelismActivity
 
     public void ExitSequentialPhase() => Interlocked.Decrement(ref _sequentialPhase);
 
-    /// <summary>
-    /// Records that a test starts waiting for its keys. Returns the timestamp to hand to
-    /// <see cref="EndKeyWait"/>, or 0 when nothing is recorded.
-    /// </summary>
-    /// <param name="startSignal">What the test waits for: completed once its keys are free.</param>
-    public long BeginKeyWait(Task startSignal)
+    public long BeginKeyWait()
     {
-        // A signal that has already completed is no wait: the keys were released between
-        // the test being queued and this call. Counted, a sample taken across the yield
-        // that follows would name a key that held nothing back.
-        if (!_isObserved || startSignal.IsCompleted)
-        {
-            return 0;
-        }
-
         Interlocked.Increment(ref _waitingForKeys);
         return Stopwatch.GetTimestamp();
     }
 
-    public void EndKeyWait(long startedAt, IReadOnlyList<string> keys)
+    public void EndKeyWait(long startedAt, string key)
     {
-        if (startedAt == 0)
-        {
-            return;
-        }
-
         Interlocked.Decrement(ref _waitingForKeys);
-
         var waited = Stopwatch.GetTimestamp() - startedAt;
         var totals = _keyWaitTicks
             ?? Interlocked.CompareExchange(ref _keyWaitTicks, new ConcurrentDictionary<string, long>(), null)
             ?? _keyWaitTicks!;
-
-        // Which of its keys a test waited for is not known, so each one is charged.
-        for (var i = 0; i < keys.Count; i++)
-        {
 #if NET
-            // The overload that takes the argument, so nothing is allocated for each key.
-            totals.AddOrUpdate(keys[i], static (_, wait) => wait, static (_, total, wait) => total + wait, waited);
+        totals.AddOrUpdate(key, static (_, wait) => wait, static (_, total, wait) => total + wait, waited);
 #else
-            totals.AddOrUpdate(keys[i], waited, (_, total) => total + waited);
+        totals.AddOrUpdate(key, waited, (_, total) => total + waited);
 #endif
-        }
     }
 
     /// <summary>

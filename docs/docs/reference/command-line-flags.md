@@ -62,6 +62,12 @@ Please note that for the coverage and trx report, you need to install [additiona
         A global test execution timeout.
         Takes one argument as string in the format [h|m|s] where 'value' is float.
 
+    --parallel-constraint-report
+        Report contention for each parallel constraint in this run
+
+    --prioritize-parallel-constraints
+        Experimental. Prefer ready tests that hold a key needed by other selected tests
+
     --adaptive-parallelism
         Experimental. Adjust the number of parallel tests while running, based on machine load and throughput
         Programmatic equivalent: context.Settings.Parallelism.Adaptive

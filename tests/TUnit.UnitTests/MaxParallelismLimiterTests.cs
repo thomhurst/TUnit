@@ -4,6 +4,37 @@ namespace TUnit.UnitTests;
 
 public class MaxParallelismLimiterTests
 {
+    [Test]
+    public async Task Keyed_Admission_Respects_Order_And_Alternates_With_Older_Waiters()
+    {
+        var slots = new TUnit.Core.ResizableSemaphore(1, 2, resizable: true);
+        var queue = new KeyedSlotQueue(slots);
+        var token = CancellationToken.None;
+        await queue.WaitAsync(default, 0, token);
+        var ordinary = queue.WaitAsync(default, 0, token);
+        var shorterChain = queue.WaitAsync(default, 3, token);
+        var longerChain = queue.WaitAsync(default, 9, token);
+        var laterOrder = queue.WaitAsync(new TestPriority(default, 1), 20, token);
+        using var cancel = new CancellationTokenSource();
+        var cancelled = queue.WaitAsync(default, 30, cancel.Token);
+        cancel.Cancel();
+
+        slots.Release();
+        await longerChain.WaitAsync(TimeSpan.FromMinutes(1));
+        await Assert.That(ordinary.IsCompleted).IsFalse();
+        slots.Release();
+        await ordinary.WaitAsync(TimeSpan.FromMinutes(1));
+        await Assert.That(laterOrder.IsCompleted).IsFalse();
+        slots.SetLimit(2);
+        await shorterChain.WaitAsync(TimeSpan.FromMinutes(1));
+        slots.Release();
+        await laterOrder.WaitAsync(TimeSpan.FromMinutes(1));
+        await Assert.That(() => cancelled).ThrowsExactly<TaskCanceledException>();
+        slots.Release();
+        slots.Release();
+        await Assert.That(slots.AvailableSlots).IsEqualTo(2);
+    }
+
     private static MaxParallelismLimiter CreateAdaptive(int initial = 2, int minimum = 1, int maximum = 8)
         => new(() => new ParallelismLimits(initial, minimum, maximum));
 

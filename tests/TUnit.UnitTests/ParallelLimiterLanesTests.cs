@@ -10,6 +10,35 @@ public class ParallelLimiterLanesTests
     private static readonly TimeSpan HangTimeout = TimeSpan.FromMinutes(2);
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Reports_Tests_Queued_Behind_A_Full_Limiter(bool adaptive)
+    {
+        var cap = new LimitOfOne();
+        var provider = new ParallelLimitLockProvider();
+        var gate = provider.GetLock(cap);
+        long tick = 0;
+        using var report = new ConstraintReport(new TUnit.Core.Logging.NullLogger(), () => tick * System.Diagnostics.Stopwatch.Frequency);
+        var session = new MaxParallelismLimiter(() => adaptive ? new ParallelismLimits(4, 1, 8) : ParallelismLimits.Fixed(4))
+        {
+            Report = report
+        };
+        var tests = Enumerable.Range(0, 5).Select(i => CreateTest($"test-{i}", cap)).ToArray();
+        await ParallelLimiterLanes.RunAsync(tests, session, async (_, token) =>
+        {
+            await gate.EnterAsync(token);
+            report.LimiterChanged(gate);
+            tick++;
+            report.Sample(TimeSpan.FromSeconds(1), 0.25, hasFreeSlots: true);
+            gate.Exit(testFailed: false);
+            report.LimiterChanged(gate);
+        }, CancellationToken.None, provider).WaitAsync(HangTimeout);
+
+        var line = report.Lines().Single();
+        await Assert.That(line).Contains("4 tests observed, elapsed 4s, sampled with free slots 4s, CPU 25%");
+    }
+
+    [Test]
     public async Task Split_WithoutLimiters_ReturnsNoLanes()
     {
         AbstractExecutableTest[] tests = [CreateTest("a"), CreateTest("b")];

@@ -236,6 +236,17 @@ TUNIT_MAX_PARALLEL_TESTS=4 dotnet run --project MyTests
 
 You can also set this programmatically via `context.Settings.Parallelism.MaximumParallelTests` in a `[Before(HookType.TestDiscovery)]` hook. See the [Programmatic Configuration](/docs/reference/programmatic-configuration) reference for details.
 
+## Finding expensive parallel constraints
+
+Run a representative selection with `--parallel-constraint-report`. It works with fixed and adaptive limits. Each project prints one row per observed key or limiter, and a separate row for tests that run alone under bare `[NotInParallel]`. Rows with the most sampled time while session slots were free appear first.
+
+- **Tests observed** counts distinct tests held back by that constraint. For bare `[NotInParallel]`, it counts the tests that ran alone.
+- **Elapsed** measures wall time with at least one waiting test, or time spent running alone. Ten tests waiting together for one second contribute one second. A test waiting for several keys is charged to one held key at a time. Rows can overlap, so adding them does not predict a speed-up.
+- **Sampled with free slots** and **CPU** describe the periods when the constraint held tests back. Short waits can fall between samples. CPU is marked unmeasured when the sampler has no reading.
+- **Holder waiting for a session slot with tests behind it** measures the part of a keyed wait that earlier slot admission could shorten. A key can be busy for minutes while its holder spends only milliseconds waiting for a slot.
+
+To try earlier admission, add `--prioritize-parallel-constraints`. When a session slot becomes available, queued tests with equal execution priority and order take turns between the oldest request and the holder of the key needed by the most remaining tests in its batch. A test holding multiple keys uses the largest backlog. The preference works from the selected tests in the current process, including dynamic batches. It requires no timing history or CI cache. Compare runs with the same selection and parallel limit to measure the effect.
+
 ## Adaptive Parallelism
 
 :::caution Experimental
@@ -254,7 +265,11 @@ TUNIT_ADAPTIVE_PARALLELISM=1 dotnet run --project MyTests
 
 You can also set `context.Settings.Parallelism.Adaptive = true` in a `[Before(HookType.TestDiscovery)]` hook.
 
-The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. While the limit stays there, the run costs what it costs with a fixed limit. A move away from that limit has to pay for itself. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. It starts only once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles. After a change that did not help, it waits before trying another. For a raise the wait is 5 seconds at first, doubling up to 30 seconds. For a lowering it is 15 seconds at first, doubling up to 2 minutes. No raise is tried while changes that were put back, of the session-wide limit or of any limiter, add up to more than a tenth of the run so far. That keeps a run of failed trials from costing much against a fixed limit. It is a rule for trying a raise, not a cap: a trial in progress runs to its end, and the first raise is always allowed, so a short run can spend a larger share on it. A lowering for saturated CPUs is never held back by it.
+The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. While the limit stays there, the run costs what it costs with a fixed limit. A move away from that limit has to pay for itself. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. Ordinarily a trial starts once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles.
+
+At the session's starting limit there is one exception for noisy I/O workloads. After at least three measurable windows spanning six seconds with queued demand, CPU below 50%, and memory headroom, TUnit can try one raise despite unstable throughput. It pools the baseline completions and measures the trial over at least the baseline duration, up to 30 seconds. The usual gain, pressure, rollback, and exploration-budget rules still apply.
+
+After a change that did not help, it waits before trying another. For a raise the wait is 5 seconds at first, doubling up to 30 seconds. For a lowering it is 15 seconds at first, doubling up to 2 minutes. No raise is tried while changes that were put back, of the session-wide limit or of any limiter, add up to more than a tenth of the run so far. That keeps a run of failed trials from costing much against a fixed limit. It is a rule for trying a raise, not a cap: a trial in progress runs to its end, and the first raise is always allowed, so a short run can spend a larger share on it. A lowering for saturated CPUs is never held back by it.
 
 Nothing is measured in the first 2 seconds of a run, so a test project that finishes within them is not affected at all.
 
@@ -339,6 +354,8 @@ Every line names the test project and target framework it is from, because `dotn
 | `tests waited for [ParallelLimiter] X, not for this limit` | That limiter held tests back while the session-wide limit had room. The limiter has a line of its own. |
 | `Tests seldom waited for it` | Fewer tests were ready to run than the limit allows for most of the run. |
 | `The tests are probably waiting on something other than the CPUs or this limit` | Tests waited for the limit while the CPUs were mostly idle, and raises brought nothing or throughput never settled enough to try one. The tests wait on something TUnit cannot see, such as a lock or a semaphore taken in a hook, a shared fixture, or an external service. If it is a cap of your own, declare it with `[ParallelLimiter<T>]` so the summary can name it. |
+
+If memory pressure or CPU saturation made the final reduction, the headline names it. Details include peak sampled OS memory use when available. The last CPU reduction includes saturation duration, CPU utilization and the stall signal used. The last memory reduction includes the reading at the decision and any reclaim stalls.
 
 When the limit moved, a second line gives the figures: how long the run spent at each limit, how many changes of each kind were made, the average CPU use of the machine and of the test process, and how long saturated CPUs were left alone because other processes caused the load. When the limit did not move, that line is written at `--log-level Debug`.
 

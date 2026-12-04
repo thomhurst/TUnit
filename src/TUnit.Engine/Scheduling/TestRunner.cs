@@ -172,7 +172,7 @@ public sealed class TestRunner
     // not return one it no longer has.
     private async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
     {
-        var wait = _maxParallelismLimiter.WaitAsync(cancellationToken);
+        var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, slotOwner);
         var counted = _maxParallelismLimiter.BeginWait(wait);
 
         try
@@ -245,6 +245,8 @@ public sealed class TestRunner
                         // Counted as waiting for the limiter, which is how adaptive
                         // parallelism knows that this limit holds tests back.
                         var entering = limiter.EnterAsync(cancellationToken);
+                        var constraintWait = entering.IsCompleted ? null
+                            : _maxParallelismLimiter.Report?.Wait(ConstraintReport.LimiterName(limiter), test.TestId);
                         var counted = limiter.BeginWait(entering);
 
                         try
@@ -253,10 +255,12 @@ public sealed class TestRunner
                         }
                         finally
                         {
+                            constraintWait?.Dispose();
                             limiter.EndWait(counted);
                         }
 
                         acquiredLimiter = limiter;
+                        _maxParallelismLimiter.Report?.LimiterChanged(limiter);
 
                         if (gaveSlotBack)
                         {
@@ -266,6 +270,7 @@ public sealed class TestRunner
                     else
                     {
                         acquiredLimiter = limiter;
+                        _maxParallelismLimiter.Report?.LimiterChanged(limiter);
                     }
                 }
 
@@ -278,6 +283,9 @@ public sealed class TestRunner
                     .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken)
                     .ConfigureAwait(false);
 
+                using var exclusive = test.RequiresGlobalNotInParallelLock
+                    ? _maxParallelismLimiter.Report?.Wait("[NotInParallel]", test.TestId)
+                    : null;
                 test.HasStartedExecution = true;
                 test.State = TestState.Running;
                 test.StartTime = DateTimeOffset.UtcNow;
@@ -300,7 +308,11 @@ public sealed class TestRunner
             {
                 // An adaptive limiter counts failures: a raise of its limit that is followed by
                 // failing tests is put back.
-                acquiredLimiter?.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
+                if (acquiredLimiter is not null)
+                {
+                    acquiredLimiter.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
+                    _maxParallelismLimiter.Report?.LimiterChanged(acquiredLimiter);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

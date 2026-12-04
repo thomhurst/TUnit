@@ -328,11 +328,17 @@ internal static class AdaptiveParallelismSummary
         int changes,
         int changesPutBack,
         AdaptiveRunStatistics? statistics = null,
-        string? processName = null)
+        string? processName = null, AdaptiveLimitChange belowStartCause = AdaptiveLimitChange.None)
     {
         var summary = new StringBuilder("Adaptive parallelism");
         TestProcessName.AppendTo(summary, processName).Append(": the parallel test limit ");
         AppendLimit(summary, startLimit, currentLimit, lowestLimit, highestLimit, changes, changesPutBack);
+
+        if (currentLimit < startLimit && belowStartCause is AdaptiveLimitChange.MemoryPressure or AdaptiveLimitChange.CpuSaturation)
+        {
+            summary.Append(belowStartCause == AdaptiveLimitChange.MemoryPressure
+                ? " Memory pressure lowered the limit below its start." : " CPU saturation lowered the limit below its start.");
+        }
 
         if (statistics is { } run && run.Sampled > TimeSpan.Zero)
         {
@@ -520,14 +526,18 @@ internal static class AdaptiveParallelismSummary
         {
             // Measurements did end, in a change (the changes are in the line already, and
             // in the details) or at a time when no test waited for the limit. No reason
-            // applied while tests waited, so none is given.
-            summary.Append('.');
+            // for holding the limit was recorded while tests waited.
+            summary.Append(run.CpuUtilizationWhileWaiting >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
+                ? "; CPUs had little headroom during the wait, and no measurement recorded a reason for holding the limit."
+                : "; no measurement recorded a reason for holding the limit during this wait.");
         }
         else if (blocker == AdaptiveRaiseBlocker.None)
         {
             // No measurement ended: a raise is tried only on throughput that has been
             // measured twice, and a short run, or one of slow tests, never gets that far.
-            summary.Append("; too few measurements completed to try a raise.");
+            summary.Append(run.CpuUtilizationWhileWaiting >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
+                ? "; CPUs had little headroom during the wait, and too few measurements completed to try a raise."
+                : "; too few measurements completed to try a raise.");
         }
         else
         {
