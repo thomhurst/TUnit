@@ -500,7 +500,7 @@ public class AdaptiveParallelismControllerTests
     {
         var limits = TUnit.Engine.Scheduling.TestScheduler.GetAdaptiveLimits(configured, processorCount);
 
-        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum));
+        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum) { PreferKeyedChains = true });
     }
 
     [Test]
@@ -519,7 +519,7 @@ public class AdaptiveParallelismControllerTests
     {
         var limits = TUnit.Engine.Scheduling.TestScheduler.GetAdaptiveLimits(configured, processorCount, adaptiveMinimum, adaptiveMaximum);
 
-        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum));
+        await Assert.That(limits).IsEqualTo(new ParallelismLimits(initial, minimum, maximum) { PreferKeyedChains = true });
     }
 
 #pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental

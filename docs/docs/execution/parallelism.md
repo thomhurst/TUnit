@@ -239,7 +239,7 @@ You can also set this programmatically via `context.Settings.Parallelism.Maximum
 ## Finding expensive parallel constraints
 
 :::caution Experimental
-Both `--parallel-constraint-report` and `--prioritize-parallel-constraints` are experimental. Their behavior and output may change between releases.
+The `--parallel-constraint-report` flag and its output are experimental and may change between releases.
 :::
 
 Run a representative selection with `--parallel-constraint-report`. It works with fixed and adaptive limits. Each project prints one row per observed key or limiter, and a separate row for tests that run alone under bare `[NotInParallel]`. Rows with the most sampled time while session slots were free appear first.
@@ -248,8 +248,6 @@ Run a representative selection with `--parallel-constraint-report`. It works wit
 - **Elapsed** measures wall time with at least one waiting test, or time spent running alone. Ten tests waiting together for one second contribute one second. A test waiting for several keys is charged to one held key at a time. Rows can overlap, so adding them does not predict a speed-up.
 - **Sampled with free slots** and **CPU** describe the periods when the constraint held tests back. Short waits can fall between samples. CPU is marked unmeasured when the sampler has no reading.
 - **Holder waiting for a session slot with tests behind it** measures the part of a keyed wait that earlier slot admission could shorten. A key can be busy for minutes while its holder spends only milliseconds waiting for a slot.
-
-To try earlier admission, add `--prioritize-parallel-constraints`. When a session slot becomes available, queued tests with equal execution priority and order take turns between the oldest request and the holder of the key needed by the most remaining tests in its batch. A test holding multiple keys uses the largest backlog. The preference works from the selected tests in the current process, including dynamic batches. It requires no timing history or CI cache. Compare runs with the same selection and parallel limit to measure the effect.
 
 ## Adaptive Parallelism
 
@@ -269,7 +267,9 @@ TUNIT_ADAPTIVE_PARALLELISM=1 dotnet run --project MyTests
 
 You can also set `context.Settings.Parallelism.Adaptive = true` in a `[Before(HookType.TestDiscovery)]` hook.
 
-The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. While the limit stays there, the run costs what it costs with a fixed limit. A move away from that limit has to pay for itself. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. Ordinarily a trial starts once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles.
+Adaptive parallelism also gives earlier session slots to tests holding busy keys, even when the minimum and maximum are equal. Among queued tests with equal execution priority and order, TUnit alternates between the oldest request and the holder of the key needed by the most remaining tests in its batch. For a test holding several keys, TUnit uses the largest backlog. It counts the tests selected in the current process, including dynamic batches, so this works on a fresh CI runner.
+
+The run starts at the limit a run without adaptive parallelism uses: `--maximum-parallel-tests` when you set it, or 2 x the processor count. A move away from that limit has to pay for itself. TUnit measures throughput, changes the limit, measures again, and puts the limit back if the change did not help. Ordinarily a trial starts once two measurements in a row agree, so a suite whose throughput is still changing (a shared fixture starting, for example) is left alone until it settles.
 
 At the session's starting limit there is one exception for noisy I/O workloads. After at least three measurable windows spanning six seconds with queued demand, CPU below 50%, and memory headroom, TUnit can try one raise despite unstable throughput. It pools the baseline completions and measures the trial over at least the baseline duration, up to 30 seconds. The usual gain, pressure, rollback, and exploration-budget rules still apply.
 

@@ -65,11 +65,8 @@ Please note that for the coverage and trx report, you need to install [additiona
     --parallel-constraint-report
         Experimental. Report contention for each parallel constraint in this run
 
-    --prioritize-parallel-constraints
-        Experimental. Prefer ready tests that hold a key needed by other selected tests
-
     --adaptive-parallelism
-        Experimental. Adjust the number of parallel tests while running, based on machine load and throughput
+        Experimental. Adjust parallelism using machine load and throughput, and favor tests holding keys needed by other tests
         Programmatic equivalent: context.Settings.Parallelism.Adaptive
 
     --adaptive-min-parallel-tests

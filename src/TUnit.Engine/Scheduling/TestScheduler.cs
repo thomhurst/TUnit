@@ -739,8 +739,7 @@ internal sealed class TestScheduler : ITestScheduler
     {
         var limits = GetOwnParallelismLimits(logger, commandLineOptions, out var maxParallelism) with
         {
-            ReportConstraints = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.ConstraintReport),
-            PreferKeyedChains = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.PreferKeyedChains)
+            ReportConstraints = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.ConstraintReport)
         };
 
         // The budget is the fixed limit, not the adaptive start: adaptive bounds can move the
@@ -826,7 +825,7 @@ internal sealed class TestScheduler : ITestScheduler
         var maximum = adaptiveMaximum ?? configuredMaxParallelism ?? processorCount * 8;
         var initial = Math.Min(configuredMaxParallelism ?? processorCount * 2, maximum);
         var minimum = Math.Min(adaptiveMinimum ?? Math.Max(1, Math.Min(initial, processorCount * 2) / 4), maximum);
-        return new ParallelismLimits(Math.Max(initial, minimum), minimum, maximum);
+        return new ParallelismLimits(Math.Max(initial, minimum), minimum, maximum) { PreferKeyedChains = true };
     }
 
     private static int GetMaxParallelism(ILogger logger, ICommandLineOptions commandLineOptions, out bool isConfigured)
