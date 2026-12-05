@@ -34,6 +34,7 @@ Every unit costs a full agent run, so a deferral that changes nothing is wasted.
 - **Finished parent.** When every native sub-issue of a parent is closed, check the parent's own acceptance criteria against `origin/main`; close it with evidence or implement what is left.
 - **Stale issue.** When the body no longer matches the code (part of it shipped), rewrite it to the remaining work, then implement that.
 - **Pushed and waiting.** A pushed fix that waits for CI, hosted generation, or review is `pushed fixes to #N` or `opened #N closing #M`, not `deferred`.
+- **Waiting on review.** When only a reviewer’s verdict is pending, report `waiting #N: review`. The driver wakes on a new verdict, head, conflict or failed check, and ignores successful check transitions.
 - **Waiting on a run.** When the item waits only for a workflow run that you or an earlier unit started, report `waiting #N: run <id>`; the driver returns the item when that run completes. Never add `on-hold` for a wait that ends by itself.
 - **Superseded PR.** Close a PR that another open or merged PR replaces, or a defective or conflicting automated PR, and link the replacement. Closed PRs keep their history; an open PR is not a place to keep evidence.
 - **Intermittent failures.** After diagnostics have shipped and subsequent runs pass, park an unreproduced failure with `on-hold` and the condition “next recurrence”. Follow the root instructions when it recurs.
@@ -70,7 +71,7 @@ Follow [references/queue-units.md](references/queue-units.md) § Red main, under
 When the invocation asks for single-unit mode ("run once", "single unit"), it overrides the loop. Run the cleanup script, survey, and complete exactly one unit in priority order. Release every lock you hold and stop owned services. Print one final line and stop:
 
 ```text
-RESULT: merged #N | pushed fixes to #N | opened #N closing #M | reran main run <id> | waiting #N: run <id> | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary | queue-empty
+RESULT: merged #N | pushed fixes to #N | opened #N closing #M | reran main run <id> | waiting #N: run <id> | waiting #N: review | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary | queue-empty
 ```
 
 Do not survey again, start a second item, or wait for CI or reviews. When the survey finds nothing actionable now, including when only pending CI or reviews remain, run a triage unit instead; print `RESULT: queue-empty` only when triage finds every item current and audited. Record anything a later run needs, such as a defer reason, on the issue or PR, not in agent memory. `scripts/Start-IssuePrLoop.ps1` runs this mode repeatedly, with a fresh agent process per unit.

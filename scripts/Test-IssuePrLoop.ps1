@@ -154,6 +154,7 @@ Reset-SurveyStats
 Assert-Equal @((Get-Candidates).Count) 9 'A zero open-PR limit must not hold issues'
 
 # Exercise a PR that changes between the list query and the Redis claim.
+$loopMarker = '<!-- issue-pr-loop -->'
 $surveyStats = @{}
 $runCompleted = @{}
 $script:promoted = [Collections.Generic.HashSet[int]]::new()
@@ -208,6 +209,34 @@ Save-TriageAudits $entries 'triaged: no changes; skipped #2'
 if ($script:records['audit-1'][-1] -ne 8 * 86400) { throw 'The weekly parked audit needs a day of retention beyond its due date.' }
 if ((Split-Deferral $script:records['audit-2'][4]).Count -ne 3) { throw 'Peer contention cannot count as a completed audit.' }
 if ($script:records['audit-3'][-1] -ne 91 * 86400) { throw 'A 90-day audit needs 91 days of retention.' }
+
+$summary = [pscustomobject]@{ id = 'summary'; body = 'Review pending'; createdAt = '2026-12-01T00:00:00Z' }
+$pr.comments = @($summary)
+$script:item | Add-Member ReviewFingerprint (Get-PrFingerprint $pr -ReviewWait) -Force
+$deferrals = @{ 'pr-7' = "$($script:item.ReviewFingerprint)|wait=review" }
+if (-not (Test-Deferred $script:item $deferrals @{})) { throw 'The unchanged review wait must remain deferred.' }
+$summary.body = 'Review complete'
+$script:item.ReviewFingerprint = Get-PrFingerprint $pr -ReviewWait
+if (Test-Deferred $script:item $deferrals @{}) { throw 'An edited reviewer verdict must wake the waiting PR.' }
+
+# Changed evidence and expiry each independently make a parked audit eligible.
+$pr.labels = @(@{ name = 'on-hold' })
+$script:lastIssues = @()
+$script:lastPrs = @($pr)
+$parkedLabels = @('on-hold')
+$TriageBatch = 1
+$script:savedAudit = Get-PrFingerprint $pr -ReviewWait
+$script:auditUntil = [DateTimeOffset]::UtcNow.AddDays(1).ToUnixTimeSeconds()
+function Get-Deferrals { @{ 'audit-7' = "$($script:savedAudit)|until=$script:auditUntil|n=3" } }
+function Get-QueueableCount { 0 }
+function Invoke-Locks { @{ ExitCode = 0; Output = '' } }
+if (Get-TriageItem) { throw 'An unchanged audit before expiry should stay parked.' }
+$script:auditUntil = 1
+if ((Get-TriageItem).Items[0].Count -ne 3) { throw 'An expired audit must retain its backoff count.' }
+$script:auditUntil = [DateTimeOffset]::UtcNow.AddDays(1).ToUnixTimeSeconds()
+$pr.headRefOid = 'revised'
+$changed = Get-TriageItem
+if ($null -eq $changed -or $changed.Items[0].Count -ne 0) { throw 'Changed evidence must restart the audit interval immediately.' }
 
 $stopFile = New-TemporaryFile
 try {
