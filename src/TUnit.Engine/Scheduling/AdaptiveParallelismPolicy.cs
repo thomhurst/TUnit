@@ -69,6 +69,15 @@ internal enum AdaptiveLimitChange
     /// <summary>The last lowering for CPU saturation cost throughput, so it was undone.</summary>
     LowerReverted,
 
+    /// <summary>The lower limit left CPU capacity unused during a trial of slow tests.</summary>
+    LowerRevertedForCpuTime,
+
+    /// <summary>The throughput trial lost its queued demand or comparable completion window.</summary>
+    LowerLostMeasurement,
+
+    /// <summary>The sparse-work CPU baseline no longer describes the measured tests or processes.</summary>
+    LowerCpuMeasurementChanged,
+
     /// <summary>
     /// The tests that were running outlasted the measurement of the last lowering, so nothing
     /// was learned and it was undone.
@@ -190,7 +199,7 @@ internal enum AdaptiveRaiseBlocker
 /// <para>
 /// A trial compares two windows, so it means something only while the tests themselves are not
 /// changing. Tests that all wait on one shared fixture and then finish together look like a
-/// gain to whichever trial is running. So a trial normally starts after two windows in a row agree
+/// gain to whichever trial is running. So a raise normally starts after two windows in a row agree
 /// on throughput, and a raise above the starting limit is also held to what it does to the
 /// CPUs: it is undone as soon as they are busy, without waiting for the verdict. At the
 /// starting session limit, persistent idle capacity and queued work can earn one trial
@@ -296,10 +305,13 @@ internal sealed class AdaptiveParallelismPolicy
     // sends an undecided trial back to the limit it started from.
     internal const double MinimumGainShare = 0.3;
 
-    // A lowering is kept only when this many windows in a row cost no throughput. One window
+    // A CPU-time trial needs this many windows in a row with enough CPU use. One window
     // can hide a loss behind a burst of quick tests or a dip in other processes' load, and a
     // lowering that is kept by mistake stays for at least InitialRecoveryHold.
     internal const int WindowsBeforeKeepingLowering = 2;
+
+    // A single pair of fast or slow windows can recur in an unchanged bursty workload.
+    private const int WindowsBeforeRetryingReduction = 3;
 
     // Two windows in a row at one limit must agree this closely before a trial starts: the
     // gain a raise has to show. Windows further apart mean the tests are changing (a shared
@@ -369,12 +381,30 @@ internal sealed class AdaptiveParallelismPolicy
     // Set while a raise or a lowering is waiting for its verdict.
     private AdaptiveLimitChange _trial;
     private int _limitBeforeTrial;
-    private double _throughputBeforeTrial;
+    private double _baselineBeforeTrial;
 
     // Throughput of the latest window, and the limit it was measured at: 0 when that window
     // could not be compared with another.
     private double _lastThroughput;
     private int _lastLimit;
+    private long _lastWindowCompleted;
+    private TimeSpan _lastWindowDuration;
+    private TimeSpan _pooledDuration;
+    private double _pooledThroughput;
+
+    // After a measured loss, try removing just one slot. A second loss holds the restored
+    // limit until sustained relief or a different workload makes the verdict obsolete.
+    private TimeSpan _retryRelief;
+    private int _retryFloor;
+    private int _rejectedFrom;
+    private double _rejectedBaseline;
+    private bool _rejectedByWork;
+
+    // Signed count of consecutive completed windows on the same side of the rejected baseline.
+    private int _shiftedWindows;
+    private int _denseThroughputWindows;
+
+    internal (double Baseline, TimeSpan BaselineDuration, double Observed, TimeSpan Duration) LastRejectedMeasurement { get; private set; }
 
     // The mean of the latest two windows when they agree, and the limit both were measured
     // at: 0 when they do not. The one noisy I/O trial uses its own pooled baseline.
@@ -384,14 +414,15 @@ internal sealed class AdaptiveParallelismPolicy
     // Samples in a row that a raise above the starting limit has left the CPUs busy.
     private int _probeBusySamples;
 
-    // Windows in a row that the lowering on trial has cost no throughput.
-    private int _loweringWindowsPassed;
+    // CPU-time windows that retained enough work at the lower limit.
+    private int _cpuWindowsPassed;
 
     // Throughput before the first of a run of lowerings, and the limit it was measured at.
     // Every lowering is judged against it for as long as the limit stays below that one, so
     // neither several steps down nor a retry after a rejected step can each give a little
     // throughput away. It lapses once the limit is back where the run began.
     private double _throughputBeforeLowering;
+    private TimeSpan _throughputBaselineDuration;
     private int _limitBeforeLowering;
     private bool _inLoweringRun;
 
@@ -431,12 +462,17 @@ internal sealed class AdaptiveParallelismPolicy
     private double _workCores;
     private int _workLimit;
     private TimeSpan _workElapsed;
+    private bool _workWindowHadCompetingTrial;
     private double _workCoreSeconds;
+    private long _workCompleted;
+    private bool _sparseWorkWindow;
+    private TimeSpan _lastWorkDuration;
 
     // Whether the lowering on trial is judged by CPU time instead of throughput, and the
     // CPU time before the first of a run of such lowerings.
     private bool _trialJudgedByWork;
     private double _workBeforeLowering;
+    private TimeSpan _workBaselineDuration;
 
     // How long the CPUs must stay unsaturated before a kept lowering is undone, and how long
     // a trial of the way back waits.
@@ -547,7 +583,8 @@ internal sealed class AdaptiveParallelismPolicy
         => CanLowerForCpu
             && _trial == AdaptiveLimitChange.None
             && !_settling
-            && (_steadyLimit == _limit || (_judgesLoweringByCpuTime && _workLimit == _limit && _workCores > 0))
+            && _limit > _retryFloor
+            && (_pooledThroughput > 0 || CanJudgeSparseWork)
             && _clock >= _lowerHoldUntil;
 
     /// <summary>
@@ -571,6 +608,9 @@ internal sealed class AdaptiveParallelismPolicy
     /// </summary>
     public bool HeldForOutsideLoad { get; private set; }
 
+    private bool CanJudgeSparseWork => _judgesLoweringByCpuTime && _workLimit == _limit && _workCores > 0
+        && _sparseWorkWindow && _windowCompleted < MinimumWindowCompletions && _lastLimit != _limit;
+
     public AdaptiveDecision OnSample(AdaptiveSample sample)
     {
         Advance(sample.Elapsed);
@@ -585,6 +625,12 @@ internal sealed class AdaptiveParallelismPolicy
         {
             ResetWork();
             _workBeforeLowering = 0;
+            if (_rejectedByWork)
+            {
+                // The next CPU window establishes the reference on this CPU basis.
+                _rejectedBaseline = 0;
+                _shiftedWindows = 0;
+            }
 
             // The share of the CPUs is the same figure, so its average starts over too: a
             // window of two seconds without the child processes and one with them would
@@ -595,7 +641,7 @@ internal sealed class AdaptiveParallelismPolicy
 
             if (_trial == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork)
             {
-                return GiveUpLowering();
+                return GiveUpLowering(AdaptiveLimitChange.LowerCpuMeasurementChanged);
             }
         }
 
@@ -676,6 +722,27 @@ internal sealed class AdaptiveParallelismPolicy
         var limitReached = _windowLimitReachedSamples * 2 >= _windowSamples;
         var measurable = _windowCompleted >= MinimumWindowCompletions && limitReached;
 
+        if (ObservingRejectedLimit)
+        {
+            var comparable = measurable && !_windowHadCompetingTrial;
+            if (!_rejectedByWork)
+            {
+                ObserveRetryMeasurement(comparable ? throughput : 0);
+            }
+            else
+            {
+                // A sparse-work rejection has no completion rate to compare against.
+                // Sustained queued completions can establish a throughput baseline even
+                // when the new workload uses the same number of cores as the old one.
+                var dense = throughput >= MinimumWindowCompletions / WorkWindow.TotalSeconds;
+                _denseThroughputWindows = comparable && dense ? _denseThroughputWindows + 1 : 0;
+                if (_denseThroughputWindows == WindowsBeforeRetryingReduction)
+                {
+                    ReleaseRetryFloor();
+                }
+            }
+        }
+
         var cpuUtilization = _windowCpuSeconds / _windowElapsed.TotalSeconds;
 
         // With nothing measured on the current basis, the share counts as all of the CPUs:
@@ -721,73 +788,57 @@ internal sealed class AdaptiveParallelismPolicy
             _averageSlotTime = TimeSpan.FromSeconds(_limit / throughput);
         }
 
-        var lowerPending = false;
+        _pooledDuration = _lastWindowDuration + windowDuration;
+        _pooledThroughput = measurable && _lastLimit == _limit
+            ? (_lastWindowCompleted + completions) / _pooledDuration.TotalSeconds : 0;
 
-        if (_trial != AdaptiveLimitChange.None)
+        if (_trial == AdaptiveLimitChange.CpuSaturation)
         {
-            var raised = _limit > _limitBeforeTrial;
-
-            // Negative for a lowering, so the same formula allows it a small loss.
-            var change = (double) _limit / _limitBeforeTrial - 1;
-            var requiredThroughput = raised
-                ? _throughputBeforeTrial * (1 + change * MinimumGainShare)
-                : _throughputBeforeLowering * (1 - (1 - CpuDecreaseFactor) * MinimumGainShare);
-
-            // More completed tests do not justify a raise above the starting limit that
-            // leaves the CPUs busy: the tests may have changed between the two windows, and
-            // the busy CPUs are the cost that is certain.
-            var overloaded = raised
-                && _limit > _limits.Initial
-                && (cpuUtilization >= ProbeCpuCeiling || cpuStalled);
-
-            var failed = !measurable || throughput < requiredThroughput || overloaded;
-
-            // The trial goes on until enough windows agree. A window that shows a loss ends it.
-            lowerPending = !raised && !failed && ++_loweringWindowsPassed < WindowsBeforeKeepingLowering;
-
-            if (!lowerPending)
+            if (!measurable)
             {
-                _trial = AdaptiveLimitChange.None;
-                _noisyTrialWindow = TimeSpan.Zero;
+                return GiveUpLowering(AdaptiveLimitChange.LowerLostMeasurement);
             }
 
-            if (failed)
+            // Both rates cover two queued windows at one limit. A burst of quick tests
+            // in one window can compensate for slower completions in the other.
+            if (_pooledThroughput > 0)
             {
-                if (raised)
+                var required = _throughputBeforeLowering * (1 - (1 - CpuDecreaseFactor) * MinimumGainShare);
+                if (_pooledThroughput < required)
                 {
-                    HoldRaises();
-                    CountRevertedRaise();
-
-                    if (_keepingLowering && _limitBeforeTrial < _limits.Initial)
-                    {
-                        // More tests did no better than the lower limit that is being kept.
-                        _recoveryHold = Double(_recoveryHold);
-                        _recoveryHoldUntil = _clock + _recoveryHold;
-                    }
-
-                    return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeReverted);
+                    return RejectLowering(_throughputBeforeLowering, _pooledThroughput, _pooledDuration);
                 }
 
-                return RejectLowering();
+                AcceptLowering(_pooledThroughput);
+            }
+        }
+        else if (_trial == AdaptiveLimitChange.Probe)
+        {
+            _trial = AdaptiveLimitChange.None;
+            _noisyTrialWindow = TimeSpan.Zero;
+            var change = (double) _limit / _limitBeforeTrial - 1;
+            var required = _baselineBeforeTrial * (1 + change * MinimumGainShare);
+            var overloaded = _limit > _limits.Initial && (cpuUtilization >= ProbeCpuCeiling || cpuStalled);
+            if (!measurable || throughput < required || overloaded)
+            {
+                HoldRaises();
+                CountRevertedRaise();
+
+                if (_keepingLowering && _limitBeforeTrial < _limits.Initial)
+                {
+                    _recoveryHold = Double(_recoveryHold);
+                    _recoveryHoldUntil = _clock + _recoveryHold;
+                }
+
+                return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeReverted);
             }
 
-            if (lowerPending)
-            {
-                // Nothing is decided yet: the verdict waits for the next window.
-            }
-            else if (raised)
-            {
-                _raiseHold = InitialRaiseHold;
-                _memoryHold = MemoryPressureHold;
-                _recoveryHold = InitialRecoveryHold;
-                _strongGain = throughput >= _throughputBeforeTrial * (1 + change * StrongGainShare);
-                _belowStartForPart &= _limit < _limits.Initial;
-                EndLoweringRunAt(_limit);
-            }
-            else
-            {
-                AcceptLowering();
-            }
+            _raiseHold = InitialRaiseHold;
+            _memoryHold = MemoryPressureHold;
+            _recoveryHold = InitialRecoveryHold;
+            _strongGain = throughput >= _baselineBeforeTrial * (1 + change * StrongGainShare);
+            _belowStartForPart &= _limit < _limits.Initial;
+            EndLoweringRunAt(_limit);
         }
 
         var steady = measurable
@@ -803,11 +854,13 @@ internal sealed class AdaptiveParallelismPolicy
         _steadyThroughput = steady ? (throughput + _lastThroughput) / 2 : 0;
         _steadyLimit = steady ? _limit : 0;
         _steadyHadFailures = hadFailures || _lastWindowHadFailures;
+        _lastWindowCompleted = completions;
+        _lastWindowDuration = windowDuration;
         _lastThroughput = throughput;
         _lastLimit = measurable ? _limit : 0;
         _lastWindowHadFailures = hadFailures;
 
-        if (lowerPending)
+        if (_trial == AdaptiveLimitChange.CpuSaturation)
         {
             return NoChange();
         }
@@ -1000,27 +1053,42 @@ internal sealed class AdaptiveParallelismPolicy
     /// abandoned. The next lowering still waits, so tests that always outlast the
     /// measurement do not have the limit going down and back without end.
     /// </summary>
-    private AdaptiveDecision GiveUpLowering()
+    private AdaptiveDecision GiveUpLowering(AdaptiveLimitChange reason = AdaptiveLimitChange.LowerNotJudged)
     {
         _trial = AdaptiveLimitChange.None;
         _lowerHoldUntil = _clock + _lowerHold;
         EndLoweringRunAt(_limitBeforeTrial);
-        return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.LowerNotJudged);
+        return ChangeLimit(_limitBeforeTrial, reason);
     }
 
-    private AdaptiveDecision RejectLowering()
+    private AdaptiveDecision RejectLowering(double baseline, double observed, TimeSpan duration)
     {
+        var baselineDuration = _trialJudgedByWork ? _workBaselineDuration : _throughputBaselineDuration;
+        LastRejectedMeasurement = (baseline, baselineDuration, observed, duration);
+        _retryRelief = TimeSpan.Zero;
+        _rejectedFrom = _limitBeforeTrial;
+        _retryFloor = _limit == _rejectedFrom - 1 ? _rejectedFrom : _rejectedFrom - 1;
+        _rejectedByWork = _trialJudgedByWork;
+        _rejectedBaseline = _baselineBeforeTrial;
         _trial = AdaptiveLimitChange.None;
         _explorationBudget.AddPutBack(_clock - _trialStartedAt);
         _lowerHoldUntil = _clock + _lowerHold;
         _lowerHold = Double(_lowerHold);
         _recoveryHold = InitialRecoveryHold;
         EndLoweringRunAt(_limitBeforeTrial);
-        return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.LowerReverted);
+        return ChangeLimit(_limitBeforeTrial, _trialJudgedByWork ? AdaptiveLimitChange.LowerRevertedForCpuTime : AdaptiveLimitChange.LowerReverted);
     }
 
-    private void AcceptLowering()
+    private void AcceptLowering(double observed)
     {
+        if (_limit == _retryFloor)
+        {
+            // The smaller retry worked. Compare later workloads at this new limit.
+            _rejectedFrom = _limit;
+            _rejectedBaseline = observed;
+            _rejectedByWork = _trialJudgedByWork;
+        }
+
         _trial = AdaptiveLimitChange.None;
 
         // From here the limit is where this policy's own measurement put it. Not before:
@@ -1058,16 +1126,23 @@ internal sealed class AdaptiveParallelismPolicy
         // A fresh start for the throughput windows, which were not what this trial waited for.
         ResetWindow();
 
+        if (!_sparseWorkWindow)
+        {
+            // Completions can now measure progress, but there is no comparable throughput
+            // from before this trial. Restore the limit and collect that baseline first.
+            return GiveUpLowering(AdaptiveLimitChange.LowerCpuMeasurementChanged);
+        }
+
         var requiredWork = _workBeforeLowering * (1 - (1 - CpuDecreaseFactor) * MinimumGainShare);
 
         if (_workCores < requiredWork)
         {
-            return RejectLowering();
+            return RejectLowering(_workBeforeLowering, _workCores, _lastWorkDuration);
         }
 
-        if (++_loweringWindowsPassed >= WindowsBeforeKeepingLowering)
+        if (++_cpuWindowsPassed >= WindowsBeforeKeepingLowering)
         {
-            AcceptLowering();
+            AcceptLowering(_workCores);
         }
 
         return NoChange();
@@ -1123,18 +1198,20 @@ internal sealed class AdaptiveParallelismPolicy
 
     private void ResetMeasurements()
     {
+        _retryFloor = 0;
         ResetIdleDemand();
         ResetWindow();
         ResetWork();
         _strongGain = false;
         _lastThroughput = 0;
         _lastLimit = 0;
+        _pooledThroughput = 0;
         _steadyThroughput = 0;
         _steadyLimit = 0;
         SaturationDuration = TimeSpan.Zero;
         _saturatedSamples = 0;
         _probeBusySamples = 0;
-        _loweringWindowsPassed = 0;
+        _cpuWindowsPassed = 0;
 
         // The next lowering is judged against a fresh measurement.
         EndLoweringRun();
@@ -1188,15 +1265,16 @@ internal sealed class AdaptiveParallelismPolicy
             if (_throughputBeforeLowering <= 0)
             {
                 _throughputBeforeLowering = throughput;
+                _throughputBaselineDuration = _pooledDuration;
             }
         }
 
         // Both raises use the same rollback rules. Keep their reasons distinct in the decision.
         _trial = change == AdaptiveLimitChange.NoisyProbe ? AdaptiveLimitChange.Probe : change;
         _probeBusySamples = 0;
-        _loweringWindowsPassed = 0;
+        _cpuWindowsPassed = 0;
         _limitBeforeTrial = _limit;
-        _throughputBeforeTrial = throughput;
+        _baselineBeforeTrial = change == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork ? _workCores : throughput;
         _failuresBeforeTrial = _steadyHadFailures;
         _failuresDuringTrial = 0;
         _trialStartedAt = _clock;
@@ -1212,6 +1290,17 @@ internal sealed class AdaptiveParallelismPolicy
         var saturated = sample.CpuStalled
             || (sample.CpuUtilization >= SaturatedCpuUtilization
                 && (sample.QueueDelay >= QueueDelayLimit || _limit > _limits.Initial));
+
+        if (_retryFloor > 0)
+        {
+            // Pressure attribution can move to another limiter while this one is holding.
+            // Only relief on the machine itself starts a new saturation episode.
+            _retryRelief = saturated ? TimeSpan.Zero : _retryRelief + sample.Elapsed;
+            if (_retryRelief >= WorkWindow)
+            {
+                _retryFloor = 0;
+            }
+        }
 
         // Other processes' load is no reason to go below the starting limit. Above it the
         // limit has to prove itself, so saturation from any source still sends it back.
@@ -1236,6 +1325,40 @@ internal sealed class AdaptiveParallelismPolicy
         }
     }
 
+    private bool ObservingRejectedLimit => _retryFloor > 0 && _limit == _rejectedFrom && _trial == AdaptiveLimitChange.None;
+
+    // Update the floor as soon as a fresh window closes. FindPressureOwner reads readiness
+    // before the next sample, so it must see the same floor as the trial selection.
+    private void ObserveRetryMeasurement(double observed)
+    {
+        if (_rejectedBaseline == 0)
+        {
+            _rejectedBaseline = observed;
+            return;
+        }
+
+        var difference = observed - _rejectedBaseline;
+        var tolerance = Math.Max(observed, _rejectedBaseline) * SteadyThroughputTolerance;
+        if (observed <= 0 || Math.Abs(difference) <= tolerance)
+        {
+            _shiftedWindows = 0;
+            return;
+        }
+
+        var direction = Math.Sign(difference);
+        _shiftedWindows = Math.Sign(_shiftedWindows) == direction ? _shiftedWindows + direction : direction;
+        if (Math.Abs(_shiftedWindows) == WindowsBeforeRetryingReduction)
+        {
+            ReleaseRetryFloor();
+        }
+    }
+
+    private void ReleaseRetryFloor()
+    {
+        _retryFloor = 0;
+        EndLoweringRunAt(_limit);
+    }
+
     private AdaptiveDecision? TryRelievePressure(AdaptiveSample sample)
     {
         if (_limit <= _limits.Minimum || _clock < _pressureCooldownUntil)
@@ -1249,26 +1372,22 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         // A lowering for CPU saturation is a trial, so it needs a measurement at this limit
-        // to be judged against, and no other trial in progress. A steady throughput when
+        // to be judged against, and no other trial in progress. Pooled throughput when
         // enough tests finish, and otherwise the CPU time this process and its child
         // processes used.
-        var judgedByWork = _steadyLimit != _limit;
-
         if (SaturationDuration >= MinimumCpuSaturationDuration
             && _saturatedSamples >= MinimumPressureSamples
-            && _limit > _cpuSaturationFloor
-            && _trial == AdaptiveLimitChange.None
-            && !_settling
             && !sample.TrialsBlocked
-            && (!judgedByWork || (_judgesLoweringByCpuTime && _workLimit == _limit && _workCores > 0))
-            && _clock >= _lowerHoldUntil)
+            && IsReadyToLowerForCpu)
         {
+            var judgedByWork = _pooledThroughput <= 0;
             _saturatedSamples = 0;
             _trialJudgedByWork = judgedByWork;
 
             if (judgedByWork && _workBeforeLowering <= 0)
             {
                 _workBeforeLowering = _workCores;
+                _workBaselineDuration = _lastWorkDuration;
             }
 
             // From above the starting limit, one step goes no further down than back to it.
@@ -1278,7 +1397,8 @@ internal sealed class AdaptiveParallelismPolicy
             // oversubscribed for minutes. A lowering that is put back still counts toward
             // it, and waits for its own hold. Judged by CPU time, it has no throughput to
             // be compared with: the last steady one can be from another limit.
-            return StartTrial(Math.Max(floor, LowerBy(CpuDecreaseFactor)), AdaptiveLimitChange.CpuSaturation, judgedByWork ? 0 : _steadyThroughput);
+            var lower = Math.Max(_retryFloor, LowerBy(CpuDecreaseFactor));
+            return StartTrial(Math.Max(floor, lower), AdaptiveLimitChange.CpuSaturation, _pooledThroughput);
         }
 
         return null;
@@ -1316,6 +1436,7 @@ internal sealed class AdaptiveParallelismPolicy
 
     private AdaptiveDecision LowerForMemoryPressure()
     {
+        _retryFloor = 0;
         var lowered = LowerBy(MemoryDecreaseFactor);
 
         // Halfway back is the highest the limit may return to while the pressure is recent, so
@@ -1361,6 +1482,8 @@ internal sealed class AdaptiveParallelismPolicy
 
     private AdaptiveDecision ChangeLimit(int limit, AdaptiveLimitChange change)
     {
+        _shiftedWindows = 0;
+        _denseThroughputWindows = 0;
         ResetIdleDemand();
         if (change != AdaptiveLimitChange.NoisyProbe)
         {
@@ -1377,6 +1500,7 @@ internal sealed class AdaptiveParallelismPolicy
 
         RaiseBlocker = AdaptiveRaiseBlocker.None;
         _lastLimit = 0;
+        _pooledThroughput = 0;
         _steadyLimit = 0;
 
         // With the limit it was measured at: nothing may take it for this limit's.
@@ -1423,6 +1547,8 @@ internal sealed class AdaptiveParallelismPolicy
     /// </summary>
     private bool AccumulateWork(AdaptiveSample sample)
     {
+        _workWindowHadCompetingTrial |= sample.TrialsBlocked;
+        _workCompleted += sample.CompletedTests;
         _workElapsed += sample.Elapsed;
         _workCoreSeconds += sample.OwnCores * sample.Elapsed.TotalSeconds;
 
@@ -1433,8 +1559,16 @@ internal sealed class AdaptiveParallelismPolicy
 
         _workCores = _workCoreSeconds / _workElapsed.TotalSeconds;
         _workLimit = _limit;
-        _workElapsed = TimeSpan.Zero;
-        _workCoreSeconds = 0;
+        _sparseWorkWindow = _workCompleted < MinimumWindowCompletions;
+        _lastWorkDuration = _workElapsed;
+        if (_rejectedByWork && ObservingRejectedLimit)
+        {
+            // Another limiter can change CPU use during any sample in this window.
+            // Such a window interrupts the streak of comparable measurements.
+            ObserveRetryMeasurement(_workWindowHadCompetingTrial ? 0 : _workCores);
+        }
+
+        ResetWorkWindow();
         return true;
     }
 
@@ -1443,6 +1577,13 @@ internal sealed class AdaptiveParallelismPolicy
     {
         _workCores = 0;
         _workLimit = 0;
+        ResetWorkWindow();
+    }
+
+    private void ResetWorkWindow()
+    {
+        _workWindowHadCompetingTrial = false;
+        _workCompleted = 0;
         _workElapsed = TimeSpan.Zero;
         _workCoreSeconds = 0;
     }

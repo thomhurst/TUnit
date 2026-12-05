@@ -46,7 +46,7 @@ public class AdaptiveParallelismControllerTests
     [Test]
     public async Task Undoing_A_Cpu_Trial_Restores_The_Cause_Of_The_Previous_Limit()
     {
-        foreach (var rollback in new[] { AdaptiveLimitChange.LowerReverted, AdaptiveLimitChange.LowerNotJudged, AdaptiveLimitChange.TrialAbandoned })
+        foreach (var rollback in new[] { AdaptiveLimitChange.LowerReverted, AdaptiveLimitChange.LowerRevertedForCpuTime, AdaptiveLimitChange.LowerLostMeasurement, AdaptiveLimitChange.LowerCpuMeasurementChanged, AdaptiveLimitChange.LowerNotJudged, AdaptiveLimitChange.TrialAbandoned })
         {
             var cause = new AdaptiveParallelismController.BelowStartCause();
             cause.Record(AdaptiveLimitChange.MemoryPressure, belowStart: true, raised: false);

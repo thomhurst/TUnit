@@ -420,6 +420,16 @@ internal sealed class AdaptiveLimiterTrials
         TestProcessName.AppendTo(text, processName).Append(": the limit ");
         AdaptiveParallelismSummary.AppendLimit(text, summary.StartLimit, summary.CurrentLimit, summary.LowestLimit, summary.HighestLimit, summary.Changes, summary.ChangesPutBack);
 
+        if (summary.ThroughputRejections > 0)
+        {
+            text.Append(" Lowerings put back because fewer tests completed per second: ").Append(summary.ThroughputRejections).Append('.');
+        }
+
+        if (summary.LostMeasurements > 0)
+        {
+            text.Append(" Lowerings put back because queued throughput could no longer be measured: ").Append(summary.LostMeasurements).Append('.');
+        }
+
         if (summary.Waited <= TimeSpan.Zero)
         {
             return text.ToString();
@@ -521,9 +531,18 @@ internal sealed class AdaptiveLimiterTrials
             limiter.ChangesPutBack++;
         }
 
+        if (decision.Change == AdaptiveLimitChange.LowerReverted)
+        {
+            limiter.ThroughputRejections++;
+        }
+        else if (decision.Change == AdaptiveLimitChange.LowerLostMeasurement)
+        {
+            limiter.LostMeasurements++;
+        }
+
         if (_logger.IsEnabled(LogLevel.Debug))
         {
-            _logger.LogDebug($"[ParallelLimiter] {limiter.Lock.LimitType.Name}: limit {previous} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)})");
+            _logger.LogDebug($"[ParallelLimiter] {limiter.Lock.LimitType.Name}: limit {previous} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}){AdaptiveParallelismSummary.DescribeMeasurement(decision.Change, limiter.Policy)}");
         }
     }
 
@@ -550,6 +569,8 @@ internal sealed class AdaptiveLimiterTrials
         public int Highest { get; set; } = parallelLimitLock.Initial;
         public int Changes { get; set; }
         public int ChangesPutBack { get; set; }
+        public int ThroughputRejections { get; set; }
+        public int LostMeasurements { get; set; }
 
         public void Add(TimeSpan elapsed, bool hasUnmetDemand, double cpuUtilization)
         {
@@ -583,7 +604,8 @@ internal sealed class AdaptiveLimiterTrials
             DeclaredAdaptive: Lock.IsDeclaredAdaptive,
             _waited,
             AdaptiveParallelismSummary.MostCommon(_timeNotRaising),
-            _waited > TimeSpan.Zero ? _cpuSecondsWhileWaiting / _waited.TotalSeconds : 0);
+            _waited > TimeSpan.Zero ? _cpuSecondsWhileWaiting / _waited.TotalSeconds : 0,
+            ThroughputRejections, LostMeasurements);
     }
 }
 
@@ -602,6 +624,8 @@ internal sealed class AdaptiveLimiterTrials
 /// <param name="Waited">How long tests waited for the limiter while it was full.</param>
 /// <param name="MostCommonRaiseBlocker">The reason that kept the limit from being raised for the longest of that time.</param>
 /// <param name="CpuUtilizationWhileWaiting">Average share of the machine's CPU capacity in use over that time, 0 to 1.</param>
+/// <param name="ThroughputRejections">Reductions undone after measuring lower throughput.</param>
+/// <param name="LostMeasurements">Reductions undone because queued throughput could no longer be measured.</param>
 internal readonly record struct AdaptiveLimiterSummary(
     string Name,
     int StartLimit,
@@ -614,7 +638,9 @@ internal readonly record struct AdaptiveLimiterSummary(
     bool DeclaredAdaptive,
     TimeSpan Waited,
     AdaptiveRaiseBlocker MostCommonRaiseBlocker = AdaptiveRaiseBlocker.None,
-    double CpuUtilizationWhileWaiting = 0)
+    double CpuUtilizationWhileWaiting = 0,
+    int ThroughputRejections = 0,
+    int LostMeasurements = 0)
 {
     /// <summary>
     /// Whether the line ends with advice that is the same for every declared limit, so one

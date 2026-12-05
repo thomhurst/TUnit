@@ -681,6 +681,9 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.ProbeRevertedForFailures,
         AdaptiveLimitChange.CpuSaturation,
         AdaptiveLimitChange.LowerReverted,
+        AdaptiveLimitChange.LowerRevertedForCpuTime,
+        AdaptiveLimitChange.LowerLostMeasurement,
+        AdaptiveLimitChange.LowerCpuMeasurementChanged,
         AdaptiveLimitChange.LowerNotJudged,
         AdaptiveLimitChange.MemoryPressure,
         AdaptiveLimitChange.Recovery,
@@ -724,7 +727,10 @@ internal static class AdaptiveParallelismSummary
         // Not "that its own tests saturated": above the starting limit, saturated CPUs
         // send the limit back whoever uses them.
         AdaptiveLimitChange.CpuSaturation => "lowered for saturated CPUs",
-        AdaptiveLimitChange.LowerReverted => "lowering put back because it cost throughput or left CPU time unused",
+        AdaptiveLimitChange.LowerReverted => "lowering put back because fewer tests completed per second",
+        AdaptiveLimitChange.LowerRevertedForCpuTime => "lowering put back because the tests used less CPU capacity",
+        AdaptiveLimitChange.LowerCpuMeasurementChanged => "lowering put back because CPU time could no longer be compared",
+        AdaptiveLimitChange.LowerLostMeasurement => "lowering put back because queued test throughput could no longer be measured",
         AdaptiveLimitChange.LowerNotJudged => "lowering put back because it could not be judged",
         AdaptiveLimitChange.MemoryPressure => "lowered for memory pressure",
         AdaptiveLimitChange.Recovery => "raised back after pressure eased",
@@ -754,7 +760,23 @@ internal static class AdaptiveParallelismSummary
             or AdaptiveLimitChange.ProbeAborted
             or AdaptiveLimitChange.ProbeRevertedForFailures
             or AdaptiveLimitChange.LowerReverted
+            or AdaptiveLimitChange.LowerRevertedForCpuTime
+            or AdaptiveLimitChange.LowerCpuMeasurementChanged
+            or AdaptiveLimitChange.LowerLostMeasurement
             or AdaptiveLimitChange.LowerNotJudged;
+
+    internal static string DescribeMeasurement(AdaptiveLimitChange change, AdaptiveParallelismPolicy policy)
+    {
+        var unit = change switch
+        {
+            AdaptiveLimitChange.LowerReverted => "tests/s",
+            AdaptiveLimitChange.LowerRevertedForCpuTime => "cores",
+            _ => null,
+        };
+        var measurement = policy.LastRejectedMeasurement;
+        return unit is null ? string.Empty : string.Create(CultureInfo.InvariantCulture,
+            $" Baseline {measurement.Baseline:0.##} {unit} over {measurement.BaselineDuration.TotalSeconds:0.##}s, observed {measurement.Observed:0.##} {unit} over {measurement.Duration.TotalSeconds:0.##}s.");
+    }
 
     internal static string FormatDuration(TimeSpan duration)
     {
@@ -791,7 +813,10 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.Recovery => "pressure eased",
         AdaptiveLimitChange.MemoryPressure => "memory pressure",
         AdaptiveLimitChange.CpuSaturation => "CPUs saturated; checking that fewer tests cost nothing",
-        AdaptiveLimitChange.LowerReverted => "the lower limit cost throughput or left CPU time unused",
+        AdaptiveLimitChange.LowerReverted => "the lower limit completed fewer tests per second",
+        AdaptiveLimitChange.LowerRevertedForCpuTime => "the lower limit used less CPU capacity",
+        AdaptiveLimitChange.LowerCpuMeasurementChanged => "the CPU-time measurement no longer covered comparable work",
+        AdaptiveLimitChange.LowerLostMeasurement => "queued test throughput could no longer be measured at the lower limit",
         AdaptiveLimitChange.LowerNotJudged => "the tests that were running outlasted the measurement, so the lower limit could not be judged",
         AdaptiveLimitChange.TrialAbandoned => "the number of tests the session runs at once changed during the measurement",
         AdaptiveLimitChange.PartOutgrown => "tests wait for the limit, and the busy CPUs are not the doing of the test processes that share the budget",
