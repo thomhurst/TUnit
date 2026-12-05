@@ -578,6 +578,37 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task A_Competing_Trial_Interrupts_The_Cpu_Shift_Even_If_The_Last_Sample_Is_Clear()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true, Throughput = _ => 0.2,
+            OwnCores = limit => limit == 8 ? 4 : 2,
+        };
+        simulation.RunUntilChanges(4);
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(8, AdaptiveLimitChange.LowerRevertedForCpuTime));
+
+        // Let the restored limit settle and the cooldown expire, then supply two clean
+        // windows of changed CPU use. A third consecutive clean window would allow a retry.
+        simulation.Run(AdaptiveParallelismPolicy.MinimumWindow + TimeSpan.FromMinutes(2));
+        simulation.OwnCores = _ => 3;
+        var window = AdaptiveParallelismPolicy.WorkWindow;
+        simulation.Run(window + window);
+        simulation.TrialsBlocked = true;
+        simulation.Run(TimeSpan.FromSeconds(1));
+        simulation.TrialsBlocked = false;
+        simulation.Run(window - TimeSpan.FromSeconds(1));
+        simulation.Run(window + window);
+
+        await Assert.That(simulation.Policy.IsReadyToLowerForCpu).IsFalse();
+        await Assert.That(simulation.Changes.Count).IsEqualTo(4);
+        simulation.Run(window);
+        await Assert.That(simulation.Policy.IsReadyToLowerForCpu).IsTrue();
+        simulation.Step();
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation));
+    }
+
+    [Test]
     public async Task Cpu_Use_Can_Shift_While_Completions_Are_Frequent()
     {
         var simulation = new Simulation(new ParallelismLimits(8, 4, 8))

@@ -462,6 +462,7 @@ internal sealed class AdaptiveParallelismPolicy
     private double _workCores;
     private int _workLimit;
     private TimeSpan _workElapsed;
+    private bool _workWindowHadCompetingTrial;
     private double _workCoreSeconds;
     private long _workCompleted;
     private bool _sparseWorkWindow;
@@ -698,13 +699,6 @@ internal sealed class AdaptiveParallelismPolicy
 
         Accumulate(sample);
         var workWindowClosed = AccumulateWork(sample);
-
-        if (workWindowClosed && _rejectedByWork && ObservingRejectedLimit)
-        {
-            // CPU use is comparable on this basis even if enough tests now finish to
-            // judge the next trial by throughput.
-            ObserveRetryMeasurement(_workCores);
-        }
 
         if (_trial == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork)
         {
@@ -1553,6 +1547,7 @@ internal sealed class AdaptiveParallelismPolicy
     /// </summary>
     private bool AccumulateWork(AdaptiveSample sample)
     {
+        _workWindowHadCompetingTrial |= sample.TrialsBlocked;
         _workCompleted += sample.CompletedTests;
         _workElapsed += sample.Elapsed;
         _workCoreSeconds += sample.OwnCores * sample.Elapsed.TotalSeconds;
@@ -1566,9 +1561,14 @@ internal sealed class AdaptiveParallelismPolicy
         _workLimit = _limit;
         _sparseWorkWindow = _workCompleted < MinimumWindowCompletions;
         _lastWorkDuration = _workElapsed;
-        _workCompleted = 0;
-        _workElapsed = TimeSpan.Zero;
-        _workCoreSeconds = 0;
+        if (_rejectedByWork && ObservingRejectedLimit)
+        {
+            // Another limiter can change CPU use during any sample in this window.
+            // Such a window interrupts the streak of comparable measurements.
+            ObserveRetryMeasurement(_workWindowHadCompetingTrial ? 0 : _workCores);
+        }
+
+        ResetWorkWindow();
         return true;
     }
 
@@ -1577,6 +1577,12 @@ internal sealed class AdaptiveParallelismPolicy
     {
         _workCores = 0;
         _workLimit = 0;
+        ResetWorkWindow();
+    }
+
+    private void ResetWorkWindow()
+    {
+        _workWindowHadCompetingTrial = false;
         _workCompleted = 0;
         _workElapsed = TimeSpan.Zero;
         _workCoreSeconds = 0;
