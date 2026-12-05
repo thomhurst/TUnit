@@ -83,3 +83,5 @@ Every issue must be understood by a reader who has never seen TUnit, from its ti
 - **Cut what the maintainer does not need to act:** investigation narrative, hedging, our workarounds, local paths, worktree names, internal CI details. Mention TUnit once, at the end, with a link to the tracking issue.
 - **Check before filing:** search the project's open and closed issues, and its `main` branch and unreleased release notes, not only the version we use.
 - **Reread as the maintainer:** could they tell within 30 seconds what is wrong and what you are asking? If a maintainer says an issue is unclear, rewrite the body in place, then reply with a short plain summary.
+
+When a parked intermittent failure recurs, link the failing run on its issue and remove `on-hold` so the [issue/PR loop](.agents/skills/issue-pr-loop/SKILL.md) can pick it up again.

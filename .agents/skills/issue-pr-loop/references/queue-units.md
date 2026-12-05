@@ -6,6 +6,8 @@ Read when the driver assigns a triage, discovery, or red-main unit, or when the 
 
 A triage unit keeps the queue accurate, so other units spend their time on real work. The driver runs one when nothing is actionable, and also every few units. It names a batch of items that no unit audited recently, parked and blocked items first. Without the driver, pick the oldest open issues that carry `needs-human`, `on-hold`, or open `blocked_by` dependencies, then the rest.
 
+Changed evidence makes an item eligible again. Unchanged parked items return at increasing intervals, up to one week. End the triage result with `; skipped #N, #M` for items whose lock a peer held. The driver retries those items without counting them as audited.
+
 For each item, acquire its lock (`issue-<N>` or `pr-<N>`) and skip it when `acquire` exits 3. Check it against fresh `origin/main` and its linked issues and PRs:
 
 - Close an issue that `origin/main` already implements, or that another issue or PR supersedes. Name the commit, PR, or issue in the closing comment.

@@ -28,11 +28,10 @@
 #   5. Starts the agent on that one item, with lower reasoning effort for PRs that
 #      look ready to merge. When nothing is actionable, or every -TriageEvery units,
 #      it starts a triage unit instead: the agent audits a batch of open issues and
-#      parked PRs that no unit audited in the last -AuditDays days (-ParkedAuditHours for
-#      parked items). When triage has nothing due either, it starts a discovery unit at
+#      parked PRs with changed evidence or expired audits. Parked audits start at
+#      -ParkedAuditHours and back off to a week. When triage has nothing due either, it starts a discovery unit at
 #      most every -DiscoveryHours, which files new claimable issues, and otherwise lists
-#      the items that wait for a person before it sleeps. A parent whose open sub-issues
-#      are all parked or blocked becomes a candidate, so a unit can unpark or flatten it.
+#      the items that wait for a person before it sleeps. Triage revisits parents with parked children.
 # After the agent ends, the script releases the lock if the agent left it held. On a
 # deferred, waiting, failed, or missing result it records the item's current fingerprint
 # with `AgentLocks.ps1 defer`, so later units skip it until its head, checks,
@@ -62,7 +61,7 @@
 # Run several copies in separate terminals for parallel workers; Redis locks keep
 # them on different items.
 #
-# Stop:   create the stop file printed at startup (checked between units), or Ctrl+C.
+# Stop:   create or touch the stop file printed at startup (checked between units), or Ctrl+C.
 # Usage:  pwsh scripts/Start-IssuePrLoop.ps1 [-Agent auto|claude|codex] [-IdleSeconds n] [-MaxUnits n]
 #           [-DeferSeconds n] [-MaxDeferSeconds n] [-MaxOpenPrs n] [-LightEffort level] [-HeavyEffort level]
 #           [-TriageEvery n] [-TriageBatch n] [-AuditDays n] [-ParkedAuditHours n] [-DiscoveryHours n] [-DryRun]
@@ -178,7 +177,15 @@ if ($Report) {
     exit 0
 }
 
-$stopFile = Join-Path (Resolve-Path (git -C $repo rev-parse --git-common-dir)) 'issue-pr-loop.stop'
+$stopFile = Join-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir) 'issue-pr-loop.stop'
+$startedUtc = [datetime]::UtcNow
+
+# Concurrent copies share one stop file, so no copy deletes it: a request is any write
+# after this copy started, which stops every running copy and leaves later starts alone.
+function Test-StopRequested([string]$Path, [datetime]$SinceUtc) {
+    $file = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    return [bool]$file -and $file.LastWriteTimeUtc -ge $SinceUtc
+}
 $selected = Resolve-Agent $Agent
 $agentLocks = Join-Path $repo 'scripts/AgentLocks.ps1'
 $sweepScript = Join-Path $repo 'scripts/Remove-MergedWorktrees.ps1'
@@ -208,13 +215,12 @@ $repoSlug = $repoSlug.Trim()
 
 function Invoke-Locks([string[]]$Arguments, [int]$TimeoutSeconds = 120) {
     # Docker Desktop can hang `docker` calls indefinitely, so bound every lock call.
-    $ownerValue = [Environment]::GetEnvironmentVariable($ownerVariable)
-    $job = Start-Job -ScriptBlock {
-        param($Script, $LockArgs, $OwnerName, $OwnerValue)
-        if ($OwnerName) { Set-Item -Path "Env:$OwnerName" -Value $OwnerValue }
+    # A thread job avoids the child-session handshake. The lock script still runs in its own process.
+    $job = Start-ThreadJob -ScriptBlock {
+        param($Script, $LockArgs)
         $out = @(& pwsh -NoProfile -File $Script @LockArgs 2>&1 | ForEach-Object { $_.ToString() })
         [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = ($out -join "`n").Trim() }
-    } -ArgumentList $agentLocks, $Arguments, $ownerVariable, $ownerValue
+    } -ArgumentList $agentLocks, $Arguments
     try {
         if (-not (Wait-Job $job -Timeout $TimeoutSeconds)) {
             return [pscustomobject]@{ ExitCode = 124; Output = "timed out after $TimeoutSeconds s" }
@@ -247,10 +253,13 @@ function Get-LatestOutsideComment($Comments) {
 # The fingerprint covers everything that can make a deferred item worth another look.
 # Survey and post-unit fingerprints use the same fields, so they compare directly.
 # They leave out updatedAt, which every loop comment and cross-reference changes.
-function Get-PrFingerprint($Pr) {
+function Get-PrFingerprint($Pr, [switch]$ReviewWait) {
     $checks = @($Pr.statusCheckRollup | ForEach-Object {
             $name = if ($_.PSObject.Properties['name'] -and $_.name) { $_.name } else { $_.context }
-            '{0}={1}' -f $name, (Get-CheckState $_)
+            $state = Get-CheckState $_
+            if (-not $ReviewWait -or $state -in 'FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE') {
+                '{0}={1}' -f $name, $state
+            }
         } | Sort-Object)
     $labels = @($Pr.labels | ForEach-Object { $_.name } | Sort-Object)
     # The loop replies to review threads as the PR author, which GitHub records as reviews.
@@ -264,7 +273,8 @@ function Get-PrFingerprint($Pr) {
         } | ForEach-Object {
             '{0}={1}' -f $_.id, (ConvertTo-Json -InputObject $_.reactionGroups -Compress -Depth 10)
         } | Sort-Object)
-    Get-Hash ((@($Pr.headRefOid, $Pr.isDraft, $Pr.mergeable, ($labels -join ','), $review, $comment) + $checks + $codexReactions) -join '|')
+    $mergeState = if (-not $ReviewWait) { $Pr.mergeStateStatus }
+    Get-Hash ((@($Pr.state, $Pr.headRefOid, [bool]$Pr.autoMergeRequest, $Pr.isDraft, $Pr.mergeable, $mergeState, ($labels -join ','), $review, $comment) + $checks + $codexReactions) -join '|')
 }
 
 function ConvertTo-Instant($Value) {
@@ -370,7 +380,7 @@ function Format-References([int[]]$Numbers, [hashtable]$States) {
     ($Numbers | ForEach-Object { '{0}:{1}' -f $_, $States[$_] }) -join ','
 }
 
-$prFields = 'number,title,author,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,isDraft,labels,comments,reviews'
+$prFields = 'number,state,autoMergeRequest,title,author,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,isDraft,labels,comments,reviews'
 $issueNodeFields = 'number title lastEditedAt author { login __typename } labels(first: 50) { nodes { name } } ' +
     'assignees(first: 10) { nodes { login } } comments(last: 20) { totalCount nodes { createdAt body } } ' +
     'subIssuesSummary { total completed } subIssues(first: 50) { nodes { number state } } issueDependenciesSummary { blockedBy blocking } ' +
@@ -548,7 +558,10 @@ function Get-Candidates {
 
     $prs = gh pr list --repo $repoSlug --author '@me' --state open --limit 500 --json $prFields | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'gh pr list failed.' }
-    $surveyStats['prs'] = @($prs).Count
+    # An open search can still return a node that already merged.
+    $prs = @($prs | Where-Object state -eq OPEN)
+    $script:lastPrs = $prs
+    $surveyStats['prs'] = $prs.Count
     $inFlight = 0
     $prActivity = if (@($prs).Count -gt 0) { Get-PrActivity } else { @{} }
     $ranked = foreach ($pr in $prs) {
@@ -572,7 +585,8 @@ function Get-Candidates {
         }
         else { '' }
         # A green, clean PR usually needs only the merge gate or a disposition reply.
-        New-Candidate 'pr' ([int]$pr.number) $rank (Get-PrFingerprint $pr) ($rank -eq 0) $hint
+        New-Candidate 'pr' ([int]$pr.number) $rank (Get-PrFingerprint $pr) ($rank -eq 0) $hint |
+            Add-Member -NotePropertyName ReviewFingerprint -NotePropertyValue (Get-PrFingerprint $pr -ReviewWait) -PassThru
     }
     foreach ($c in @($ranked | Sort-Object Rank, Number)) { $candidates.Add($c) }
 
@@ -608,16 +622,8 @@ function Get-Candidates {
         $children = $issue.subIssuesSummary
         $fingerprint = Get-IssueFingerprint $issue
         if ($children.total -gt $children.completed) {
-            # A parent normally waits for its children. When no open child can be worked,
-            # the parent is the only place left to move the tree.
-            $open = @($issue.subIssues.nodes | Where-Object state -eq 'OPEN' | ForEach-Object { $openIssues[[int]$_.number] })
-            $stuck = $open.Count -gt 0 -and $open.Count -eq ($children.total - $children.completed) -and
-                @($open | Where-Object { $_ -and ((Test-HasLabel $_ $parkedLabels) -or $_.issueDependenciesSummary.blockedBy -gt 0) }).Count -eq $open.Count
-            if (-not $stuck) { $surveyStats['issue-parent']++; continue }
-            $list = ($open | ForEach-Object { "#$($_.number)" }) -join ', '
-            $hint = "Every open sub-issue of #$number ($list) is parked or blocked. Check each child's blocker: unpark children whose condition is met, " +
-                'flatten the chain into one claimable issue where it is deeper than parent and child, and implement work that does not need the blocker.'
-            New-Candidate 'issue' $number 5 $fingerprint $false $hint
+            # Triage owns parked and blocked children.
+            $surveyStats['issue-parent']++
             continue
         }
         if (Test-HasLabel $issue @('in-progress')) {
@@ -659,13 +665,13 @@ function Get-Candidates {
         @($candidates | Where-Object { $_.Kind -ne 'main' -and -not $script:promoted.Contains($_.Number) }))
 }
 
-function Get-CurrentFingerprint($Item) {
+function Get-CurrentFingerprint($Item, [switch]$ReviewWait) {
     try {
         switch ($Item.Kind) {
             'pr' {
                 $pr = gh pr view $Item.Number --repo $repoSlug --json $prFields | ConvertFrom-Json
                 if ($LASTEXITCODE -ne 0) { return $null }
-                return Get-PrFingerprint $pr
+                return Get-PrFingerprint $pr -ReviewWait:$ReviewWait
             }
             'stranded' { return Get-StrandedFingerprint $Item.Branch (Get-Issue $Item.Number) }
             # A main that turned green needs no deferral record.
@@ -710,6 +716,7 @@ function Split-Deferral([string]$Recorded) {
         Until       = if ($values['until']) { [long]$values['until'] } else { [long]::MaxValue }
         Count       = if ($values['n']) { [int]$values['n'] } else { 1 }
         Run         = $values['run']
+        Wait        = $values['wait']
     }
 }
 
@@ -728,7 +735,8 @@ function Test-RunCompleted([string]$RunId) {
 function Test-Deferred($Item, [hashtable]$Deferrals, $States) {
     if (-not $Item.Fingerprint -or -not $Deferrals[$Item.LockName]) { return $false }
     $deferral = Split-Deferral $Deferrals[$Item.LockName]
-    if ($deferral.Fingerprint -ne $Item.Fingerprint) { return $false }
+    $current = if ($deferral.Wait -eq 'review') { $Item.ReviewFingerprint } else { $Item.Fingerprint }
+    if ($deferral.Fingerprint -ne $current) { return $false }
     # A waiting item returns when its run completes, or when the deferral expires.
     if ($deferral.Run -and (Test-RunCompleted $deferral.Run)) { return $false }
     # Without fresh blocker states, fall back to the item's own fingerprint.
@@ -753,8 +761,18 @@ function Select-Item {
         $r = Invoke-Locks @('acquire', '-LockName', $item.LockName)
         if ($r.ExitCode -eq 3) { $surveyStats["$($item.Kind)-locked"]++; continue }
         if ($r.ExitCode -ne 0) { throw "lock acquire for $($item.LockName) failed (exit $($r.ExitCode)): $($r.Output)" }
+        $current = if ($item.Kind -eq 'pr') { Get-CurrentFingerprint $item }
+        if ($item.Kind -eq 'pr' -and $current -ne $item.Fingerprint) {
+            $release = Invoke-Locks @('release', '-LockName', $item.LockName)
+            if ($release.ExitCode -ne 0) { throw "Could not release stale claim $($item.LockName): $($release.Output)" }
+            if (-not $current) { throw "Could not refresh PR #$($item.Number) after claiming it." }
+            continue
+        }
         $null = $script:promoted.Remove($item.Number)
-        $item | Add-Member -NotePropertyName PreviousReason -NotePropertyValue (Get-DeferralNote $item.LockName) -Force
+        $previous = Split-Deferral $deferrals[$item.LockName]
+        if ($previous.Fingerprint -and $previous.Fingerprint -in $item.Fingerprint, $item.ReviewFingerprint) {
+            $item | Add-Member -NotePropertyName PreviousReason -NotePropertyValue (Get-DeferralNote $item.LockName) -Force
+        }
         return $item
     }
     return $null
@@ -781,9 +799,8 @@ function Set-DeferralNote([string]$LockName, [string]$Reason, [long]$Seconds) {
 # Builds a triage unit: open issues and parked PRs that no unit audited in -AuditDays,
 # parked and blocked items first because nothing else looks at them.
 function Get-TriageItem {
-    if (-not $script:lastIssues) { return $null }
-    $prs = @(gh pr list --repo $repoSlug --author '@me' --state open --limit 500 --json number,labels | ConvertFrom-Json |
-            Where-Object { @($_.labels | Where-Object { $_.name -in $parkedLabels }).Count -gt 0 })
+    if ($null -eq $script:lastIssues -and -not $script:lastPrs) { return $null }
+    $prs = @($script:lastPrs | Where-Object { @($_.labels | Where-Object { $_.name -in $parkedLabels }).Count -gt 0 })
     $pool = @(
         foreach ($issue in $script:lastIssues) {
             if ($issue.author.__typename -eq 'Bot' -or $issue.title -eq 'Dependency Dashboard') { continue }
@@ -791,16 +808,21 @@ function Get-TriageItem {
             elseif ($issue.issueDependenciesSummary.blockedBy -gt 0 -or $issue.subIssuesSummary.total -gt $issue.subIssuesSummary.completed) { 1 }
             elseif (Test-HasLabel $issue @('in-progress')) { 2 }
             else { 3 }
-            [pscustomobject]@{ Number = [int]$issue.number; Kind = 'issue'; Order = $order }
+            [pscustomobject]@{ Number = [int]$issue.number; Kind = 'issue'; Order = $order
+                LockName = "audit-$($issue.number)"; Fingerprint = Get-IssueFingerprint $issue; Count = 0 }
         }
-        foreach ($pr in $prs) { [pscustomobject]@{ Number = [int]$pr.number; Kind = 'pr'; Order = 0 } }
+        foreach ($pr in $prs) { [pscustomobject]@{ Number = [int]$pr.number; Kind = 'pr'; Order = 0
+                LockName = "audit-$($pr.number)"; Fingerprint = Get-PrFingerprint $pr -ReviewWait; Count = 0 } }
     )
     if ($pool.Count -eq 0) { return $null }
-    $audited = @{}
-    $r = Invoke-Locks @('deferred', '-LockName', (($pool | ForEach-Object { "audit-$($_.Number)" }) -join ','))
-    if ($r.ExitCode -ne 0) { return $null }
-    foreach ($line in ($r.Output -split "`n")) { if ($line.Trim()) { $audited[($line.Trim() -split '=', 2)[0]] = $true } }
-    $due = @($pool | Where-Object { -not $audited["audit-$($_.Number)"] } | Sort-Object Order, Number | Select-Object -First $TriageBatch)
+    $audited = Get-Deferrals $pool
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $due = @($pool | Where-Object {
+            $previous = Split-Deferral $audited[$_.LockName]
+            if ($previous.Fingerprint -ne $_.Fingerprint) { return $true }
+            $_.Count = $previous.Count
+            return $now -ge $previous.Until
+        } | Sort-Object Order, Number | Select-Object -First $TriageBatch)
     if ($due.Count -eq 0) { return $null }
     $r = Invoke-Locks @('acquire', '-LockName', 'triage')
     if ($r.ExitCode -ne 0) { return $null }
@@ -814,6 +836,33 @@ function Get-TriageItem {
         Light       = $true
         Items       = $due
         Queueable   = Get-QueueableCount
+    }
+}
+
+function Save-TriageAudits($Items, [string]$Result) {
+    $skipped = if ($Result -match '; skipped (?<ids>(?:#\d+[ ,]*)+)$') { [regex]::Matches($Matches.ids, '\d+').Value }
+    foreach ($audited in $Items) {
+        if ([string]$audited.Number -in $skipped) {
+            # A busy peer prevented inspection. Retry briefly without advancing the audit interval.
+            $until = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 300
+            $record = "$($audited.Fingerprint)|until=$until|n=$($audited.Count)"
+            $saved = Invoke-Locks @('defer', '-LockName', $audited.LockName, '-Fingerprint', $record, '-DeferSeconds', 86400)
+            if ($saved.ExitCode -ne 0) { throw "Could not record contention on #$($audited.Number)." }
+            continue
+        }
+        if ($Result -match "#$($audited.Number)\b") {
+            $fingerprint = Get-CurrentFingerprint $audited -ReviewWait
+            if (-not $fingerprint) { continue }
+            if ($fingerprint -ne $audited.Fingerprint) { $audited.Count = 0; $audited.Fingerprint = $fingerprint }
+        }
+        $count = $audited.Count + 1
+        $seconds = if ($audited.Order -eq 0) {
+            [long][Math]::Min(604800, $ParkedAuditHours * 3600 * [Math]::Pow(2, [Math]::Min($count - 1, 8)))
+        } else { $AuditDays * 86400 }
+        $until = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $seconds
+        $record = "$($audited.Fingerprint)|until=$until|n=$count"
+        $saved = Invoke-Locks @('defer', '-LockName', $audited.LockName, '-Fingerprint', $record, '-DeferSeconds', ($seconds + 86400))
+        if ($saved.ExitCode -ne 0) { throw "Could not record audit of #$($audited.Number)." }
     }
 }
 
@@ -890,7 +939,7 @@ function Get-Prompt($Item) {
         }
         'issue' {
             $hint = if ($Item.Hint) { " $($Item.Hint)" } else { '' }
-            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Re-check and claim issue #$($Item.Number) and implement it; act on linked items under their own locks when the skill allows it. Release every lock and print the RESULT line."
+            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Re-check and claim issue #$($Item.Number). Inspect related issues and closing PRs before branching. Claim overlapping work under its own lock and validate every included issue together. Release every lock and print the RESULT line."
         }
         'stranded' {
             return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire. $($Item.Hint) Release the lock and print the RESULT line."
@@ -983,7 +1032,7 @@ function Write-UnitRecord([string]$RunId, $Item, [string]$Result, [string]$Categ
 
 Write-Host "issue-pr-loop: agent=$selected repo=$repo"
 Write-Host "issue-pr-loop: logs in $LogDirectory"
-Write-Host "issue-pr-loop: create $stopFile to stop after the current unit"
+Write-Host "issue-pr-loop: create or touch $stopFile to stop all running copies after their current unit"
 
 # A nested `claude -p` refuses to start when it inherits CLAUDECODE from a parent session.
 Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue
@@ -993,7 +1042,7 @@ $sinceTriage = 0
 # Item numbers that a deferral named as open blockers; the next survey ranks them first.
 $script:promoted = [Collections.Generic.HashSet[int]]::new()
 $script:lastIssues = $null
-while (-not (Test-Path -LiteralPath $stopFile)) {
+while (-not (Test-StopRequested $stopFile $startedUtc)) {
     if ($MaxUnits -gt 0 -and $units -ge $MaxUnits) { break }
 
     $runId = '{0:yyyyMMdd-HHmmss}-{1}' -f (Get-Date), ([guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -1053,18 +1102,15 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
         Select-Object -Last 1 |
         ForEach-Object { $_.Groups[1].Value.Trim() }
 
-    if ($item.Kind -ne 'recovery') {
-        $status = Invoke-Locks @('status', '-LockName', $item.LockName)
-        if ($status.Output -eq 'HELD-BY-ME') { $null = Invoke-Locks @('release', '-LockName', $item.LockName) }
+    try {
+        if ($item.Kind -eq 'triage' -and $result -match '^triaged:') {
+            Save-TriageAudits $item.Items $result
+        }
     }
-
-    # A triage unit audits its batch whatever it changed, so the next triage takes new items.
-    if ($item.Kind -eq 'triage' -and $result) {
-        foreach ($audited in $item.Items) {
-            # Parked items come back sooner: their condition often clears without a GitHub change.
-            $auditSeconds = if ($audited.Order -eq 0) { $ParkedAuditHours * 3600 } else { $AuditDays * 86400 }
-            $null = Invoke-Locks @('defer', '-LockName', "audit-$($audited.Number)", '-Fingerprint', [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(),
-                '-DeferSeconds', $auditSeconds)
+    finally {
+        if ($item.Kind -ne 'recovery') {
+            $status = Invoke-Locks @('status', '-LockName', $item.LockName)
+            if ($status.Output -eq 'HELD-BY-ME') { $null = Invoke-Locks @('release', '-LockName', $item.LockName) }
         }
     }
     # A discovery unit ran, whatever it found; the next one waits -DiscoveryHours. A crash
@@ -1079,10 +1125,11 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
     $category = if ($result -match '^deferred\s+(#\d+|main)\s*\[([a-z-]+)\]') { $Matches[2] } else { '' }
     $uncategorized = $result -match '^deferred\b' -and $category -notin $deferCategories
     $waitRun = if ($result -match '^waiting\b' -and $result -match '\brun\s+(\d{6,})') { $Matches[1] } else { '' }
+    $reviewWait = $item.Kind -eq 'pr' -and -not $waitRun -and $result -match '^waiting\s+#\d+:.*\breview\b'
 
     # Remember an unchanged blocker so later units do not re-examine it.
     if ($item.Kind -notin 'triage', 'discovery' -and (-not $result -or $result -match '^(deferred|failed|waiting)\b' -or ($item.Kind -eq 'recovery' -and $result -eq 'queue-empty'))) {
-        $fingerprint = if ($item.Kind -eq 'recovery') { $item.Fingerprint } else { Get-CurrentFingerprint $item }
+        $fingerprint = if ($item.Kind -eq 'recovery') { $item.Fingerprint } else { Get-CurrentFingerprint $item -ReviewWait:$reviewWait }
         if ($fingerprint) {
             # Each repeat deferral of an unchanged item doubles its expiry. A crash says
             # nothing about the item, so it neither counts nor waits long. A wait ends when
@@ -1098,6 +1145,7 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
             $until = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + [long]$seconds
             $record = '{0}|until={1}|n={2}' -f $fingerprint, $until, [Math]::Max($count, 1)
             if ($waitRun) { $record += "|run=$waitRun" }
+            if ($reviewWait) { $record += '|wait=review' }
             $refs = if ($item.Kind -ne 'recovery') { Get-ReasonReferences $result $item.Number } else { @() }
             if ($refs.Count -gt 0) {
                 $refStates = Get-ReferenceStates $refs
@@ -1128,7 +1176,5 @@ while (-not (Test-Path -LiteralPath $stopFile)) {
     Write-Host "issue-pr-loop: unit $units ($runId) $result"
 }
 
-# Clear the stop request so the next start runs.
-Remove-Item -LiteralPath $stopFile -ErrorAction SilentlyContinue
 Remove-Item -Path "Env:$ownerVariable" -ErrorAction SilentlyContinue
 Write-Host "issue-pr-loop: stopped after $units unit(s)"
