@@ -544,6 +544,62 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Sustained_Queued_Throughput_Reopens_A_Cpu_Time_Rejection()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true, Throughput = _ => 0.2,
+            OwnCores = limit => limit == 8 ? 4 : 2,
+        };
+        simulation.RunUntilChanges(4);
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(8, AdaptiveLimitChange.LowerRevertedForCpuTime));
+        simulation.Run(TimeSpan.FromMinutes(2));
+
+        // CPU use stays at four cores. Short bursts separated by missing demand
+        // cannot reopen the trial, even though completions are frequent.
+        simulation.OwnCores = _ => 4;
+        simulation.Throughput = _ => 100;
+        for (var burst = 0; burst < 3; burst++)
+        {
+            simulation.LimitReached = false;
+            simulation.Run(TimeSpan.FromSeconds(2));
+            simulation.LimitReached = true;
+            simulation.Run(TimeSpan.FromSeconds(2));
+        }
+
+        await Assert.That(simulation.Changes.Count).IsEqualTo(4);
+        simulation.Throughput = limit => limit == 8 ? 100 : 50;
+        simulation.RunUntilChanges(6);
+        await Assert.That(simulation.Changes.Skip(4).ToArray()).IsEquivalentTo(new[]
+        {
+            new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation),
+            new AdaptiveDecision(8, AdaptiveLimitChange.LowerReverted),
+        });
+    }
+
+    [Test]
+    public async Task Cpu_Use_Can_Shift_While_Completions_Are_Frequent()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true, Throughput = _ => 0.2,
+            OwnCores = limit => limit == 8 ? 4 : 2,
+        };
+        simulation.RunUntilChanges(4);
+        await Assert.That(simulation.Changes[^1].Change).IsEqualTo(AdaptiveLimitChange.LowerRevertedForCpuTime);
+
+        // The CPU windows remain comparable while no queued throughput can be measured.
+        simulation.LimitReached = false;
+        simulation.OwnCores = _ => 3;
+        simulation.Throughput = _ => 100;
+        simulation.Run(TimeSpan.FromMinutes(2));
+        await Assert.That(simulation.Changes.Count).IsEqualTo(4);
+        simulation.LimitReached = true;
+        simulation.Run(TimeSpan.FromSeconds(2));
+        await Assert.That(simulation.Policy.IsReadyToLowerForCpu).IsTrue();
+    }
+
+    [Test]
     public async Task A_Changed_Workload_Below_The_Start_Retains_The_Original_Baseline()
     {
         var simulation = new Simulation(new ParallelismLimits(8, 4, 8))

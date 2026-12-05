@@ -402,6 +402,7 @@ internal sealed class AdaptiveParallelismPolicy
 
     // Signed count of consecutive completed windows on the same side of the rejected baseline.
     private int _shiftedWindows;
+    private int _denseThroughputWindows;
 
     internal (double Baseline, TimeSpan BaselineDuration, double Observed, TimeSpan Duration) LastRejectedMeasurement { get; private set; }
 
@@ -625,7 +626,7 @@ internal sealed class AdaptiveParallelismPolicy
             _workBeforeLowering = 0;
             if (_rejectedByWork)
             {
-                // The next sparse window establishes the reference on this CPU basis.
+                // The next CPU window establishes the reference on this CPU basis.
                 _rejectedBaseline = 0;
                 _shiftedWindows = 0;
             }
@@ -698,9 +699,11 @@ internal sealed class AdaptiveParallelismPolicy
         Accumulate(sample);
         var workWindowClosed = AccumulateWork(sample);
 
-        if (workWindowClosed && _rejectedByWork)
+        if (workWindowClosed && _rejectedByWork && ObservingRejectedLimit)
         {
-            ObserveRetryMeasurement(CanJudgeSparseWork ? _workCores : 0);
+            // CPU use is comparable on this basis even if enough tests now finish to
+            // judge the next trial by throughput.
+            ObserveRetryMeasurement(_workCores);
         }
 
         if (_trial == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork)
@@ -725,9 +728,25 @@ internal sealed class AdaptiveParallelismPolicy
         var limitReached = _windowLimitReachedSamples * 2 >= _windowSamples;
         var measurable = _windowCompleted >= MinimumWindowCompletions && limitReached;
 
-        if (!_rejectedByWork)
+        if (ObservingRejectedLimit)
         {
-            ObserveRetryMeasurement(measurable && !_windowHadCompetingTrial ? throughput : 0);
+            var comparable = measurable && !_windowHadCompetingTrial;
+            if (!_rejectedByWork)
+            {
+                ObserveRetryMeasurement(comparable ? throughput : 0);
+            }
+            else
+            {
+                // A sparse-work rejection has no completion rate to compare against.
+                // Sustained queued completions can establish a throughput baseline even
+                // when the new workload uses the same number of cores as the old one.
+                var dense = throughput >= MinimumWindowCompletions / WorkWindow.TotalSeconds;
+                _denseThroughputWindows = comparable && dense ? _denseThroughputWindows + 1 : 0;
+                if (_denseThroughputWindows == WindowsBeforeRetryingReduction)
+                {
+                    ReleaseRetryFloor();
+                }
+            }
         }
 
         var cpuUtilization = _windowCpuSeconds / _windowElapsed.TotalSeconds;
@@ -1312,15 +1331,12 @@ internal sealed class AdaptiveParallelismPolicy
         }
     }
 
+    private bool ObservingRejectedLimit => _retryFloor > 0 && _limit == _rejectedFrom && _trial == AdaptiveLimitChange.None;
+
     // Update the floor as soon as a fresh window closes. FindPressureOwner reads readiness
     // before the next sample, so it must see the same floor as the trial selection.
     private void ObserveRetryMeasurement(double observed)
     {
-        if (_retryFloor == 0 || _limit != _rejectedFrom || _trial != AdaptiveLimitChange.None)
-        {
-            return;
-        }
-
         if (_rejectedBaseline == 0)
         {
             _rejectedBaseline = observed;
@@ -1339,9 +1355,14 @@ internal sealed class AdaptiveParallelismPolicy
         _shiftedWindows = Math.Sign(_shiftedWindows) == direction ? _shiftedWindows + direction : direction;
         if (Math.Abs(_shiftedWindows) == WindowsBeforeRetryingReduction)
         {
-            _retryFloor = 0;
-            EndLoweringRunAt(_limit);
+            ReleaseRetryFloor();
         }
+    }
+
+    private void ReleaseRetryFloor()
+    {
+        _retryFloor = 0;
+        EndLoweringRunAt(_limit);
     }
 
     private AdaptiveDecision? TryRelievePressure(AdaptiveSample sample)
@@ -1468,6 +1489,7 @@ internal sealed class AdaptiveParallelismPolicy
     private AdaptiveDecision ChangeLimit(int limit, AdaptiveLimitChange change)
     {
         _shiftedWindows = 0;
+        _denseThroughputWindows = 0;
         ResetIdleDemand();
         if (change != AdaptiveLimitChange.NoisyProbe)
         {
