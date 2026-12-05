@@ -4,6 +4,8 @@ namespace TUnit.Core;
 
 public partial class TestContext
 {
+    internal AsyncEvent<TestContext>? RegistrationCleanup;
+
     /// <summary>
     /// For internal framework use only. External code should use the Events property which returns ITestEvents.
     /// </summary>

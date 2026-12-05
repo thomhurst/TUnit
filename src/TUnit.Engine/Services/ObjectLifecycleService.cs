@@ -198,15 +198,29 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// This is needed because retries create new instances that don't have properties set yet.
     /// Does NOT call IAsyncInitializer - that is deferred until after BeforeClass hooks via InitializeTestObjectsAsync.
     /// </summary>
-    public void PrepareTest(TestContext testContext)
+    public ValueTask PrepareTestAsync(TestContext testContext)
     {
         var testClassInstance = testContext.Metadata.TestDetails.ClassInstance;
+
+        if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+        {
+            return SetPropertiesWithExecutor(executor, testClassInstance, testContext);
+        }
 
         // Set already-cached property values on the current instance
         // Properties were resolved and cached during RegisterTestAsync, so shared objects are already created
         // We just need to set them on the actual test instance (retries create new instances)
         SetCachedPropertiesOnInstance(testClassInstance, testContext);
+        return default;
     }
+
+    // Keep the action allocation off the default execution path.
+    private ValueTask SetPropertiesWithExecutor(ITestInstanceExecutor executor, object instance, TestContext context)
+        => executor.SetTestInstanceProperties(context, () =>
+        {
+            SetCachedPropertiesOnInstance(instance, context);
+            return default;
+        });
 
     /// <summary>
     /// Initializes test objects (IAsyncInitializer) after BeforeClass hooks have run.
@@ -364,13 +378,30 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         }
         else
         {
-            await ObjectInitializer.InitializeAsync(obj, cancellationToken);
+            await InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken);
         }
 #else
-        _ = testContext;
-        await ObjectInitializer.InitializeAsync(obj, cancellationToken);
+        await InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken);
 #endif
     }
+
+    private static ValueTask InitializeInstanceOrObjectAsync(object obj, TestContext context,
+        CancellationToken cancellationToken)
+    {
+        // Nested and shared objects keep their own lifecycle. Only the actual test class
+        // instance's initializer is dispatched, after the dependency traversal above.
+        if (ReferenceEquals(obj, context.Metadata.TestDetails.ClassInstance)
+            && context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+        {
+            return InitializeInstanceWithExecutor(executor, obj, context, cancellationToken);
+        }
+
+        return ObjectInitializer.InitializeAsync(obj, cancellationToken);
+    }
+
+    private static ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
+        TestContext context, CancellationToken cancellationToken)
+        => executor.InitializeTestInstance(context, () => ObjectInitializer.InitializeAsync(instance, cancellationToken));
 
 #if NET
     /// <summary>
@@ -406,7 +437,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             $"initialize {TUnitActivitySource.GetReadableTypeName(obj.GetType())}",
             parentContext,
             tags,
-            () => ObjectInitializer.InitializeAsync(obj, cancellationToken).AsTask());
+            () => InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken).AsTask());
     }
 
 #endif

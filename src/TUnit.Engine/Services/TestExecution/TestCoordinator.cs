@@ -1,6 +1,7 @@
 using System.Linq;
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using TUnit.Core.Interfaces;
 using TUnit.Core.Logging;
 using TUnit.Core.Settings;
 using TUnit.Core.Tracking;
@@ -145,7 +146,7 @@ internal sealed class TestCoordinator : ITestCoordinator
                     // ExecutionContext is still in effect when CreateInstanceAsync runs the constructor.
                     test.Context.ClassContext.RestoreExecutionContext();
 
-                    test.Context.Metadata.TestDetails.ClassInstance = await test.CreateInstanceAsync().ConfigureAwait(false);
+                    test.Context.Metadata.TestDetails.ClassInstance = await CreateAttemptInstanceAsync(test).ConfigureAwait(false);
 
                     // Drop the cached eligible-objects list so any later consumer rebuilds it with the new ClassInstance included — the initial list was built before the instance existed.
                     test.Context.CachedEligibleEventObjects = null;
@@ -166,7 +167,7 @@ internal sealed class TestCoordinator : ITestCoordinator
                     {
                         try
                         {
-                            _testInitializer.PrepareTest(test);
+                            await _testInitializer.PrepareTestAsync(test).ConfigureAwait(false);
                             test.Context.RestoreExecutionContext();
                             var testTimeout = ResolveAndPropagateTestTimeout(test);
                             await _testExecutor.ExecuteAsync(test, _testInitializer, cancellationToken, testTimeout).ConfigureAwait(false);
@@ -416,7 +417,7 @@ internal sealed class TestCoordinator : ITestCoordinator
         // in effect when CreateInstanceAsync runs the constructor.
         test.Context.ClassContext.RestoreExecutionContext();
 
-        test.Context.Metadata.TestDetails.ClassInstance = await test.CreateInstanceAsync().ConfigureAwait(false);
+        test.Context.Metadata.TestDetails.ClassInstance = await CreateAttemptInstanceAsync(test).ConfigureAwait(false);
 
         // Drop the cached eligible-objects list so any later consumer rebuilds it with the new ClassInstance included — the initial list was built before the instance existed.
         test.Context.CachedEligibleEventObjects = null;
@@ -438,7 +439,7 @@ internal sealed class TestCoordinator : ITestCoordinator
 
         try
         {
-            _testInitializer.PrepareTest(test);
+            await _testInitializer.PrepareTestAsync(test).ConfigureAwait(false);
             test.Context.RestoreExecutionContext();
             var testTimeout = ResolveAndPropagateTestTimeout(test);
             await _testExecutor.ExecuteAsync(test, _testInitializer, cancellationToken, testTimeout).ConfigureAwait(false);
@@ -446,6 +447,27 @@ internal sealed class TestCoordinator : ITestCoordinator
         finally
         {
             await DisposeTestInstanceWithSpanAsync(test).ConfigureAwait(false);
+        }
+    }
+
+    private Task<object> CreateAttemptInstanceAsync(AbstractExecutableTest test) =>
+        test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor
+            ? CreateWithInstanceExecutorAsync(test)
+            : test.CreateInstanceAsync();
+
+    private async Task<object> CreateWithInstanceExecutorAsync(AbstractExecutableTest test)
+    {
+        var details = test.Context.Metadata.TestDetails;
+        // A previous attempt's disposed fixture must never be mistaken for this attempt's.
+        details.ClassInstance = PlaceholderInstance.Instance;
+        try
+        {
+            return await test.CreateInstanceAsync().ConfigureAwait(false);
+        }
+        catch when (details.ClassInstance is not (PlaceholderInstance or SkippedTestInstance or null))
+        {
+            await DisposeTestInstanceWithSpanAsync(test).ConfigureAwait(false);
+            throw;
         }
     }
 
