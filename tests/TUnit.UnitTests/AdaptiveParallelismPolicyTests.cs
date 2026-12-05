@@ -475,6 +475,96 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Recurring_Bursts_Do_Not_Restart_Rejected_Reductions()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8)) { CpuUtilization = 1, CpuStalled = true };
+        for (var second = 0; second < 180; second++)
+        {
+            var rate = second % 4 is 1 or 2 ? 160 : 80;
+            simulation.Throughput = limit => limit == 8 ? rate : rate / 4;
+            simulation.Run(TimeSpan.FromSeconds(1));
+        }
+
+        await Assert.That(simulation.Changes.Select(x => x.Limit).ToArray()).IsEquivalentTo(new[] { 6, 8, 7, 8 });
+    }
+
+    [Test]
+    public async Task Readiness_Changes_On_The_Window_That_Confirms_A_Workload_Shift()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8)) { CpuUtilization = 1, CpuStalled = true };
+        simulation.RunUntilChanges(4);
+        simulation.Run(TimeSpan.FromMinutes(2));
+        await Assert.That(simulation.Policy.IsReadyToLowerForCpu).IsFalse();
+
+        simulation.Throughput = _ => 200;
+        simulation.Run(TimeSpan.FromSeconds(2));
+        await Assert.That(simulation.Policy.IsReadyToLowerForCpu).IsFalse();
+        simulation.Run(TimeSpan.FromSeconds(1));
+        await Assert.That(simulation.Policy.IsReadyToLowerForCpu).IsTrue();
+        simulation.Step();
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation));
+    }
+
+    [Test]
+    public async Task Sparse_Cpu_Measurements_Cannot_Invalidate_A_Throughput_Rejection()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true, OwnCores = _ => 4,
+        };
+        simulation.RunUntilChanges(2);
+        await Assert.That(simulation.Changes[1].Change).IsEqualTo(AdaptiveLimitChange.LowerReverted);
+        simulation.Throughput = _ => 0.2;
+        simulation.RunUntilChanges(3);
+        await Assert.That(simulation.Changes[2].Limit).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task Counting_Children_Does_Not_Reopen_A_Rejected_Cpu_Time_Trial()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true, Throughput = _ => 0.2,
+            OwnCores = limit => limit == 8 ? 2 : 1,
+        };
+        simulation.RunUntilChanges(4);
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(8, AdaptiveLimitChange.LowerRevertedForCpuTime));
+
+        simulation.OwnCores = _ => 4;
+        simulation.OwnCoresChangedBasis = true;
+        simulation.Step();
+        simulation.OwnCoresChangedBasis = false;
+        simulation.Run(TimeSpan.FromMinutes(2));
+        await Assert.That(simulation.Changes.Count).IsEqualTo(4);
+
+        // A sustained change on the new basis can reopen the trial.
+        simulation.OwnCores = _ => 3;
+        simulation.Run(TimeSpan.FromMinutes(1));
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task A_Changed_Workload_Below_The_Start_Retains_The_Original_Baseline()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true,
+            Throughput = limit => limit switch { 8 => 100, 7 => 95, _ => 75 },
+        };
+        simulation.RunUntilChanges(3);
+        simulation.Run(TimeSpan.FromSeconds(5));
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(7);
+
+        // This phase looks just as fast at five slots as at seven, but both have lost
+        // a quarter of the throughput that justified leaving eight slots.
+        simulation.Throughput = _ => 75;
+        simulation.RunUntilChanges(5);
+        await Assert.That(simulation.Changes[3]).IsEqualTo(new AdaptiveDecision(5, AdaptiveLimitChange.CpuSaturation));
+        await Assert.That(simulation.Changes[4]).IsEqualTo(new AdaptiveDecision(7, AdaptiveLimitChange.LowerReverted));
+        await Assert.That(simulation.Policy.LastRejectedMeasurement.Baseline).IsEqualTo(100);
+    }
+
+    [Test]
     public async Task Losing_Queued_Demand_Does_Not_Count_As_A_Measured_Loss()
     {
         var simulation = new Simulation(new ParallelismLimits(8, 4, 8)) { CpuUtilization = 1, CpuStalled = true };
