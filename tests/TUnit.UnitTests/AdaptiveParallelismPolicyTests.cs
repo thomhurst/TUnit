@@ -397,11 +397,119 @@ public class AdaptiveParallelismPolicyTests
 
         simulation.Run(TimeSpan.FromMinutes(5));
 
-        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Changes.Where(x => x.Change is AdaptiveLimitChange.LowerReverted or AdaptiveLimitChange.LowerRevertedForCpuTime)).IsEmpty();
         await Assert.That(simulation.Changes.Select(x => x.Change)).Contains(AdaptiveLimitChange.CpuSaturation);
 
         // One test per processor: below that, fewer tests would leave processors unused.
         await Assert.That(simulation.Policy.Limit).IsEqualTo(4);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Compares_Pooled_Completions_With_Constant_Cpu_Use(bool lowerLimitCostsThroughput)
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 6, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true, OwnCores = _ => 4,
+        };
+        for (var second = 0; second < 20; second++)
+        {
+            var rate = second % 2 == 0 ? 80 : 160;
+            simulation.Throughput = limit => limit < 8 && lowerLimitCostsThroughput ? rate / 2 : rate;
+            simulation.Run(TimeSpan.FromSeconds(1));
+        }
+
+        await Assert.That(simulation.Changes[0]).IsEqualTo(new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation));
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(lowerLimitCostsThroughput ? 8 : 6);
+        if (lowerLimitCostsThroughput)
+        {
+            var rollback = simulation.Changes[1].Change;
+            await Assert.That(rollback).IsEqualTo(AdaptiveLimitChange.LowerReverted);
+            await Assert.That(AdaptiveParallelismSummary.DescribeMeasurement(rollback, simulation.Policy))
+                .Contains("Baseline 120 tests/s over 2s, observed 60 tests/s over 2s");
+        }
+    }
+
+    [Test]
+    public async Task Unequal_Windows_Are_Weighted_By_Their_Durations()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 4, 8), 4, startupLowerHold: TimeSpan.Zero);
+        AdaptiveDecision Sample(int seconds, int completions) => policy.OnSample(new AdaptiveSample(
+            TimeSpan.FromSeconds(seconds), 1, 1, 0.3, TimeSpan.Zero, completions, true, CpuStalled: true));
+
+        Sample(2, 16);
+        Sample(3, 96);
+        await Assert.That(Sample(1, 0).Limit).IsEqualTo(6);
+        Sample(1, 0); // Let the new limit take effect.
+        Sample(2, 12);
+        var rollback = Sample(1, 24);
+
+        await Assert.That(rollback.Change).IsEqualTo(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(AdaptiveParallelismSummary.DescribeMeasurement(rollback.Change, policy))
+            .Contains("Baseline 22.4 tests/s over 5s, observed 12 tests/s over 3s");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Smaller_Retry_Holds_Until_The_Workload_Changes(bool sevenSlotsSuffice)
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8))
+        {
+            CpuUtilization = 1, CpuStalled = true,
+            Throughput = limit => limit >= (sevenSlotsSuffice ? 7 : 8) ? 100 : 50,
+        };
+        simulation.Run(TimeSpan.FromMinutes(5));
+
+        var limits = simulation.Changes.Where(change => change.Change is AdaptiveLimitChange.CpuSaturation or AdaptiveLimitChange.LowerReverted)
+            .Select(change => change.Limit).ToArray();
+        await Assert.That(limits).IsEquivalentTo(sevenSlotsSuffice ? new[] { 6, 8, 7 } : new[] { 6, 8, 7, 8 });
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(sevenSlotsSuffice ? 7 : 8);
+
+        // A new workload sustains its rate even at four slots.
+        simulation.Throughput = _ => 200;
+        simulation.Run(TimeSpan.FromMinutes(1));
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Losing_Queued_Demand_Does_Not_Count_As_A_Measured_Loss()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8)) { CpuUtilization = 1, CpuStalled = true };
+        simulation.RunUntilChange();
+        simulation.LimitReached = false;
+        simulation.RunUntilChanges(2);
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(8, AdaptiveLimitChange.LowerLostMeasurement));
+
+        simulation.LimitReached = true;
+        simulation.RunUntilChanges(3);
+        await Assert.That(simulation.Changes[2]).IsEqualTo(new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation));
+    }
+
+    [Test]
+    public async Task Sustained_Relief_Allows_A_Fresh_Quarter_Step()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 4, 8)) { CpuUtilization = 1, CpuStalled = true };
+        simulation.Run(TimeSpan.FromMinutes(2));
+        simulation.CpuStalled = false;
+        simulation.CpuUtilization = 0.2;
+        simulation.Run(AdaptiveParallelismPolicy.WorkWindow);
+        simulation.CpuStalled = true;
+        simulation.CpuUtilization = 1;
+        simulation.RunUntilChange();
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(6, AdaptiveLimitChange.CpuSaturation));
+    }
+
+    [Test]
+    public async Task Memory_Pressure_Overrides_Rejected_Cpu_Reductions()
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 1, 8)) { CpuUtilization = 1, CpuStalled = true };
+        simulation.Run(TimeSpan.FromMinutes(2));
+        simulation.MemoryLoad = 1.1;
+        simulation.Step();
+        await Assert.That(simulation.Changes[^1]).IsEqualTo(new AdaptiveDecision(4, AdaptiveLimitChange.MemoryPressure));
     }
 
     [Test]
@@ -439,8 +547,10 @@ public class AdaptiveParallelismPolicyTests
         await Assert.That(simulation.Changes).IsEquivalentTo(
         [
             new AdaptiveDecision(12, AdaptiveLimitChange.CpuSaturation),
-            new AdaptiveDecision(16, AdaptiveLimitChange.LowerReverted),
+            new AdaptiveDecision(16, AdaptiveLimitChange.LowerRevertedForCpuTime),
         ]);
+        await Assert.That(AdaptiveParallelismSummary.DescribeMeasurement(simulation.Changes[1].Change, simulation.Policy))
+            .Contains("Baseline 4 cores over 5s, observed 3 cores over 5s");
     }
 
     [Test]
@@ -471,7 +581,7 @@ public class AdaptiveParallelismPolicyTests
         [
             new AdaptiveDecision(24, AdaptiveLimitChange.CpuSaturation),
             new AdaptiveDecision(18, AdaptiveLimitChange.CpuSaturation),
-            new AdaptiveDecision(24, AdaptiveLimitChange.LowerReverted),
+            new AdaptiveDecision(24, AdaptiveLimitChange.LowerRevertedForCpuTime),
         ]);
         await Assert.That(simulation.Changes.Min(x => x.Limit)).IsEqualTo(18);
         await Assert.That(simulation.Policy.Limit).IsGreaterThanOrEqualTo(24);
@@ -522,7 +632,7 @@ public class AdaptiveParallelismPolicyTests
         simulation.Throughput = _ => 40;
         simulation.Run(TimeSpan.FromMinutes(2));
 
-        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Changes.Where(x => x.Change is AdaptiveLimitChange.LowerReverted or AdaptiveLimitChange.LowerRevertedForCpuTime)).IsEmpty();
         await Assert.That(simulation.Policy.Limit).IsLessThan(12);
     }
 
@@ -690,13 +800,13 @@ public class AdaptiveParallelismPolicyTests
         simulation.OwnCoresChangedBasis = false;
 
         // The lowering in progress is given up: its baseline no longer means anything.
-        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.LowerNotJudged));
+        await Assert.That(simulation.Changes[1]).IsEqualTo(new AdaptiveDecision(16, AdaptiveLimitChange.LowerCpuMeasurementChanged));
 
         simulation.Run(TimeSpan.FromMinutes(5));
 
         // Measured alike, 4.5 processors' worth at 12 is less than the 6 at 16, so every
         // later lowering is put back, where the 0.8 from before would have kept it.
-        await Assert.That(simulation.Changes.Skip(2).Select(x => x.Change)).Contains(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Changes.Skip(2).Select(x => x.Change)).Contains(AdaptiveLimitChange.LowerRevertedForCpuTime);
         await Assert.That(simulation.Changes.Min(x => x.Limit)).IsEqualTo(12);
         await Assert.That(simulation.Policy.Limit).IsGreaterThanOrEqualTo(12);
     }
@@ -749,7 +859,7 @@ public class AdaptiveParallelismPolicyTests
         simulation.OwnCores = _ => 2;
         simulation.Run(TimeSpan.FromMinutes(3));
 
-        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Changes.Where(x => x.Change is AdaptiveLimitChange.LowerReverted or AdaptiveLimitChange.LowerRevertedForCpuTime)).IsEmpty();
     }
 
     [Test]
@@ -931,7 +1041,7 @@ public class AdaptiveParallelismPolicyTests
 
         // Back down to the starting limit, and no further: there, busy CPUs alone prove nothing.
         await Assert.That(simulation.Policy.Limit).IsEqualTo(Limits.Initial);
-        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Changes.Where(x => x.Change is AdaptiveLimitChange.LowerReverted or AdaptiveLimitChange.LowerRevertedForCpuTime)).IsEmpty();
     }
 
     [Test]
@@ -1125,7 +1235,7 @@ public class AdaptiveParallelismPolicyTests
 
         simulation.Run(TimeSpan.FromSeconds(20));
 
-        await Assert.That(simulation.Changes.Select(x => x.Change)).DoesNotContain(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(simulation.Changes.Where(x => x.Change is AdaptiveLimitChange.LowerReverted or AdaptiveLimitChange.LowerRevertedForCpuTime)).IsEmpty();
         await Assert.That(simulation.Policy.Limit).IsEqualTo(Limits.Minimum);
     }
 
@@ -1166,7 +1276,7 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
-    public async Task Keeps_A_Lowering_Only_After_Two_Windows_Cost_No_Throughput()
+    public async Task A_Loss_In_The_Second_Window_Can_Reject_A_Lowering()
     {
         var simulation = new Simulation(Limits)
         {
@@ -1323,8 +1433,9 @@ public class AdaptiveParallelismPolicyTests
         simulation.Run(TimeSpan.FromMinutes(10));
 
         await Assert.That(simulation.Policy.Limit).IsEqualTo(12);
-        await Assert.That(simulation.Changes.Count(x => x.Limit == 9))
-            .IsEqualTo(simulation.Changes.Count(x => x.Change == AdaptiveLimitChange.LowerReverted));
+        await Assert.That(simulation.Changes.Count(x => x.Limit == 9)).IsEqualTo(1);
+        await Assert.That(simulation.Changes.Count(x => x.Limit == 11)).IsEqualTo(1);
+        await Assert.That(simulation.Changes.Count(x => x.Change == AdaptiveLimitChange.LowerReverted)).IsEqualTo(2);
     }
 
     [Test]
