@@ -13,14 +13,14 @@ public class PlaywrightTest : WorkerAwareTest
     public virtual string BrowserName => PlaywrightEnvironment.DefaultBrowserName;
     public IBrowserType BrowserType => Playwright[BrowserName];
 
-    private static readonly Task<IPlaywright> PlaywrightTask = Microsoft.Playwright.Playwright.CreateAsync();
+    private static readonly Lazy<Task<IPlaywright>> PlaywrightTask =
+        new(Microsoft.Playwright.Playwright.CreateAsync);
 
     public static IPlaywright Playwright { get; private set; } = null!;
 
-    [Before(HookType.TestSession, "", 0)]
     public static async Task PlaywrightSetup()
     {
-        Playwright = await PlaywrightTask.ConfigureAwait(false);
+        Playwright = await PlaywrightTask.Value.ConfigureAwait(false);
         Playwright.Selectors.SetTestIdAttribute("data-testid");
     }
 
