@@ -46,6 +46,7 @@ public sealed class AssertionContext<TValue>
     /// - Transferring the expression builder
     /// - Consuming pending links from the source context
     /// - Setting up pre-work to execute previous assertions before the transformation
+    /// - Moving pre-work already queued on this context (e.g. by <c>HasProperty</c>) to the new context
     ///
     /// Uses lazy evaluation to prevent stack overflow in circular reference scenarios.
     /// </summary>
@@ -67,18 +68,35 @@ public sealed class AssertionContext<TValue>
             newContext.PendingPreWork = async () => await pendingAssertion.ExecuteCoreAsync();
         }
 
-        if (PreservePendingPreWorkOnMap && PendingPreWork is { } preWork)
-        {
-            PendingPreWork = null;
-            var existing = newContext.PendingPreWork;
-            newContext.PendingPreWork = existing is null
-                ? preWork
-                : async () => { await preWork(); await existing(); };
-            newContext.PreservePendingPreWorkOnMap = true;
-            newContext.SkipAssertionOnPreWorkFailure = SkipAssertionOnPreWorkFailure;
-        }
+        MovePendingPreWorkTo(newContext);
 
         return newContext;
+    }
+
+    /// <summary>
+    /// Moves pre-work already queued on this context (a <c>HasProperty</c> check, the <c>ContainsKey</c> check
+    /// behind a dictionary <c>.Value</c>) to <paramref name="target"/>, ahead of any pre-work the target holds.
+    /// Left behind, it would never run: only the assertion that is finally awaited runs pre-work, and it reads
+    /// its own context.
+    /// </summary>
+    internal void MovePendingPreWorkTo<TNew>(AssertionContext<TNew> target)
+    {
+        if (PendingPreWork is not { } preWork)
+        {
+            return;
+        }
+
+        PendingPreWork = null;
+        var existing = target.PendingPreWork;
+        target.PendingPreWork = existing is null
+            ? preWork
+            : async () => { await preWork(); await existing(); };
+
+        if (PreservePendingPreWorkOnMap)
+        {
+            target.PreservePendingPreWorkOnMap = true;
+            target.SkipAssertionOnPreWorkFailure = SkipAssertionOnPreWorkFailure;
+        }
     }
 
     /// <summary>
@@ -101,24 +119,56 @@ public sealed class AssertionContext<TValue>
     }
 
     /// <summary>
-    /// Maps to <typeparamref name="TNew"/> while preserving an already-captured <see cref="PendingPreWork"/>.
-    /// Plain <see cref="Map{TNew}(Func{TValue, TNew})"/> transfers a pending And/Or link as pre-work but does
-    /// not carry pre-work that was already captured (e.g. the <c>ContainsKey</c> check a dictionary
-    /// <c>.Value</c> drill-in holds). Used by generated collection-shape wrappers to identity-upcast a concrete
-    /// value shape (<c>List&lt;T&gt;</c> → <c>IList&lt;T&gt;</c>) without dropping that pre-work.
+    /// Maps to <typeparamref name="TNew"/>, carrying an already-captured <see cref="PendingPreWork"/> (e.g. the
+    /// <c>ContainsKey</c> check a dictionary <c>.Value</c> drill-in holds) as <see cref="Map{TNew}(Func{TValue, TNew})"/>
+    /// does. Used by generated collection-shape wrappers to identity-upcast a concrete value shape
+    /// (<c>List&lt;T&gt;</c> → <c>IList&lt;T&gt;</c>).
     /// </summary>
-    internal AssertionContext<TNew> MapPreservingPreWork<TNew>(Func<TValue?, TNew?> mapper)
+    internal AssertionContext<TNew> MapPreservingPreWork<TNew>(Func<TValue?, TNew?> mapper) => Map(mapper);
+
+    /// <summary>
+    /// Maps to a side branch, such as the member that <c>Member(...)</c> checks, while the chain itself continues on
+    /// this context. Pre-work queued on this context stays here, so it runs before the next assertion on the chain,
+    /// and before an And/Or that the branch joins, rather than as part of the branch.
+    /// </summary>
+    internal AssertionContext<TNew> MapBranch<TNew>(Func<TValue?, TNew?> mapper)
     {
-        var mapped = Map(mapper);
-        if (PendingPreWork is { } preWork)
+        var preWork = PendingPreWork;
+        PendingPreWork = null;
+        var branch = Map(mapper);
+        PendingPreWork = preWork;
+        return branch;
+    }
+
+    /// <inheritdoc cref="MapBranch{TNew}(Func{TValue, TNew})"/>
+    internal AssertionContext<TNew> MapBranch<TNew>(Func<TValue?, Task<TNew?>> asyncMapper)
+    {
+        var preWork = PendingPreWork;
+        PendingPreWork = null;
+        var branch = Map(asyncMapper);
+        PendingPreWork = preWork;
+        return branch;
+    }
+
+    /// <summary>
+    /// Runs and clears the pre-work queued on this context. Returns <see langword="false"/> when the assertion that
+    /// follows should be skipped because the pre-work failed inside <see cref="Assert.Multiple"/> and
+    /// <see cref="SkipAssertionOnPreWorkFailure"/> is set.
+    /// </summary>
+    internal async Task<bool> ExecutePendingPreWorkAsync()
+    {
+        if (PendingPreWork is not { } preWork)
         {
-            var existing = mapped.PendingPreWork;
-            mapped.PendingPreWork = existing is null
-                ? preWork
-                : async () => { await existing(); await preWork(); };
+            return true;
         }
 
-        return mapped;
+        PendingPreWork = null; // Clear before execution to prevent re-entry.
+        using var currentScope = AssertionScope.CreateIsolatedScope();
+        await preWork();
+
+        return !SkipAssertionOnPreWorkFailure
+               || currentScope is null
+               || !currentScope.HasExceptions;
     }
 
     /// <summary>
@@ -172,7 +222,8 @@ public sealed class AssertionContext<TValue>
     internal Func<Task>? PendingPreWork { get; set; }
 
     /// <summary>
-    /// Keeps pending pre-work attached while drill-in operations map through intermediate types.
+    /// Carries <see cref="SkipAssertionOnPreWorkFailure"/> along with the pending pre-work when drill-in
+    /// operations map through intermediate types. The pre-work itself moves on every map.
     /// </summary>
     internal bool PreservePendingPreWorkOnMap { get; set; }
 

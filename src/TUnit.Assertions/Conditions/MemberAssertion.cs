@@ -31,7 +31,7 @@ public class MemberAssertionResult<TObject> : IAssertion, ITypeErasedMemberAsser
     /// </summary>
     async Task IAssertion.AssertAsync()
     {
-        await _memberAssertion.AssertAsync();
+        await ExecuteAsync();
     }
 
     Assertion<object?> ITypeErasedMemberAssertion.TypeErasedAssertion => _memberAssertion;
@@ -81,6 +81,13 @@ public class MemberAssertionResult<TObject> : IAssertion, ITypeErasedMemberAsser
 
     private async Task<TObject?> ExecuteAsync()
     {
+        // Pre-work queued on the parent (e.g. by HasProperty) stays there when Member maps to the member, so run it
+        // first, as any assertion on the parent would.
+        if (!await _parentContext.ExecutePendingPreWorkAsync())
+        {
+            return default;
+        }
+
         await _memberAssertion.AssertAsync();
 
         var (parentValue, _) = await _parentContext.GetAsync();
@@ -104,6 +111,11 @@ internal class MemberExecutionWrapper<TObject> : Assertion<TObject>
 
     public override async Task<TObject?> AssertAsync()
     {
+        if (!await Context.ExecutePendingPreWorkAsync())
+        {
+            return default;
+        }
+
         await _memberAssertion.AssertAsync();
 
         var (parentValue, _) = await Context.GetAsync();
@@ -244,6 +256,12 @@ internal class CombinedAndAssertion<TObject> : Assertion<object?>
 
     public override async Task<object?> AssertAsync()
     {
+        // Pre-work queued on the parent runs before both sides, not as part of either.
+        if (!await Context.ExecutePendingPreWorkAsync())
+        {
+            return null;
+        }
+
         // Execute the pending assertion first (which should throw if it fails)
         await _pendingAssertion.AssertAsync();
 
@@ -277,6 +295,12 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
 
     public override async Task<object?> AssertAsync()
     {
+        // Pre-work queued on the parent runs before both sides: it must not count as a failure of the first one.
+        if (!await Context.ExecutePendingPreWorkAsync())
+        {
+            return null;
+        }
+
         Exception? firstException = null;
 
         try
