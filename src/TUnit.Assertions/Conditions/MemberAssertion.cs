@@ -6,7 +6,7 @@ namespace TUnit.Assertions.Conditions;
 
 internal interface ITypeErasedMemberAssertion
 {
-    Assertion<object?> TypeErasedAssertion { get; }
+    Assertion<object?> CreateTypeErasedAssertion();
 }
 
 /// <summary>
@@ -34,7 +34,11 @@ public class MemberAssertionResult<TObject> : IAssertion, ITypeErasedMemberAsser
         await ExecuteAsync();
     }
 
-    Assertion<object?> ITypeErasedMemberAssertion.TypeErasedAssertion => _memberAssertion;
+    // An outer Member whose lambda returns this result keeps only the assertion built here, so that assertion takes
+    // over the pre-work queued on the parent (e.g. the HasSingleItem check behind .Item) and runs it before reading
+    // the value, as awaiting this result does.
+    Assertion<object?> ITypeErasedMemberAssertion.CreateTypeErasedAssertion() =>
+        new TypeErasedAssertion<TObject>(new MemberExecutionWrapper<TObject>(_parentContext, _memberAssertion));
 
     /// <summary>
     /// Returns an And continuation that operates on the parent object's context,
@@ -247,8 +251,10 @@ internal class CombinedAndAssertion<TObject> : Assertion<object?>
     private readonly Assertion<TObject> _pendingAssertion;
     private readonly Assertion<object?> _memberAssertion;
 
+    // A branch, so pre-work queued on the parent stays there: whatever runs the chain (the awaited result, its
+    // And/Or wrapper, the next assertion on the parent) runs it first, not as part of this assertion.
     public CombinedAndAssertion(AssertionContext<TObject> parentContext, Assertion<TObject> pendingAssertion, Assertion<object?> memberAssertion)
-        : base(parentContext.Map<object?>(val => val))
+        : base(parentContext.MapBranch<object?>(val => val))
     {
         _pendingAssertion = pendingAssertion ?? throw new ArgumentNullException(nameof(pendingAssertion));
         _memberAssertion = memberAssertion ?? throw new ArgumentNullException(nameof(memberAssertion));
@@ -256,12 +262,6 @@ internal class CombinedAndAssertion<TObject> : Assertion<object?>
 
     public override async Task<object?> AssertAsync()
     {
-        // Pre-work queued on the parent runs before both sides, not as part of either.
-        if (!await Context.ExecutePendingPreWorkAsync())
-        {
-            return null;
-        }
-
         // Execute the pending assertion first (which should throw if it fails)
         await _pendingAssertion.AssertAsync();
 
@@ -286,8 +286,10 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
     private readonly Assertion<TObject> _pendingAssertion;
     private readonly Assertion<object?> _memberAssertion;
 
+    // A branch, so pre-work queued on the parent stays there and runs before the chain: it must not count as a
+    // failure of the first side, nor of this assertion when a further Or continues the chain.
     public CombinedOrAssertion(AssertionContext<TObject> parentContext, Assertion<TObject> pendingAssertion, Assertion<object?> memberAssertion)
-        : base(parentContext.Map<object?>(val => val))
+        : base(parentContext.MapBranch<object?>(val => val))
     {
         _pendingAssertion = pendingAssertion ?? throw new ArgumentNullException(nameof(pendingAssertion));
         _memberAssertion = memberAssertion ?? throw new ArgumentNullException(nameof(memberAssertion));
@@ -295,12 +297,6 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
 
     public override async Task<object?> AssertAsync()
     {
-        // Pre-work queued on the parent runs before both sides: it must not count as a failure of the first one.
-        if (!await Context.ExecutePendingPreWorkAsync())
-        {
-            return null;
-        }
-
         Exception? firstException = null;
 
         try

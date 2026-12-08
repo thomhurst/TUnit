@@ -830,7 +830,7 @@ public static partial class AssertionExtensions
 
         if (memberAssertion is ITypeErasedMemberAssertion typeErasedMemberAssertion)
         {
-            return typeErasedMemberAssertion.TypeErasedAssertion;
+            return typeErasedMemberAssertion.CreateTypeErasedAssertion();
         }
 
         var type = memberAssertion.GetType();

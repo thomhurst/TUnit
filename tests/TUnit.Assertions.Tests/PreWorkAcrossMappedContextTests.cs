@@ -218,6 +218,51 @@ public class PreWorkAcrossMappedContextTests
     }
 
     [Test]
+    public async Task HasProperty_Then_Or_Member_Then_Or_Checks_The_Property_Before_Every_Alternative()
+    {
+        // Every alternative passes, so only the queued property check can fail the chain.
+        await FailsWithAsync(
+            async () => await Assert.That(Widget).HasProperty(x => x.Kind).IsEqualTo("wrong-kind").IsSameReferenceAs(Widget).Or.Member(x => x.Size, size => size.IsEqualTo(1)).Or.IsSameReferenceAs(Widget),
+            WrongKind);
+    }
+
+    [Test]
+    public async Task HasProperty_Then_Or_Member_Then_Or_Inside_Assert_Multiple_Reports_The_Property()
+    {
+        await FailsWithAsync(
+            async () =>
+            {
+                using (Assert.Multiple())
+                {
+                    await Assert.That(Widget).HasProperty(x => x.Kind).IsEqualTo("wrong-kind").IsSameReferenceAs(Widget).Or.Member(x => x.Size, size => size.IsEqualTo(1)).Or.IsSameReferenceAs(Widget);
+                }
+            },
+            WrongKind);
+    }
+
+    [Test]
+    public async Task HasProperty_Then_Or_Member_Converted_To_Assertion_Checks_The_Property()
+    {
+        await FailsWithAsync(
+            async () => await (Assertion<PreWorkWidget>)Assert.That(Widget).HasProperty(x => x.Kind).IsEqualTo("wrong-kind").IsSameReferenceAs(Widget).Or.Member(x => x.Size, size => size.IsEqualTo(1)),
+            WrongKind);
+    }
+
+    [Test]
+    public async Task HasProperty_Then_And_Member_Then_And_Inside_Assert_Multiple_Reports_The_Property_Alone()
+    {
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(Widget).HasProperty(x => x.Kind).IsEqualTo("wrong-kind").IsSameReferenceAs(Widget).And.Member(x => x.Size, size => size.IsEqualTo(1)).And.IsSameReferenceAs(Widget);
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains(WrongKind).And.DoesNotContain(SameReference);
+    }
+
+    [Test]
     public async Task ContainsKey_Missing_Then_Or_Member_Fails_On_The_Key()
     {
         var dictionary = new Dictionary<string, string> { ["key"] = "abc" };
@@ -421,6 +466,111 @@ public class PreWorkAcrossMappedContextTests
         await Assert.That(names).ContainsKey("key").And.Value.Length().IsEqualTo(3);
     }
 
+    [Test]
+    public async Task Nested_Member_After_HasSingleItem_Item_Passes_For_One_Item()
+    {
+        var holder = new PreWorkHolder { Items = [Widget] };
+
+        await Assert.That(holder).Member(x => x.Items, items => (object)items.HasSingleItem().Item.Member(x => x.Size, size => size.IsEqualTo(1)));
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(2)]
+    public async Task Nested_Member_After_HasSingleItem_Item_Fails_On_The_Item_Count(int count)
+    {
+        var holder = new PreWorkHolder { Items = [.. Enumerable.Repeat(Widget, count)] };
+
+        await FailsWithAsync(
+            async () => await Assert.That(holder).Member(x => x.Items, items => (object)items.HasSingleItem().Item.Member(x => x.Size, size => size.IsEqualTo(1))),
+            "exactly one item");
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(2)]
+    public async Task Nested_Member_After_HasSingleItem_Item_Of_Value_Type_Fails_On_The_Item_Count(int count)
+    {
+        // Skipping the count check would read the default item, which matches, so the chain would pass.
+        var holder = new PreWorkHolder { Readings = [.. Enumerable.Repeat(new PreWorkReading(0), count)] };
+
+        await FailsWithAsync(
+            async () => await Assert.That(holder).Member(x => x.Readings, readings => (object)readings.HasSingleItem().Item.Member(x => x.Degrees, degrees => degrees.IsEqualTo(0.0))),
+            "exactly one item");
+    }
+
+    [Test]
+    public async Task Nested_Member_After_HasSingleItem_Item_Inside_Assert_Multiple_Skips_The_Member()
+    {
+        var holder = new PreWorkHolder { Items = [Widget, Widget] };
+
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(holder).Member(x => x.Items, items => (object)items.HasSingleItem().Item.Member(x => x.Size, size => size.IsEqualTo(1)));
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains("exactly one item").And.DoesNotContain("InvalidOperationException");
+    }
+
+    [Test]
+    public async Task Nested_Member_Converted_To_Assertion_After_HasSingleItem_Item_Passes_For_One_Item()
+    {
+        var holder = new PreWorkHolder { Items = [Widget] };
+
+        await Assert.That(holder).Member(x => x.Items, items => (Assertion<PreWorkWidget>)items.HasSingleItem().Item.Member(x => x.Size, size => size.IsEqualTo(1)));
+    }
+
+    [Test]
+    public async Task Nested_Member_Converted_To_Assertion_After_HasSingleItem_Item_Fails_On_The_Item_Count()
+    {
+        var holder = new PreWorkHolder { Items = [Widget, Widget] };
+
+        await FailsWithAsync(
+            async () => await Assert.That(holder).Member(x => x.Items, items => (Assertion<PreWorkWidget>)items.HasSingleItem().Item.Member(x => x.Size, size => size.IsEqualTo(1))),
+            "exactly one item");
+    }
+
+    [Test]
+    public async Task Nested_HasProperty_After_And_Passes_For_One_Item()
+    {
+        var holder = new PreWorkHolder { Items = [Widget] };
+
+        await Assert.That(holder).IsNotNull().And.Member(x => x.Items, items => (object)items.HasSingleItem().Item.HasProperty(x => x.Kind, "a"));
+    }
+
+    [Test]
+    public async Task Nested_HasProperty_After_And_Fails_On_The_Item_Count()
+    {
+        var holder = new PreWorkHolder { Items = [Widget, Widget] };
+
+        await FailsWithAsync(
+            async () => await Assert.That(holder).IsNotNull().And.Member(x => x.Items, items => (object)items.HasSingleItem().Item.HasProperty(x => x.Kind, "a")),
+            "exactly one item");
+    }
+
+    [Test]
+    public async Task Member_Result_Inside_Satisfies_Runs_A_Property_Check_Queued_Before_It()
+    {
+        var holder = new PreWorkHolder { Inner = Widget };
+
+        await FailsWithAsync(
+            async () => await Assert.That(holder).Satisfies(x => x!.Inner, inner => inner.HasProperty(x => x!.Kind).IsEqualTo("wrong-kind").Member(x => x!.Size, size => size.IsEqualTo(1))),
+            WrongKind);
+    }
+
+    [Test]
+    public async Task Nested_Member_Runs_A_Property_Check_Queued_Inside_The_Lambda()
+    {
+        var holder = new PreWorkHolder { Inner = Widget };
+
+        await FailsWithAsync(
+            async () => await Assert.That(holder).Member(x => x.Inner, inner => (object)inner.HasProperty(x => x.Kind).IsEqualTo("wrong-kind").Member(x => x.Size, size => size.IsEqualTo(1))),
+            WrongKind);
+    }
+
     private static async Task FailsWithAsync(Func<Task> chain, string expectedMessagePart)
     {
         await Assert.That(chain).Throws<AssertionException>().And.HasMessageContaining(expectedMessagePart);
@@ -450,6 +600,15 @@ public class PreWorkWidget
 }
 
 public class PreWorkSubWidget : PreWorkWidget;
+
+public class PreWorkHolder
+{
+    public List<PreWorkWidget> Items { get; init; } = [];
+
+    public List<PreWorkReading> Readings { get; init; } = [];
+
+    public PreWorkWidget? Inner { get; init; }
+}
 
 /// <summary>
 /// Counts equality checks, so a test can tell whether a queued property check ran, and how often.
