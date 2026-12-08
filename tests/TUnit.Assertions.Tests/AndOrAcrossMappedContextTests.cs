@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using TUnit.Assertions.Attributes;
 using TUnit.Assertions.Conditions;
 using TUnit.Assertions.Core;
+using TUnit.Assertions.Sources;
 
 namespace TUnit.Assertions.Tests;
 
@@ -239,6 +240,75 @@ public class AndOrAcrossMappedContextTests
     }
 
     [Test]
+    public async Task Assertion_After_HasProperty_Is_Not_Another_Alternative_To_The_Assertion_Before_A_Map()
+    {
+        // HasProperty runs the IsEmpty-or-IsNotNull chain as pre-work, so IsNotTypeOf must still be checked
+        // rather than pass because IsEmpty passed.
+        await Assert.That(async () => await Assert.That("").IsEmpty().Or.IsNotNull().Or.HasProperty(x => x.Length).IsEqualTo(0).IsNotTypeOf<string>())
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("to not be of type String");
+    }
+
+    [Test]
+    public async Task Second_HasProperty_Does_Not_Require_The_Assertion_Before_A_Map()
+    {
+        // HasKindUnmapped fails, but HasSize passes, so the Or chain behind the first HasProperty passes.
+        await Assert.That(Widget).HasKindUnmapped("z").Or.HasSize(1).Or.HasProperty(x => x.Kind).IsEqualTo("a").HasProperty(x => x.Size).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Assertion_After_HasProperty_Does_Not_Run_The_Assertion_Before_A_Map_Again()
+    {
+        var counter = new CheckCounter();
+
+        await Assert.That(Widget).IsCounted(counter, passes: true).And.HasSize(1).And.HasProperty(x => x.Size).IsEqualTo(1).HasSizeUnmapped(1);
+
+        await Assert.That(counter.Checks).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Assertion_After_HasProperty_On_A_Mapped_Source_Does_Not_Run_The_Assertion_Before_A_Map_Again()
+    {
+        var counter = new CheckCounter();
+
+        await Assert.That(Widget).IsCounted(counter, passes: true).And.ViaMappedSource().HasProperty(x => x.Size).IsEqualTo(1).HasSizeUnmapped(1);
+
+        await Assert.That(counter.Checks).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Assertion_Created_Again_After_A_Further_Link_Keeps_The_Assertion_Before_The_Map()
+    {
+        // Within creates the last assertion again on the mapped context, after .And/.Or added a link there.
+        await Assert.That(async () => await Assert.That(Widget).HasKindUnmapped("z").And.HasSizeViaMap(1).And.HasSizeNearUnmapped(1).Within(0))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("to have kind z");
+        await Assert.That(Widget).HasKindUnmapped("a").Or.HasSizeViaMap(9).Or.HasSizeNearUnmapped(9).Within(0);
+    }
+
+    [Test]
+    public async Task Member_On_A_Mapped_Source_Continued_As_An_Assertion_Runs_The_Assertion_Before_The_Map_Once()
+    {
+        var counter = new CheckCounter();
+
+        await ((Assertion<ChainWidget>)Assert.That(Widget).IsCounted(counter, passes: true).And.ViaMappedSource().Member(x => x.Size, size => size.IsEqualTo(1)))
+            .And.HasSizeUnmapped(1);
+
+        await Assert.That(counter.Checks).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Member_Continued_As_An_Assertion_Does_Not_Run_The_Assertion_Before_A_Map_Again()
+    {
+        var counter = new CheckCounter();
+
+        await ((Assertion<ChainWidget>)Assert.That(Widget).IsCounted(counter, passes: true).And.HasSize(1).And.Member(x => x.Size, size => size.IsEqualTo(1)))
+            .And.HasSizeUnmapped(1);
+
+        await Assert.That(counter.Checks).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Assertion_Created_Again_On_The_Mapped_Context_Keeps_The_Link()
     {
         await Assert.That(async () => await Assert.That(Widget).HasKind("z").And.HasSizeNear(1).Within(1))
@@ -370,6 +440,92 @@ public class AndOrAcrossMappedContextTests
         await Assert.That(value!.Message.NormalizeLineEndings()).StartsWith("Expected to be 2\nbut ");
         await Assert.That(missingItem!.Message.NormalizeLineEndings()).StartsWith("Expected to have exactly one item\nbut ");
         await Assert.That(missingItem.Message).DoesNotContain("to be 8");
+    }
+
+    [Test]
+    public async Task Failed_Item_Check_Inside_Assert_Multiple_Skips_The_Linked_Assertion_Before_HasProperty()
+    {
+        List<ChainWidget> none = [];
+        var counter = new CheckCounter();
+
+        // IsCounted would read the item that is not there, so it is skipped with the rest of the item's chain.
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(none).HasSingleItem().Item.IsCounted(counter, passes: true)
+                    .And.HasProperty(x => x.Size).IsEqualTo(1).HasSizeUnmapped(1);
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(counter.Checks).IsEqualTo(0);
+        await Assert.That(exception!.Message).Contains("exactly one item").And.DoesNotContain("to be counted");
+    }
+
+    [Test]
+    public async Task Failed_Item_Check_Outside_Assert_Multiple_Skips_The_Linked_Assertion_Before_HasProperty()
+    {
+        List<ChainWidget> none = [];
+        var counter = new CheckCounter();
+
+        await Assert.That(async () => await Assert.That(none).HasSingleItem().Item.IsCounted(counter, passes: true)
+                .And.HasProperty(x => x.Size).IsEqualTo(1).HasSizeUnmapped(1))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("exactly one item");
+
+        await Assert.That(counter.Checks).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Failed_Outer_Item_Check_Inside_Assert_Multiple_Skips_The_Inner_Item_Check()
+    {
+        List<List<int>> none = [];
+
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(none).HasSingleItem().Item.HasSingleItem().Item.IsEqualTo(5);
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message.Split("Expected to have exactly one item").Length - 1).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Passing_Item_Check_Still_Runs_The_Linked_Assertion_Before_HasProperty(bool insideMultiple)
+    {
+        List<ChainWidget> one = [Widget];
+        var counter = new CheckCounter();
+
+        var outcome = await OutcomeAsync(
+            async () => await Assert.That(one).HasSingleItem().Item.IsCounted(counter, passes: true)
+                .And.HasProperty(x => x.Size).IsEqualTo(1).HasSizeUnmapped(1),
+            insideMultiple);
+
+        await Assert.That(outcome).IsNull();
+        await Assert.That(counter.Checks).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Failed_Key_Check_Without_The_Skip_Flag_Still_Runs_The_Linked_Assertion()
+    {
+        // The .Value drill-in does not skip what follows a failed ContainsKey inside Assert.Multiple.
+        Dictionary<string, ChainWidget> none = [];
+        var counter = new CheckCounter();
+
+        await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(none).ContainsKey("k").And.Value.IsCounted(counter, passes: true)
+                    .And.HasProperty(x => x.Size).IsEqualTo(1).HasSizeUnmapped(1);
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(counter.Checks).IsEqualTo(1);
     }
 
     private static async Task AssertTwoPartChainsMatchUnmappedAsync(SizeAssertion mapped)
@@ -505,6 +661,12 @@ public static class ChainWidgetHandWrittenAssertions
         return new ChainWidget_HasSize_Int_Assertion(source.Context.Map<ChainWidget>(static widget => widget), size);
     }
 
+    public static UnmappedSizeNearAssertion HasSizeNearUnmapped(this IAssertionSource<ChainWidget> source, int size)
+    {
+        source.Context.ExpressionBuilder.Append($".HasSizeNearUnmapped({size})");
+        return new UnmappedSizeNearAssertion(source.Context, size, tolerance: 0);
+    }
+
     public static SizeNearAssertion HasSizeNear(this IAssertionSource<ChainWidget> source, int size)
     {
         source.Context.ExpressionBuilder.Append($".HasSizeNear({size})");
@@ -541,6 +703,13 @@ public static class ChainWidgetHandWrittenAssertions
         return new EqualsAssertion<int>(mapped, size);
     }
 
+    // Returns a source over a mapped context, as Length() does, so the next call builds on it without a new link.
+    public static MappedChainWidgetSource ViaMappedSource(this IAssertionSource<ChainWidget> source)
+    {
+        source.Context.ExpressionBuilder.Append(".ViaMappedSource()");
+        return new MappedChainWidgetSource(source.Context.Map<ChainWidget>(static (ChainWidget? widget) => widget));
+    }
+
     public static CapturingKindAssertion CapturesKind(this IAssertionSource<ChainWidget> source, KindCapture capture)
     {
         source.Context.ExpressionBuilder.Append(".CapturesKind()");
@@ -567,6 +736,14 @@ public static class ChainWidgetHandWrittenAssertions
     {
         source.Context.ExpressionBuilder.Append($".HasSizeOf({sizeExpression})");
         return new EqualsAssertion<int>(source.Context.Map<int>(static widget => widget?.Size ?? 0), size);
+    }
+}
+
+public sealed class MappedChainWidgetSource : ValueAssertion<ChainWidget>
+{
+    public MappedChainWidgetSource(AssertionContext<ChainWidget> context)
+        : base(context)
+    {
     }
 }
 
@@ -624,6 +801,35 @@ public sealed class SizeNearAssertion : Assertion<int>
         Task.FromResult(Math.Abs(metadata.Value - _expected) <= _tolerance
             ? AssertionResult.Passed
             : AssertionResult.Failed($"found {metadata.Value}"));
+
+    protected override string GetExpectation() => $"to have size {_expected} within {_tolerance}";
+}
+
+/// <summary>
+/// Like <see cref="SizeNearAssertion"/>, but on the widget's own context, without a map.
+/// </summary>
+public sealed class UnmappedSizeNearAssertion : Assertion<ChainWidget>
+{
+    private readonly int _expected;
+    private readonly int _tolerance;
+
+    public UnmappedSizeNearAssertion(AssertionContext<ChainWidget> context, int expected, int tolerance)
+        : base(context)
+    {
+        _expected = expected;
+        _tolerance = tolerance;
+    }
+
+    public UnmappedSizeNearAssertion Within(int tolerance)
+    {
+        Context.ExpressionBuilder.Append($".Within({tolerance})");
+        return new UnmappedSizeNearAssertion(Context, _expected, tolerance);
+    }
+
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<ChainWidget> metadata) =>
+        Task.FromResult(Math.Abs((metadata.Value?.Size ?? 0) - _expected) <= _tolerance
+            ? AssertionResult.Passed
+            : AssertionResult.Failed($"found {metadata.Value?.Size}"));
 
     protected override string GetExpectation() => $"to have size {_expected} within {_tolerance}";
 }

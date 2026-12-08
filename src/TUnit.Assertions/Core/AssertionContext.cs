@@ -114,15 +114,39 @@ public sealed class AssertionContext<TValue>
         var mapped = Map(mapper);
         if (pendingAssertion != null)
         {
-            // Pre-work that Map carried over (PreservePendingPreWorkOnMap) still runs first.
+            // Pre-work that Map carried over still runs first.
             Func<Task> linkPreWork = async () => await pendingAssertion.ExecuteCoreAsync();
             var existing = mapped.PendingPreWork;
-            mapped.PendingPreWork = existing is null
-                ? linkPreWork
-                : async () => { await existing(); await linkPreWork(); };
+            mapped.PendingPreWork = existing switch
+            {
+                null => linkPreWork,
+                // The link runs an earlier assertion on this context's value. When that value is only valid once
+                // the carried pre-work has passed, a failure inside Assert.Multiple skips it, as it skips the
+                // assertion that follows.
+                _ when SkipAssertionOnPreWorkFailure => async () =>
+                {
+                    if (await RunPreWorkAsync(existing))
+                    {
+                        await linkPreWork();
+                    }
+                },
+                _ => async () => { await existing(); await linkPreWork(); },
+            };
         }
 
         return mapped;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="preWork"/> and returns whether it passed. Outside <see cref="Assert.Multiple"/> a failure
+    /// throws, so this only returns <see langword="false"/> for a failure collected inside it.
+    /// </summary>
+    private static async Task<bool> RunPreWorkAsync(Func<Task> preWork)
+    {
+        using var currentScope = AssertionScope.CreateIsolatedScope();
+        await preWork();
+
+        return currentScope is null || !currentScope.HasExceptions;
     }
 
     /// <summary>
@@ -235,16 +259,15 @@ public sealed class AssertionContext<TValue>
     }
 
     /// <summary>
-    /// Takes the link the next assertion combines with: the pending link, which is cleared, or else a new copy
-    /// of the link carried over by Map, which stays.
+    /// Takes the link an assertion built on this context combines with: the pending link, which is cleared, or
+    /// else a new copy of the link carried over by Map, which stays, as the pre-work it replaces did, so an
+    /// assertion that is created again on this context (a modifier returning a new instance) keeps it.
     /// Called by Assertion constructor to auto-detect chaining.
     /// </summary>
-    internal (Assertion<TValue>? previous, CombinerType? type) TakeLink()
+    internal (Assertion<TValue>? previous, CombinerType? type) TakeLinkForAssertion()
     {
         if (PendingLinkPrevious is null && _mappedLink is { } mappedLink)
         {
-            // A link carried over by Map stays for every assertion built on this context, as the
-            // pre-work it replaces did, so an assertion that is created again keeps its link.
             _mappedLinkTaken = true;
             return (mappedLink(), _mappedLinkType);
         }
@@ -253,6 +276,17 @@ public sealed class AssertionContext<TValue>
         PendingLinkPrevious = null;
         PendingLinkType = null;
         return result;
+    }
+
+    /// <summary>
+    /// Takes the link for anything other than an assertion built on this context (<c>Member</c>,
+    /// <c>WhenParsedInto</c>, a drill-in, a further Map). A link carried over by Map is consumed as well.
+    /// </summary>
+    internal (Assertion<TValue>? previous, CombinerType? type) TakeLink()
+    {
+        var link = TakeLinkForAssertion();
+        _mappedLink = null;
+        return link;
     }
 
     /// <summary>

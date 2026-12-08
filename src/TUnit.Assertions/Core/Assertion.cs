@@ -49,7 +49,7 @@ public abstract class Assertion<TValue> : IAssertion
         Context = context ?? throw new ArgumentNullException(nameof(context));
 
         // Auto-detect chaining from context state
-        var (previous, combiner) = context.TakeLink();
+        var (previous, combiner) = context.TakeLinkForAssertion();
         if (previous != null)
         {
             _wrappedExecution = combiner == CombinerType.And
