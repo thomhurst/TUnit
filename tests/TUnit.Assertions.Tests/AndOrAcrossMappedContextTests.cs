@@ -287,6 +287,70 @@ public class AndOrAcrossMappedContextTests
     }
 
     [Test]
+    public async Task Assertion_Created_Again_After_A_Further_Link_Keeps_The_Assertion_In_The_Middle()
+    {
+        // Only the middle assertion decides the outcome: the one the further .And/.Or linked to.
+        await Assert.That(async () => await Assert.That(Widget).HasKindUnmapped("a").And.HasSizeViaMap(9).And.HasSizeNearUnmapped(1).Within(0))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("to have size 9");
+        await Assert.That(Widget).HasKindUnmapped("z").Or.HasSizeViaMap(1).Or.HasSizeNearUnmapped(9).Within(0);
+    }
+
+    [Test]
+    public async Task Pre_Work_Queued_Before_A_Map_Fails_The_Chain_Outside_An_Or_Across_The_Map()
+    {
+        Dictionary<string, int> ints = new() { ["a"] = 1 };
+
+        await Assert.That(async () => await Assert.That(ints).ContainsKey("x").And.Value.IsGreaterThan(5).Or.IsEqualTo(0L))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("to contain key");
+        await Assert.That(async () => await Assert.That("1").IsEmpty().And.WhenParsedInto<int>().IsGreaterThan(5).Or.IsEqualTo(1L))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("to be empty");
+        await Assert.That(async () => await Assert.That(Widget).HasProperty(x => x.Size).IsEqualTo(2).HasKindUnmapped("z").Or.HasSize(1))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("to be equal to 2");
+        await Assert.That(async () => await Assert.That(Widget).HasKind("a").And.HasProperty(x => x.Size).IsEqualTo(2).HasKindUnmapped("a").Or.HasSize(1))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("to be equal to 2");
+    }
+
+    [Test]
+    public async Task Pre_Work_Queued_Before_A_Map_Reports_Its_Own_Failure_Inside_Assert_Multiple()
+    {
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(Widget).HasProperty(x => x.Size).IsEqualTo(2).HasKindUnmapped("a").And.HasSize(1);
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains("to be equal to 2").And.DoesNotContain("to have kind a");
+    }
+
+    [Test]
+    public async Task Each_Assertion_Created_Again_After_A_Further_Link_Runs_The_Whole_Chain()
+    {
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                // Two assertions are built on one link before either is awaited: that is the case under test.
+#pragma warning disable TUnitAssertions0002
+                var sizeNear = Assert.That(Widget).HasKindUnmapped("z").Or.HasSizeViaMap(9).Or.HasSizeNearUnmapped(7);
+                var tooStrict = sizeNear.Within(0);
+#pragma warning restore TUnitAssertions0002
+                await sizeNear.Within(9);
+                await tooStrict;
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message.NormalizeLineEndings())
+            .Contains("Expected to have kind z\n\tor to have size 9\n\tor to have size 7 within 0\nbut ");
+    }
+
+    [Test]
     public async Task Member_On_A_Mapped_Source_Continued_As_An_Assertion_Runs_The_Assertion_Before_The_Map_Once()
     {
         var counter = new CheckCounter();
