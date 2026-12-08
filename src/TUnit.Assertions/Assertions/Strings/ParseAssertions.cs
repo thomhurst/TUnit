@@ -232,7 +232,7 @@ public class WhenParsedIntoAssertion<[DynamicallyAccessedMembers(DynamicallyAcce
     {
         // Transfer pending links from string context to handle cross-type chaining
         // e.g., Assert.That(str).Length().IsEqualTo(4).And.WhenParsedInto<int>()
-        var (pendingAssertion, combinerType) = stringContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = stringContext.TakeLink();
         if (pendingAssertion != null)
         {
             // Store the pending assertion execution as pre-work

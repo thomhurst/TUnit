@@ -44,8 +44,9 @@ public sealed class AssertionContext<TValue>
     /// This is the standard way to create type-transforming assertions (like WhenParsedInto, Match, IsTypeOf, etc).
     /// Automatically handles:
     /// - Transferring the expression builder
-    /// - Consuming pending links from the source context
-    /// - Setting up pre-work to execute previous assertions before the transformation
+    /// - Carrying a pending And/Or link over to the new context, so an assertion built on it combines with
+    ///   the previous assertion as it would on an unmapped context. The link stays on the new context, so an
+    ///   assertion that is created again on it (a modifier returning a new instance) still combines with it
     ///
     /// Uses lazy evaluation to prevent stack overflow in circular reference scenarios.
     /// </summary>
@@ -58,13 +59,14 @@ public sealed class AssertionContext<TValue>
         var newContext = new AssertionContext<TNew>(newEvaluation, ExpressionBuilder);
 
         // Transfer pending links from source context to handle cross-type chaining
-        // e.g., Assert.That(str).Length().IsEqualTo(3).And.Match(@"\d+").And.Captured<int>(1)
-        var (pendingAssertion, combinerType) = ConsumePendingLink();
-        if (pendingAssertion != null)
+        // e.g., Assert.That(response).IsOk().Or.IsCreated(), where IsCreated maps the context first.
+        // The previous assertion joins the And/Or chain of the mapped type, so Or keeps its meaning.
+        var (previousLink, combinerType) = TakeLinkForMap();
+        if (previousLink != null && combinerType is { } combiner)
         {
-            // Store the pending assertion execution as pre-work
-            // It will be executed before any assertions on the transformed value
-            newContext.PendingPreWork = async () => await pendingAssertion.ExecuteCoreAsync();
+            newContext._mappedLink = () =>
+                new Chaining.MappedLinkAssertion<TValue, TNew>(previousLink(), newEvaluation, ExpressionBuilder);
+            newContext._mappedLinkType = combiner;
         }
 
         if (PreservePendingPreWorkOnMap && PendingPreWork is { } preWork)
@@ -101,8 +103,31 @@ public sealed class AssertionContext<TValue>
     }
 
     /// <summary>
+    /// Maps like <see cref="Map{TNew}(Func{TValue, TNew})"/>, but runs a pending And/Or link as pre-work instead
+    /// of combining with it. Used by drill-ins (<c>HasSingleItem().Item</c>, <c>ContainsKey(key).And.Value</c>)
+    /// whose mapped value only exists once the previous assertion has passed, and by <c>HasProperty</c>, whose
+    /// property assertion also runs as pre-work of the parent context.
+    /// </summary>
+    internal AssertionContext<TNew> MapWithPendingLinkAsPreWork<TNew>(Func<TValue?, TNew?> mapper)
+    {
+        var (pendingAssertion, _) = TakeLink();
+        var mapped = Map(mapper);
+        if (pendingAssertion != null)
+        {
+            // Pre-work that Map carried over (PreservePendingPreWorkOnMap) still runs first.
+            Func<Task> linkPreWork = async () => await pendingAssertion.ExecuteCoreAsync();
+            var existing = mapped.PendingPreWork;
+            mapped.PendingPreWork = existing is null
+                ? linkPreWork
+                : async () => { await existing(); await linkPreWork(); };
+        }
+
+        return mapped;
+    }
+
+    /// <summary>
     /// Maps to <typeparamref name="TNew"/> while preserving an already-captured <see cref="PendingPreWork"/>.
-    /// Plain <see cref="Map{TNew}(Func{TValue, TNew})"/> transfers a pending And/Or link as pre-work but does
+    /// Plain <see cref="Map{TNew}(Func{TValue, TNew})"/> carries a pending And/Or link over but does
     /// not carry pre-work that was already captured (e.g. the <c>ContainsKey</c> check a dictionary
     /// <c>.Value</c> drill-in holds). Used by generated collection-shape wrappers to identity-upcast a concrete
     /// value shape (<c>List&lt;T&gt;</c> → <c>IList&lt;T&gt;</c>) without dropping that pre-work.
@@ -166,6 +191,23 @@ public sealed class AssertionContext<TValue>
     internal CombinerType? PendingLinkType { get; private set; }
 
     /// <summary>
+    /// Creates the link carried over by Map: the previous assertion, wrapped for this value type.
+    /// Each assertion that takes the link, here or after further maps, gets its own copy, so one assertion's
+    /// run never counts for another.
+    /// </summary>
+    private Func<Assertion<TValue>>? _mappedLink;
+
+    /// <summary>
+    /// The type of combiner (And/Or) for the link carried over by Map.
+    /// </summary>
+    private CombinerType _mappedLinkType;
+
+    /// <summary>
+    /// Whether an assertion built on this context has taken the link carried over by Map.
+    /// </summary>
+    private bool _mappedLinkTaken;
+
+    /// <summary>
     /// Pre-work to execute before evaluating assertions in this context.
     /// Used for cross-type assertion chaining (e.g., string assertions before WhenParsedInto&lt;int&gt;).
     /// </summary>
@@ -193,15 +235,47 @@ public sealed class AssertionContext<TValue>
     }
 
     /// <summary>
-    /// Consumes and clears the pending link state.
+    /// Takes the link the next assertion combines with: the pending link, which is cleared, or else a new copy
+    /// of the link carried over by Map, which stays.
     /// Called by Assertion constructor to auto-detect chaining.
     /// </summary>
-    internal (Assertion<TValue>? previous, CombinerType? type) ConsumePendingLink()
+    internal (Assertion<TValue>? previous, CombinerType? type) TakeLink()
     {
+        if (PendingLinkPrevious is null && _mappedLink is { } mappedLink)
+        {
+            // A link carried over by Map stays for every assertion built on this context, as the
+            // pre-work it replaces did, so an assertion that is created again keeps its link.
+            _mappedLinkTaken = true;
+            return (mappedLink(), _mappedLinkType);
+        }
+
         var result = (PendingLinkPrevious, PendingLinkType);
         PendingLinkPrevious = null;
         PendingLinkType = null;
         return result;
+    }
+
+    /// <summary>
+    /// Takes the link a further Map carries over: the pending link, or a link carried over by an earlier
+    /// Map that no assertion has taken yet (two maps in a row). A link an assertion has taken already
+    /// belongs to that assertion, so mapping its context again (e.g. to wrap it) must not run it twice.
+    /// </summary>
+    private (Func<Assertion<TValue>>? previous, CombinerType? type) TakeLinkForMap()
+    {
+        if (PendingLinkPrevious is null && _mappedLink is { } mappedLink)
+        {
+            if (_mappedLinkTaken)
+            {
+                return (null, null);
+            }
+
+            // Passed on as a factory, so each assertion on the next context still gets its own copy.
+            _mappedLink = null;
+            return (mappedLink, _mappedLinkType);
+        }
+
+        var (previous, type) = TakeLink();
+        return previous is null ? (null, null) : (() => previous, type);
     }
 
     /// <summary>

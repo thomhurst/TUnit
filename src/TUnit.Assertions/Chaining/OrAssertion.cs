@@ -36,7 +36,7 @@ public class OrAssertion<TValue> : Assertion<TValue>
         {
             // Inside Assert.Multiple - track exception count
             var exceptionCountBefore = currentScope.ExceptionCount;
-            await _first.ExecuteCoreAsync();
+            var firstResult = await _first.ExecuteCoreAsync();
 
             if (currentScope.ExceptionCount > exceptionCountBefore)
             {
@@ -46,7 +46,7 @@ public class OrAssertion<TValue> : Assertion<TValue>
             else
             {
                 // First assertion passed - we're done
-                return default;
+                return firstResult;
             }
         }
         else
@@ -68,7 +68,7 @@ public class OrAssertion<TValue> : Assertion<TValue>
         if (currentScope != null)
         {
             var exceptionCountBefore = currentScope.ExceptionCount;
-            await _second.ExecuteCoreAsync();
+            var secondResult = await _second.ExecuteCoreAsync();
 
             if (currentScope.ExceptionCount > exceptionCountBefore)
             {
@@ -99,7 +99,7 @@ public class OrAssertion<TValue> : Assertion<TValue>
             {
                 // Second passed, but first failed - remove first failure
                 currentScope.RemoveLastExceptions(1);
-                return default;
+                return secondResult;
             }
         }
         else
