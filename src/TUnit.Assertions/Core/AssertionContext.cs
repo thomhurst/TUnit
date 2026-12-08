@@ -88,9 +88,21 @@ public sealed class AssertionContext<TValue>
 
         PendingPreWork = null;
         var existing = target.PendingPreWork;
-        target.PendingPreWork = existing is null
-            ? preWork
-            : async () => { await preWork(); await existing(); };
+        target.PendingPreWork = existing switch
+        {
+            null => preWork,
+            // The target's pre-work runs an earlier assertion on this context's value (a pending And/Or link). When
+            // that value is only valid once this pre-work has passed, a failure inside Assert.Multiple skips it, as
+            // it skips the assertion that follows.
+            _ when SkipAssertionOnPreWorkFailure => async () =>
+            {
+                if (await RunPreWorkAsync(preWork))
+                {
+                    await existing();
+                }
+            },
+            _ => async () => { await preWork(); await existing(); },
+        };
 
         if (PreservePendingPreWorkOnMap)
         {
@@ -163,12 +175,19 @@ public sealed class AssertionContext<TValue>
         }
 
         PendingPreWork = null; // Clear before execution to prevent re-entry.
+        return await RunPreWorkAsync(preWork) || !SkipAssertionOnPreWorkFailure;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="preWork"/> and returns whether it passed. Outside <see cref="Assert.Multiple"/> a failure
+    /// throws, so this only returns <see langword="false"/> for a failure collected inside it.
+    /// </summary>
+    private static async Task<bool> RunPreWorkAsync(Func<Task> preWork)
+    {
         using var currentScope = AssertionScope.CreateIsolatedScope();
         await preWork();
 
-        return !SkipAssertionOnPreWorkFailure
-               || currentScope is null
-               || !currentScope.HasExceptions;
+        return currentScope is null || !currentScope.HasExceptions;
     }
 
     /// <summary>

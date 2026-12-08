@@ -571,6 +571,82 @@ public class PreWorkAcrossMappedContextTests
             WrongKind);
     }
 
+    [Test]
+    [Arguments(0)]
+    [Arguments(2)]
+    public async Task Failed_Item_Check_Inside_Assert_Multiple_Skips_The_Member_Joined_By_And(int count)
+    {
+        var gauges = Enumerable.Repeat(new PreWorkGauge("gauge"), count).ToArray();
+
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(gauges).HasSingleItem().Item.IsEqualTo(default(PreWorkGauge))
+                    .And.Member(x => x.Degrees, degrees => degrees.IsEqualTo(0.0))
+                    .And.IsTypeOf<PreWorkGauge>();
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains("exactly one item").And.DoesNotContain(nameof(InvalidOperationException));
+    }
+
+    [Test]
+    public async Task Failed_Item_Check_Skips_The_Member_Joined_By_And()
+    {
+        var exception = await Assert.That(
+            async () => await Assert.That(Array.Empty<PreWorkGauge>()).HasSingleItem().Item.IsEqualTo(default(PreWorkGauge))
+                .And.Member(x => x.Degrees, degrees => degrees.IsEqualTo(0.0))
+                .And.IsTypeOf<PreWorkGauge>())
+            .Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains("exactly one item").And.DoesNotContain(nameof(InvalidOperationException));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Passed_Item_Check_Runs_The_Member_Joined_By_And(bool insideAssertMultiple)
+    {
+        PreWorkGauge[] gauges = [new("gauge")];
+
+        Func<Task> chain = async () => await Assert.That(gauges).HasSingleItem().Item.IsEqualTo(new PreWorkGauge("gauge"))
+            .And.Member(x => x.Degrees, degrees => degrees.IsEqualTo(1.0))
+            .And.IsTypeOf<PreWorkGauge>();
+
+        var exception = await Assert.That(async () =>
+        {
+            if (!insideAssertMultiple)
+            {
+                await chain();
+                return;
+            }
+
+            using (Assert.Multiple())
+            {
+                await chain();
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains("to be 1").And.DoesNotContain("exactly one item");
+    }
+
+    [Test]
+    public async Task Failed_Property_Check_Inside_Assert_Multiple_Still_Runs_The_Member_Joined_By_And()
+    {
+        var exception = await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(Widget).HasProperty(x => x.Kind).IsEqualTo("wrong-kind").IsSameReferenceAs(Widget)
+                    .And.Member(x => x.Size, size => size.IsEqualTo(999))
+                    .And.IsTypeOf<PreWorkWidget>();
+            }
+        }).Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains(WrongKind).And.Contains("to be 999");
+    }
+
     private static async Task FailsWithAsync(Func<Task> chain, string expectedMessagePart)
     {
         await Assert.That(chain).Throws<AssertionException>().And.HasMessageContaining(expectedMessagePart);
@@ -624,6 +700,19 @@ public sealed class PreWorkToken
     }
 
     public override int GetHashCode() => 0;
+}
+
+/// <summary>
+/// A value whose member throws when read on <c>default</c>, the value <c>HasSingleItem().Item</c> holds when the
+/// collection does not have exactly one item, so a test can tell whether a member assertion ran on it.
+/// </summary>
+public readonly struct PreWorkGauge(string name)
+{
+    public const string MissingItemRead = "Degrees read on a missing item";
+
+    private readonly string? _name = name;
+
+    public double Degrees => _name is null ? throw new InvalidOperationException(MissingItemRead) : 0.0;
 }
 
 public readonly record struct PreWorkReading(double Degrees)
