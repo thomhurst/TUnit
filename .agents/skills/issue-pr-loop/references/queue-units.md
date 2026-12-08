@@ -13,6 +13,7 @@ For each item, acquire its lock (`issue-<N>` or `pr-<N>`) and skip it when `acqu
 - Close an issue that `origin/main` already implements, or that another issue or PR supersedes. Name the commit, PR, or issue in the closing comment.
 - Rewrite the body of an issue that no longer matches the code, so that it describes only the remaining work and has acceptance criteria.
 - Add missing native sub-issue and `blocked_by` links; remove links to closed or unrelated items.
+- When open issues overlap or touch similar functionality, name the others as `#N` in each issue body (`Bundle with #N: <shared code or cause>`), so the unit that claims one can deliver them in one PR. Use `blocked_by` only for a real prerequisite. Close true duplicates instead.
 - Remove `on-hold` when its condition is met (the release shipped, the run completed). Remove `in-progress` when no open PR, lock holder, or branch backs it.
 - For `needs-human`, check whether a comment since the label was added answers the question. When it does, apply the answer, remove the label, and say so.
 - For `needs-human` or `question` with a recommended option that is reasonable and reversible, apply **Decide and document** (SKILL.md): take that option, remove the label, and say so. Exception: never remove `needs-human` from an issue the repository reserves for the owner ([repository guidance](repository.md)); only the owner approves it.
@@ -30,7 +31,7 @@ Report `RESULT: triaged: <summary>`, for example `triaged: closed #12 #15, updat
 
 The driver runs a discovery unit when nothing is actionable and every item was audited recently. Find real work and file it as issues a unit can claim now. Look, in order, at: failed or flaky jobs in recent CI runs on `main` and on PRs; open milestone issues whose acceptance criteria are not yet split into claimable work; analyzer and build warnings; `TODO`/`FIXME` comments that describe a defect; documentation that contradicts the code; public behavior without tests.
 
-File at most five issues. Search open and closed issues first. Each issue states the evidence (file and line, run, or log line), the expected behavior, and acceptance criteria, and fits one PR. Apply the repository's filing bar; never file style preferences or speculative features. Report `RESULT: triaged: filed #A #B` or `triaged: no changes`.
+File at most five issues. Search open and closed issues first. Each issue states the evidence (file and line, run, or log line), the expected behavior, and acceptance criteria, and fits one PR. File findings with the same cause and fix as one issue; when separate issues overlap, name them in each other's bodies so they can be bundled. Apply the repository's filing bar; never file style preferences or speculative features. Report `RESULT: triaged: filed #A #B` or `triaged: no changes`.
 
 ## Red main
 

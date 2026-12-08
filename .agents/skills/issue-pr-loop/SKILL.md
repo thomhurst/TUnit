@@ -16,7 +16,7 @@ Run unattended. At each iteration, run `pwsh scripts/Remove-MergedWorktrees.ps1`
 3. Fix conflicts, failed CI, or review findings on an open PR and push. Handle review feedback that has no disposition yet (an unresolved thread, or changes requested since the last push) even while that PR's checks still run.
 4. Publish finished work stranded on a local `issue-<N>-*` branch that has no PR, or recover valuable changes from a preserved merged-PR worktree ([recovery](references/recovery.md)).
 5. Tidy the issue queue: close a parent whose native sub-issues are all closed, and close an issue that `origin/main` already implements or that another issue supersedes.
-6. Claim an available issue, implement its full scope, and open a PR, but only while fewer than 15 of your PRs are open without `needs-human` or `on-hold` (`-MaxOpenPrs` in `scripts/Start-IssuePrLoop.ps1`): each PR in flight is another chance of a conflict, so at the limit finish existing work, then triage. Choose and claim per [references/pick-an-issue.md](references/pick-an-issue.md): highest priority tier first, pipeline health first within a tier.
+6. Claim an available issue together with the open issues that overlap it ([Related issues](#related-issues)), implement their full scope, and open one PR, but only while fewer than 15 of your PRs are open without `needs-human` or `on-hold` (`-MaxOpenPrs` in `scripts/Start-IssuePrLoop.ps1`): each PR in flight is another chance of a conflict, so at the limit finish existing work, then triage. Choose and claim per [references/pick-an-issue.md](references/pick-an-issue.md): highest priority tier first, pipeline health first within a tier.
 7. When nothing above is actionable, run a [triage unit](#triage) instead of waiting.
 
 After pushing or deferring, survey again. Pending CI or review means work another item; do not watch, sleep, poll one item, or schedule monitors while work is queueable. When only CI or review remains, periodically survey the whole queue and stay responsive.
@@ -71,18 +71,29 @@ Follow [references/queue-units.md](references/queue-units.md) § Red main, under
 When the invocation asks for single-unit mode ("run once", "single unit"), it overrides the loop. Run the cleanup script, survey, and complete exactly one unit in priority order. Release every lock you hold and stop owned services. Print one final line and stop:
 
 ```text
-RESULT: merged #N | pushed fixes to #N | opened #N closing #M | reran main run <id> | waiting #N: run <id> | waiting #N: review | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary | queue-empty
+RESULT: merged #N | pushed fixes to #N | opened #N closing #M[, #K...] | reran main run <id> | waiting #N: run <id> | waiting #N: review | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary | queue-empty
 ```
 
 Do not survey again, start a second item, or wait for CI or reviews. When the survey finds nothing actionable now, including when only pending CI or reviews remain, run a triage unit instead; print `RESULT: queue-empty` only when triage finds every item current and audited. Record anything a later run needs, such as a defer reason, on the issue or PR, not in agent memory. `scripts/Start-IssuePrLoop.ps1` runs this mode repeatedly, with a fresh agent process per unit.
 
 A lock held by another owner is not a unit: when `acquire` exits 3, try the next candidate. Report `deferred` only for an item you acquired and examined.
 
-When the invocation assigns an item and says the driver holds its lock, skip the cleanup script, the survey, and `acquire`; the lock belongs to the owner variable the driver set. The assigned item is where the unit starts, not a limit: when moving it needs action on a linked item (a blocker, a replacement or superseded PR, a duplicate, its parent or children), acquire that item's lock and act on it in this unit. Inspect related issues and their closing PRs before branching. Claim each companion issue before including it. Keep unrelated work separate. Re-check state before acting, because the driver's survey is mechanical. After a `deferred` or `failed` result the driver skips the item until its GitHub state changes, but a clear blocker comment is still required, because the driver's record is not visible to people.
+When the invocation assigns an item and says the driver holds its lock, skip the cleanup script, the survey, and `acquire`; the lock belongs to the owner variable the driver set. The assigned item is where the unit starts, not a limit: when moving it needs action on a linked item (a blocker, a replacement or superseded PR, a duplicate, its parent or children), acquire that item's lock and act on it in this unit. Before branching, look for issues to bundle with it ([Related issues](#related-issues)). Keep unrelated work separate. Re-check state before acting, because the driver's survey is mechanical. After a `deferred` or `failed` result the driver skips the item until its GitHub state changes, but a clear blocker comment is still required, because the driver's record is not visible to people.
 
 ### Related issues
 
-When issues share a root cause or change the same code, check whether one patch can meet every acceptance criterion. Work an existing closing PR under its lock if it already covers the fix. Hold and renew each included issue lock, validate the combined change, and put a separate `Closes #<N>` line in the PR body for each issue fully delivered. Release all claims when the unit ends.
+Prefer one PR that closes several overlapping issues over one PR per issue. Each PR pays for its own review cycle and CI run, and PRs that change the same code conflict with each other.
+
+Before branching for an issue, search the open issues for companions: the same root cause, the same files or types, or similar functionality that the same reviewer context and tests cover (for example, the same gap in sibling APIs). Then:
+
+- **Bundle by default** when the issues overlap this way and the combined diff stays coherent and reviewable. They do not need to share a single fix. A companion may come from a lower priority tier than the issue you picked.
+- **Keep separate** when the only link is a label, a milestone, or a broad area; when a companion is blocked, parked, or needs a human decision; when it would hold up an urgent fix; or when the combined change would be too large to converge in review ([Rework budget](#rework-budget)).
+- **Check open PRs first.** When an open PR already covers a companion, work that PR under its lock. When an open PR of yours changes the same code and is still a draft without approvals, consider adding the issue to it. Do not add scope to an approved, ready, or armed PR.
+- **Claim each companion** under its own `issue-<N>` lock, with the same eligibility checks and `in-progress` label as the first issue ([references/pick-an-issue.md](references/pick-an-issue.md)). Leave out any companion whose lock is held.
+- **Deliver every issue in full.** Meet and test each issue's acceptance criteria, and validate the combined change. Name the branch after the first issue, reference every issue in the commits, say in the PR body what each one needed, and put a separate `Closes #<N>` line there for each issue fully delivered.
+- **Drop a companion that grows.** When one turns out larger or riskier than expected, take it out of the PR, remove your `in-progress` claim, and note what you learned on the issue.
+
+Renew every included lock while you work, and release all of them when the unit ends.
 
 ### Context and delegation
 
@@ -147,7 +158,7 @@ Keep working a PR until it merges, but a PR that keeps getting new heads may nev
 - 20 or more automated review rounds, and the latest review still has a blocking finding.
 - 10 or more force-pushes after it first had conflicts.
 
-Do not push more fixes to an over-budget PR: split it per [references/rework-budget.md](references/rework-budget.md). Keep new PRs small enough to converge: when an issue's change spans separate subsystems, split it into sub-issues ([references/pick-an-issue.md](references/pick-an-issue.md)) instead of opening one large PR.
+Do not push more fixes to an over-budget PR: split it per [references/rework-budget.md](references/rework-budget.md). Keep new PRs small enough to converge: bundle only [related issues](#related-issues), and when an issue's change spans separate subsystems, split it into sub-issues ([references/pick-an-issue.md](references/pick-an-issue.md)) instead of opening one large PR.
 
 ### Merge gate
 
