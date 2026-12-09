@@ -786,7 +786,7 @@ internal static class HtmlReportGenerator
         if (actual is { Length: 0 }) actual = null;
     }
 
-    private static string MapSpanService(SpanData s)
+    internal static string MapSpanService(SpanData s)
     {
         if (s.Tags is { Length: > 0 } tags)
         {
@@ -803,6 +803,9 @@ internal static class HtmlReportGenerator
                     case "messaging.system":
                         msgSystem = t.Value;
                         break;
+                    case "gen_ai.operation.name":
+                        // OpenTelemetry GenAI semantic conventions (chat, execute_tool, invoke_agent, ...).
+                        return "gen_ai";
                     default:
                         if (t.Key.StartsWith("http.", StringComparison.Ordinal)) hasHttp = true;
                         break;

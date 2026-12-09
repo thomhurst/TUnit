@@ -132,6 +132,45 @@ export TUNIT_MAX_PARALLEL_TESTS=0    # Use the default limit (2 x CPU cores)
 
 **Note:** Command-line arguments take precedence over environment variables.
 
+### TUNIT_ADAPTIVE_PARALLELISM
+
+**Experimental.** Set to `1`, `true` or `yes` to let TUnit change the number of tests that run in parallel while the run is in progress, based on machine load and on whether a higher limit completes more tests per second. `TUNIT_MAX_PARALLEL_TESTS`, when set, is the highest the limit goes. See [Adaptive Parallelism](../execution/parallelism.md#adaptive-parallelism).
+
+```bash
+export TUNIT_ADAPTIVE_PARALLELISM=1
+```
+
+**Equivalent to:** `--adaptive-parallelism`
+
+**Programmatic equivalent:** `context.Settings.Parallelism.Adaptive = true` (see [Programmatic Configuration](./programmatic-configuration.md))
+
+**Note:** Any one of the flag, the environment variable and the programmatic setting enables it.
+
+### TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS and TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS
+
+**Experimental.** The lowest and the highest number of parallel tests adaptive parallelism goes to. Each takes a positive integer and has no effect unless adaptive parallelism is enabled. See [Bounds](../execution/parallelism.md#bounds).
+
+```bash
+export TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS=1     # Memory pressure may take the limit down to 1
+export TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS=64    # The limit may go as high as 64
+```
+
+**Equivalent to:** `--adaptive-min-parallel-tests` and `--adaptive-max-parallel-tests`
+
+**Programmatic equivalent:** `context.Settings.Parallelism.AdaptiveMinimumParallelTests` and `AdaptiveMaximumParallelTests` (see [Programmatic Configuration](./programmatic-configuration.md))
+
+**Note:** Command-line arguments take precedence over environment variables.
+
+### TUNIT_SHARED_PARALLEL_BUDGET
+
+**Experimental.** Names a parallel test limit that this process splits with every other test process on the machine that sets the same name. Use it when a CI job runs several test projects at once, so that together they run one machine's worth of tests and not one each. See [Sharing the Limit Between Test Processes](../execution/parallelism.md#sharing-the-limit-between-test-processes).
+
+```bash
+export TUNIT_SHARED_PARALLEL_BUDGET=ci-tests
+```
+
+**Note:** There is no command-line equivalent: the name has to reach every test process, which an environment variable set once for the job does.
+
 ### TUNIT_DISABLE_THREADPOOL_TUNING
 
 By default, TUnit watches the thread pool while tests run. If queued work waits for a thread while most CPUs are idle (a sign that tests are blocking), TUnit raises the pool's minimum worker thread count to the maximum number of parallel tests plus one per processor, and doubles it while starvation continues, up to 64 per processor. This stops blocking tests from delaying timers and timeouts in other tests while the pool slowly adds threads. TUnit never lowers a minimum that you configured yourself. Set this variable to `1`, `true` or `yes` to turn the behavior off.
@@ -168,6 +207,18 @@ export TUNIT_EXECUTION_MODE=reflection
 **Equivalent to:** `--reflection` flag (when set to `reflection`).
 
 **Priority:** AOT platform check > `--reflection` flag > `[ReflectionMode]` assembly attribute > this environment variable > built-in default.
+
+### TUNIT_LOG_LEVEL
+
+Sets the minimum log level when `--log-level` is not passed: `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical` or `None`. Case does not matter. A value that is not one of these names, including a number or a list of names, is ignored.
+
+```bash
+export TUNIT_LOG_LEVEL=Debug
+```
+
+**Equivalent to:** `--log-level`. The flag wins when both are set.
+
+**Use case:** Turning on diagnostics in CI without changing the test arguments.
 
 ### TUNIT_DISCOVERY_DIAGNOSTICS
 
@@ -325,9 +376,13 @@ When the same setting is configured in multiple places, TUnit follows this prior
 | `TUNIT_DISABLE_ARTIFACT_UPLOAD` | - | Keeps the HTML report file but skips the GitHub Actions artifact upload (`context.Settings.Reporting.ArtifactUploadEnabled = false`) |
 | `JUNIT_XML_OUTPUT_PATH` | - | JUnit output path |
 | `TUNIT_MAX_PARALLEL_TESTS` | `--maximum-parallel-tests` | Max parallel tests |
+| `TUNIT_ADAPTIVE_PARALLELISM` | `--adaptive-parallelism` | Adjusts the parallel test limit while running (`1` to enable). Experimental |
+| `TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS` | `--adaptive-min-parallel-tests` | Lowest limit adaptive parallelism goes to. Experimental |
+| `TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS` | `--adaptive-max-parallel-tests` | Highest limit adaptive parallelism goes to. Experimental |
 | `TUNIT_DISABLE_THREADPOOL_TUNING` | - | Disables the thread pool starvation monitor (`1` to disable) |
 | `TUNIT_DISABLE_JIT_WARMUP` | - | Disables background compilation of the engine's startup code (`1` to disable) |
 | `TUNIT_EXECUTION_MODE` | `--reflection` | Selects source-generation (`sourcegeneration`/`aot`) or `reflection` execution mode |
+| `TUNIT_LOG_LEVEL` | `--log-level` | Minimum log level when the flag is not passed |
 | `TUNIT_DISCOVERY_DIAGNOSTICS` | - | Enables discovery-time diagnostics (`1` to enable) |
 | `TUNIT_DIAGNOSTIC_CAST` | - | Enables `CastHelper` conversion diagnostics (`true` to enable) |
 | `TUNIT_ENABLE_IDE_STREAMING` | - | Enable real-time IDE output streaming |

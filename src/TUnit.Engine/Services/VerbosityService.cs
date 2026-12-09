@@ -72,10 +72,10 @@ public sealed class VerbosityService
 
     private static LogLevel GetLogLevel(ICommandLineOptions commandLineOptions)
     {
-        // Check for --log-level flag
-        if (commandLineOptions.TryGetOptionArgumentList(LogLevelCommandProvider.LogLevelOption, out var args) && args.Length > 0)
+        // Check for --log-level flag, then TUNIT_LOG_LEVEL
+        if (LogLevelCommandProvider.GetConfiguredLogLevel(commandLineOptions) is { } configured)
         {
-            return LogLevelCommandProvider.ParseLogLevel(args);
+            return configured;
         }
 
         // Check legacy environment variable for backwards compatibility

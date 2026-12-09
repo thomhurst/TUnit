@@ -8,7 +8,7 @@ using LogLevel = TUnit.Core.Logging.LogLevel;
 namespace TUnit.Engine.Logging;
 
 public class TUnitFrameworkLogger(IExtension extension, IOutputDevice outputDevice, ILogger logger, LogLevelProvider logLevelProvider)
-    : IOutputDeviceDataProducer, Core.Logging.ILogger
+    : IOutputDeviceDataProducer, Core.Logging.ILogger, ISessionMessageLogger
 {
     private readonly LogLevel _minimumLogLevel = logLevelProvider.LogLevel;
 
@@ -62,6 +62,19 @@ public class TUnitFrameworkLogger(IExtension extension, IOutputDevice outputDevi
         }, CancellationToken.None);
 
         _adapter.Log(logLevel, state, exception, formatter);
+    }
+
+    /// <inheritdoc />
+    void ISessionMessageLogger.LogSessionMessage(string message)
+    {
+        if (!IsEnabled(LogLevel.Information))
+        {
+            return;
+        }
+
+        outputDevice.DisplayAsync(this, new SessionMessageOutputDeviceData(message), CancellationToken.None);
+
+        _adapter.Log(LogLevel.Information, message, null, static (text, _) => text);
     }
 
     private static ConsoleColor GetConsoleColor(LogLevel logLevel)

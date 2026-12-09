@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-11-12T22:35:43.067Z",
+  "timestamp": "2026-12-06T00:26:17.617Z",
   "environment": {
     "benchmarkDotNetVersion": "BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 24.04.5 LTS (Noble Numbat)",
     "sdk": ".NET SDK 11.0.100",
@@ -9,301 +9,301 @@
     "AsyncTests": [
       {
         "Method": "TUnit",
-        "Version": "1.84.0",
-        "Mean": "366.2 ms",
-        "Error": "7.25 ms",
-        "StdDev": "15.91 ms",
-        "Median": "370.3 ms"
+        "Version": "1.90.6",
+        "Mean": "375.7 ms",
+        "Error": "7.49 ms",
+        "StdDev": "17.06 ms",
+        "Median": "381.6 ms"
       },
       {
         "Method": "NUnit",
         "Version": "5.0.0",
-        "Mean": "513.7 ms",
-        "Error": "10.24 ms",
-        "StdDev": "29.39 ms",
-        "Median": "501.5 ms"
+        "Mean": "517.5 ms",
+        "Error": "11.73 ms",
+        "StdDev": "34.41 ms",
+        "Median": "503.8 ms"
       },
       {
         "Method": "MSTest",
         "Version": "4.5.3",
-        "Mean": "457.1 ms",
-        "Error": "9.11 ms",
-        "StdDev": "20.94 ms",
-        "Median": "457.3 ms"
+        "Mean": "455.5 ms",
+        "Error": "9.02 ms",
+        "StdDev": "24.99 ms",
+        "Median": "452.9 ms"
       },
       {
         "Method": "xUnit3",
-        "Version": "4.0.3",
-        "Mean": "529.8 ms",
-        "Error": "10.55 ms",
-        "StdDev": "29.94 ms",
-        "Median": "531.3 ms"
+        "Version": "4.0.4",
+        "Mean": "510.9 ms",
+        "Error": "10.52 ms",
+        "StdDev": "30.84 ms",
+        "Median": "505.2 ms"
       },
       {
         "Method": "TUnit_AOT",
-        "Version": "1.84.0",
-        "Mean": "116.3 ms",
-        "Error": "0.86 ms",
-        "StdDev": "0.76 ms",
-        "Median": "116.3 ms"
+        "Version": "1.90.6",
+        "Mean": "114.6 ms",
+        "Error": "0.50 ms",
+        "StdDev": "0.47 ms",
+        "Median": "114.7 ms"
       },
       {
         "Method": "xUnit3_AOT",
-        "Version": "4.0.3",
-        "Mean": "119.8 ms",
-        "Error": "0.31 ms",
-        "StdDev": "0.28 ms",
-        "Median": "119.8 ms"
+        "Version": "4.0.4",
+        "Mean": "118.4 ms",
+        "Error": "0.66 ms",
+        "StdDev": "0.61 ms",
+        "Median": "118.4 ms"
       }
     ],
     "DataDrivenTests": [
       {
         "Method": "TUnit",
-        "Version": "1.84.0",
-        "Mean": "311.73 ms",
-        "Error": "6.217 ms",
-        "StdDev": "15.484 ms",
-        "Median": "313.89 ms"
+        "Version": "1.90.6",
+        "Mean": "269.54 ms",
+        "Error": "7.135 ms",
+        "StdDev": "20.124 ms",
+        "Median": "267.87 ms"
       },
       {
         "Method": "NUnit",
         "Version": "5.0.0",
-        "Mean": "419.76 ms",
-        "Error": "10.887 ms",
-        "StdDev": "31.929 ms",
-        "Median": "415.88 ms"
+        "Mean": "375.65 ms",
+        "Error": "11.069 ms",
+        "StdDev": "31.758 ms",
+        "Median": "369.52 ms"
       },
       {
         "Method": "MSTest",
         "Version": "4.5.3",
-        "Mean": "331.58 ms",
-        "Error": "9.145 ms",
-        "StdDev": "26.965 ms",
-        "Median": "331.56 ms"
+        "Mean": "324.99 ms",
+        "Error": "9.319 ms",
+        "StdDev": "27.477 ms",
+        "Median": "319.66 ms"
       },
       {
         "Method": "xUnit3",
-        "Version": "4.0.3",
-        "Mean": "444.83 ms",
-        "Error": "8.849 ms",
-        "StdDev": "19.608 ms",
-        "Median": "441.36 ms"
+        "Version": "4.0.4",
+        "Mean": "448.78 ms",
+        "Error": "17.868 ms",
+        "StdDev": "52.683 ms",
+        "Median": "449.46 ms"
       },
       {
         "Method": "TUnit_AOT",
-        "Version": "1.84.0",
-        "Mean": "16.91 ms",
-        "Error": "0.328 ms",
-        "StdDev": "0.501 ms",
-        "Median": "16.97 ms"
+        "Version": "1.90.6",
+        "Mean": "14.15 ms",
+        "Error": "0.282 ms",
+        "StdDev": "0.754 ms",
+        "Median": "14.03 ms"
       },
       {
         "Method": "xUnit3_AOT",
-        "Version": "4.0.3",
-        "Mean": "22.10 ms",
-        "Error": "0.311 ms",
-        "StdDev": "0.291 ms",
-        "Median": "22.05 ms"
+        "Version": "4.0.4",
+        "Mean": "16.98 ms",
+        "Error": "0.332 ms",
+        "StdDev": "0.516 ms",
+        "Median": "17.05 ms"
       }
     ],
     "MassiveParallelTests": [
       {
         "Method": "TUnit",
-        "Version": "1.84.0",
-        "Mean": "646.9 ms",
-        "Error": "12.50 ms",
-        "StdDev": "16.25 ms",
-        "Median": "652.9 ms"
+        "Version": "1.90.6",
+        "Mean": "630.5 ms",
+        "Error": "12.35 ms",
+        "StdDev": "15.62 ms",
+        "Median": "634.3 ms"
       },
       {
         "Method": "NUnit",
         "Version": "5.0.0",
-        "Mean": "1,063.4 ms",
-        "Error": "20.49 ms",
-        "StdDev": "28.72 ms",
-        "Median": "1,072.1 ms"
+        "Mean": "1,051.2 ms",
+        "Error": "20.99 ms",
+        "StdDev": "37.32 ms",
+        "Median": "1,049.0 ms"
       },
       {
         "Method": "MSTest",
         "Version": "4.5.3",
-        "Mean": "2,786.7 ms",
-        "Error": "22.84 ms",
-        "StdDev": "21.37 ms",
-        "Median": "2,782.9 ms"
+        "Mean": "2,795.0 ms",
+        "Error": "24.17 ms",
+        "StdDev": "22.61 ms",
+        "Median": "2,789.9 ms"
       },
       {
         "Method": "xUnit3",
-        "Version": "4.0.3",
-        "Mean": "1,113.7 ms",
-        "Error": "21.91 ms",
-        "StdDev": "35.99 ms",
-        "Median": "1,102.9 ms"
+        "Version": "4.0.4",
+        "Mean": "1,103.5 ms",
+        "Error": "21.93 ms",
+        "StdDev": "31.45 ms",
+        "Median": "1,105.1 ms"
       },
       {
         "Method": "TUnit_AOT",
-        "Version": "1.84.0",
-        "Mean": "365.4 ms",
-        "Error": "2.00 ms",
-        "StdDev": "1.87 ms",
+        "Version": "1.90.6",
+        "Mean": "365.2 ms",
+        "Error": "2.06 ms",
+        "StdDev": "1.93 ms",
         "Median": "365.4 ms"
       },
       {
         "Method": "xUnit3_AOT",
-        "Version": "4.0.3",
-        "Mean": "675.1 ms",
-        "Error": "3.23 ms",
-        "StdDev": "3.02 ms",
-        "Median": "675.6 ms"
+        "Version": "4.0.4",
+        "Mean": "672.8 ms",
+        "Error": "1.69 ms",
+        "StdDev": "1.58 ms",
+        "Median": "672.7 ms"
       }
     ],
     "MatrixTests": [
       {
         "Method": "TUnit",
-        "Version": "1.84.0",
-        "Mean": "426.9 ms",
-        "Error": "8.54 ms",
-        "StdDev": "17.05 ms",
-        "Median": "433.7 ms"
+        "Version": "1.90.6",
+        "Mean": "443.6 ms",
+        "Error": "8.73 ms",
+        "StdDev": "18.42 ms",
+        "Median": "449.2 ms"
       },
       {
         "Method": "NUnit",
         "Version": "5.0.0",
-        "Mean": "1,377.7 ms",
-        "Error": "26.94 ms",
-        "StdDev": "25.20 ms",
-        "Median": "1,363.5 ms"
+        "Mean": "1,404.0 ms",
+        "Error": "27.79 ms",
+        "StdDev": "39.86 ms",
+        "Median": "1,389.6 ms"
       },
       {
         "Method": "MSTest",
         "Version": "4.5.3",
-        "Mean": "1,296.2 ms",
-        "Error": "20.63 ms",
-        "StdDev": "19.30 ms",
-        "Median": "1,290.6 ms"
+        "Mean": "1,310.7 ms",
+        "Error": "24.91 ms",
+        "StdDev": "28.68 ms",
+        "Median": "1,293.5 ms"
       },
       {
         "Method": "xUnit3",
-        "Version": "4.0.3",
-        "Mean": "673.4 ms",
-        "Error": "13.25 ms",
-        "StdDev": "27.37 ms",
-        "Median": "668.4 ms"
+        "Version": "4.0.4",
+        "Mean": "673.7 ms",
+        "Error": "13.36 ms",
+        "StdDev": "11.84 ms",
+        "Median": "673.5 ms"
       },
       {
         "Method": "TUnit_AOT",
-        "Version": "1.84.0",
-        "Mean": "161.5 ms",
-        "Error": "0.60 ms",
-        "StdDev": "0.56 ms",
-        "Median": "161.3 ms"
+        "Version": "1.90.6",
+        "Mean": "162.2 ms",
+        "Error": "0.48 ms",
+        "StdDev": "0.45 ms",
+        "Median": "162.1 ms"
       },
       {
         "Method": "xUnit3_AOT",
-        "Version": "4.0.3",
-        "Mean": "266.9 ms",
-        "Error": "0.76 ms",
-        "StdDev": "0.72 ms",
-        "Median": "266.6 ms"
+        "Version": "4.0.4",
+        "Mean": "268.1 ms",
+        "Error": "0.82 ms",
+        "StdDev": "0.73 ms",
+        "Median": "268.0 ms"
       }
     ],
     "ScaleTests": [
       {
         "Method": "TUnit",
-        "Version": "1.84.0",
-        "Mean": "336.89 ms",
-        "Error": "7.310 ms",
-        "StdDev": "21.207 ms",
-        "Median": "335.92 ms"
+        "Version": "1.90.6",
+        "Mean": "305.83 ms",
+        "Error": "6.097 ms",
+        "StdDev": "15.738 ms",
+        "Median": "307.89 ms"
       },
       {
         "Method": "NUnit",
         "Version": "5.0.0",
-        "Mean": "482.72 ms",
-        "Error": "9.635 ms",
-        "StdDev": "28.408 ms",
-        "Median": "479.52 ms"
+        "Mean": "448.68 ms",
+        "Error": "10.953 ms",
+        "StdDev": "31.427 ms",
+        "Median": "437.72 ms"
       },
       {
         "Method": "MSTest",
         "Version": "4.5.3",
-        "Mean": "327.76 ms",
-        "Error": "6.522 ms",
-        "StdDev": "16.600 ms",
-        "Median": "328.03 ms"
+        "Mean": "322.38 ms",
+        "Error": "7.824 ms",
+        "StdDev": "23.070 ms",
+        "Median": "316.59 ms"
       },
       {
         "Method": "xUnit3",
-        "Version": "4.0.3",
-        "Mean": "479.92 ms",
-        "Error": "9.494 ms",
-        "StdDev": "23.110 ms",
-        "Median": "475.61 ms"
+        "Version": "4.0.4",
+        "Mean": "478.65 ms",
+        "Error": "11.760 ms",
+        "StdDev": "34.673 ms",
+        "Median": "477.70 ms"
       },
       {
         "Method": "TUnit_AOT",
-        "Version": "1.84.0",
-        "Mean": "14.58 ms",
-        "Error": "0.289 ms",
-        "StdDev": "0.616 ms",
-        "Median": "14.57 ms"
+        "Version": "1.90.6",
+        "Mean": "12.81 ms",
+        "Error": "0.235 ms",
+        "StdDev": "0.220 ms",
+        "Median": "12.87 ms"
       },
       {
         "Method": "xUnit3_AOT",
-        "Version": "4.0.3",
-        "Mean": "22.85 ms",
-        "Error": "0.433 ms",
-        "StdDev": "1.134 ms",
-        "Median": "22.71 ms"
+        "Version": "4.0.4",
+        "Mean": "19.72 ms",
+        "Error": "0.362 ms",
+        "StdDev": "0.584 ms",
+        "Median": "19.65 ms"
       }
     ],
     "SetupTeardownTests": [
       {
         "Method": "TUnit",
-        "Version": "1.84.0",
-        "Mean": "413.55 ms",
-        "Error": "8.233 ms",
-        "StdDev": "20.195 ms",
-        "Median": "413.5 ms"
+        "Version": "1.90.6",
+        "Mean": "419.43 ms",
+        "Error": "8.272 ms",
+        "StdDev": "16.519 ms",
+        "Median": "422.24 ms"
       },
       {
         "Method": "NUnit",
         "Version": "5.0.0",
-        "Mean": "1,033.38 ms",
-        "Error": "20.433 ms",
-        "StdDev": "39.368 ms",
-        "Median": "1,036.6 ms"
+        "Mean": "1,018.41 ms",
+        "Error": "19.141 ms",
+        "StdDev": "28.056 ms",
+        "Median": "1,011.84 ms"
       },
       {
         "Method": "MSTest",
         "Version": "4.5.3",
-        "Mean": "978.96 ms",
-        "Error": "19.564 ms",
-        "StdDev": "47.250 ms",
-        "Median": "979.8 ms"
+        "Mean": "950.58 ms",
+        "Error": "17.620 ms",
+        "StdDev": "30.394 ms",
+        "Median": "944.77 ms"
       },
       {
         "Method": "xUnit3",
-        "Version": "4.0.3",
-        "Mean": "626.85 ms",
-        "Error": "12.770 ms",
-        "StdDev": "37.452 ms",
-        "Median": "624.1 ms"
+        "Version": "4.0.4",
+        "Mean": "624.59 ms",
+        "Error": "12.352 ms",
+        "StdDev": "27.879 ms",
+        "Median": "626.15 ms"
       },
       {
         "Method": "TUnit_AOT",
-        "Version": "1.84.0",
-        "Mean": "99.37 ms",
-        "Error": "1.987 ms",
-        "StdDev": "2.912 ms",
-        "Median": "100.5 ms"
+        "Version": "1.90.6",
+        "Mean": "96.69 ms",
+        "Error": "0.864 ms",
+        "StdDev": "0.808 ms",
+        "Median": "96.92 ms"
       },
       {
         "Method": "xUnit3_AOT",
-        "Version": "4.0.3",
-        "Mean": "174.36 ms",
-        "Error": "2.771 ms",
-        "StdDev": "2.592 ms",
-        "Median": "173.9 ms"
+        "Version": "4.0.4",
+        "Mean": "174.15 ms",
+        "Error": "1.922 ms",
+        "StdDev": "1.605 ms",
+        "Median": "174.33 ms"
       }
     ]
   },
@@ -311,35 +311,35 @@
     "BuildTime": [
       {
         "Method": "Build_TUnit",
-        "Version": "1.84.0",
-        "Mean": "2.560 s",
-        "Error": "0.0590 s",
-        "StdDev": "0.1701 s",
-        "Median": "2.536 s"
+        "Version": "1.90.6",
+        "Mean": "2.225 s",
+        "Error": "0.0443 s",
+        "StdDev": "0.1279 s",
+        "Median": "2.214 s"
       },
       {
         "Method": "Build_NUnit",
         "Version": "5.0.0",
-        "Mean": "2.266 s",
-        "Error": "0.0539 s",
-        "StdDev": "0.1573 s",
-        "Median": "2.249 s"
+        "Mean": "2.068 s",
+        "Error": "0.0412 s",
+        "StdDev": "0.1071 s",
+        "Median": "2.052 s"
       },
       {
         "Method": "Build_MSTest",
         "Version": "4.5.3",
-        "Mean": "2.683 s",
-        "Error": "0.0572 s",
-        "StdDev": "0.1668 s",
-        "Median": "2.699 s"
+        "Mean": "2.115 s",
+        "Error": "0.0441 s",
+        "StdDev": "0.1278 s",
+        "Median": "2.098 s"
       },
       {
         "Method": "Build_xUnit3",
-        "Version": "4.0.3",
-        "Mean": "2.236 s",
-        "Error": "0.0466 s",
-        "StdDev": "0.1351 s",
-        "Median": "2.214 s"
+        "Version": "4.0.4",
+        "Mean": "1.870 s",
+        "Error": "0.0195 s",
+        "StdDev": "0.0173 s",
+        "Median": "1.874 s"
       }
     ]
   },
@@ -347,6 +347,6 @@
     "runtimeCategories": 6,
     "buildCategories": 1,
     "totalBenchmarks": 7,
-    "lastUpdated": "2026-11-12T22:35:43.064Z"
+    "lastUpdated": "2026-12-06T00:26:17.615Z"
   }
 }

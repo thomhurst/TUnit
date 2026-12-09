@@ -245,10 +245,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             AttributeFactory = static () => global::System.Array.FindAll(new global::System.Attribute[]
             {
                 new global::TUnit.Core.TestAttribute(),
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1"), 0)!,
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1"), 1)!,
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1"), 2)!,
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.Core.GenerateGenericTestAttribute"), 0)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1", 0)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1", 1)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1", 2)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.Core.GenerateGenericTestAttribute", 0)!,
                 new global::TUnit.Core.CategoryAttribute("Issue7437Assembly"),
                 new global::TUnit.Core.PropertyAttribute("Issue7437Scope", "Assembly")
             }, static attribute => attribute is not null),
@@ -310,9 +310,9 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             AttributeFactory = static () => global::System.Array.FindAll(new global::System.Attribute[]
             {
                 new global::TUnit.Core.TestAttribute(),
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1"), 0)!,
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1"), 1)!,
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.Core.GenerateGenericTestAttribute"), 0)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1", 0)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.PrivateAttributeContainer+PrivateCategoryAttribute`1", 1)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.Core.GenerateGenericTestAttribute", 0)!,
                 new global::TUnit.Core.CategoryAttribute("Issue7437Assembly"),
                 new global::TUnit.Core.PropertyAttribute("Issue7437Scope", "Assembly")
             }, static attribute => attribute is not null),
@@ -474,7 +474,7 @@ Parent = null
             {
                 new global::TUnit.Core.TestAttribute(),
                 new global::TUnit.Core.GenerateGenericTestAttribute(typeof(string)),
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+ImplicitCategoryAttribute"), 0)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+ImplicitCategoryAttribute", 0)!,
                 new global::TUnit.Core.CategoryAttribute("Issue7437Assembly"),
                 new global::TUnit.Core.PropertyAttribute("Issue7437Scope", "Assembly")
             }, static attribute => attribute is not null),
@@ -533,9 +533,9 @@ Parent = null
             AttributeFactory = static () => global::System.Array.FindAll(new global::System.Attribute[]
             {
                 new global::TUnit.Core.TestAttribute(),
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+RepeatedCategoryAttribute"), 0)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+RepeatedCategoryAttribute", 0)!,
                 new global::TUnit.Core.GenerateGenericTestAttribute(typeof(string)),
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+RepeatedCategoryAttribute"), 1)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+RepeatedCategoryAttribute", 1)!,
                 new global::TUnit.Core.CategoryAttribute("Issue7437Assembly"),
                 new global::TUnit.Core.PropertyAttribute("Issue7437Scope", "Assembly")
             }, static attribute => attribute is not null),
@@ -595,7 +595,7 @@ Parent = null
             {
                 new global::TUnit.Core.TestAttribute(),
                 new global::TUnit.Core.GenerateGenericTestAttribute(typeof(string)),
-                global::System.Linq.Enumerable.ElementAtOrDefault(global::System.Linq.Enumerable.Where(global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttributes(__mm_0), static attribute => (attribute.GetType().IsGenericType ? attribute.GetType().GetGenericTypeDefinition() : attribute.GetType()).FullName == "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+SingleCategoryAttribute"), 0)!,
+                global::TUnit.Core.Extensions.MetadataExtensions.GetCustomAttribute(__mm_0, "TUnit.TestProject.Bugs._7437.InheritedPrivateAttributeContainer+SingleCategoryAttribute", 0)!,
                 new global::TUnit.Core.CategoryAttribute("Issue7437Assembly"),
                 new global::TUnit.Core.PropertyAttribute("Issue7437Scope", "Assembly")
             }, static attribute => attribute is not null),

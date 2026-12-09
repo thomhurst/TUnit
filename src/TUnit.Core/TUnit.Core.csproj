@@ -95,4 +95,9 @@
 
   <Import Project="..\..\eng\Library.targets" />
 
+  <ItemGroup>
+    <!-- Shared generic inference, also compiled into the generator and analyzers (see ITypeModel). -->
+    <Compile Include="..\TUnit.Core.SourceGenerator\Helpers\Inference\*.cs" Link="Helpers\Inference\%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

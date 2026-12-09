@@ -17,6 +17,9 @@
         <Compile Include="..\TUnit.Core.SourceGenerator\Extensions\ParsableTypeExtensions.cs" />
         <Compile Include="..\TUnit.Core.SourceGenerator\Extensions\ExactTypeExtensions.cs" />
         <Compile Include="..\TUnit.Core.SourceGenerator\Extensions\TypedDataSourceInference.cs" />
+        <!-- Shared generic inference, as the base TUnit.Analyzers.csproj links it -->
+        <Compile Include="..\TUnit.Core.SourceGenerator\Extensions\RoslynTypeModel.cs" />
+        <Compile Include="..\TUnit.Core.SourceGenerator\Helpers\Inference\*.cs" />
     </ItemGroup>
 
     <!-- AspNetCore.Analyzers: include analyzer release tracking files -->
