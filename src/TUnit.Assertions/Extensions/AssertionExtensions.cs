@@ -158,7 +158,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IReadOnlyDictionary<TKey, TValue>>(obj =>
+        var memberContext = parentContext.MapBranch<IReadOnlyDictionary<TKey, TValue>>(obj =>
         {
             if (obj == null)
             {
@@ -201,7 +201,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IReadOnlyDictionary<TKey, TValue>>(obj =>
+        var memberContext = parentContext.MapBranch<IReadOnlyDictionary<TKey, TValue>>(obj =>
         {
             if (obj == null)
             {
@@ -246,7 +246,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IReadOnlyDictionary<TKey, TValue>>(obj =>
+        var memberContext = parentContext.MapBranch<IReadOnlyDictionary<TKey, TValue>>(obj =>
         {
             if (obj == null)
             {
@@ -329,7 +329,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IEnumerable<TItem>>(obj =>
+        var memberContext = parentContext.MapBranch<IEnumerable<TItem>>(obj =>
         {
             if (obj == null)
             {
@@ -371,7 +371,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IEnumerable<TItem>>(obj =>
+        var memberContext = parentContext.MapBranch<IEnumerable<TItem>>(obj =>
         {
             if (obj == null)
             {
@@ -415,7 +415,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IEnumerable<TItem>>(obj =>
+        var memberContext = parentContext.MapBranch<IEnumerable<TItem>>(obj =>
         {
             if (obj == null)
             {
@@ -458,7 +458,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(obj =>
+        var memberContext = parentContext.MapBranch<TMember>(obj =>
         {
             if (obj == null)
             {
@@ -499,7 +499,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(obj =>
+        var memberContext = parentContext.MapBranch<TMember>(obj =>
         {
             if (obj == null)
             {
@@ -542,7 +542,7 @@ public static partial class AssertionExtensions
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(obj =>
+        var memberContext = parentContext.MapBranch<TMember>(obj =>
         {
             if (obj == null)
             {
@@ -583,7 +583,7 @@ public static partial class AssertionExtensions
         var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -621,7 +621,7 @@ public static partial class AssertionExtensions
         var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -660,7 +660,7 @@ public static partial class AssertionExtensions
         var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -719,7 +719,7 @@ public static partial class AssertionExtensions
         var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -757,7 +757,7 @@ public static partial class AssertionExtensions
         var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -796,7 +796,7 @@ public static partial class AssertionExtensions
         var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -830,7 +830,7 @@ public static partial class AssertionExtensions
 
         if (memberAssertion is ITypeErasedMemberAssertion typeErasedMemberAssertion)
         {
-            return typeErasedMemberAssertion.TypeErasedAssertion;
+            return typeErasedMemberAssertion.CreateTypeErasedAssertion();
         }
 
         var type = memberAssertion.GetType();
