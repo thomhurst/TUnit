@@ -143,16 +143,21 @@ internal class TypeErasedAssertion<T> : Assertion<object?>
     private readonly Assertion<T> _innerAssertion;
 
     public TypeErasedAssertion(Assertion<T> innerAssertion)
-        : base(innerAssertion.InternalContext.Map<object?>(val => val))
+        : base(CreateContext(innerAssertion ?? throw new ArgumentNullException(nameof(innerAssertion))))
     {
-        _innerAssertion = innerAssertion ?? throw new ArgumentNullException(nameof(innerAssertion));
+        _innerAssertion = innerAssertion;
     }
 
-    protected override async Task<AssertionResult> CheckAsync(EvaluationMetadata<object?> metadata)
-    {
-        await _innerAssertion.AssertAsync();
-        return AssertionResult.Passed;
-    }
+    // Its value is the one the inner assertion returns, read by running that assertion. Reading the inner context
+    // first would evaluate a mapped value before the assertions linked ahead of it in the chain have run.
+    private static AssertionContext<object?> CreateContext(Assertion<T> innerAssertion)
+        => new(
+            new EvaluationContext<object?>(async () => ((object?)await innerAssertion.AssertAsync(), (Exception?)null)),
+            innerAssertion.InternalContext.ExpressionBuilder);
+
+    // The inner assertion ran, and reported any failure, when this assertion's value was read.
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<object?> metadata)
+        => Task.FromResult(AssertionResult.Passed);
 
     protected override string GetExpectation() => _innerAssertion.InternalGetExpectation();
 }

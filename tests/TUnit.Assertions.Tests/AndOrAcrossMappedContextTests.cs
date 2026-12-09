@@ -480,6 +480,17 @@ public class AndOrAcrossMappedContextTests
     }
 
     [Test]
+    public async Task Previous_Assertion_Runs_Before_The_Mapped_Value_Is_Read_Inside_Member()
+    {
+        var capture = new KindCapture();
+        var counter = new CheckCounter();
+
+        await Assert.That(Widget).Member(x => x, widget => widget.IsCounted(counter, passes: true).And.CapturesKind(capture).And.HasCapturedKind(capture, "a"));
+
+        await Assert.That(counter.Checks).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Drill_Ins_Keep_Running_The_Previous_Assertion_First()
     {
         List<int> single = [7];
