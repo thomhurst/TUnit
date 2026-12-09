@@ -84,6 +84,15 @@
       ],
       "matchCurrentVersion": "/^1\\.20\\./",
       "allowedVersions": "<1.21.0"
+    },
+    {
+      "description": "Per-TFM versions in Directory.Packages.props: keep the net8.0/net10.0 Npgsql entries (and the net10.0 CloudShop example) on 10.x (Npgsql 11 needs .NET 11 packages; its EF Core provider targets only net11.0); the net11.0 entries are uncapped.",
+      "matchPackageNames": [
+        "Npgsql",
+        "Npgsql.EntityFrameworkCore.PostgreSQL"
+      ],
+      "matchCurrentVersion": "/^10\\./",
+      "allowedVersions": "<11.0.0"
     }
   ]
 }
