@@ -15,14 +15,31 @@ public class PlaywrightTest : WorkerAwareTest
     public IBrowserType BrowserType => Playwright[BrowserName];
 
     // Started on first use, so a session without PlaywrightTest classes never starts the driver.
-    private static readonly Lazy<Task<IPlaywright>> PlaywrightTask = new(CreatePlaywrightAsync);
+    // Assigned before startup does any work, so cleanup sees a startup that is still in flight.
+    private static Task<IPlaywright>? _playwrightTask;
+    private static readonly object PlaywrightTaskLock = new();
 
     public static IPlaywright Playwright { get; private set; } = null!;
 
     /// <summary>
     /// Starts the shared Playwright driver, or returns the task that already started it.
     /// </summary>
-    public static Task PlaywrightSetup() => PlaywrightTask.Value;
+    public static Task PlaywrightSetup() => GetOrStartPlaywright();
+
+    private static Task<IPlaywright> GetOrStartPlaywright()
+    {
+        var task = Volatile.Read(ref _playwrightTask);
+        if (task is not null)
+        {
+            return task;
+        }
+
+        lock (PlaywrightTaskLock)
+        {
+            // Task.Run publishes the task before the driver process starts.
+            return _playwrightTask ??= Task.Run(CreatePlaywrightAsync);
+        }
+    }
 
     /// <summary>
     /// Starts the driver before any test is constructed when the selected tests include a
@@ -52,10 +69,31 @@ public class PlaywrightTest : WorkerAwareTest
         return playwright;
     }
 
+    /// <summary>
+    /// Disposes the shared Playwright driver. Waits for a startup that is still in flight,
+    /// and does nothing when no test started the driver.
+    /// </summary>
     [After(HookType.TestSession, "", 0)]
-    public static void PlaywrightCleanup()
+    public static async Task PlaywrightCleanup()
     {
-        Playwright?.Dispose();
+        var task = Volatile.Read(ref _playwrightTask);
+        if (task is null)
+        {
+            return;
+        }
+
+        IPlaywright playwright;
+        try
+        {
+            playwright = await task.ConfigureAwait(false);
+        }
+        catch
+        {
+            // Startup failed and the setup hook already reported it; there is nothing to dispose.
+            return;
+        }
+
+        playwright.Dispose();
     }
 
     public static void SetDefaultExpectTimeout(float timeout) => Microsoft.Playwright.Assertions.SetDefaultExpectTimeout(timeout);

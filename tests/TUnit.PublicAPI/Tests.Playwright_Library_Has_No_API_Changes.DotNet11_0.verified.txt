@@ -133,7 +133,7 @@ namespace
         [.Before(., "", 0)]
         public static . PlaywrightClassSetup() { }
         [.After(., "", 0)]
-        public static void PlaywrightCleanup() { }
+        public static . PlaywrightCleanup() { }
         [.Before(., "", 0)]
         public static . PlaywrightSessionSetup(.TestSessionContext context) { }
         public static . PlaywrightSetup() { }
