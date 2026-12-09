@@ -92,19 +92,51 @@ public class DisposalCoordinatingHostTests
     {
         var stopFailure = new InvalidOperationException("Stop failed");
         var disposalFailure = new InvalidOperationException("Dispose failed");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopCalls = 0;
         var disposed = false;
         var application = new DisposalCoordinatingHost(new CallbackHost(() =>
         {
             disposed = true;
             return failDisposal ? Task.FromException(disposalFailure) : Task.CompletedTask;
+        }, stop: async () =>
+        {
+            Interlocked.Increment(ref stopCalls);
+            await release.Task;
+            if (failStop)
+            {
+                throw stopFailure;
+            }
         }));
-        var host = new DisposalAwaitingHost(new CallbackHost(() => Task.CompletedTask,
-            stop: () => failStop ? Task.FromException(stopFailure) : Task.CompletedTask), application);
+        var factory = new DisposalAwaitingHost(new CallbackHost(() => Task.CompletedTask), application);
+
+        var applicationStop = application.StopAsync();
+        var factoryStop = factory.StopAsync();
+        try
+        {
+            await Assert.That(factoryStop.IsCompleted).IsFalse();
+            await Assert.That(disposed).IsFalse();
+        }
+        finally
+        {
+            release.SetResult();
+            await Task.WhenAll(applicationStop, factoryStop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        await Assert.That(stopCalls).IsEqualTo(1);
+        if (failStop)
+        {
+            await Assert.That(async () => await applicationStop).Throws<InvalidOperationException>();
+        }
+        else
+        {
+            await applicationStop;
+        }
 
         Exception? actual = null;
         try
         {
-            await host.StopAsync();
+            await factoryStop;
         }
         catch (Exception exception)
         {
