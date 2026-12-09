@@ -52,6 +52,12 @@ internal sealed class MockDiscoveryCache
     public ConcurrentDictionary<TypeListKey, ImmutableArray<MockTypeModel>> MultiTypeModels { get; } = new();
 
     /// <summary>
+    /// Whether <c>T.Mock()</c> already binds to a <c>*_MockStaticExtension</c> member, per mocked
+    /// type and lookup scope (file and enclosing namespace declaration).
+    /// </summary>
+    public ConcurrentDictionary<StaticExtensionScopeKey, bool> StaticExtensionBindings { get; } = new();
+
+    /// <summary>
     /// Whether the compilation can see any type named <c>*_MockStaticExtension</c>, in any
     /// namespace. A generator never sees its own output, so such a type can only be declared in
     /// source or come from a referenced assembly; when there is none, a <c>T.Mock()</c> call
@@ -165,6 +171,43 @@ internal readonly struct SingleTypeKey : System.IEquatable<SingleTypeKey>
             var hash = SymbolEqualityComparer.IncludeNullability.GetHashCode(Type);
             hash = hash * 31 + (IsPartialMock ? 1 : 0);
             hash = hash * 31 + (IsWrapMock ? 1 : 0);
+            return hash;
+        }
+    }
+}
+
+/// <summary>
+/// Memo key for a <c>T.Mock()</c> binding: the mocked type, plus the syntax tree and the start of
+/// the innermost enclosing namespace declaration (-1 for none), which fix the extern aliases,
+/// usings and namespaces that extension lookup walks.
+/// </summary>
+internal readonly struct StaticExtensionScopeKey : System.IEquatable<StaticExtensionScopeKey>
+{
+    public StaticExtensionScopeKey(INamedTypeSymbol type, SyntaxTree tree, int namespacePosition)
+    {
+        Type = type;
+        Tree = tree;
+        NamespacePosition = namespacePosition;
+    }
+
+    public INamedTypeSymbol Type { get; }
+    public SyntaxTree Tree { get; }
+    public int NamespacePosition { get; }
+
+    public bool Equals(StaticExtensionScopeKey other)
+        => NamespacePosition == other.NamespacePosition
+           && ReferenceEquals(Tree, other.Tree)
+           && SymbolEqualityComparer.Default.Equals(Type, other.Type);
+
+    public override bool Equals(object? obj) => obj is StaticExtensionScopeKey other && Equals(other);
+
+    public override int GetHashCode()
+    {
+        unchecked
+        {
+            var hash = SymbolEqualityComparer.Default.GetHashCode(Type);
+            hash = hash * 31 + RuntimeHelpers.GetHashCode(Tree);
+            hash = hash * 31 + NamespacePosition;
             return hash;
         }
     }

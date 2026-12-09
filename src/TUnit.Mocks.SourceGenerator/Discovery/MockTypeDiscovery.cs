@@ -837,9 +837,11 @@ internal static class MockTypeDiscovery
         var invocation = (InvocationExpressionSyntax)context.Node;
         var memberAccess = (MemberAccessExpressionSyntax)invocation.Expression;
 
-        // Resolve the LHS to a type symbol first (cheap lookup).
-        var leftSymbol = context.SemanticModel.GetSymbolInfo(memberAccess.Expression, ct);
-        if (leftSymbol.Symbol is not INamedTypeSymbol namedType)
+        // Resolve the LHS as a type only. GetSymbolInfo on an expression inside a member body binds
+        // and nullable-analyzes the whole enclosing member, which made discovery cost scale with the
+        // number of methods calling .Mock() rather than the number of mocked types (#7963).
+        var namedType = ResolveLeftAsType(context.SemanticModel, memberAccess.Expression, ct);
+        if (namedType is null)
             return ImmutableArray<MockTypeModel>.Empty;
 
         // Can't mock sealed classes, structs, or delegates via the extension
@@ -857,14 +859,11 @@ internal static class MockTypeDiscovery
         // This covers both interfaces (wrapper return type in TUnit.Mocks.Generated) and
         // classes (Mock<T> return type in TUnit.Mocks). A generator never sees its own output,
         // so such an extension can only come from a referenced assembly or hand-written source
-        // (in any namespace); binding the whole invocation is only worth it when the compilation
-        // can see one at all.
+        // (in any namespace); checking the call is only worth it when the compilation can see one
+        // at all.
         if (MockDiscoveryCache.For(compilation).MayReferenceGeneratedStaticExtensions(compilation))
         {
-            var invocationSymbol = context.SemanticModel.GetSymbolInfo(invocation, ct);
-            if (invocationSymbol.Symbol is IMethodSymbol resolved
-                && resolved.ContainingType?.Name is { } containingName
-                && containingName.EndsWith("_MockStaticExtension", StringComparison.Ordinal))
+            if (BindsToExistingStaticExtension(context.SemanticModel, invocation, namedType, ct))
                 return ImmutableArray<MockTypeModel>.Empty;
         }
 
@@ -876,6 +875,156 @@ internal static class MockTypeDiscovery
             compilationAssembly,
             compilation,
             ct);
+    }
+
+    /// <summary>
+    /// Resolves the left-hand side of <c>X.Mock()</c> to a named type without binding the
+    /// enclosing member: the name is looked up as a type at its position, which is all discovery
+    /// needs. Returns <see langword="null"/> when it is not a type, or when a variable, parameter
+    /// or member of the same name shadows the type in that scope (it would bind to the value),
+    /// except for the "Color Color" case where the value's type is that same type.
+    /// </summary>
+    private static INamedTypeSymbol? ResolveLeftAsType(
+        SemanticModel semanticModel, ExpressionSyntax expression, CancellationToken ct)
+    {
+        // In expression position Namespace.IFoo parses as a member access, which type-only
+        // binding rejects; rebuild it as the equivalent qualified name.
+        var typeSyntax = AsTypeSyntax(expression);
+        if (typeSyntax is null)
+            return null;
+
+        var position = expression.SpanStart;
+        if (semanticModel.GetSpeculativeSymbolInfo(position, typeSyntax, SpeculativeBindingOption.BindAsTypeOrNamespace).Symbol
+            is not INamedTypeSymbol namedType)
+            return null;
+
+        ct.ThrowIfCancellationRequested();
+
+        // Type-only lookup skips locals, parameters and members. If the leftmost name finds one,
+        // the real binding resolves to that value unless it is a "Color Color" value whose type
+        // is the type the name denotes.
+        if (GetLeftmostName(typeSyntax) is IdentifierNameSyntax leftmost)
+        {
+            foreach (var symbol in semanticModel.LookupSymbols(position, name: leftmost.Identifier.ValueText))
+            {
+                if (symbol is ITypeSymbol or INamespaceSymbol or IAliasSymbol)
+                    continue;
+
+                var valueType = symbol switch
+                {
+                    ILocalSymbol local => local.Type,
+                    IParameterSymbol parameter => parameter.Type,
+                    IFieldSymbol field => field.Type,
+                    IPropertySymbol property => property.Type,
+                    IEventSymbol @event => @event.Type,
+                    _ => null
+                };
+
+                var leftmostType = ReferenceEquals(leftmost, typeSyntax)
+                    ? namedType
+                    : semanticModel.GetSpeculativeSymbolInfo(position, leftmost, SpeculativeBindingOption.BindAsTypeOrNamespace).Symbol as ITypeSymbol;
+
+                if (valueType is null
+                    || leftmostType is null
+                    || !SymbolEqualityComparer.Default.Equals(valueType, leftmostType))
+                    return null;
+            }
+        }
+
+        return namedType;
+    }
+
+    /// <summary>
+    /// Whether <c>T.Mock()</c> for <paramref name="type"/> already binds to a
+    /// <c>*_MockStaticExtension</c> member where <paramref name="invocation"/> is, without binding
+    /// the enclosing member. Binding any expression inside a member body runs nullable analysis
+    /// over that whole member, so the call is rebuilt with a fully-qualified receiver and bound at
+    /// the enclosing type declaration's name. Extension members resolve through the file's
+    /// extern aliases, usings and enclosing namespaces, which are the same there, and locals,
+    /// which could otherwise shadow the type, play no part once the receiver is qualified. The
+    /// answer therefore depends only on the type, the file and the enclosing namespace
+    /// declaration, and is memoized per compilation on those.
+    /// </summary>
+    private static bool BindsToExistingStaticExtension(
+        SemanticModel semanticModel, InvocationExpressionSyntax invocation, INamedTypeSymbol type, CancellationToken ct)
+    {
+        var typeDeclaration = invocation.FirstAncestorOrSelf<BaseTypeDeclarationSyntax>();
+        if (typeDeclaration is null)
+        {
+            // Top-level statements have no declaration outside the synthesized entry point.
+            return IsStaticExtensionMember(semanticModel.GetSymbolInfo(invocation, ct).Symbol);
+        }
+
+        var key = new StaticExtensionScopeKey(
+            type,
+            invocation.SyntaxTree,
+            typeDeclaration.FirstAncestorOrSelf<BaseNamespaceDeclarationSyntax>()?.SpanStart ?? -1);
+
+        var cache = MockDiscoveryCache.For(semanticModel.Compilation).StaticExtensionBindings;
+        if (cache.TryGetValue(key, out var cached))
+            return cached;
+
+        // The call site's arguments can name locals, so the rebuilt call has none; an overload
+        // that needs arguments then shows up as a candidate, which still identifies its class.
+        var qualified = SyntaxFactory.ParseExpression(type.GetFullyQualifiedName() + ".Mock()");
+        var info = semanticModel.GetSpeculativeSymbolInfo(
+            typeDeclaration.Identifier.SpanStart, qualified, SpeculativeBindingOption.BindAsExpression);
+        var result = IsStaticExtensionMember(
+            info.Symbol ?? (info.CandidateSymbols.Length > 0 ? info.CandidateSymbols[0] : null));
+
+        ct.ThrowIfCancellationRequested();
+        return cache.GetOrAdd(key, result);
+    }
+
+    private static bool IsStaticExtensionMember(ISymbol? symbol)
+    {
+        if (symbol is not IMethodSymbol)
+            return false;
+
+        // A C# 14 extension member's containing type is its unnamed extension(...) block; the
+        // *_MockStaticExtension class is that block's containing type.
+        for (var type = symbol.ContainingType; type is not null; type = type.ContainingType)
+        {
+            if (type.Name.EndsWith("_MockStaticExtension", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static TypeSyntax? AsTypeSyntax(ExpressionSyntax expression)
+    {
+        switch (expression)
+        {
+            case TypeSyntax type:
+                return type;
+            case MemberAccessExpressionSyntax
+            {
+                RawKind: (int)SyntaxKind.SimpleMemberAccessExpression,
+                Name: SimpleNameSyntax right
+            } memberAccess when AsTypeSyntax(memberAccess.Expression) is NameSyntax left:
+                return SyntaxFactory.QualifiedName(left, right);
+            default:
+                return null;
+        }
+    }
+
+    private static SimpleNameSyntax? GetLeftmostName(TypeSyntax type)
+    {
+        while (true)
+        {
+            switch (type)
+            {
+                case QualifiedNameSyntax qualified:
+                    type = qualified.Left;
+                    break;
+                case SimpleNameSyntax simple:
+                    return simple;
+                default:
+                    // Alias-qualified (global::X), predefined and other forms cannot name a value.
+                    return null;
+            }
+        }
     }
 
     // ─── [assembly: GenerateMock(typeof(T))] discovery ────────────────────
