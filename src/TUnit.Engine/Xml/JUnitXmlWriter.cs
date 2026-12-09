@@ -250,7 +250,7 @@ internal static class JUnitXmlWriter
         // Write state-specific child elements
         switch (stateProperty)
         {
-            case ErrorTestNodeStateProperty { Exception: TestCancelledException }:
+            case ErrorTestNodeStateProperty when TestCancelledException.IsCancelled(stateProperty):
                 WriteCancellationError(writer);
                 break;
 

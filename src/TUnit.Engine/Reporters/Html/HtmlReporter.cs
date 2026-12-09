@@ -1125,7 +1125,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         return stateProperty switch
         {
             PassedTestNodeStateProperty => ("passed", null, null),
-            ErrorTestNodeStateProperty { Exception: TestCancelledException } => ("cancelled", null, null),
+            _ when TestCancelledException.IsCancelled(stateProperty) => ("cancelled", null, null),
             FailedTestNodeStateProperty failed => ("failed", MapException(failed.Exception), null),
             ErrorTestNodeStateProperty error => ("error", MapException(error.Exception), null),
             TimeoutTestNodeStateProperty timeout => ("timedOut", MapException(timeout.Exception), null),
