@@ -491,6 +491,22 @@ public class AndOrAcrossMappedContextTests
     }
 
     [Test]
+    public async Task Member_Result_Reused_In_Two_Chains_Runs_Its_Check_Each_Time()
+    {
+        await Assert.That(async () =>
+        {
+            using (Assert.Multiple())
+            {
+#pragma warning disable TUnitAssertions0002
+                var member = Assert.That("abc").Member(x => x.Length, length => length.IsEqualTo(4));
+#pragma warning restore TUnitAssertions0002
+                await member.Or.IsEqualTo("abc");
+                await member.Or.IsEqualTo("xyz");
+            }
+        }).Throws<AssertionException>();
+    }
+
+    [Test]
     public async Task Drill_Ins_Keep_Running_The_Previous_Assertion_First()
     {
         List<int> single = [7];
