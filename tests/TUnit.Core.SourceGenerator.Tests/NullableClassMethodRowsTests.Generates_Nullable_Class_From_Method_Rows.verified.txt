@@ -2027,7 +2027,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "label", new 
     {
         try
         {
-            return new global::System.Threading.Tasks.ValueTask(instance.PartialConstructorTypes(global::TUnit.Core.Helpers.CastHelper.Cast<int?[]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
+            return new global::System.Threading.Tasks.ValueTask(instance.PartialConstructorTypes((args[0] switch { int?[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int?>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int?[]>(__arrayOther0) }), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
         }
         catch (global::System.Exception ex)
         {
@@ -2382,7 +2382,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "label", new 
 }));
     private static global::TUnit.TestProject.Bugs._7573.PartialConstructorInvalidFallback<int, string> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7573.PartialConstructorInvalidFallback<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        return new global::TUnit.TestProject.Bugs._7573.PartialConstructorInvalidFallback<int, string>((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) }), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7573.PartialConstructorInvalidFallback<int, string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
