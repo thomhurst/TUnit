@@ -1,13 +1,15 @@
-mode: ContinuousDeployment
-# Versions are chosen by editing the tag of the draft release before publishing it (see
-# .github/workflows/release-draft.yml), not by +semver: commit messages. GitVersion only suggests
-# the draft's version: the next patch after the latest release tag.
-commit-message-incrementing: Disabled
-ignore:
-  sha:
-    - e39ef8a0ed0d5e12e396e3c87d185ba7b0c512b0
-    - 9b0b1c0d80692dba7584905554cfb43c92e29782
-    - 7e0f59874705082e81a0d614abea2709a9f6a98e
-    - 0f32f64e21316fc908af0721864ab3dd1fcebb4b
-    - cc09c9b221e35d842bea687c96a1594a574b1fac
-    - 02e60f4e1d7edc5e4e4ab51a5ac8732f3c94c8b5
+# GitVersion 7 layout: version calculation settings live under `calculation`.
+calculation:
+  mode: ContinuousDeployment
+  # Versions are chosen by editing the tag of the draft release before publishing it (see
+  # .github/workflows/release-draft.yml), not by +semver: commit messages. GitVersion only suggests
+  # the draft's version: the next patch after the latest release tag.
+  commit-message-incrementing: Disabled
+  ignore:
+    sha:
+      - e39ef8a0ed0d5e12e396e3c87d185ba7b0c512b0
+      - 9b0b1c0d80692dba7584905554cfb43c92e29782
+      - 7e0f59874705082e81a0d614abea2709a9f6a98e
+      - 0f32f64e21316fc908af0721864ab3dd1fcebb4b
+      - cc09c9b221e35d842bea687c96a1594a574b1fac
+      - 02e60f4e1d7edc5e4e4ab51a5ac8732f3c94c8b5
