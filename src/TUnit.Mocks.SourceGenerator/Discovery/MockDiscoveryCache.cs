@@ -52,10 +52,10 @@ internal sealed class MockDiscoveryCache
     public ConcurrentDictionary<TypeListKey, ImmutableArray<MockTypeModel>> MultiTypeModels { get; } = new();
 
     /// <summary>
-    /// Whether <c>T.Mock()</c> already binds to a <c>*_MockStaticExtension</c> member, per mocked
-    /// type and lookup scope (file and enclosing namespace declaration).
+    /// How an argument-free <c>T.Mock()</c> relates to existing <c>*_MockStaticExtension</c>
+    /// members, per mocked type and lookup scope (file and enclosing namespace declaration).
     /// </summary>
-    public ConcurrentDictionary<StaticExtensionScopeKey, bool> StaticExtensionBindings { get; } = new();
+    public ConcurrentDictionary<StaticExtensionScopeKey, StaticExtensionProbe> StaticExtensionBindings { get; } = new();
 
     /// <summary>
     /// Whether the compilation can see any type named <c>*_MockStaticExtension</c>, in any
@@ -174,6 +174,21 @@ internal readonly struct SingleTypeKey : System.IEquatable<SingleTypeKey>
             return hash;
         }
     }
+}
+
+/// <summary>
+/// Result of binding an argument-free <c>T.Mock()</c> probe in one lookup scope.
+/// </summary>
+internal enum StaticExtensionProbe : byte
+{
+    /// <summary>No existing <c>*_MockStaticExtension</c> member takes part.</summary>
+    None,
+
+    /// <summary>The probe binds to an existing <c>*_MockStaticExtension</c> member.</summary>
+    Binds,
+
+    /// <summary>An existing <c>*_MockStaticExtension</c> member is a candidate, but not the binding.</summary>
+    Candidate,
 }
 
 /// <summary>

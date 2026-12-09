@@ -935,15 +935,23 @@ internal static class MockTypeDiscovery
     }
 
     /// <summary>
-    /// Whether <c>T.Mock()</c> for <paramref name="type"/> already binds to a
-    /// <c>*_MockStaticExtension</c> member where <paramref name="invocation"/> is, without binding
-    /// the enclosing member. Binding any expression inside a member body runs nullable analysis
-    /// over that whole member, so the call is rebuilt with a fully-qualified receiver and bound at
-    /// the enclosing type declaration's name. Extension members resolve through the file's
-    /// extern aliases, usings and enclosing namespaces, which are the same there, and locals,
-    /// which could otherwise shadow the type, play no part once the receiver is qualified. The
-    /// answer therefore depends only on the type, the file and the enclosing namespace
-    /// declaration, and is memoized per compilation on those.
+    /// Whether <paramref name="invocation"/>, a <c>T.Mock(...)</c> call for <paramref name="type"/>,
+    /// already binds to a <c>*_MockStaticExtension</c> member. Binding any expression inside a
+    /// member body runs nullable analysis over that whole member, so a probe call
+    /// <c>global::T.Mock()</c> is bound at the enclosing type declaration's name instead.
+    /// Extension members resolve through the file's extern aliases, usings and enclosing
+    /// namespaces, which are the same there, and locals, which could otherwise shadow the type,
+    /// play no part once the receiver is qualified. The probe's answer therefore depends only on
+    /// the type, the file and the enclosing namespace declaration, and is memoized per
+    /// compilation on those.
+    /// <para>
+    /// The probe has no arguments, because the call's arguments can name locals. It decides a
+    /// call without arguments exactly. A call with arguments may need an overload the existing
+    /// extension lacks, such as a constructor added after that extension was generated, so when
+    /// the probe sees an existing extension, that call is bound itself. Generated extensions
+    /// always declare <c>Mock()</c>, so the probe sees every one in scope and the costly bind
+    /// stays limited to types that have one.
+    /// </para>
     /// </summary>
     private static bool BindsToExistingStaticExtension(
         SemanticModel semanticModel, InvocationExpressionSyntax invocation, INamedTypeSymbol type, CancellationToken ct)
@@ -952,7 +960,7 @@ internal static class MockTypeDiscovery
         if (typeDeclaration is null)
         {
             // Top-level statements have no declaration outside the synthesized entry point.
-            return IsStaticExtensionMember(semanticModel.GetSymbolInfo(invocation, ct).Symbol);
+            return BindsToStaticExtensionMember(semanticModel, invocation, ct);
         }
 
         var key = new StaticExtensionScopeKey(
@@ -961,20 +969,34 @@ internal static class MockTypeDiscovery
             typeDeclaration.FirstAncestorOrSelf<BaseNamespaceDeclarationSyntax>()?.SpanStart ?? -1);
 
         var cache = MockDiscoveryCache.For(semanticModel.Compilation).StaticExtensionBindings;
-        if (cache.TryGetValue(key, out var cached))
-            return cached;
+        if (!cache.TryGetValue(key, out var probe))
+        {
+            var qualified = SyntaxFactory.ParseExpression(type.GetFullyQualifiedName() + ".Mock()");
+            var info = semanticModel.GetSpeculativeSymbolInfo(
+                typeDeclaration.Identifier.SpanStart, qualified, SpeculativeBindingOption.BindAsExpression);
 
-        // The call site's arguments can name locals, so the rebuilt call has none; an overload
-        // that needs arguments then shows up as a candidate, which still identifies its class.
-        var qualified = SyntaxFactory.ParseExpression(type.GetFullyQualifiedName() + ".Mock()");
-        var info = semanticModel.GetSpeculativeSymbolInfo(
-            typeDeclaration.Identifier.SpanStart, qualified, SpeculativeBindingOption.BindAsExpression);
-        var result = IsStaticExtensionMember(
-            info.Symbol ?? (info.CandidateSymbols.Length > 0 ? info.CandidateSymbols[0] : null));
+            probe = IsStaticExtensionMember(info.Symbol)
+                ? StaticExtensionProbe.Binds
+                : info.CandidateSymbols.Any(IsStaticExtensionMember)
+                    ? StaticExtensionProbe.Candidate
+                    : StaticExtensionProbe.None;
 
-        ct.ThrowIfCancellationRequested();
-        return cache.GetOrAdd(key, result);
+            ct.ThrowIfCancellationRequested();
+            probe = cache.GetOrAdd(key, probe);
+        }
+
+        if (probe == StaticExtensionProbe.None)
+            return false;
+
+        if (invocation.ArgumentList.Arguments.Count == 0)
+            return probe == StaticExtensionProbe.Binds;
+
+        return BindsToStaticExtensionMember(semanticModel, invocation, ct);
     }
+
+    private static bool BindsToStaticExtensionMember(
+        SemanticModel semanticModel, InvocationExpressionSyntax invocation, CancellationToken ct)
+        => IsStaticExtensionMember(semanticModel.GetSymbolInfo(invocation, ct).Symbol);
 
     private static bool IsStaticExtensionMember(ISymbol? symbol)
     {
