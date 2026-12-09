@@ -115,8 +115,8 @@ const categoryMap = {
 const categoryDescriptions = {
   'MockCreation': 'Mock instance creation performance',
   'Setup': 'Mock behavior configuration (returns, matchers)',
-  'Invocation': 'Calling methods on mock objects',
-  'Verification': 'Verifying mock method calls',
+  'Invocation': 'Calling methods on mock objects with bounded history; time and allocation are reported per call',
+  'Verification': 'Mock verification workflows, including creation, setup and invocation where applicable',
   'Callback': 'Callback registration and execution',
   'CombinedWorkflow': 'Full workflow: create → setup → invoke → verify'
 };
@@ -305,7 +305,7 @@ sidebar_position: ${index + 2}
 
 # ${category} Benchmark
 
-> ${description} — comparing **TUnit.Mocks** (source-generated) against runtime proxy-based mocking libraries.
+> ${description} — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
 This benchmark was automatically generated on **${timestamp}** from the latest CI run.
@@ -321,7 +321,7 @@ ${sections.join('\n\n---\n\n')}
 
 ## 🎯 Key Insights
 
-This benchmark compares **TUnit.Mocks** (source-generated) against runtime proxy-based mocking libraries for ${description.toLowerCase()}.
+This benchmark compares **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries for ${description.toLowerCase()}.
 
 ---
 
@@ -375,7 +375,7 @@ These benchmarks were automatically generated on **${timestamp}** from the lates
 
 ## 🚀 Overview
 
-These benchmarks compare source-generated, AOT-compatible mocking libraries against the most popular .NET mocking libraries that use runtime proxy generation:
+These benchmarks compare TUnit.Mocks against other source-generated, AOT-compatible mocking libraries as well as the most popular .NET mocking libraries that use runtime proxy generation:
 
 | Library | Approach | AOT Compatible |
 |---------|----------|----------------|

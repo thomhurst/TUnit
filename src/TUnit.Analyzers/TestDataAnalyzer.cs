@@ -91,8 +91,56 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
             return;
         }
 
+        // An instance property declared on an abstract class has its data source member resolved on the concrete
+        // class at run time (#7551), so its method data sources are checked from each concrete class instead.
         Analyze(context, attributes, ImmutableArray<IParameterSymbol>.Empty, propertySymbol,
-            propertySymbol.ContainingType);
+            propertySymbol.ContainingType,
+            skipMethodDataSources: IsResolvedOnDerivedClass(propertySymbol));
+    }
+
+    private static bool IsResolvedOnDerivedClass(IPropertySymbol propertySymbol)
+    {
+        return propertySymbol is { IsStatic: false, IsAbstract: false, ContainingType.IsAbstract: true };
+    }
+
+    private void AnalyzeInheritedProperties(SymbolAnalysisContext context, INamedTypeSymbol namedTypeSymbol)
+    {
+        // A property a more derived type declares again (hidden with `new` or overridden) supplies the data instead,
+        // as both runtime modes read it, so the base property is not checked.
+        // Only public declarations replace a base property: runtime metadata reads public properties.
+        static IEnumerable<string> PublicNames(IEnumerable<IPropertySymbol> properties)
+            => properties.Where(static p => p.DeclaredAccessibility == Accessibility.Public).Select(static p => p.Name);
+
+        var declaredNames = new HashSet<string>(PublicNames(namedTypeSymbol.GetMembers().OfType<IPropertySymbol>()));
+        for (var baseType = namedTypeSymbol.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            var baseProperties = baseType.GetMembers().OfType<IPropertySymbol>().ToArray();
+            if (!baseType.IsAbstract)
+            {
+                declaredNames.UnionWith(PublicNames(baseProperties));
+                continue;
+            }
+
+            foreach (var propertySymbol in baseProperties)
+            {
+                if (declaredNames.Contains(propertySymbol.Name) || !IsResolvedOnDerivedClass(propertySymbol))
+                {
+                    continue;
+                }
+
+                var attributes = propertySymbol.GetAttributes();
+
+                if (attributes.IsEmpty)
+                {
+                    continue;
+                }
+
+                Analyze(context, attributes, ImmutableArray<IParameterSymbol>.Empty, propertySymbol,
+                    namedTypeSymbol, methodDataSourcesOnly: true);
+            }
+
+            declaredNames.UnionWith(PublicNames(baseProperties));
+        }
     }
 
 
@@ -107,6 +155,8 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         {
             return;
         }
+
+        AnalyzeInheritedProperties(context, namedTypeSymbol);
 
         var attributes = namedTypeSymbol.GetAttributes();
 
@@ -136,6 +186,44 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
             return;
         }
 
+        // With several public constructors and no [TestConstructor], each class row builds the instance with the first
+        // constructor it fits, as both runtime modes choose it (ConstructorRowInference, #7365). Report a row only when
+        // it fits none of them, with the first constructor's diagnostics.
+        var publicConstructors = namedTypeSymbol.InstanceConstructors
+            .Where(static c => c.DeclaredAccessibility == Accessibility.Public)
+            .ToArray();
+        if (publicConstructors.Length > 1 && !publicConstructors.Any(static c => c.GetAttributes().Any(static a =>
+                a.AttributeClass?.ToDisplayString() == "TUnit.Core.TestConstructorAttribute")))
+        {
+            foreach (var attribute in attributes)
+            {
+                List<Diagnostic>? firstDiagnostics = null;
+                List<Diagnostic>? fittingDiagnostics = null;
+                foreach (var constructor in publicConstructors)
+                {
+                    var diagnostics = new List<Diagnostic>();
+                    var collecting = new SymbolAnalysisContext(context.Symbol, context.Compilation, context.Options,
+                        diagnostics.Add, _ => true, context.CancellationToken);
+                    Analyze(collecting, ImmutableArray.Create(attribute), constructor.Parameters, null, namedTypeSymbol);
+                    firstDiagnostics ??= diagnostics;
+
+                    // Warnings (such as mutable reference rows) do not decide whether a row fits the constructor.
+                    if (!diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error))
+                    {
+                        fittingDiagnostics = diagnostics;
+                        break;
+                    }
+                }
+
+                foreach (var diagnostic in fittingDiagnostics ?? firstDiagnostics ?? [])
+                {
+                    context.ReportDiagnostic(diagnostic);
+                }
+            }
+
+            return;
+        }
+
         var parameters = namedTypeSymbol.GetTestConstructor()?.Parameters ??
                          ImmutableArray<IParameterSymbol>.Empty;
 
@@ -146,7 +234,9 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         ImmutableArray<AttributeData> attributes,
         ImmutableArray<IParameterSymbol> parameters,
         IPropertySymbol? propertySymbol,
-        INamedTypeSymbol testClassType)
+        INamedTypeSymbol testClassType,
+        bool skipMethodDataSources = false,
+        bool methodDataSourcesOnly = false)
     {
         var dataSourceInterface = context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.IDataSourceAttribute.WithoutGlobalPrefix);
         
@@ -204,10 +294,24 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
 
         var types = GetTypes(parameters, propertySymbol);
 
-        CheckPropertyAccessor(context, propertySymbol);
+        if (!methodDataSourcesOnly)
+        {
+            CheckPropertyAccessor(context, propertySymbol);
+        }
 
         foreach (var attribute in dataAttributes)
         {
+            var isMethodDataSource = SymbolEqualityComparer.Default.Equals(attribute.AttributeClass,
+                    context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.MethodDataSource.WithoutGlobalPrefix))
+                || (attribute.AttributeClass?.IsGenericType is true
+                    && SymbolEqualityComparer.Default.Equals(attribute.AttributeClass.OriginalDefinition,
+                        context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.GenericMethodDataSource.WithoutGlobalPrefix)));
+
+            if (isMethodDataSource ? skipMethodDataSources : methodDataSourcesOnly)
+            {
+                continue;
+            }
+
             if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass,
                     context.Compilation.GetTypeByMetadataName(WellKnown.AttributeFullyQualifiedClasses.Arguments.WithoutGlobalPrefix)))
             {
@@ -223,7 +327,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                     ? ImmutableArray.Create(propertySymbol.Type)
                     : parameters.Select(p => p.Type).ToImmutableArray().WithoutCancellationTokenParameter();
 
-                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol);
+                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol, parameters);
                 continue;
             }
 
@@ -235,7 +339,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 var typesToValidate = propertySymbol != null 
                     ? ImmutableArray.Create(propertySymbol.Type)
                     : parameters.Select(p => p.Type).ToImmutableArray().WithoutCancellationTokenParameter();
-                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol);
+                CheckMethodDataSource(context, attribute, testClassType, typesToValidate, propertySymbol, parameters);
                 continue;
             }
             
@@ -401,7 +505,8 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         AttributeData attribute,
         INamedTypeSymbol testClassType,
         ImmutableArray<ITypeSymbol> testParameterTypes,
-        IPropertySymbol? propertySymbol = null)
+        IPropertySymbol? propertySymbol = null,
+        ImmutableArray<IParameterSymbol> parameterSymbols = default)
     {
         {
             // Guard against missing constructor arguments (can happen during compilation errors)
@@ -517,8 +622,12 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 return;
             }
 
-            var canBeInstanceMethod = context.Symbol is IPropertySymbol or IMethodSymbol
-                && testClassType.InstanceConstructors.Any(c => c.Parameters.IsDefaultOrEmpty);
+            // The test class (or a type it derives from) supplies its own instance. Any other provider is created
+            // with Activator.CreateInstance in both modes, which needs a public parameterless constructor (#7505).
+            var canBeInstanceMethod = (propertySymbol != null || context.Symbol is IMethodSymbol)
+                && (IsTestClassOrAncestor(testClassType, type)
+                    ? testClassType.InstanceConstructors.Any(c => c.Parameters.IsDefaultOrEmpty)
+                    : CanActivateProvider(type));
 
             if (!canBeInstanceMethod && !dataSourceMethod.IsStatic && attribute.ConstructorArguments.Length != 1)
             {
@@ -553,8 +662,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 }
                 
                 // Check if return type is Func<T> where T matches the property type
-                if (returnType is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } funcType &&
-                    funcType.ToDisplayString().StartsWith("System.Func<", StringComparison.Ordinal))
+                if (IsFunc(context.Compilation, returnType, out var funcType))
                 {
                     var funcReturnType = funcType.TypeArguments[0];
                     if (funcReturnType.ToDisplayString() == propertyType.ToDisplayString() ||
@@ -574,8 +682,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 // For property injection, we don't support IEnumerable - properties need single values
                 // If the return type is Func<T>, report T instead since that's what will be injected
                 var reportedType = returnType;
-                if (returnType is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } funcTypeForError &&
-                    funcTypeForError.ToDisplayString().StartsWith("System.Func<", StringComparison.Ordinal))
+                if (IsFunc(context.Compilation, returnType, out var funcTypeForError))
                 {
                     reportedType = funcTypeForError.TypeArguments[0];
                 }
@@ -624,6 +731,17 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 // object[] can contain any types - skip compile-time type checking
                 return;
             }
+
+            // A member declared as object, an interface, dynamic, a type parameter or an unsealed class may hold an
+            // enumerable or a task at run time, which both modes read as rows (#7178), so its rows are only known then.
+            // Generic tests keep the declared-type inference checks below.
+            if (unwrappedTypes is [var declaredRow]
+                && SymbolEqualityComparer.Default.Equals(declaredRow, dataSourceMethod.ReturnType)
+                && CanHoldRuntimeRowShape(declaredRow)
+                && !testParameterTypes.Any(ContainsMethodTypeParameter))
+            {
+                return;
+            }
             
             // A scalar row can bind the first parameter while optional test parameters keep
             // their defaults and params tails are empty. Typed tuple rows use their separate
@@ -641,7 +759,32 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                 testParameterTypes = testParameterTypes.Take(1).ToImmutableArray();
             }
 
-            if (isTuples && unwrappedTypes.Length != testParameterTypes.Length)
+            // The row shape both execution modes bind (whole or spread, omitted trailing arrays, collected extra values,
+            // explicit [GenerateGenericTest] types), with types inferred by the unifier shared with them. When it binds,
+            // the older shape checks below must not reject it (#7587, #7622, #7489).
+            var rowBinds = propertySymbol is null && !parameterSymbols.IsDefaultOrEmpty
+                && MethodRowBinding.GetRowType(context.Compilation, dataSourceMethod.ReturnType) is var declaredRowType
+                && MethodRowBinding.Binds(context.Compilation, declaredRowType, MethodRowBinding.GetTupleElements(declaredRowType),
+                    parameterSymbols, context.Symbol);
+
+            // A nested type parameter whose certain inference breaks its constraints (#7520).
+            // A row another reading binds (whole rather than spread) is not reported.
+            if (propertySymbol is null && !parameterSymbols.IsDefaultOrEmpty && !rowBinds
+                && MethodRowBinding.GetRowType(context.Compilation, dataSourceMethod.ReturnType) is var constrainedRowType
+                && MethodRowBinding.FindNestedConstraintViolation(context.Compilation, constrainedRowType,
+                    MethodRowBinding.GetTupleElements(constrainedRowType), parameterSymbols, context.Symbol) is { } violation)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Rules.WrongArgumentTypeTestData,
+                    attribute.GetLocation(),
+                    string.Join(", ", unwrappedTypes.Select(t => t?.ToDisplayString(TestDataTypeDisplayFormat) ?? "null")),
+                    string.Join(", ", testParameterTypes.Select(t => t?.ToDisplayString(TestDataTypeDisplayFormat) ?? "null")))
+                );
+                return;
+            }
+
+
+            if (isTuples && unwrappedTypes.Length != testParameterTypes.Length && !rowBinds)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Rules.WrongArgumentTypeTestData,
@@ -681,7 +824,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                         || context.Compilation.CanBindToTestParameter(argument, parameter, inferredTypeArguments);
                 });
 
-            if (!conversions.All(x => x))
+            if (!conversions.All(x => x) && !rowBinds)
             {
                 // A broad declared type (object, an interface, int?) that a run-time value could still satisfy:
                 // explain that source-generated mode infers the type argument from the declared type (#7116).
@@ -716,6 +859,11 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
                         string.Join<ITypeSymbol>(", ", dataSourceMethodParameterTypes),
                         "for the `Arguments` array")
                 );
+                return;
+            }
+
+            if (rowBinds)
+            {
                 return;
             }
 
@@ -781,6 +929,25 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
             );
         }
     }
+
+    // Mirrors TestMetadataGenerator.CanHoldRuntimeRowShape, which routes such members through run-time row reading.
+    private static bool CanHoldRuntimeRowShape(ITypeSymbol type)
+        => type switch
+        {
+            ITypeParameterSymbol => true,
+            { TypeKind: TypeKind.Interface or TypeKind.Dynamic } => true,
+            INamedTypeSymbol { IsGenericType: true, Name: "Tuple", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } => false,
+            { TypeKind: TypeKind.Class, IsSealed: false } => true,
+            _ => false
+        };
+
+    private static bool ContainsMethodTypeParameter(ITypeSymbol type) => type switch
+    {
+        ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } => true,
+        IArrayTypeSymbol array => ContainsMethodTypeParameter(array.ElementType),
+        INamedTypeSymbol named => named.TypeArguments.Any(ContainsMethodTypeParameter),
+        _ => false
+    };
 
     private static IMethodSymbol? FindOptionalDataSource(SymbolAnalysisContext context, TypedConstant[] arguments,
         IMethodSymbol[] methods, string name, ITypeSymbol targetType)
@@ -1077,7 +1244,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         // reaches the test as a wrapper value and must be checked as such.
         var testDataRowTypeSymbol = context.Compilation.GetTypeByMetadataName("TUnit.Core.TestDataRow`1");
 
-        if (TryUnwrapFunc(type, out var funcResult))
+        if (TryUnwrapFunc(context.Compilation, type, out var funcResult))
         {
             isFunc = true;
             type = funcResult;
@@ -1089,7 +1256,7 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         {
             type = testDataRowType.TypeArguments[0];
 
-            if (TryUnwrapFunc(type, out var rowFuncResult))
+            if (TryUnwrapFunc(context.Compilation, type, out var rowFuncResult))
             {
                 isFunc = true;
                 type = rowFuncResult;
@@ -1725,10 +1892,49 @@ public class TestDataAnalyzer : ConcurrentDiagnosticAnalyzer
         return false;
     }
 
-    private static bool TryUnwrapFunc(ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? innerType)
+    private static bool IsTestClassOrAncestor(INamedTypeSymbol testClassType, ITypeSymbol? providerType)
     {
-        if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.Length: 1 } genericType
-            && genericType.ToDisplayString().StartsWith("System.Func<", StringComparison.Ordinal))
+        if (providerType is null)
+        {
+            return true;
+        }
+
+        var provider = providerType.OriginalDefinition;
+
+        return testClassType.GetSelfAndBaseTypes()
+                   .Any(t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, provider))
+               || testClassType.AllInterfaces
+                   .Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, provider));
+    }
+
+    private static bool CanActivateProvider(ITypeSymbol? providerType)
+    {
+        if (providerType is null || providerType.IsValueType)
+        {
+            return true;
+        }
+
+        return providerType is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false } namedType
+               && namedType.InstanceConstructors.Any(c => c.Parameters.IsDefaultOrEmpty
+                                                         && c.DeclaredAccessibility == Accessibility.Public);
+    }
+
+    private static bool IsFunc(Compilation compilation, ITypeSymbol type, [NotNullWhen(true)] out INamedTypeSymbol? funcType)
+    {
+        if (type is INamedTypeSymbol { IsGenericType: true } namedType
+            && SymbolEqualityComparer.Default.Equals(namedType.OriginalDefinition, TUnitSymbols.For(compilation).FuncOfT))
+        {
+            funcType = namedType;
+            return true;
+        }
+
+        funcType = null;
+        return false;
+    }
+
+    private static bool TryUnwrapFunc(Compilation compilation, ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? innerType)
+    {
+        if (IsFunc(compilation, type, out var genericType))
         {
             innerType = genericType.TypeArguments[0];
             return true;

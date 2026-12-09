@@ -25,6 +25,10 @@ internal static class TUnit_TestProject_Bugs__7106_GenericClassSameTypeRows_T_Ru
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7106.GenericClassSameTypeRows<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericClassSameTypeRows needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7106.GenericClassSameTypeRows<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7106.GenericClassSameTypeRows<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -106,6 +110,10 @@ internal static class TUnit_TestProject_Bugs__7106_GenericClassMixedTypeRows_T_R
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7106.GenericClassMixedTypeRows<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericClassMixedTypeRows needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7106.GenericClassMixedTypeRows<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7106.GenericClassMixedTypeRows<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -153,6 +161,10 @@ internal static class TUnit_TestProject_Bugs__7106_GenericClassMixedTypeRows_T_R
     };
     private static global::TUnit.TestProject.Bugs._7106.GenericClassMixedTypeRows<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericClassMixedTypeRows needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7106.GenericClassMixedTypeRows<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7106.GenericClassMixedTypeRows<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -442,6 +454,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "other", new 
 }));
     private static global::TUnit.TestProject.Bugs._7106.GenericClassRowsTimesGenericMethodRows<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericClassRowsTimesGenericMethodRows needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7106.GenericClassRowsTimesGenericMethodRows<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7106.GenericClassRowsTimesGenericMethodRows<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -530,6 +546,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "other", new glo
 }));
     private static global::TUnit.TestProject.Bugs._7106.GenericClassRowsTimesMethodRows<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericClassRowsTimesMethodRows needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7106.GenericClassRowsTimesMethodRows<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7106.GenericClassRowsTimesMethodRows<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -617,6 +637,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "other", new glo
 }));
     private static global::TUnit.TestProject.Bugs._7106.GenericClassRowWithMethodRow<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericClassRowWithMethodRow needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7106.GenericClassRowWithMethodRow<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7106.GenericClassRowWithMethodRow<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)

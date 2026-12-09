@@ -36,4 +36,62 @@ A generic method on a generic class needs a complete pair of class and method ty
 
 The common `GenericMethodInferencePolicyTests` matrix covers class literal/typed/member sources, repeated class types, method-derived class types, inferred and uninferred rows, type-free and empty constructor rows, explicit class and method types, missing constructor rows, and combined class/method source selection. `ClassAndMethodParameterInference` also checks that parameter inference beside duplicate explicit method types preserves the cross product of constructor and matrix rows.
 
-This refactoring preserves the existing mixed-source type-free-row limitation tracked by #7390: reflection only separates type-free literal class rows when all class sources are argument rows. Runtime-value inference can also discover types unavailable to the generator. The shared policy does not make those extraction capabilities identical.
+Reflection separates type-free class rows when every class source is an argument row or another type-free source (#7358, #7390); beside a class source whose rows can supply the types, they stay grouped with it. Runtime-value inference can also discover types unavailable to the generator. The shared policy does not make those extraction capabilities identical.
+
+## Class rows and row shape
+
+Generic type unification and constructor selection are shared code, not mirrored adapters. `src/TUnit.Core.SourceGenerator/Helpers/Inference/` is compiled into the generator (all Roslyn variants), the analyzers and `TUnit.Core`. It sees types only through `ITypeModel<TType>`. The generator and analyzers use `RoslynTypeModel` (`ITypeSymbol`), and the engine and generated factories use `ReflectionTypeModel` (`System.Type`). Both adapters classify implicit conversions the same way: no user-defined or tuple conversions.
+
+`GenericTypeUnifier` follows C# method type inference:
+
+- A bare value, or a value bound to `T?`, gives a lower bound. A type argument of a constructed generic, or an array element, gives an exact bound.
+- A type parameter takes its exact bound when it has one. All exact bounds must agree, and every lower bound must convert to that type.
+- Otherwise a type parameter takes the lower bound every other lower bound converts to: `(T a, T b)` with `(1, 2L)` infers `long` in both modes, whatever the order. Loose `params T[]` values are lower bounds too. An explicitly supplied `T[]` fixes `T` exactly.
+- Without such a type, the row does not unify.
+
+`ConstructorRowInference` selects the constructor a class row binds to:
+
+- The public constructor marked `[TestConstructor]` always wins. A row that does not fit it is reported.
+- Otherwise it is the first public constructor, in declaration order, whose parameters suit the row's value count. Optional parameters may be omitted, and a trailing single-dimensional array or `params` collection collects loose trailing values.
+- The values' types never change the choice, so the generator, reflection mode and both argument binders always pick the same constructor. Constructors with the same arity therefore resolve to the first declared, as before rows chose a constructor. Choosing among them by value type would need every mode to predict three different binders' conversions identically, and review of #7883 kept finding cases where they differed.
+- The selected constructor alone infers the class type arguments from the values.
+
+The same rule picks the constructor everywhere:
+
+- **Reflection.** Discovery uses `ReflectionGenericTypeResolver.FindRowConstructor`, and instance creation uses `CreateInstanceFactory`.
+- **Generated instance factories.** A class with several public constructors and no `[TestConstructor]` dispatches on `args.Length` in declaration order.
+- **TUnit0001.** A class row is checked against each candidate constructor and is reported only when it fits none of them.
+- A row no constructor takes fails with a message naming its value count, instead of losing values.
+
+Declared rows (own-class `[MethodDataSource]` members and typed class sources) bind the same way, with two differences:
+
+- A declared `object` element, or one naming the class's own type parameters, is unknown. It neither infers nor rules out a type.
+- A tuple row fills a single tuple parameter whole. Otherwise it spreads one element per parameter.
+
+An own-class member whose declared rows infer a complete class instantiation closes the class in both modes. Its rows are not re-partitioned on that instantiation. A member that joins an instantiation an `[Arguments]` row already closed stays partitioned at run time.
+
+Class rows are unwrapped against the constructor's parameters, as method rows are against the method's. A tuple row therefore stays whole for a sole tuple constructor parameter, including one that generated metadata erases to `object` on an open generic class.
+
+## Declared rows of member and typed sources
+
+`DeclaredRowInference` (`src/TUnit.Core.SourceGenerator/Helpers/Inference/`) reads a data source member's declared row type the way the row reader does, and binds it through `ConstructorRowInference.Infer`. Each adapter resolves the member exactly as invocation does (the test class, a `typeof(Provider)` or `[MethodDataSource<Provider>]`, overloads chosen by `Arguments`; methods, properties and fields; `Task`/`ValueTask`, arrays, `IEnumerable` and `IAsyncEnumerable`; one `Func`, one `TestDataRow` and the `Func` inside it) and passes the result as a `DeclaredRow`. Both modes use it for:
+
+- class type arguments from a method-level `[MethodDataSource]` on a non-generic test method of a generic class (#7224, #7597);
+- the constructor an own-class class-level member binds to, and the class types it infers (#7333);
+- generic method type arguments, for the rows the reader reshapes only: a reference array spread out of a `TestDataRow`, and a bare singleton tuple holding a `TestDataRow`. Other generic-method rows keep their existing rules (#7639).
+
+Reading rules:
+
+- A declared `object`, or a type naming the generic class's own type parameters, is unknown: it neither infers nor rules out a type.
+- A tuple stays whole for a first tuple parameter that is the only one, or that the tuple fits; otherwise it spreads. A bare singleton tuple that the parameter cannot take passes the `TestDataRow` it holds, which is then unwrapped.
+- A reference array inside a `TestDataRow` spreads into values of its element type whose number is known only at run time. For a method, the shortest reading that fills the required parameters comes first, and longer ones fill optional parameters and a trailing collection; loose values always bind to a trailing collection as elements. For a constructor, only the shortest reading counts: an own-class member's inferred types close the class for every row, so it may not infer through a value only some rows supply.
+
+## Class sources beside method sources
+
+- A class source that no public constructor parameter can take a class type from (`C<T>(int number)`) supplies only constructor values, like a type-free `[Arguments]` row, whatever its kind (#7358).
+- A typed class source (`DataSourceGeneratorAttribute<string, int>`, declared or inherited) closes the class through the constructor its declared types bind to (#7543).
+- When every class source that supplies class types declares them at compile time (a literal row, a typed source or an own-class member whose declared rows infer them), method member and typed sources join those instantiations and create none of their own. A class source whose rows only run time reveals is partitioned on every instantiation, so method sources still create theirs.
+- An instantiation a typed or member method source inferred runs that source alone; a literal row's runs its rows with the sources that infer no class types; one inferred by an `IInfersType<T>` parameter attribute, or listed by `[GenerateGenericTest]`, runs every method source (#7390).
+- An instantiation with class rows that no method row infers yields no test when every method source is a literal row inferring another instantiation; an explicit instantiation without class rows still runs every method row.
+- A non-generic test whose parameters use a class type parameter and whose data sources are `[MethodDataSource]` members (optionally beside `[Arguments]` rows), whose rows leave the class types unknown with no class source or `[GenerateGenericTest]` to supply them, fails with `GenericClassInferencePolicy.UninferredClassTypesMessage` in both modes instead of disappearing. Each overload is reported on its own. An open template whose parameters do not use a class type parameter (`C<T>.Run(int value)` with a member source) still registers no test, and other source kinds keep their run-time resolution. Member rows whose declared types break the class's constraints are reported like literal rows (#7885).
+- A type generated code in the test assembly cannot name (a private nested row type of a base class) closes no instantiation in either mode.

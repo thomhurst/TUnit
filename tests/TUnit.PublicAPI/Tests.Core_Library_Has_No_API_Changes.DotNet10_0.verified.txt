@@ -107,7 +107,9 @@ namespace
     {
         public ArrayType(.TypeInfo ElementType, int Rank = 1) { }
         public .TypeInfo ElementType { get; init; }
+        public bool IsVector { get; init; }
         public int Rank { get; init; }
+        public override string ToString() { }
     }
     public class Artifact
     {
@@ -2265,6 +2267,7 @@ namespace .Extensions
     {
         public static  DeclaringType(this .MethodMetadata method) { }
         public static string DisplayName(this .MethodMetadata method) { }
+        public static ? GetCustomAttribute(this .MethodMetadata method, string attributeTypeName, int occurrence) { }
         public static .<> GetCustomAttributes(this .MethodMetadata method) { }
         public static .MethodInfo GetReflectionInfo(this .MethodMetadata method) { }
         public static bool IsGenericMethodDefinition(this .MethodMetadata method) { }
@@ -2607,6 +2610,12 @@ namespace .Interfaces
         public .<object?[]> MethodData { get; init; }
         public .<string, object?> PropertyData { get; init; }
         public .<.IDataSourceAttribute> UnresolvedAttributes { get; init; }
+    }
+    [.("TUNITEXP001")]
+    public interface IAdaptiveParallelLimit : .
+    {
+        int MaximumLimit { get; }
+        int MinimumLimit { get; }
     }
     public interface IAotCompatibleAsyncDataSource : . { }
     public interface IAotCompatibleDataSource : . { }
@@ -3148,6 +3157,12 @@ namespace .Settings
     }
     public sealed class ParallelismSettings
     {
+        [.("TUNITEXP001")]
+        public bool Adaptive { get; set; }
+        [.("TUNITEXP001")]
+        public int? AdaptiveMaximumParallelTests { get; set; }
+        [.("TUNITEXP001")]
+        public int? AdaptiveMinimumParallelTests { get; set; }
         public int? MaximumParallelTests { get; set; }
     }
     public sealed class ReportingSettings

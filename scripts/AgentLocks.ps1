@@ -14,8 +14,8 @@
 #
 # The acquiring agent's token is cached under a stable owner-identity namespace, then
 # keyed by lock name, so renew/release do NOT need the token passed back. Owner identity
-# resolves from -OwnerId, TUNIT_AGENT_LOCK_OWNER_ID, or CODEX_THREAD_ID (in that order).
-# Non-Codex callers must provide one of the explicit overrides; there is deliberately
+# resolves from -OwnerId, TUNIT_AGENT_LOCK_OWNER_ID, CODEX_THREAD_ID, or CLAUDE_CODE_SESSION_ID (in that order).
+# Callers outside Codex and Claude Code must provide an explicit owner. There is deliberately
 # no machine-wide fallback. Redis remains the sole ownership authority (token-checked
 # EVAL on release/renew); the state file is only the agent's private token cache, never
 # an ownership signal. A losing acquire prints HELD and writes nothing.
@@ -84,7 +84,8 @@ param(
     [string]$Worktree = '',
     [string]$OwnerId = '',
     [string]$Fingerprint = '',
-    [ValidateRange(60, 604800)]
+    # Retain a 90-day triage audit for one extra day to preserve its backoff count.
+    [ValidateRange(60, 7862400)]
     [int]$DeferSeconds = 21600
 )
 
@@ -125,11 +126,9 @@ function Set-WorktreeLockMarker([string]$Path) {
 }
 
 function Resolve-OwnerIdentity([string]$Explicit) {
-    if (-not [string]::IsNullOrWhiteSpace($Explicit)) { return $Explicit.Trim() }
-    if (-not [string]::IsNullOrWhiteSpace($env:TUNIT_AGENT_LOCK_OWNER_ID)) {
-        return $env:TUNIT_AGENT_LOCK_OWNER_ID.Trim()
+    foreach ($candidate in $Explicit, $env:TUNIT_AGENT_LOCK_OWNER_ID, $env:CODEX_THREAD_ID, $env:CLAUDE_CODE_SESSION_ID) {
+        if (-not [string]::IsNullOrWhiteSpace($candidate)) { return $candidate.Trim() }
     }
-    if (-not [string]::IsNullOrWhiteSpace($env:CODEX_THREAD_ID)) { return $env:CODEX_THREAD_ID.Trim() }
     return $null
 }
 
@@ -153,7 +152,7 @@ if ($Verb -ne 'ping') {
 if ($Verb -in 'acquire', 'release', 'renew', 'status') {
     $OwnerId = Resolve-OwnerIdentity $OwnerId
     if (-not $OwnerId) {
-        Die 2 'cannot resolve lock owner identity: pass -OwnerId or set TUNIT_AGENT_LOCK_OWNER_ID (CODEX_THREAD_ID is used automatically in Codex)'
+        Die 2 'cannot resolve lock owner identity: pass -OwnerId or set TUNIT_AGENT_LOCK_OWNER_ID (CODEX_THREAD_ID and CLAUDE_CODE_SESSION_ID are used automatically)'
     }
 
     $ownerIdBytes = [System.Text.Encoding]::UTF8.GetBytes($OwnerId)

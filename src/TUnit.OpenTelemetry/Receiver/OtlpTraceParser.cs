@@ -426,13 +426,17 @@ internal static class OtlpTraceParser
 
     private static string ParseAnyValue(ProtobufReader reader)
     {
-        // AnyValue (oneof value): 1=string, 2=bool, 3=int, 4=double. (5=array, 6=kvlist, 7=bytes — not rendered.)
+        // AnyValue (oneof value): 1=string, 2=bool, 3=int, 4=double, 5=array (rendered as a JSON
+        // array, matching how the in-process collector formats array tags). (6=kvlist, 7=bytes — not rendered.)
         while (reader.TryReadTag(out var fieldNumber, out var wireType))
         {
             switch (fieldNumber)
             {
                 case 1 when wireType == WireType.LengthDelimited:
                     return reader.ReadString();
+
+                case 5 when wireType == WireType.LengthDelimited:
+                    return ParseArrayValue(reader.ReadEmbeddedMessage(), depth: 1);
 
                 case 2 when wireType == WireType.Varint:
                     return reader.ReadVarint() != 0 ? "true" : "false";
@@ -452,5 +456,84 @@ internal static class OtlpTraceParser
         }
 
         return "";
+    }
+
+    // OTLP arrays from instrumentation are flat. The receiver accepts bytes from any local
+    // sender, so nesting is capped to keep a crafted payload from exhausting the stack.
+    // depth is 1 for the outermost array; same convention and limit as ActivityCollector.FormatArray.
+    private const int MaxArrayDepth = 8;
+
+    private static string ParseArrayValue(ProtobufReader reader, int depth)
+    {
+        // ArrayValue: 1 = values (repeated AnyValue)
+        var sb = new System.Text.StringBuilder("[");
+        var first = true;
+        while (reader.TryReadTag(out var fieldNumber, out var wireType))
+        {
+            if (fieldNumber == 1 && wireType == WireType.LengthDelimited)
+            {
+                if (!first)
+                {
+                    sb.Append(',');
+                }
+
+                first = false;
+                AppendAnyValueAsJson(sb, reader.ReadEmbeddedMessage(), depth);
+            }
+            else
+            {
+                reader.Skip(wireType);
+            }
+        }
+
+        return sb.Append(']').ToString();
+    }
+
+    private static void AppendAnyValueAsJson(System.Text.StringBuilder sb, ProtobufReader reader, int depth)
+    {
+        while (reader.TryReadTag(out var fieldNumber, out var wireType))
+        {
+            switch (fieldNumber)
+            {
+                case 1 when wireType == WireType.LengthDelimited:
+                    sb.Append('"')
+                        .Append(System.Text.Json.JsonEncodedText.Encode(reader.ReadString(), System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString())
+                        .Append('"');
+                    return;
+
+                case 5 when wireType == WireType.LengthDelimited:
+                    var nested = reader.ReadEmbeddedMessage();
+                    sb.Append(depth >= MaxArrayDepth ? "null" : ParseArrayValue(nested, depth + 1));
+                    return;
+
+                case 2 or 3 or 4:
+                    // Re-use the scalar formatting; bool/int/double are valid JSON tokens as-is.
+                    sb.Append(ParseScalar(ref reader, fieldNumber, wireType));
+                    return;
+
+                default:
+                    reader.Skip(wireType);
+                    break;
+            }
+        }
+
+        sb.Append("null");
+    }
+
+    private static string ParseScalar(ref ProtobufReader reader, int fieldNumber, WireType wireType)
+    {
+        switch (fieldNumber)
+        {
+            case 2 when wireType == WireType.Varint:
+                return reader.ReadVarint() != 0 ? "true" : "false";
+            case 3 when wireType == WireType.Varint:
+                return ((long)reader.ReadVarint()).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case 4 when wireType == WireType.Fixed64:
+                var value = BitConverter.Int64BitsToDouble(reader.ReadFixed64());
+                return double.IsFinite(value) ? value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null";
+            default:
+                reader.Skip(wireType);
+                return "null";
+        }
     }
 }

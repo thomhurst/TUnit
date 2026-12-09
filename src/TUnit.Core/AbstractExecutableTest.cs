@@ -35,6 +35,12 @@ public abstract class AbstractExecutableTest
     // dependency recursion, so TestRunner must keep using its execution dedup ledger.
     internal bool RequiresExecutionDedup { get; set; }
 
+    // Whether the scheduler worker that started this test holds a slot of the parallel test
+    // budget for it right now. TestRunner gives the slot back while the test, or a dependency
+    // it runs inline, waits for a [ParallelLimiter] or for a test that is already running,
+    // and takes one again afterwards. Only the flow that runs the test reads or writes this.
+    internal bool HoldsParallelSlot { get; set; }
+
     // Set by TestRunner once the test has every lock and slot it needs and is handed to
     // TestCoordinator, which always publishes its result. A cancelled run uses this to find
     // tests that failed before execution (data source or registration errors) and were never

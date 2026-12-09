@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using TUnit.Core;
+using TUnit.Core.Extensions;
 using TUnit.Engine.Building;
 
 namespace TUnit.Engine.Discovery;
@@ -94,6 +95,29 @@ internal sealed class ReflectionGenericConstraintViolations(
                     Add(testMethod, message);
                 }
             }
+
+            // A typed source's declared class types (ClassDataSource<int>) that break the constraints are reported,
+            // as the generator reports them (#7904 review).
+            foreach (var dataSource in ReflectionAttributeExtractor.ExtractDataSources(testMethod))
+            {
+                if (dataSource is not ArgumentsAttribute and not MethodDataSourceAttribute
+                    && ReflectionTestDataCollector.InferClassTypesFromTypedMethodSource(dataSource, classGenericParameters.Length) is { } typedTypes
+                    && ReflectionGenericTypeResolver.FindConstraintViolation(genericTypeDefinition, typedTypes) is { } typedMessage)
+                {
+                    Add(testMethod, typedMessage);
+                }
+            }
+
+            // A [MethodDataSource] whose declared rows infer class types that break the constraints is reported too,
+            // after the literal rows, as the generator reports it (#7885).
+            foreach (var methodDataSource in testMethod.GetCustomAttributes<MethodDataSourceAttribute>(inherit: false))
+            {
+                if (ReflectionTestDataCollector.InferClassTypesFromMethodDataSource(genericTypeDefinition, methodDataSource, parameters, classGenericParameters) is { } typeArguments
+                    && ReflectionGenericTypeResolver.FindConstraintViolation(genericTypeDefinition, typeArguments) is { } message)
+                {
+                    Add(testMethod, message);
+                }
+            }
         }
     }
 
@@ -124,8 +148,9 @@ internal sealed class ReflectionGenericConstraintViolations(
                 testAttribute?.Line ?? 0,
                 messages,
                 () => TestBuilder.ScopeRowAttributesToTest(
-                    ReflectionAttributeExtractor.GetAllAttributes(genericTypeDefinition, testMethod)
-                        .Where(attribute => attribute is not IDataSourceAttribute).ToArray(),
+                    // Data sources are excluded before construction, so a throwing data-source
+                    // constructor cannot replace the constraint failure (#7671).
+                    MetadataExtensions.GetCustomAttributesExceptDataSources(testMethod, genericTypeDefinition),
                     null, null));
         }
     }

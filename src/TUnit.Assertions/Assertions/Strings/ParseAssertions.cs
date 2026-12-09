@@ -240,6 +240,10 @@ public class WhenParsedIntoAssertion<[DynamicallyAccessedMembers(DynamicallyAcce
             Context.PendingPreWork = async () => await pendingAssertion.ExecuteCoreAsync();
         }
 
+        // Pre-work already queued on the string context moves with the chain, as in AssertionContext.Map,
+        // e.g. the ContainsKey check behind Assert.That(dict).ContainsKey(key).And.Value.WhenParsedInto<int>()
+        stringContext.MovePendingPreWorkTo(Context);
+
         _formatProvider = formatProvider;
     }
 

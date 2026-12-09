@@ -41,6 +41,10 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests);
     private static global::TUnit.TestProject.Bugs._7165.DynamicParameterTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"DynamicParameterTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7165.DynamicParameterTests(global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[0]))
         {
             Property = default!,
