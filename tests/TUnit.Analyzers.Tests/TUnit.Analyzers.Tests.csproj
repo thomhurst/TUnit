@@ -80,7 +80,13 @@
   </ItemGroup>
 
   <!-- Reference the VSTHRD analyzer assembly (Analyzer="false") so its analyzer types are
-       usable in suppressor tests via WithAnalyzer<>, without running it against this project. -->
+       usable in suppressor tests via WithAnalyzer<>, without running it against this project.
+       TUnitSkipPackageAnalyzers (eng/TestProject.targets) is what keeps it from running:
+       ExcludeAssets="analyzers" would not, because the SDK ignores it. -->
+  <ItemGroup>
+    <TUnitSkipPackageAnalyzers Include="Microsoft.VisualStudio.Threading.Analyzers" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" PrivateAssets="all" GeneratePathProperty="true" />
     <Reference Include="$(PkgMicrosoft_VisualStudio_Threading_Analyzers)\analyzers\cs\Microsoft.VisualStudio.Threading.Analyzers.dll" Analyzer="false" />
