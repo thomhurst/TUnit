@@ -3402,6 +3402,13 @@ public sealed class TestMetadataGenerator : IIncrementalGenerator
                 .ToArray();
             var syntaxAligned = positionalSyntax is not null && positionalSyntax.Length == values.Length;
 
+            // A lone array row value is one argument. Emitted bare, a reference-type array such as
+            // string[] would bind as the params object[] itself and spread into several row values.
+            if (isParamsRow && values is [{ Kind: TypedConstantKind.Array, IsNull: false }])
+            {
+                writer.Append("(object)");
+            }
+
             for (var i = 0; i < values.Length; i++)
             {
                 var targetType = i < testMethodParameters.Length ? testMethodParameters[i].Type : null;

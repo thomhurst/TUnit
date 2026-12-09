@@ -77,6 +77,30 @@ public class CrossCompilationAttributeTests
             }
 
             [Test]
+            [Arguments(0, new string[] { "5", "6" })]
+            public void InheritedIntArrayAfterMarker(int marker, int[] values)
+            {
+            }
+
+            [Test]
+            [Arguments(new object[] { new string[] { "7", "8", "9" } })]
+            public void InheritedIntArrayWithOptional(int[] values, int other = 0)
+            {
+            }
+
+            [Test]
+            [Arguments("a")]
+            public void InheritedCharFromString(char value)
+            {
+            }
+
+            [Test]
+            [Arguments("12")]
+            public void InheritedNintFromString(nint value)
+            {
+            }
+
+            [Test]
             [Arguments(null)]
             public void InheritedNullable(decimal? value)
             {
@@ -269,8 +293,16 @@ public class CrossCompilationAttributeTests
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"say \\\"hi\\\"\\\\\")");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"1.5\")");
         await Assert.That(generated).DoesNotContain("(int)abc");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(new string[] { \"1\", \"2\" })");
-        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(new object[] { 3, \"4\" })");
+        // A lone array row value is one argument, as in reflection mode. Without the object cast a
+        // reference-type array would bind as the params array itself and spread into several values.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new string[] { \"1\", \"2\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new object[] { 3, \"4\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new string[] { \"7\", \"8\", \"9\" })");
+        // Beside other values the array keeps its source element type rather than the parameter's.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"5\", \"6\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"a\")");
+        // nint has a public Parse(string, IFormatProvider); the compilation check below covers it.
+        await Assert.That(generated).Contains("nint.Parse(\"12\"");
 
         // [Arguments(null)] binds null to the params array itself.
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(null)");

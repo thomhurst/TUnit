@@ -323,7 +323,10 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
         return $"new {elementTypeString}[] {{ {string.Join(", ", elements)} }}";
     }
 
-    private static bool KeepsStringsForRuntimeConversion(ITypeSymbol type) => type.SpecialType is SpecialType.System_Byte
+    // char is here too: its IParsable Parse(string, IFormatProvider) is an explicit interface member,
+    // so the Parse fallback below would not compile. decimal has its own string branch.
+    private static bool KeepsStringsForRuntimeConversion(ITypeSymbol type) => type.SpecialType is SpecialType.System_Char
+        or SpecialType.System_Byte
         or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
         or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single
         or SpecialType.System_Double;
