@@ -9,9 +9,9 @@ sidebar_position: 2
 > Callback registration and execution — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-12-08** from the latest CI run.
+This benchmark was automatically generated on **2026-12-09** from the latest CI run.
 
-**Environment:** Ubuntu Latest • .NET SDK 11.0.100
+**Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
 
 ## 📊 Results
@@ -20,12 +20,12 @@ Callback registration and execution:
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 254.5 ns | 4.36 ns | 4.08 ns | 1216 B |
-| Imposter | 167.8 ns | 3.23 ns | 4.63 ns | 848 B |
-| Mockolate | 149.6 ns | 2.94 ns | 5.23 ns | 848 B |
-| Moq | 61,435.9 ns | 563.11 ns | 526.73 ns | 13573 B |
-| NSubstitute | 2,660.9 ns | 45.37 ns | 44.56 ns | 8008 B |
-| FakeItEasy | 2,686.5 ns | 30.39 ns | 26.94 ns | 7549 B |
+| **TUnit.Mocks** | 315.3 ns | 6.06 ns | 6.49 ns | 1216 B |
+| Imposter | 232.9 ns | 4.55 ns | 5.92 ns | 848 B |
+| Mockolate | 191.8 ns | 3.80 ns | 5.32 ns | 848 B |
+| Moq | 35,610.3 ns | 269.53 ns | 238.93 ns | 13564 B |
+| NSubstitute | 3,613.7 ns | 60.38 ns | 56.48 ns | 8008 B |
+| FakeItEasy | 3,287.9 ns | 65.74 ns | 123.47 ns | 7542 B |
 
 ```mermaid
 %%{init: {
@@ -51,8 +51,8 @@ Callback registration and execution:
 xychart-beta
   title "Callback Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 73724
-  bar [254.5, 167.8, 149.6, 61435.9, 2660.9, 2686.5]
+  y-axis "Time (ns)" 0 --> 42733
+  bar [315.3, 232.9, 191.8, 35610.3, 3613.7, 3287.9]
 ```
 
 ---
@@ -61,12 +61,12 @@ xychart-beta
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 322.6 ns | 6.45 ns | 12.27 ns | 1400 B |
-| Imposter | 185.7 ns | 3.61 ns | 3.38 ns | 896 B |
-| Mockolate | 194.1 ns | 3.83 ns | 5.73 ns | 912 B |
-| Moq | 64,211.4 ns | 1,184.09 ns | 1,049.67 ns | 13989 B |
-| NSubstitute | 2,975.3 ns | 56.28 ns | 55.27 ns | 8584 B |
-| FakeItEasy | 3,325.0 ns | 64.52 ns | 88.32 ns | 9624 B |
+| **TUnit.Mocks** | 447.4 ns | 2.25 ns | 2.11 ns | 1400 B |
+| Imposter | 269.1 ns | 3.19 ns | 2.98 ns | 896 B |
+| Mockolate | 239.5 ns | 2.78 ns | 2.60 ns | 912 B |
+| Moq | 37,725.0 ns | 404.49 ns | 378.36 ns | 13980 B |
+| NSubstitute | 4,114.4 ns | 30.91 ns | 28.92 ns | 8584 B |
+| FakeItEasy | 4,233.0 ns | 23.50 ns | 21.98 ns | 9638 B |
 
 ```mermaid
 %%{init: {
@@ -92,8 +92,8 @@ xychart-beta
 xychart-beta
   title "Callback (with args) Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 77054
-  bar [322.6, 185.7, 194.1, 64211.4, 2975.3, 3325]
+  y-axis "Time (ns)" 0 --> 45270
+  bar [447.4, 269.1, 239.5, 37725, 4114.4, 4233]
 ```
 
 ## 🎯 Key Insights
@@ -106,4 +106,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against other source-
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-12-08T02:23:40.724Z*
+*Last generated: 2026-12-09T02:28:32.293Z*
