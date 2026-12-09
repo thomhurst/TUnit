@@ -114,7 +114,7 @@ public abstract class Assertion<TValue> : IAssertion
     /// </summary>
     public virtual async Task<TValue?> AssertAsync()
     {
-        if (!await ExecutePendingPreWorkAsync())
+        if (!await Context.ExecutePendingPreWorkAsync())
         {
             return default;
         }
@@ -134,7 +134,7 @@ public abstract class Assertion<TValue> : IAssertion
     /// </summary>
     internal async Task<TValue?> ExecuteCoreAsync()
     {
-        if (!await ExecutePendingPreWorkAsync())
+        if (!await Context.ExecutePendingPreWorkAsync())
         {
             return default;
         }
@@ -155,22 +155,6 @@ public abstract class Assertion<TValue> : IAssertion
         }
 
         return contextResult.Value;
-    }
-
-    private async Task<bool> ExecutePendingPreWorkAsync()
-    {
-        if (Context.PendingPreWork is not { } preWork)
-        {
-            return true;
-        }
-
-        Context.PendingPreWork = null; // Clear before execution to prevent re-entry.
-        using var currentScope = AssertionScope.CreateIsolatedScope();
-        await preWork();
-
-        return !Context.SkipAssertionOnPreWorkFailure
-               || currentScope is null
-               || !currentScope.HasExceptions;
     }
 
     // Create EvaluationMetadata in a separate scope to avoid creating additional

@@ -941,7 +941,7 @@ function Get-Prompt($Item) {
         }
         'issue' {
             $hint = if ($Item.Hint) { " $($Item.Hint)" } else { '' }
-            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Re-check and claim issue #$($Item.Number). Inspect related issues and closing PRs before branching. Claim overlapping work under its own lock and validate every included issue together. Release every lock and print the RESULT line."
+            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Re-check and claim issue #$($Item.Number). Before branching, inspect closing PRs and search the open issues for ones that overlap it or touch similar functionality. Bundle those into the same PR as Related issues in the skill describes: claim each under its own lock and validate every included issue together. Release every lock and print the RESULT line."
         }
         'stranded' {
             return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire. $($Item.Hint) Release the lock and print the RESULT line."

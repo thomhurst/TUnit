@@ -16,4 +16,25 @@
             Include="$(MSBuildThisFileDirectory)..\src\TUnit.Assertions.Analyzers.CodeFixers\TUnit.Assertions.Analyzers.CodeFixers.csproj"
             OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
+
+    <!-- Packages whose analyzers must not run against test code. The .NET SDK passes a package's
+         analyzers to the compiler even when the PackageReference sets ExcludeAssets="analyzers"
+         (https://github.com/dotnet/sdk/issues/1212), so they are removed here by package ID.
+         The package stays referenced, so its assemblies remain available to code that uses them.
+         A test project adds <TUnitSkipPackageAnalyzers Include="Package.Id" /> for its own cases.
+
+         Microsoft.CodeAnalysis.Analyzers arrives with the Roslyn packages. Its rules (RS1xxx)
+         check analyzer and generator authoring, which happens in src/, not in test code, and
+         RS1022 alone costs about 3s per compile in the analyzer and generator test projects. -->
+    <ItemGroup>
+        <TUnitSkipPackageAnalyzers Include="Microsoft.CodeAnalysis.Analyzers" />
+    </ItemGroup>
+
+    <Target Name="_TUnitRemoveSkippedPackageAnalyzers" AfterTargets="ResolveLockFileAnalyzers">
+        <ItemGroup>
+            <_TUnitSkippedPackageAnalyzer Include="@(TUnitSkipPackageAnalyzers)" NuGetPackageId="%(Identity)" />
+            <Analyzer Remove="@(_TUnitSkippedPackageAnalyzer)" MatchOnMetadata="NuGetPackageId" />
+            <_TUnitSkippedPackageAnalyzer Remove="@(_TUnitSkippedPackageAnalyzer)" />
+        </ItemGroup>
+    </Target>
 </Project>

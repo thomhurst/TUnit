@@ -47,8 +47,8 @@ public sealed class AssertionContext<TValue>
     /// - Carrying a pending And/Or link over to the new context, so an assertion built on it combines with
     ///   the previous assertion as it would on an unmapped context. The link stays on the new context, so an
     ///   assertion that is created again on it (a modifier returning a new instance) still combines with it
-    /// - Moving pre-work queued on this context (e.g. by <c>HasProperty</c>) to the new context along with a
-    ///   carried link, so it runs before the link rather than inside it
+    /// - Moving pre-work already queued on this context (e.g. by <c>HasProperty</c>) to the new context, so it
+    ///   runs before a carried link rather than inside it
     ///
     /// Uses lazy evaluation to prevent stack overflow in circular reference scenarios.
     /// </summary>
@@ -71,21 +71,49 @@ public sealed class AssertionContext<TValue>
             newContext._mappedLinkType = combiner;
         }
 
-        // Pre-work queued on this context (a HasProperty check, the ContainsKey check behind a dictionary .Value)
-        // also moves when a link is carried: left here, it would run inside the link, where a failure counts as
-        // the first alternative of an Or failing instead of failing the chain.
-        if ((PreservePendingPreWorkOnMap || newContext._mappedLink is not null) && PendingPreWork is { } preWork)
-        {
-            PendingPreWork = null;
-            newContext.PendingPreWork = preWork;
-            if (PreservePendingPreWorkOnMap)
-            {
-                newContext.PreservePendingPreWorkOnMap = true;
-                newContext.SkipAssertionOnPreWorkFailure = SkipAssertionOnPreWorkFailure;
-            }
-        }
+        // Pre-work queued on this context runs before a carried link, not inside it, where a failure would
+        // count as the first alternative of an Or failing instead of failing the chain.
+        MovePendingPreWorkTo(newContext);
 
         return newContext;
+    }
+
+    /// <summary>
+    /// Moves pre-work already queued on this context (a <c>HasProperty</c> check, the <c>ContainsKey</c> check
+    /// behind a dictionary <c>.Value</c>) to <paramref name="target"/>, ahead of any pre-work the target holds.
+    /// Left behind, it would never run: only the assertion that is finally awaited runs pre-work, and it reads
+    /// its own context.
+    /// </summary>
+    internal void MovePendingPreWorkTo<TNew>(AssertionContext<TNew> target)
+    {
+        if (PendingPreWork is not { } preWork)
+        {
+            return;
+        }
+
+        PendingPreWork = null;
+        var existing = target.PendingPreWork;
+        target.PendingPreWork = existing switch
+        {
+            null => preWork,
+            // The target's pre-work runs an earlier assertion on this context's value (a pending And/Or link). When
+            // that value is only valid once this pre-work has passed, a failure inside Assert.Multiple skips it, as
+            // it skips the assertion that follows.
+            _ when SkipAssertionOnPreWorkFailure => async () =>
+            {
+                if (await RunPreWorkAsync(preWork))
+                {
+                    await existing();
+                }
+            },
+            _ => async () => { await preWork(); await existing(); },
+        };
+
+        if (PreservePendingPreWorkOnMap)
+        {
+            target.PreservePendingPreWorkOnMap = true;
+            target.SkipAssertionOnPreWorkFailure = SkipAssertionOnPreWorkFailure;
+        }
     }
 
     /// <summary>
@@ -143,6 +171,54 @@ public sealed class AssertionContext<TValue>
     }
 
     /// <summary>
+    /// Maps to <typeparamref name="TNew"/>, carrying an already-captured <see cref="PendingPreWork"/> (e.g. the
+    /// <c>ContainsKey</c> check a dictionary <c>.Value</c> drill-in holds) as <see cref="Map{TNew}(Func{TValue, TNew})"/>
+    /// does. Used by generated collection-shape wrappers to identity-upcast a concrete value shape
+    /// (<c>List&lt;T&gt;</c> → <c>IList&lt;T&gt;</c>).
+    /// </summary>
+    internal AssertionContext<TNew> MapPreservingPreWork<TNew>(Func<TValue?, TNew?> mapper) => Map(mapper);
+
+    /// <summary>
+    /// Maps to a side branch, such as the member that <c>Member(...)</c> checks, while the chain itself continues on
+    /// this context. Pre-work queued on this context stays here, so it runs before the next assertion on the chain,
+    /// and before an And/Or that the branch joins, rather than as part of the branch.
+    /// </summary>
+    internal AssertionContext<TNew> MapBranch<TNew>(Func<TValue?, TNew?> mapper)
+    {
+        var preWork = PendingPreWork;
+        PendingPreWork = null;
+        var branch = Map(mapper);
+        PendingPreWork = preWork;
+        return branch;
+    }
+
+    /// <inheritdoc cref="MapBranch{TNew}(Func{TValue, TNew})"/>
+    internal AssertionContext<TNew> MapBranch<TNew>(Func<TValue?, Task<TNew?>> asyncMapper)
+    {
+        var preWork = PendingPreWork;
+        PendingPreWork = null;
+        var branch = Map(asyncMapper);
+        PendingPreWork = preWork;
+        return branch;
+    }
+
+    /// <summary>
+    /// Runs and clears the pre-work queued on this context. Returns <see langword="false"/> when the assertion that
+    /// follows should be skipped because the pre-work failed inside <see cref="Assert.Multiple"/> and
+    /// <see cref="SkipAssertionOnPreWorkFailure"/> is set.
+    /// </summary>
+    internal async Task<bool> ExecutePendingPreWorkAsync()
+    {
+        if (PendingPreWork is not { } preWork)
+        {
+            return true;
+        }
+
+        PendingPreWork = null; // Clear before execution to prevent re-entry.
+        return await RunPreWorkAsync(preWork) || !SkipAssertionOnPreWorkFailure;
+    }
+
+    /// <summary>
     /// Runs <paramref name="preWork"/> and returns whether it passed. Outside <see cref="Assert.Multiple"/> a failure
     /// throws, so this only returns <see langword="false"/> for a failure collected inside it.
     /// </summary>
@@ -152,27 +228,6 @@ public sealed class AssertionContext<TValue>
         await preWork();
 
         return currentScope is null || !currentScope.HasExceptions;
-    }
-
-    /// <summary>
-    /// Maps to <typeparamref name="TNew"/> while preserving an already-captured <see cref="PendingPreWork"/>.
-    /// Plain <see cref="Map{TNew}(Func{TValue, TNew})"/> carries a pending And/Or link over but does
-    /// not carry pre-work that was already captured (e.g. the <c>ContainsKey</c> check a dictionary
-    /// <c>.Value</c> drill-in holds). Used by generated collection-shape wrappers to identity-upcast a concrete
-    /// value shape (<c>List&lt;T&gt;</c> → <c>IList&lt;T&gt;</c>) without dropping that pre-work.
-    /// </summary>
-    internal AssertionContext<TNew> MapPreservingPreWork<TNew>(Func<TValue?, TNew?> mapper)
-    {
-        var mapped = Map(mapper);
-        if (PendingPreWork is { } preWork)
-        {
-            var existing = mapped.PendingPreWork;
-            mapped.PendingPreWork = existing is null
-                ? preWork
-                : async () => { await existing(); await preWork(); };
-        }
-
-        return mapped;
     }
 
     /// <summary>
@@ -245,7 +300,8 @@ public sealed class AssertionContext<TValue>
     internal Func<Task>? PendingPreWork { get; set; }
 
     /// <summary>
-    /// Keeps pending pre-work attached while drill-in operations map through intermediate types.
+    /// Carries <see cref="SkipAssertionOnPreWorkFailure"/> along with the pending pre-work when drill-in
+    /// operations map through intermediate types. The pre-work itself moves on every map.
     /// </summary>
     internal bool PreservePendingPreWorkOnMap { get; set; }
 
