@@ -294,6 +294,15 @@ internal class MethodAssertionGeneratorTests : TestsBase<MethodAssertionGenerato
             // Braces and quotes inside a hole's expression belong to the expression, not the text.
             await Assert.That(mainFile).Contains("""return $"match \"{_needle.Replace("{", "(")}\" {{literal}}";""");
 
+            // Verbatim, interpolated, verbatim-interpolated and raw literals inside a hole follow their own
+            // escape rules: a backslash in @"\" does not escape the closing quote.
+            await Assert.That(mainFile).Contains("""return $"match {_needle.Replace(@"\", string.Empty)} \\";""");
+            await Assert.That(mainFile).Contains("""return $"wrap {$@"<{_needle}>\"} and {@$"[{_needle.Replace("}", "")}]"}";""");
+            await Assert.That(mainFile).Contains("""""return $"raw {_needle + """say "hi" \"""} and {$"""<{_needle}>"""}";""""");
+
+            // A format clause is literal text, so its quotes and backslashes are escaped; an alignment is not.
+            await Assert.That(mainFile).Contains("""return $"have {_needle.Length:0'\"x\\'} chars, {_needle,5} aligned";""");
+
             await Assert.That(mainFile).Contains("""string needle = "a\"b\\c", char separator = '\\', char quote = '\''""");
 
             await CompileChecker.AssertNoErrors(generatedFiles);

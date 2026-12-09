@@ -427,7 +427,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
 
     /// <summary>
     /// Escapes the literal text of an interpolated-string body, leaving <c>{expression}</c> holes and
-    /// <c>{{</c>/<c>}}</c> brace escapes as written.
+    /// <c>{{</c>/<c>}}</c> brace escapes as written. A hole's format clause is literal text and is escaped too.
     /// </summary>
     private static string EscapeInterpolatedText(string text)
     {
@@ -438,19 +438,26 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
         while (i < text.Length)
         {
             var c = text[i];
-            var end = c is '{' or '}' && i + 1 < text.Length && text[i + 1] == c ? i + 1
-                : c == '{' ? FindHoleEnd(text, i + 1)
-                : -1;
+            if (c is '{' or '}' && i + 1 < text.Length && text[i + 1] == c)
+            {
+                // {{ or }} is already an escaped brace.
+                result.Append(EscapeLiteralText(text.Substring(literalStart, i - literalStart)));
+                result.Append(c, 2);
+                i = literalStart = i + 2;
+                continue;
+            }
 
-            if (end < 0)
+            if (c != '{' || !TryFindHole(text, i + 1, out var formatStart, out var holeEnd))
             {
                 i++;
                 continue;
             }
 
             result.Append(EscapeLiteralText(text.Substring(literalStart, i - literalStart)));
-            result.Append(text, i, end - i + 1);
-            i = literalStart = end + 1;
+            result.Append(text, i, formatStart - i);
+            result.Append(EscapeLiteralText(text.Substring(formatStart, holeEnd - formatStart)));
+            result.Append('}');
+            i = literalStart = holeEnd + 1;
         }
 
         result.Append(EscapeLiteralText(text.Substring(literalStart)));
@@ -458,41 +465,51 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// The index of the <c>}</c> closing a hole whose expression starts at <paramref name="start"/>, skipping
-    /// nested brackets and string/char literals, or -1 if the hole is never closed.
+    /// Finds the hole whose expression starts at <paramref name="start"/>. Roslyn parses the expression, so
+    /// every literal form inside it (verbatim, interpolated, raw) ends where the compiler ends it.
+    /// <paramref name="formatStart"/> is the start of the format clause (after <c>:</c>), or the closing
+    /// <c>}</c> when there is none; <paramref name="holeEnd"/> is the index of that <c>}</c>.
     /// </summary>
-    private static int FindHoleEnd(string text, int start)
+    private static bool TryFindHole(string text, int start, out int formatStart, out int holeEnd)
     {
-        var depth = 0;
-        for (var i = start; i < text.Length; i++)
+        formatStart = holeEnd = -1;
+
+        var i = SkipExpression(text, start);
+        if (i < 0)
         {
-            switch (text[i])
+            return false;
+        }
+
+        if (i < text.Length && text[i] == ',')
+        {
+            i = SkipExpression(text, i + 1);
+            if (i < 0)
             {
-                case '"' or '\'':
-                    var quote = text[i];
-                    for (i++; i < text.Length && text[i] != quote; i++)
-                    {
-                        if (text[i] == '\\')
-                        {
-                            i++;
-                        }
-                    }
-                    break;
-                case '(' or '[' or '{':
-                    depth++;
-                    break;
-                case ')' or ']':
-                    depth--;
-                    break;
-                case '}' when depth == 0:
-                    return i;
-                case '}':
-                    depth--;
-                    break;
+                return false;
             }
         }
 
-        return -1;
+        if (i < text.Length && text[i] == ':')
+        {
+            formatStart = i + 1;
+            holeEnd = text.IndexOf('}', formatStart);
+            return holeEnd >= 0;
+        }
+
+        if (i < text.Length && text[i] == '}')
+        {
+            formatStart = holeEnd = i;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The index just past the expression starting at <paramref name="start"/>, or -1 if there is none.</summary>
+    private static int SkipExpression(string text, int start)
+    {
+        var expression = SyntaxFactory.ParseExpression(text, start, consumeFullText: false);
+        return expression.IsMissing ? -1 : start + expression.FullSpan.Length;
     }
 
     private static string EscapeLiteralText(string text)

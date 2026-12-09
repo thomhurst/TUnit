@@ -24,5 +24,21 @@ public static partial class EscapedLiteralsExtensions
     [GenerateAssertion(ExpectationMessage = "match \"{_needle.Replace(\"{\", \"(\")}\" {{literal}}")]
     public static bool MatchesBraced(this string value, string needle)
         => value.Contains(needle);
+
+    [GenerateAssertion(ExpectationMessage = "match {_needle.Replace(@\"\\\", string.Empty)} \\")]
+    public static bool MatchesVerbatim(this string value, string needle)
+        => value.Contains(needle);
+
+    [GenerateAssertion(ExpectationMessage = "wrap {$@\"<{_needle}>\\\"} and {@$\"[{_needle.Replace(\"}\", \"\")}]\"}")]
+    public static bool MatchesVerbatimInterpolated(this string value, string needle)
+        => value.Contains(needle);
+
+    [GenerateAssertion(ExpectationMessage = "raw {_needle + \"\"\"say \"hi\" \\\"\"\"} and {$\"\"\"<{_needle}>\"\"\"}")]
+    public static bool MatchesRaw(this string value, string needle)
+        => value.Contains(needle);
+
+    [GenerateAssertion(ExpectationMessage = "have {_needle.Length:0'\"x\\'} chars, {_needle,5} aligned")]
+    public static bool HasFormattedLength(this string value, string needle)
+        => value.Contains(needle);
 }
 #endif
