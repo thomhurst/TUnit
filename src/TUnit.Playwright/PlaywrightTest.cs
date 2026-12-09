@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.Playwright;
 using TUnit.Core;
 
@@ -13,15 +14,41 @@ public class PlaywrightTest : WorkerAwareTest
     public virtual string BrowserName => PlaywrightEnvironment.DefaultBrowserName;
     public IBrowserType BrowserType => Playwright[BrowserName];
 
-    private static readonly Lazy<Task<IPlaywright>> PlaywrightTask =
-        new(Microsoft.Playwright.Playwright.CreateAsync);
+    // Started on first use, so a session without PlaywrightTest classes never starts the driver.
+    private static readonly Lazy<Task<IPlaywright>> PlaywrightTask = new(CreatePlaywrightAsync);
 
     public static IPlaywright Playwright { get; private set; } = null!;
 
-    public static async Task PlaywrightSetup()
+    /// <summary>
+    /// Starts the shared Playwright driver, or returns the task that already started it.
+    /// </summary>
+    public static Task PlaywrightSetup() => PlaywrightTask.Value;
+
+    /// <summary>
+    /// Starts the driver before any test is constructed when the selected tests include a
+    /// <see cref="PlaywrightTest"/> class, so field initializers can use <see cref="Playwright"/>.
+    /// </summary>
+    [Before(HookType.TestSession, "", 0)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Task PlaywrightSessionSetup(TestSessionContext context) =>
+        context.TestClasses.Any(static testClass => typeof(PlaywrightTest).IsAssignableFrom(testClass.ClassType))
+            ? PlaywrightSetup()
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Starts the driver for a test the session hook did not see, such as one added with
+    /// <c>AddDynamicTest</c> after the session started. Returns the completed task otherwise.
+    /// </summary>
+    [Before(HookType.Test, "", 0)]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public Task PlaywrightTestSetup() => PlaywrightSetup();
+
+    private static async Task<IPlaywright> CreatePlaywrightAsync()
     {
-        Playwright = await PlaywrightTask.Value.ConfigureAwait(false);
-        Playwright.Selectors.SetTestIdAttribute("data-testid");
+        var playwright = await Microsoft.Playwright.Playwright.CreateAsync().ConfigureAwait(false);
+        playwright.Selectors.SetTestIdAttribute("data-testid");
+        Playwright = playwright;
+        return playwright;
     }
 
     [After(HookType.TestSession, "", 0)]

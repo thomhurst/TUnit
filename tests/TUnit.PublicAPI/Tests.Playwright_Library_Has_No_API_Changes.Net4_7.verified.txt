@@ -130,9 +130,12 @@ namespace
         public .IAPIResponseAssertions Expect(.IAPIResponse response) { }
         public .ILocatorAssertions Expect(.ILocator locator) { }
         public .IPageAssertions Expect(.IPage page) { }
+        [.Before(., "", 0)]
+        public . PlaywrightTestSetup() { }
         [.After(., "", 0)]
         public static void PlaywrightCleanup() { }
         [.Before(., "", 0)]
+        public static . PlaywrightSessionSetup(.TestSessionContext context) { }
         public static . PlaywrightSetup() { }
         public static void SetDefaultExpectTimeout(float timeout) { }
     }
