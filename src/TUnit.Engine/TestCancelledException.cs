@@ -20,4 +20,11 @@ internal sealed class TestCancelledException : OperationCanceledException
 
     public static ErrorTestNodeStateProperty CreateStateProperty() =>
         new(new TestCancelledException(), CancelledMessage);
+
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="stateProperty"/> is the state that
+    /// <see cref="CreateStateProperty"/> produces for a cancelled test.
+    /// </summary>
+    public static bool IsCancelled(IProperty? stateProperty) =>
+        stateProperty is ErrorTestNodeStateProperty { Exception: TestCancelledException };
 }

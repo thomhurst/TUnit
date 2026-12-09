@@ -148,7 +148,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
                 case PassedTestNodeStateProperty:
                     passedCount++;
                     break;
-                case ErrorTestNodeStateProperty { Exception: TestCancelledException }:
+                case ErrorTestNodeStateProperty when TestCancelledException.IsCancelled(state):
                     cancelled.Add(kvp);
                     break;
                 case FailedTestNodeStateProperty or ErrorTestNodeStateProperty:
@@ -305,8 +305,10 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
             var timingProp = props.OfType<TimingProperty>().FirstOrDefault();
             var duration = FormatDuration(timingProp?.GlobalTiming.Duration);
 
-            var isFailed = stateProperty is FailedTestNodeStateProperty or ErrorTestNodeStateProperty
-                or TimeoutTestNodeStateProperty;
+            // A cancelled test is reported as an ErrorTestNodeStateProperty, but it belongs with the
+            // other non-passing tests, not under "Failures by Cause".
+            var isFailed = !TestCancelledException.IsCancelled(stateProperty)
+                && stateProperty is FailedTestNodeStateProperty or ErrorTestNodeStateProperty or TimeoutTestNodeStateProperty;
 
             if (isFailed)
             {
@@ -591,7 +593,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
     {
         return stateProperty switch
         {
-            ErrorTestNodeStateProperty { Exception: TestCancelledException } => TestCancelledException.CancelledMessage,
+            _ when TestCancelledException.IsCancelled(stateProperty) => TestCancelledException.CancelledMessage,
             FailedTestNodeStateProperty failedTestNodeStateProperty =>
                 GetTruncatedExceptionMessage(TUnitFailedException.Unwrap(failedTestNodeStateProperty.Exception)) ?? "Test failed",
             ErrorTestNodeStateProperty errorTestNodeStateProperty =>
@@ -624,7 +626,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
     {
         return stateProperty switch
         {
-            ErrorTestNodeStateProperty { Exception: TestCancelledException } => "Cancelled",
+            _ when TestCancelledException.IsCancelled(stateProperty) => "Cancelled",
             ErrorTestNodeStateProperty => "Failed",
             FailedTestNodeStateProperty => "Failed",
             InProgressTestNodeStateProperty => "In Progress (never finished)",

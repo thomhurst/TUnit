@@ -342,6 +342,29 @@ public class GitHubReporterTests
     }
 
     [Test]
+    public async Task AfterRunAsync_Cancelled_Tests_Are_Not_Reported_As_Failures()
+    {
+        // A cancelled test is an ErrorTestNodeStateProperty carrying TestCancelledException.
+        // It must be listed with the other non-passing tests, not grouped as a failure.
+        var (reporter, outputFile) = await SetupReporter();
+
+        await FeedTestMessages(reporter,
+            CreateFailedTestMessage("1", "FailedTest", "Svc", new InvalidOperationException("err")),
+            CreateCancelledTestMessage("2", "CancelledTest", "Svc")
+        );
+
+        await reporter.AfterRunAsync(1, CancellationToken.None);
+
+        var output = await File.ReadAllTextAsync(outputFile);
+        output.ShouldContain("1 failed");
+        output.ShouldContain("1 cancelled");
+        output.ShouldContain("> **Quick diagnosis:** 1 × `InvalidOperationException` in `Svc`");
+        output.ShouldNotContain(nameof(TestCancelledException));
+        output.ShouldContain("Other non-passing tests (1 total)");
+        output.ShouldContain("<td>Svc.CancelledTest</td>\n<td>Cancelled</td>".ReplaceLineEndings());
+    }
+
+    [Test]
     public async Task AfterRunAsync_SourceLink_Uses_OneBased_Line_Without_Extra_Increment()
     {
         // Regression: source line numbers are already 1-based when they reach the reporter
