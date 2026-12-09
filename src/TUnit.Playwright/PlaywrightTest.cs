@@ -36,12 +36,13 @@ public class PlaywrightTest : WorkerAwareTest
             : Task.CompletedTask;
 
     /// <summary>
-    /// Starts the driver for a test the session hook did not see, such as one added with
-    /// <c>AddDynamicTest</c> after the session started. Returns the completed task otherwise.
+    /// Starts the driver before a class's tests are constructed when the session hook did not
+    /// see the class, such as one added with <c>AddDynamicTest</c> after the session started.
+    /// Returns the completed startup task otherwise.
     /// </summary>
-    [Before(HookType.Test, "", 0)]
+    [Before(HookType.Class, "", 0)]
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public Task PlaywrightTestSetup() => PlaywrightSetup();
+    public static Task PlaywrightClassSetup() => PlaywrightSetup();
 
     private static async Task<IPlaywright> CreatePlaywrightAsync()
     {

@@ -131,7 +131,7 @@ namespace
         public .ILocatorAssertions Expect(.ILocator locator) { }
         public .IPageAssertions Expect(.IPage page) { }
         [.Before(., "", 0)]
-        public . PlaywrightTestSetup() { }
+        public static . PlaywrightClassSetup() { }
         [.After(., "", 0)]
         public static void PlaywrightCleanup() { }
         [.Before(., "", 0)]
