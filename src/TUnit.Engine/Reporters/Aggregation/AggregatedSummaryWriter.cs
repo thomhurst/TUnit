@@ -305,6 +305,15 @@ internal static class AggregatedSummaryWriter
             .Replace("]", "&#93;");
 
     /// <summary>
+    /// Makes multi-line test-derived text (exception messages, stack traces) safe inside an
+    /// HTML block such as <c>&lt;pre&gt;</c>: HTML-encoded, with line breaks written as
+    /// <c>&amp;#10;</c>. The line breaks still render, but the source stays on one line, so a
+    /// blank line in the text cannot end the surrounding HTML block.
+    /// </summary>
+    internal static string Html(string? value)
+        => WebUtility.HtmlEncode(ReplaceLineBreaks(value, "\n")).Replace("\n", "&#10;");
+
+    /// <summary>
     /// Returns <paramref name="value"/> as an escaped absolute URL when it is http(s),
     /// otherwise null, so it can be used as a Markdown link target.
     /// </summary>
@@ -324,7 +333,9 @@ internal static class AggregatedSummaryWriter
             .Replace(" ", "%20");
     }
 
-    private static string CollapseLineBreaks(string? value)
+    private static string CollapseLineBreaks(string? value) => ReplaceLineBreaks(value, " ");
+
+    private static string ReplaceLineBreaks(string? value, string replacement)
     {
         if (string.IsNullOrEmpty(value))
         {
@@ -337,12 +348,12 @@ internal static class AggregatedSummaryWriter
             var c = value[i];
             if (c is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029')
             {
-                // A CRLF pair becomes one space, not two.
+                // A CRLF pair is one line break, not two.
                 if (c == '\r' && i + 1 < value.Length && value[i + 1] == '\n')
                 {
                     i++;
                 }
-                sb.Append(' ');
+                sb.Append(replacement);
             }
             else
             {

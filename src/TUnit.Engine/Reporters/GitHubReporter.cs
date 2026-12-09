@@ -572,7 +572,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
             or CancelledTestNodeStateProperty)
 #pragma warning restore CS0618, MTP0001
         {
-            return $"<pre>{AggregatedSummaryWriter.Text(GetError(stateProperty))}</pre>";
+            return $"<pre>{AggregatedSummaryWriter.Html(GetError(stateProperty))}</pre>";
         }
 
         if (stateProperty is SkippedTestNodeStateProperty skippedTestNodeStateProperty)

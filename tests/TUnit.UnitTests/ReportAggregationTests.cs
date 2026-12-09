@@ -468,7 +468,8 @@ public class AggregatedSummaryWriterTests
         suite.ArtifactUrl = "javascript:alert(1)";
 
         var markdown = AggregatedSummaryWriter.Render([suite], collapsible: true, serverUrl: "https://github.com");
-        var lines = markdown.Split('\n');
+        // The writer uses AppendLine, so lines end in \r\n on Windows.
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
 
         var row = lines.Single(l => l.Contains("Divides("));
         await Assert.That(row).IsEqualTo(
@@ -496,6 +497,22 @@ public class AggregatedSummaryWriterTests
     {
         await Assert.That(AggregatedSummaryWriter.Code("T(\"a|b`c\")")).IsEqualTo("T(\"a\\|b'c\")");
         await Assert.That(AggregatedSummaryWriter.Code("T(\"a|b`c\")", inTable: false)).IsEqualTo("T(\"a|b'c\")");
+    }
+
+    [Test]
+    public async Task Code_Keeps_A_Backslash_Before_A_Pipe_In_One_Table_Cell()
+    {
+        // "\|" in a name becomes "\\|". GitHub's table scanner (cmark-gfm) matches the longest
+        // cell, so the pipe stays in the cell, and the cell renders the original "\|".
+        await Assert.That(AggregatedSummaryWriter.Code("T(\"a\\|b\")")).IsEqualTo("T(\"a\\\\|b\")");
+        await Assert.That(AggregatedSummaryWriter.Code("T(\"a\\|b\")", inTable: false)).IsEqualTo("T(\"a\\|b\")");
+    }
+
+    [Test]
+    public async Task Html_Encodes_Markup_And_Keeps_Line_Breaks()
+    {
+        await Assert.That(AggregatedSummaryWriter.Html("boom <b>|\r\n\r\n   at A.B()\n   at C.D()"))
+            .IsEqualTo("boom &lt;b&gt;|&#10;&#10;   at A.B()&#10;   at C.D()");
     }
 
     [Test]
