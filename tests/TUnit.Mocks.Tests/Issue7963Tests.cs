@@ -38,6 +38,16 @@ public class Issue7963Tests
         await Assert.That(mock.Object.Address).IsEqualTo("localhost:8080");
     }
 
+    [Test]
+    public async Task Overloads_The_Visible_Extension_Provides_Stay_Unambiguous_Alongside_Generated_Ones()
+    {
+        // Mock(int) above makes this project generate RemoteEndpoint's extension; the overloads the
+        // referenced extension already declares must not be generated again (CS0121). Mock(string)
+        // and Mock() bind to the referenced stand-in, whose bodies throw.
+        await Assert.That(() => RemoteEndpoint.Mock("example.org")).Throws<NotSupportedException>();
+        await Assert.That(() => RemoteEndpoint.Mock()).Throws<NotSupportedException>();
+    }
+
     private static IRemoteStore<T> CreateStore<T>(T value)
     {
         // The method's T is in scope only inside this method.

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using TUnit.Mocks.SourceGenerator.Models;
@@ -35,6 +36,7 @@ internal sealed class MockDiscoveryCache
     private static readonly ConditionalWeakTable<Compilation, MockDiscoveryCache>.CreateValueCallback Create = static _ => new MockDiscoveryCache();
 
     private int _mayReferenceGeneratedStaticExtensions = -1;
+    private Dictionary<INamedTypeSymbol, List<IMethodSymbol>>? _existingStaticExtensionMocks;
 
     private MockDiscoveryCache()
     {
@@ -73,6 +75,103 @@ internal sealed class MockDiscoveryCache
         }
 
         return value == 1;
+    }
+
+    /// <summary>
+    /// The <c>Mock</c> members of existing <c>TUnit.Mocks.*_MockStaticExtension</c> classes that
+    /// produce mocks of <paramref name="type"/> and that this compilation can access. Only the
+    /// <c>TUnit.Mocks</c> namespace is searched: generated extensions are declared there, so any
+    /// call site that sees the extension this compilation generates also sees these.
+    /// </summary>
+    public IReadOnlyList<IMethodSymbol> GetExistingStaticExtensionMocks(INamedTypeSymbol type, Compilation compilation)
+    {
+        if (!MayReferenceGeneratedStaticExtensions(compilation))
+        {
+            return [];
+        }
+
+        var index = Volatile.Read(ref _existingStaticExtensionMocks);
+        if (index is null)
+        {
+            // Pure computation over one compilation: a concurrent duplicate is equal and discarded.
+            Interlocked.CompareExchange(ref _existingStaticExtensionMocks, IndexStaticExtensionMocks(compilation), null);
+            index = _existingStaticExtensionMocks!;
+        }
+
+        return index.TryGetValue(type.OriginalDefinition, out var members) ? members : [];
+    }
+
+    private static Dictionary<INamedTypeSymbol, List<IMethodSymbol>> IndexStaticExtensionMocks(Compilation compilation)
+    {
+        var index = new Dictionary<INamedTypeSymbol, List<IMethodSymbol>>(SymbolEqualityComparer.Default);
+
+        var tunitMocks = compilation.GlobalNamespace.GetMembers("TUnit").OfType<INamespaceSymbol>()
+            .SelectMany(static ns => ns.GetMembers("Mocks").OfType<INamespaceSymbol>())
+            .FirstOrDefault();
+
+        if (tunitMocks is null)
+        {
+            return index;
+        }
+
+        foreach (var extensionClass in tunitMocks.GetTypeMembers())
+        {
+            if (!extensionClass.IsStatic
+                || !IsStaticExtensionName(extensionClass.Name)
+                || !compilation.IsSymbolAccessibleWithin(extensionClass, compilation.Assembly))
+            {
+                continue;
+            }
+
+            // A C# 14 extension member is declared in an extension block nested in the class. The
+            // class's own static methods are not extension members: in metadata they include the
+            // blocks' implementation methods, which T.Mock(...) does not bind to directly.
+            foreach (var block in extensionClass.GetTypeMembers())
+            {
+                AddMockMembers(index, block, compilation);
+            }
+        }
+
+        return index;
+    }
+
+    private static void AddMockMembers(
+        Dictionary<INamedTypeSymbol, List<IMethodSymbol>> index, INamedTypeSymbol container, Compilation compilation)
+    {
+        foreach (var member in container.GetMembers("Mock"))
+        {
+            if (member is not IMethodSymbol { IsStatic: true, IsExtensionMethod: false, IsGenericMethod: false } method
+                || !compilation.IsSymbolAccessibleWithin(method, compilation.Assembly)
+                || GetMockedType(method.ReturnType) is not { } mockedType)
+            {
+                continue;
+            }
+
+            var key = mockedType.OriginalDefinition;
+            if (!index.TryGetValue(key, out var members))
+            {
+                index[key] = members = [];
+            }
+
+            members.Add(method);
+        }
+    }
+
+    /// <summary>
+    /// The <c>T</c> of the <c>TUnit.Mocks.Mock&lt;T&gt;</c> a <c>Mock</c> member returns, either
+    /// directly (class mocks) or as the base of a generated wrapper type (interface mocks).
+    /// </summary>
+    private static INamedTypeSymbol? GetMockedType(ITypeSymbol returnType)
+    {
+        for (var type = returnType as INamedTypeSymbol; type is not null; type = type.BaseType)
+        {
+            if (type is { Name: "Mock", Arity: 1, ContainingNamespace: { Name: "Mocks", ContainingNamespace: { Name: "TUnit", ContainingNamespace.IsGlobalNamespace: true } } })
+            {
+                return type.TypeArguments[0] as INamedTypeSymbol;
+            }
+        }
+
+        return null;
     }
 
     private static bool ScanForStaticExtensions(Compilation compilation)
@@ -181,7 +280,7 @@ internal readonly struct SingleTypeKey : System.IEquatable<SingleTypeKey>
 /// </summary>
 internal enum StaticExtensionProbe : byte
 {
-    /// <summary>No existing <c>*_MockStaticExtension</c> member takes part.</summary>
+    /// <summary>The probe finds no <c>Mock</c> member at all, extension or otherwise.</summary>
     None,
 
     /// <summary>The probe binds to an existing <c>*_MockStaticExtension</c> member.</summary>
@@ -189,6 +288,13 @@ internal enum StaticExtensionProbe : byte
 
     /// <summary>An existing <c>*_MockStaticExtension</c> member is a candidate, but not the binding.</summary>
     Candidate,
+
+    /// <summary>
+    /// The probe binds to, or fails among, other <c>Mock</c> members only, such as a static
+    /// method of the type itself. Those can hide extensions from the probe without hiding them
+    /// from a call with arguments.
+    /// </summary>
+    OtherMember,
 }
 
 /// <summary>

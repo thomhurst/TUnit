@@ -611,9 +611,66 @@ internal static class MockTypeDiscovery
             ),
             Constructors = constructors,
             HasStaticAbstractMembers = methods.Any(m => m.IsStaticAbstract) || properties.Any(p => p.IsStaticAbstract) || events.Any(e => e.IsStaticAbstract),
+            ExistingStaticExtensionOverloads = GetExistingStaticExtensionOverloads(namedType, compilation),
             IsPublic = TypeAccessibility.IsEffectivelyPublic(namedType),
             UseFallbackNamespace = MockNamespaceConflictDetector.HasConflict(compilation, namedType)
         };
+    }
+
+    /// <summary>
+    /// The overload keys (<see cref="Builders.MockStaticExtensionBuilder.GetOverloadKey"/>) of the
+    /// <c>T.Mock(...)</c> members an existing <c>TUnit.Mocks.*_MockStaticExtension</c> already
+    /// declares for <paramref name="type"/>. The answer covers the whole compilation, not one call
+    /// site, so every request for the type yields the same model. Each existing member is matched
+    /// to <c>Mock()</c> or to a constructor by parameter types, which ignores nullable annotations
+    /// exactly as overload identity does.
+    /// </summary>
+    private static EquatableArray<string> GetExistingStaticExtensionOverloads(INamedTypeSymbol type, Compilation compilation)
+    {
+        var existing = MockDiscoveryCache.For(compilation).GetExistingStaticExtensionMocks(type, compilation);
+        if (existing.Count == 0)
+            return EquatableArray<string>.Empty;
+
+        var keys = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var member in existing)
+        {
+            var parameters = member.Parameters;
+            var withBehavior = parameters.Length > 0
+                && parameters[parameters.Length - 1] is { RefKind: RefKind.None, Type: INamedTypeSymbol
+                {
+                    Name: "MockBehavior",
+                    ContainingNamespace: { Name: "Mocks", ContainingNamespace: { Name: "TUnit", ContainingNamespace.IsGlobalNamespace: true } }
+                } };
+            var count = withBehavior ? parameters.Length - 1 : parameters.Length;
+
+            if (count == 0)
+            {
+                keys.Add(Builders.MockStaticExtensionBuilder.GetOverloadKey([], withBehavior));
+                continue;
+            }
+
+            foreach (var ctor in type.InstanceConstructors)
+            {
+                if (ctor.Parameters.Length != count)
+                    continue;
+
+                var matches = true;
+                for (var i = 0; i < count && matches; i++)
+                {
+                    matches = ctor.Parameters[i].RefKind == parameters[i].RefKind
+                        && SymbolEqualityComparer.Default.Equals(ctor.Parameters[i].Type, parameters[i].Type);
+                }
+
+                if (matches)
+                {
+                    keys.Add(Builders.MockStaticExtensionBuilder.GetOverloadKey(
+                        ctor.Parameters.Select(p => (p.GetParameterDirection(), p.Type.GetFullyQualifiedNameWithNullability())),
+                        withBehavior));
+                }
+            }
+        }
+
+        return new EquatableArray<string>(keys.ToImmutableArray());
     }
 
     private static INamedTypeSymbol NormalizeSingleMockType(INamedTypeSymbol namedType)
@@ -948,9 +1005,12 @@ internal static class MockTypeDiscovery
     /// The probe has no arguments, because the call's arguments can name locals. It decides a
     /// call without arguments exactly. A call with arguments may need an overload the existing
     /// extension lacks, such as a constructor added after that extension was generated, so when
-    /// the probe sees an existing extension, that call is bound itself. Generated extensions
-    /// always declare <c>Mock()</c>, so the probe sees every one in scope and the costly bind
-    /// stays limited to types that have one.
+    /// the probe sees an existing extension, that call is bound itself. It is bound too when the
+    /// probe finds some other <c>Mock</c> member, such as a static method of the type itself:
+    /// that member hides the extensions from the probe, but not from a call it cannot take.
+    /// Generated extensions always declare <c>Mock()</c>, so the probe sees every one in scope
+    /// and the costly bind stays limited to the rare types that have one or a <c>Mock</c> member
+    /// of their own.
     /// </para>
     /// </summary>
     private static bool BindsToExistingStaticExtension(
@@ -979,17 +1039,21 @@ internal static class MockTypeDiscovery
                 ? StaticExtensionProbe.Binds
                 : info.CandidateSymbols.Any(IsStaticExtensionMember)
                     ? StaticExtensionProbe.Candidate
-                    : StaticExtensionProbe.None;
+                    : info.Symbol is not null || !info.CandidateSymbols.IsEmpty
+                        ? StaticExtensionProbe.OtherMember
+                        : StaticExtensionProbe.None;
 
             ct.ThrowIfCancellationRequested();
             probe = cache.GetOrAdd(key, probe);
         }
 
-        if (probe == StaticExtensionProbe.None)
-            return false;
-
+        // The probe decides a call without arguments exactly.
         if (invocation.ArgumentList.Arguments.Count == 0)
             return probe == StaticExtensionProbe.Binds;
+
+        // No Mock member at all, extension or not, is in scope: none can take the arguments either.
+        if (probe == StaticExtensionProbe.None)
+            return false;
 
         return BindsToStaticExtensionMember(semanticModel, invocation, ct);
     }

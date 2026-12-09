@@ -1,3 +1,7 @@
+using System.Collections.Immutable;
+using TUnit.Mocks.SourceGenerator.Builders;
+using TUnit.Mocks.SourceGenerator.Models;
+
 namespace TUnit.Mocks.SourceGenerator.Tests;
 
 /// <summary>
@@ -100,6 +104,68 @@ public class Issue7963Tests : SnapshotTestBase
         // Only the always-emitted, empty TUnit.Mocks.Generated namespace file.
         await Assert.That(string.Join("\n", generated)).DoesNotContain("global::TUnit.Mocks.Mock<");
     }
+
+    [Test]
+    public async Task Partial_Mock_Extension_Leaves_Out_Overloads_An_Existing_Extension_Declares()
+    {
+        // A referenced extension declares Mock() and Mock(string) but not Mock(int): only the
+        // missing overloads may be generated, or calls to the existing ones become ambiguous.
+        var model = EndpointModel(
+            NoParameters(withBehavior: false),
+            MockStaticExtensionBuilder.GetOverloadKey([(ParameterDirection.In, "string")], withBehavior: false));
+
+        var generated = MockStaticExtensionBuilder.BuildForPartialMock(model);
+
+        await Assert.That(generated).Contains("Mock(global::TUnit.Mocks.MockBehavior behavior)");
+        await Assert.That(generated).Contains("Mock(int port)");
+        await Assert.That(generated).Contains("Mock(int port, global::TUnit.Mocks.MockBehavior behavior)");
+        await Assert.That(generated).Contains("Mock(string host, global::TUnit.Mocks.MockBehavior behavior)");
+        await Assert.That(generated).DoesNotContain("Mock()");
+        await Assert.That(generated).DoesNotContain("Mock(string host)");
+    }
+
+    [Test]
+    public async Task Partial_Mock_Extension_Is_Not_Emitted_When_An_Existing_Extension_Declares_Every_Overload()
+    {
+        var model = EndpointModel(
+            NoParameters(withBehavior: false),
+            NoParameters(withBehavior: true),
+            MockStaticExtensionBuilder.GetOverloadKey([(ParameterDirection.In, "int")], withBehavior: false),
+            MockStaticExtensionBuilder.GetOverloadKey([(ParameterDirection.In, "int")], withBehavior: true),
+            MockStaticExtensionBuilder.GetOverloadKey([(ParameterDirection.In, "string")], withBehavior: false),
+            MockStaticExtensionBuilder.GetOverloadKey([(ParameterDirection.In, "string")], withBehavior: true));
+
+        await Assert.That(MockStaticExtensionBuilder.BuildForPartialMock(model)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Partial_Mock_Extension_Without_Existing_Overloads_Is_Unchanged()
+    {
+        var generated = MockStaticExtensionBuilder.BuildForPartialMock(EndpointModel());
+
+        await Assert.That(generated).Contains("Mock()");
+        await Assert.That(generated).Contains("Mock(string host)");
+        await Assert.That(generated).Contains("Mock(int port)");
+    }
+
+    private static string NoParameters(bool withBehavior)
+        => MockStaticExtensionBuilder.GetOverloadKey([], withBehavior);
+
+    private static MockTypeModel EndpointModel(params string[] existingOverloads) => new()
+    {
+        Name = "Endpoint",
+        FullyQualifiedName = "global::Contracts.Endpoint",
+        Namespace = "Contracts",
+        IsPartialMock = true,
+        Constructors = new(ImmutableArray.Create(Constructor("port", "int"), Constructor("host", "string"))),
+        ExistingStaticExtensionOverloads = new(existingOverloads.ToImmutableArray())
+    };
+
+    private static MockConstructorModel Constructor(string name, string type) => new()
+    {
+        HasPubliclyAccessibleParameterTypes = true,
+        Parameters = new(ImmutableArray.Create(new MockParameterModel { Name = name, Type = type, FullyQualifiedType = type }))
+    };
 
     private static string Generate(string body) => string.Join("\n", RunGenerator(Wrap(members: "", body: body)));
 
