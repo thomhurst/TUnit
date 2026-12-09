@@ -3045,7 +3045,7 @@ function renderRun() {
     const t = tests.find(x => x.id === el.dataset.id);
     el.addEventListener('mouseenter', (e) => showTooltip(e, `
       <div class="title">${esc(t.name)}</div>
-      <div class="row"><span>worker</span><b>${t.worker}</b></div>
+      <div class="row"><span>worker</span><b>${esc(t.worker)}</b></div>
       <div class="row"><span>started</span><b>${fmtTime(t.start, REPORT.startMs)}</b></div>
       <div class="row"><span>duration</span><b>${fmtDur(t.duration)}</b></div>
     `));

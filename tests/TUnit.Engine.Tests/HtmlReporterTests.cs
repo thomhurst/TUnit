@@ -539,6 +539,7 @@ public class HtmlReporterTests
         Regex.IsMatch(html, @"data-id=""\$\{(?!esc\()").ShouldBeFalse();
         Regex.IsMatch(html, @"\$\{(s|span)\.service\}").ShouldBeFalse();
         html.ShouldNotContain("</span>${s}</span>");
+        html.ShouldNotContain("${t.worker}");
     }
 
     [Test]
