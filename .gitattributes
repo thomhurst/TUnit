@@ -48,12 +48,12 @@ Dockerfile text eol=lf
 ###############################################################################
 *.verified.txt text eol=lf
 *.received.txt text eol=lf
-
 # Template snapshots are whole directories of verified files with their original extensions
 # (.cs, .fs, .csproj, .json, ...). Verify rejects a verified file containing \r, so a CRLF
-# checkout on Windows failed every template test there.
+# checkout on Windows failed every template test there. Template inputs use LF to match.
 tests/TUnit.Templates.Tests/Snapshots/** text eol=lf
 tests/TUnit.Templates.Tests/Snapshots/**/*.png binary
+src/TUnit.Templates/content/** text eol=lf
 
 ###############################################################################
 # Binary files - no normalization
