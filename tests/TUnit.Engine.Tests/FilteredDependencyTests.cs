@@ -43,4 +43,20 @@ public class FilteredDependencyTests(TestMode testMode) : InvokableTestBase(test
                 }
             ]);
     }
+
+    // #7969: reflection discovery builds only the classes the filter names, so it must still build a class the
+    // filtered class depends on.
+    [Test]
+    public async Task FilteringDependentClass_ShouldAlsoRunDependencyInOtherClass()
+    {
+        await RunTestsWithFilter(
+            "/*/TUnit.TestProject/DependsOnTestsWithClass/*",
+            [
+                result => result.ResultSummary.Outcome.ShouldBe("Completed"),
+                result => result.ResultSummary.Counters.Total.ShouldBe(2, "DependsOnTestsOtherClass.Test1 should run as a dependency"),
+                result => result.ResultSummary.Counters.Passed.ShouldBe(2),
+                result => result.Results.ShouldContain(x => x.TestName!.Contains("Test1")),
+                result => result.Results.ShouldContain(x => x.TestName!.Contains("Test2")),
+            ]);
+    }
 }
