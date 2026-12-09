@@ -9,10 +9,10 @@ namespace TUnit.AspNetCore;
 // Both paths also share one stop so disposal cannot overtake ApplicationStopped callbacks.
 internal sealed class DisposalCoordinatingHost(IHost inner) : IHost, IAsyncDisposable
 {
-    private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _stopLock = new();
+    private TaskCompletionSource? _stop;
     private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly AsyncLocal<bool> _disposing = new();
-    private int _stopStarted;
     private int _disposalStarted;
 
     public IServiceProvider Services => inner.Services;
@@ -21,30 +21,40 @@ internal sealed class DisposalCoordinatingHost(IHost inner) : IHost, IAsyncDispo
 
     public Task StopAsync(CancellationToken cancellationToken = default)
     {
-        // The initiating caller's token governs the stop. Other callers must join
-        // it before they can dispose services, even if their tokens are canceled.
-        if (Interlocked.Exchange(ref _stopStarted, 1) == 0)
+        // The initiating caller's token governs the stop. Other callers join a stop in
+        // progress before they can dispose services, even if their tokens are canceled.
+        // A failed or canceled stop is not cached: a later caller (such as a retried
+        // factory disposal) must be able to stop the host again.
+        TaskCompletionSource stop;
+        lock (_stopLock)
         {
-            _ = StopInnerAsync(cancellationToken);
+            if (_stop is { } current && (!current.Task.IsCompleted || current.Task.IsCompletedSuccessfully))
+            {
+                return current.Task;
+            }
+
+            stop = _stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
-        return _stopped.Task;
+        // Started outside the lock: stopping raises ApplicationStopping, which can re-enter this method.
+        _ = StopInnerAsync(stop, cancellationToken);
+        return stop.Task;
     }
 
-    private async Task StopInnerAsync(CancellationToken cancellationToken)
+    private async Task StopInnerAsync(TaskCompletionSource stop, CancellationToken cancellationToken)
     {
         try
         {
             await inner.StopAsync(cancellationToken).ConfigureAwait(false);
-            _stopped.SetResult();
+            stop.SetResult();
         }
         catch (OperationCanceledException exception)
         {
-            _stopped.SetCanceled(exception.CancellationToken);
+            stop.SetCanceled(exception.CancellationToken);
         }
         catch (Exception exception)
         {
-            _stopped.SetException(exception);
+            stop.SetException(exception);
         }
     }
 

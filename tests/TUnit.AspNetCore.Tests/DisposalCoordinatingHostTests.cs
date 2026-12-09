@@ -157,6 +157,24 @@ public class DisposalCoordinatingHostTests
         }
     }
 
+    [Test]
+    public async Task Stop_Retries_After_A_Failed_Stop_And_Caches_A_Successful_One()
+    {
+        var stopCalls = 0;
+        var application = new DisposalCoordinatingHost(new CallbackHost(() => Task.CompletedTask, stop: () =>
+            Interlocked.Increment(ref stopCalls) == 1
+                ? Task.FromException(new InvalidOperationException("Stop failed"))
+                : Task.CompletedTask));
+
+        await Assert.That(async () => await application.StopAsync()).Throws<InvalidOperationException>();
+
+        // A later stop, such as a retried factory disposal, runs again instead of replaying the failure.
+        await application.StopAsync();
+        await application.StopAsync();
+
+        await Assert.That(stopCalls).IsEqualTo(2);
+    }
+
     private sealed class CallbackHost(Func<Task> disposeAsync, Action? dispose = null, Func<Task>? stop = null) : IHost, IAsyncDisposable
     {
         public IServiceProvider Services => throw new NotSupportedException();
