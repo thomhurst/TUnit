@@ -2602,7 +2602,7 @@ function selectTest(id, opts = {}) {
 
   renderRailWindow();
   renderDetail();
-  location.hash = '#test=' + id;
+  location.hash = '#test=' + encodeURIComponent(id);
   if (!opts.silent && window.matchMedia('(max-width: 899px)').matches) {
     document.body.dataset.pane = 'detail';
   }
@@ -4000,8 +4000,17 @@ function init() {
   document.body.dataset.pane = 'rail';
 
   // hash
-  if (location.hash.startsWith('#test=')) {
-    selectTest(location.hash.slice(6), { silent: true });
+  // Ids are percent-encoded when written; decode them, but fall back to the raw
+  // fragment for malformed or legacy (unencoded) hashes so decoding never throws.
+  const hashTestId = (() => {
+    if (!location.hash.startsWith('#test=')) return null;
+    const raw = location.hash.slice(6);
+    let decoded = raw;
+    try { decoded = decodeURIComponent(raw); } catch { /* malformed escape: keep raw */ }
+    return tests.some(t => t.id === decoded) || !tests.some(t => t.id === raw) ? decoded : raw;
+  })();
+  if (hashTestId !== null) {
+    selectTest(hashTestId, { silent: true });
   } else if (failed.length > 0) {
     // failure-first auto-select on first load (silent: don't pop the detail on narrow)
     selectTest(failed[0].id, { silent: true });

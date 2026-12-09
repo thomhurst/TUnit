@@ -536,10 +536,16 @@ public class HtmlReporterTests
             Groups = [],
         });
 
-        Regex.IsMatch(html, @"data-id=""\$\{(?!esc\()").ShouldBeFalse();
+        // Attribute selectors in querySelector use CSS.escape, which is the correct escaping there.
+        Regex.IsMatch(html, @"data-id=""\$\{(?!esc\(|CSS\.escape\()").ShouldBeFalse();
         Regex.IsMatch(html, @"\$\{(s|span)\.service\}").ShouldBeFalse();
         html.ShouldNotContain("</span>${s}</span>");
         html.ShouldNotContain("${t.worker}");
+
+        // A selected id is written to the URL hash; it must round-trip through percent-encoding
+        // so ids containing quotes or other reserved characters can be reopened by URL.
+        html.ShouldContain("'#test=' + encodeURIComponent(id)");
+        html.ShouldContain("decodeURIComponent(raw)");
     }
 
     [Test]
