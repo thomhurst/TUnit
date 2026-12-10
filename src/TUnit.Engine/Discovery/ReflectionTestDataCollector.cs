@@ -62,19 +62,20 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         return  assemblies;
     }
 
-    private async Task<List<TestMetadata>> ProcessAssemblyAsync(Assembly assembly, SemaphoreSlim semaphore)
+    private async Task<List<TestMetadata>> ProcessAssemblyAsync(Assembly assembly, HashSet<Type>? selectedTypes, SemaphoreSlim semaphore)
     {
         await semaphore.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!_scannedAssemblies.TryAdd(assembly, true))
+            // A pruned scan covers only some of the assembly's classes, so it must not mark the assembly scanned.
+            if (selectedTypes is null && !_scannedAssemblies.TryAdd(assembly, true))
             {
                 return [];
             }
 
             try
             {
-                return await DiscoverTestsInAssembly(assembly).ConfigureAwait(false);
+                return await DiscoverTestsInAssembly(assembly, selectedTypes).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -89,7 +90,17 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
     }
 
-    public async Task<IEnumerable<TestMetadata>> CollectTestsAsync(string testSessionId)
+    public Task<IEnumerable<TestMetadata>> CollectTestsAsync(string testSessionId)
+    {
+        return CollectTestsAsync(testSessionId, filterHints: default);
+    }
+
+    public Task<IEnumerable<TestMetadata>> CollectTestsAsync(string testSessionId, ITestExecutionFilter? filter)
+    {
+        return CollectTestsAsync(testSessionId, MetadataFilterMatcher.ExtractFilterHints(filter));
+    }
+
+    private async Task<IEnumerable<TestMetadata>> CollectTestsAsync(string testSessionId, FilterHints filterHints)
     {
 #if NET
         if (!RuntimeFeature.IsDynamicCodeSupported)
@@ -110,6 +121,21 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
         var assemblies = assembliesList;
 
+        // Building a class's metadata (data sources, generic inference) is most of the discovery cost, so a
+        // filter that names an assembly, namespace or class builds only the classes it can match (#7969).
+        // A hint for the method alone matches every type, so it would prune nothing.
+        var canPruneTypes = filterHints.AssemblyName != null || filterHints.Namespace != null || filterHints.ClassName != null;
+
+        // Dynamic tests are never pruned, and a builder can give one a [DependsOn] at run time, which the
+        // declared attributes do not show. Collect them first so their dependency classes are kept too.
+        List<TestMetadata>? dynamicTests = null;
+        HashSet<Type>? selectedTypes = null;
+        if (canPruneTypes)
+        {
+            dynamicTests = await DiscoverDynamicTests(testSessionId).ConfigureAwait(false);
+            selectedTypes = SelectTypesForFilter(assemblies, filterHints, DependencyClassMatcher.GetDependencyClasses(dynamicTests));
+        }
+
         var maxConcurrency = Math.Max(1, Math.Min(assemblies.Count, Environment.ProcessorCount * 2));
         var semaphore = new SemaphoreSlim(maxConcurrency, maxConcurrency);
         var tasks = new Task<List<TestMetadata>>[assemblies.Count];
@@ -119,7 +145,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             var assembly = assemblies[i];
             var index = i;
 
-            tasks[index] = ProcessAssemblyAsync(assembly, semaphore);
+            tasks[index] = ProcessAssemblyAsync(assembly, selectedTypes, semaphore);
         }
 
         // Wait for all tasks to complete
@@ -133,8 +159,14 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
 
         // Discover dynamic tests from DynamicTestBuilderAttribute methods
-        var dynamicTests = await DiscoverDynamicTests(testSessionId).ConfigureAwait(false);
+        dynamicTests ??= await DiscoverDynamicTests(testSessionId).ConfigureAwait(false);
         newTests.AddRange(dynamicTests);
+
+        if (selectedTypes is not null)
+        {
+            // The scanned-assembly set was not updated, so these tests are not kept for later calls either.
+            return newTests;
+        }
 
         // Atomic swap - no lock needed for readers
         ImmutableList<TestMetadata> original, updated;
@@ -147,12 +179,111 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         return _discoveredTests;
     }
 
-    public Task<IEnumerable<TestMetadata>> CollectTestsAsync(string testSessionId, ITestExecutionFilter? filter)
+    /// <summary>
+    /// Selects the types whose tests the filter can match, as source-generated discovery does, plus every type
+    /// a selected type depends on through <see cref="DependsOnAttribute"/>, transitively, so the dependency
+    /// expansion after collection still finds those tests. Returns <see langword="null"/>, meaning scan every
+    /// type, if the attributes cannot be read.
+    /// </summary>
+    internal static HashSet<Type>? SelectTypesForFilter(IReadOnlyList<Assembly> assemblies, FilterHints filterHints,
+        IEnumerable<Type>? additionalDependencyClasses = null)
     {
-        // Reflection mode doesn't benefit from filter pre-filtering (no type-indexed sources)
-        // Delegate to the standard collection method
-        return CollectTestsAsync(testSessionId);
+        // Compare the assembly name once per assembly: CouldTypeMatch would allocate an AssemblyName per type.
+        var typeHints = filterHints with { AssemblyName = null };
+        var selected = new HashSet<Type>();
+        var pending = new Queue<Type>();
+
+        foreach (var assembly in assemblies)
+        {
+            if (filterHints.AssemblyName != null && assembly.GetName().Name != filterHints.AssemblyName)
+            {
+                continue;
+            }
+
+            foreach (var type in GetAssemblyTypes(assembly))
+            {
+                if (typeHints.CouldTypeMatch(type) && selected.Add(type))
+                {
+                    pending.Enqueue(type);
+                }
+            }
+        }
+
+        try
+        {
+            HashSet<Type>? visitedDependencyClasses = null;
+
+            void SelectDependencyClass(Type dependencyClass)
+            {
+                visitedDependencyClasses ??= [];
+                if (!visitedDependencyClasses.Add(dependencyClass))
+                {
+                    return;
+                }
+
+                foreach (var assembly in assemblies)
+                {
+                    foreach (var candidate in GetAssemblyTypes(assembly))
+                    {
+                        if (!selected.Contains(candidate) && DependencyClassMatcher.CouldSatisfy(candidate, dependencyClass) && selected.Add(candidate))
+                        {
+                            pending.Enqueue(candidate);
+                        }
+                    }
+                }
+            }
+
+            if (additionalDependencyClasses != null)
+            {
+                foreach (var dependencyClass in additionalDependencyClasses)
+                {
+                    SelectDependencyClass(dependencyClass);
+                }
+            }
+
+            while (pending.Count > 0)
+            {
+                foreach (var dependencyClass in GetDependencyClasses(pending.Dequeue()))
+                {
+                    SelectDependencyClass(dependencyClass);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        return selected;
     }
+
+    // The classes named by the [DependsOn] attributes on a type, its base types and their methods. A dependency
+    // without a class refers to the dependent's own class, which is selected already.
+    private static IEnumerable<Type> GetDependencyClasses(Type type)
+    {
+        for (var current = type; current != null && current != typeof(object); current = current.BaseType)
+        {
+            foreach (var attribute in current.GetCustomAttributes<DependsOnAttribute>(inherit: false))
+            {
+                if (attribute.ClassMetadata != null)
+                {
+                    yield return attribute.ClassMetadata;
+                }
+            }
+
+            foreach (var method in current.GetMethods(TestMethodBindingFlags))
+            {
+                foreach (var attribute in method.GetCustomAttributes<DependsOnAttribute>(inherit: false))
+                {
+                    if (attribute.ClassMetadata != null)
+                    {
+                        yield return attribute.ClassMetadata;
+                    }
+                }
+            }
+        }
+    }
+
 
     // Source generation calls a test method from generated code in the test assembly, so it supports public
     // methods and the internal and protected internal methods that assembly can see. Private, protected and
@@ -551,7 +682,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         });
     }
 
-    private static async Task<List<TestMetadata>> DiscoverTestsInAssembly(Assembly assembly)
+    private static async Task<List<TestMetadata>> DiscoverTestsInAssembly(Assembly assembly, HashSet<Type>? selectedTypes)
     {
         var discoveredTests = new List<TestMetadata>(100);
 
@@ -564,6 +695,11 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
         foreach (var type in types)
         {
+            if (selectedTypes != null && !selectedTypes.Contains(type))
+            {
+                continue;
+            }
+
             if (!type.IsClass || IsCompilerGenerated(type))
             {
                 continue;
