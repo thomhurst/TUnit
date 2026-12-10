@@ -475,7 +475,7 @@ public static class GenericClassRowPartition
     {
         try
         {
-            _ = Convert.ChangeType(value, target);
+            _ = Convert.ChangeType(value, target, System.Globalization.CultureInfo.InvariantCulture);
             return true;
         }
         catch (Exception exception) when (exception is InvalidCastException or FormatException or OverflowException)

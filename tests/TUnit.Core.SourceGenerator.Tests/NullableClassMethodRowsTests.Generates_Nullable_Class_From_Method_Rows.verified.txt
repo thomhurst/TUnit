@@ -2055,7 +2055,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "label", new 
     {
         try
         {
-            return new global::System.Threading.Tasks.ValueTask(instance.PartialConstructorTypes(global::TUnit.Core.Helpers.CastHelper.Cast<int?[]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
+            return new global::System.Threading.Tasks.ValueTask(instance.PartialConstructorTypes((args[0] switch { int?[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int?[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int?>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int?[]>(__arrayOther0) }), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1])));
         }
         catch (global::System.Exception ex)
         {
@@ -2418,7 +2418,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "label", new 
         {
             throw new global::System.InvalidOperationException($"PartialConstructorInvalidFallback needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
         }
-        return new global::TUnit.TestProject.Bugs._7573.PartialConstructorInvalidFallback<int, string>(global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+        return new global::TUnit.TestProject.Bugs._7573.PartialConstructorInvalidFallback<int, string>((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) }), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7573.PartialConstructorInvalidFallback<int, string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {

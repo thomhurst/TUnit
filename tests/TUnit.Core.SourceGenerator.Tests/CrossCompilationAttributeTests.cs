@@ -56,6 +56,51 @@ public class CrossCompilationAttributeTests
             }
 
             [Test]
+            [Arguments("abc")]
+            [Arguments("0x10")]
+            [Arguments("say \"hi\"\\")]
+            public void InheritedIntFromString(int value)
+            {
+            }
+
+            [Test]
+            [Arguments(new object[] { new string[] { "1", "2" } })]
+            [Arguments(new object[] { new object[] { 3, "4" } })]
+            public void InheritedIntArrayFromStrings(int[] values)
+            {
+            }
+
+            [Test]
+            [Arguments("1.5")]
+            public void InheritedDoubleFromString(double value)
+            {
+            }
+
+            [Test]
+            [Arguments(0, new string[] { "5", "6" })]
+            public void InheritedIntArrayAfterMarker(int marker, int[] values)
+            {
+            }
+
+            [Test]
+            [Arguments(new object[] { new string[] { "7", "8", "9" } })]
+            public void InheritedIntArrayWithOptional(int[] values, int other = 0)
+            {
+            }
+
+            [Test]
+            [Arguments("a")]
+            public void InheritedCharFromString(char value)
+            {
+            }
+
+            [Test]
+            [Arguments("12")]
+            public void InheritedNintFromString(nint value)
+            {
+            }
+
+            [Test]
             [Arguments(null)]
             public void InheritedNullable(decimal? value)
             {
@@ -240,6 +285,33 @@ public class CrossCompilationAttributeTests
 
         await Assert.That(generated).Contains("global::System.DayOfWeek.Monday");
         await Assert.That(generated).Contains("(global::System.DayOfWeek)99");
+
+        // String rows for numeric parameters stay strings, as in same-project and reflection mode,
+        // so the runtime conversion handles them.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"abc\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"0x10\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"say \\\"hi\\\"\\\\\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"1.5\")");
+        await Assert.That(generated).DoesNotContain("(int)abc");
+        // A lone array row value is one argument, as in reflection mode. Without the object cast a
+        // reference-type array would bind as the params array itself and spread into several values.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new string[] { \"1\", \"2\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new object[] { 3, \"4\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new string[] { \"7\", \"8\", \"9\" })");
+        // Beside other values the array keeps its source element type rather than the parameter's.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"5\", \"6\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"a\")");
+        // A non-trailing int[] parameter converts the string[] row element by element, without the
+        // reflection array conversion that Native AOT lacks.
+        await Assert.That(generated).Contains("instance.InheritedIntArrayWithOptional((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) })");
+#if NET
+        // nint has a public Parse(string, IFormatProvider); the compilation check below covers it.
+        await Assert.That(generated).Contains("nint.Parse(\"12\"");
+#else
+        // .NET Framework's IntPtr has no Parse(string, IFormatProvider), so the string stays for the
+        // runtime conversion.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"12\")");
+#endif
 
         // [Arguments(null)] binds null to the params array itself.
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(null)");
