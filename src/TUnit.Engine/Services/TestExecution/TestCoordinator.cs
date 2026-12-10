@@ -157,11 +157,7 @@ internal sealed class TestCoordinator : ITestCoordinator
                     if (test.Context.Metadata.TestDetails.ClassInstance is SkippedTestInstance ||
                         !string.IsNullOrEmpty(test.Context.SkipReason))
                     {
-                        _stateManager.MarkSkipped(test, test.Context.SkipReason ?? "Test was skipped");
-
-                        await _eventReceiverOrchestrator.InvokeTestSkippedEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
-
-                        await _eventReceiverOrchestrator.InvokeTestEndEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
+                        await SkipAfterConstructionAsync(test, cancellationToken).ConfigureAwait(false);
                     }
                     else
                     {
@@ -223,26 +219,31 @@ internal sealed class TestCoordinator : ITestCoordinator
                 }
             }
 
-            // Once per test, after its final attempt and on every skip or early-failure path, so objects
-            // that every attempt reuses stay alive until the test is done with them (#7205).
-            await TestOnDisposeRaiser.RaiseOnceAsync(test, _logger, disposeDataRow: false).ConfigureAwait(false);
-
-            // Stay null on the success path — materializing the list only when something actually fails
-            // saves ~56 bytes per passing test (and passing is the overwhelming majority).
-            test.Context.StopHoldingSharedReferences();
             List<Exception>? cleanupExceptions = null;
-
-            // Release roots before their dependencies. Scope cleanup is invoked at the resolved
-            // object's graph depth by the tracker; completion catches untracked scopes.
-            var trackingExceptions = await _objectTracker.UntrackObjects(test.Context).ConfigureAwait(false);
-            if (trackingExceptions is { Count: > 0 })
+            try
             {
-                (cleanupExceptions ??= []).AddRange(trackingExceptions);
+                // Once per test, after its final attempt and on every skip or early-failure path, so objects
+                // that every attempt reuses stay alive until the test is done with them (#7205).
+                await TestOnDisposeRaiser.RaiseOnceAsync(test, _logger, disposeDataRow: false).ConfigureAwait(false);
+
+                test.Context.StopHoldingSharedReferences();
+
+                // Release roots before their dependencies. Scope cleanup is invoked at the resolved
+                // object's graph depth by the tracker; completion catches untracked scopes.
+                var trackingExceptions = await _objectTracker.UntrackObjects(test.Context).ConfigureAwait(false);
+                if (trackingExceptions is { Count: > 0 })
+                {
+                    (cleanupExceptions ??= []).AddRange(trackingExceptions);
+                }
+
+                if (test.Context.InternalEventsIfCreated?.DataRowScopes is { } scopes)
+                {
+                    cleanupExceptions = await scopes.CompleteAsync(cleanupExceptions).ConfigureAwait(false);
+                }
             }
-
-            if (test.Context.InternalEventsIfCreated?.DataRowScopes is { } scopes)
+            finally
             {
-                cleanupExceptions = await scopes.CompleteAsync(cleanupExceptions).ConfigureAwait(false);
+                await TestOnDisposeRaiser.CompleteRegistrationAsync(test, _logger).ConfigureAwait(false);
             }
 
 #if NET
@@ -428,11 +429,7 @@ internal sealed class TestCoordinator : ITestCoordinator
         if (test.Context.Metadata.TestDetails.ClassInstance is SkippedTestInstance ||
             !string.IsNullOrEmpty(test.Context.SkipReason))
         {
-            _stateManager.MarkSkipped(test, test.Context.SkipReason ?? "Test was skipped");
-
-            await _eventReceiverOrchestrator.InvokeTestSkippedEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
-
-            await _eventReceiverOrchestrator.InvokeTestEndEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
+            await SkipAfterConstructionAsync(test, cancellationToken).ConfigureAwait(false);
 
             return;
         }
@@ -447,6 +444,23 @@ internal sealed class TestCoordinator : ITestCoordinator
         finally
         {
             await DisposeTestInstanceWithSpanAsync(test).ConfigureAwait(false);
+        }
+    }
+
+    private async ValueTask SkipAfterConstructionAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+    {
+        try
+        {
+            _stateManager.MarkSkipped(test, test.Context.SkipReason ?? "Test was skipped");
+            await _eventReceiverOrchestrator.InvokeTestSkippedEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
+            await _eventReceiverOrchestrator.InvokeTestEndEventReceiversAsync(test.Context, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (test.Context.Metadata.TestDetails.ClassInstance is not (SkippedTestInstance or PlaceholderInstance or null))
+            {
+                await DisposeTestInstanceWithSpanAsync(test).ConfigureAwait(false);
+            }
         }
     }
 

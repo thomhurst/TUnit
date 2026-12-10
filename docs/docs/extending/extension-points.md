@@ -108,10 +108,12 @@ An executor selected through `[TestExecutor<T>]` or `TestRegisteredContext.SetTe
 
 | Method | Operation supplied by TUnit |
 | --- | --- |
-| `CreateTestInstance(TestContext, Func<ValueTask<object>>)` | Invoke the selected native class constructor or generated/reflection instance factory and return the created instance. |
-| `SetTestInstanceProperties(TestContext, Func<ValueTask>)` | Apply the already-resolved injected property values to this instance. |
-| `InitializeTestInstance(TestContext, Func<ValueTask>)` | Initialize this instance through TUnit's existing initializer and deduplication path. |
-| `DisposeTestInstance(TestContext, Func<ValueTask>)` | Dispose this instance through TUnit's existing asynchronous-or-synchronous disposal path. |
+| `CreateTestInstance(TestContext, Func<ValueTask<object>>, CancellationToken)` | Invoke the selected native class constructor or generated/reflection instance factory and return the created instance. |
+| `SetTestInstanceProperties(TestContext, Func<ValueTask>, CancellationToken)` | Apply the already-resolved injected property values to this instance. |
+| `InitializeTestInstance(TestContext, Func<ValueTask>, CancellationToken)` | Initialize this instance through TUnit's existing initializer and deduplication path. |
+| `DisposeTestInstance(TestContext, Func<ValueTask>, CancellationToken)` | Dispose this instance through TUnit's existing asynchronous-or-synchronous disposal path. |
+
+Each hook receives the session cancellation token, including construction before the test starts and disposal after the body completes. The test timeout applies to the body. An executor can observe session cancellation while waiting for its dispatcher. It must still dispose an owned fixture if the token is already canceled and await any action it has started.
 
 Each method must invoke its supplied action exactly once and await its completion. `CreateTestInstance` returns `ValueTask<object>`; the other methods return `ValueTask`. An executor may dispatch the action to its own thread or synchronization context, but TUnit continues to own the instance, retries, dependencies, and exception handling. The executor should preserve the caller's execution context when crossing threads and can use `context.MakeCurrent()` while invoking the action.
 
@@ -125,7 +127,7 @@ Dependency graph traversal may read injected property getters outside these call
 
 `TestRegisteredContext.Events` exposes the test's lifecycle events during registration. During an execution request, TUnit raises `OnDispose` after the final attempt, including when a selected test is skipped or construction fails. Discovery-only requests also invoke registration receivers and do not raise `OnDispose`.
 
-Use `TestRegisteredContext.RegisterCleanup(Func<ValueTask>)` to release a dispatcher after the native factory's cleanup. TUnit awaits all ordinary `OnDispose` handlers first, including handlers the factory registers later at maximum priority. It then awaits registration cleanup callbacks in registration order. During discovery-only requests and for deferred-enumeration placeholders, TUnit invokes registration cleanup when registration finishes. Create execution resources lazily if discovery does not need them.
+Use `TestRegisteredContext.RegisterCleanup(Func<ValueTask>)` to release a dispatcher after the native factory's cleanup. TUnit awaits all ordinary `OnDispose` handlers first, including handlers the factory registers later at maximum priority. It then releases tracked per-test objects and completes the data-row scopes before awaiting registration cleanup callbacks in registration order. Calling `RegisterCleanup` after registration cleanup has started throws `InvalidOperationException`. During discovery-only requests and for deferred-enumeration placeholders, TUnit invokes registration cleanup when registration finishes. Create execution resources lazily if discovery does not need them.
 
 Each attempt owns its fixture as soon as the native creation action returns. If the executor subsequently throws or cancels, TUnit invokes the instance disposal operation before propagating that failure or beginning a retry.
 

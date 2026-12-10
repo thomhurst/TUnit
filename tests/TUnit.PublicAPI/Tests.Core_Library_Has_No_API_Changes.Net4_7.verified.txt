@@ -2763,10 +2763,10 @@ namespace .Interfaces
     }
     public interface ITestInstanceExecutor
     {
-        .<object> CreateTestInstance(.TestContext context, <.<object>> action);
-        . DisposeTestInstance(.TestContext context, <.> action);
-        . InitializeTestInstance(.TestContext context, <.> action);
-        . SetTestInstanceProperties(.TestContext context, <.> action);
+        .<object> CreateTestInstance(.TestContext context, <.<object>> action, .CancellationToken cancellationToken);
+        . DisposeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
+        . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
+        . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken);
     }
     public interface ITestIsolation
     {

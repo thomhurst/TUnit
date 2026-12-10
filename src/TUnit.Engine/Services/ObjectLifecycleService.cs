@@ -220,7 +220,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         {
             SetCachedPropertiesOnInstance(instance, context);
             return default;
-        });
+        }, context.SessionCancellationToken);
 
     /// <summary>
     /// Initializes test objects (IAsyncInitializer) after BeforeClass hooks have run.
@@ -401,7 +401,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
     private static ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
         TestContext context, CancellationToken cancellationToken)
-        => executor.InitializeTestInstance(context, () => ObjectInitializer.InitializeAsync(instance, cancellationToken));
+        => executor.InitializeTestInstance(context, () => ObjectInitializer.InitializeAsync(instance, cancellationToken), context.SessionCancellationToken);
 
 #if NET
     /// <summary>

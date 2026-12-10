@@ -145,7 +145,7 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
                 {
                     property.Setter(instance, value);
                     return default;
-                });
+                }, testContext.SessionCancellationToken);
             }
             return instance;
         }

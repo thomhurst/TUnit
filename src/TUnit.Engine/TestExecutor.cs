@@ -852,7 +852,7 @@ internal class TestExecutor
     }
 
     private static ValueTask DisposeInstanceWithExecutor(ITestInstanceExecutor executor, TestContext context, object instance)
-        => executor.DisposeTestInstance(context, () => DisposeInstanceCoreAsync(instance));
+        => executor.DisposeTestInstance(context, () => DisposeInstanceCoreAsync(instance), context.SessionCancellationToken);
 
     private static async ValueTask DisposeInstanceCoreAsync(object instance)
     {

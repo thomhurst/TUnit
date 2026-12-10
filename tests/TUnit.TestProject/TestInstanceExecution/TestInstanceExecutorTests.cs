@@ -23,6 +23,7 @@ public class TestInstanceExecutorGeneratedTests : IAsyncInitializer, IAsyncDispo
             // Generated factories satisfy required members with default! during
             // construction. Count the actual non-null injection separately.
             _state.CheckThread(value is null ? "fixture:required-default" : "fixture:property");
+            if (value is not null) value.DispatcherState = _state;
             _dependency = value!;
         }
     }
@@ -65,10 +66,22 @@ public class TestInstanceExecutorGeneratedTests : IAsyncInitializer, IAsyncDispo
     }
 }
 
-public class TestInstanceExecutorPropertyDependency : IAsyncInitializer
+public class TestInstanceExecutorPropertyDependency : IAsyncInitializer, IAsyncDisposable
 {
+    internal TestInstanceExecutorState? DispatcherState { get; set; }
+
     private TestInstanceExecutorNestedDependency _nested = null!;
     public int InitializationCount { get; private set; }
+
+    public ValueTask DisposeAsync()
+    {
+        var state = DispatcherState!;
+        return state.Dispatcher!.InvokeAsync(() =>
+        {
+            state.Record("dependency:dispose");
+            return default(ValueTask);
+        });
+    }
 
     public TestInstanceExecutorPropertyDependency() => TestInstanceExecutorState.CheckOutsideDispatcher("property dependency constructor");
 
@@ -345,6 +358,21 @@ public class TestInstanceExecutorSkippedTests
     public void StaticSkipDoesNotConstructAnInstance() => throw new InvalidOperationException("A skipped body ran.");
 }
 
+[TestExecutor<TestInstanceExecutorDispatcher>]
+public class TestInstanceExecutorSkippedDuringConstructionTests : IDisposable
+{
+    public TestInstanceExecutorSkippedDuringConstructionTests() =>
+        new TestRegisteredContext(TestContext.Current!).SetSkipped("Skipped during construction.");
+
+    [Test]
+    public void NoRetry() => throw new InvalidOperationException("A skipped body ran.");
+
+    [Test, Retry(1)]
+    public void WithRetry() => throw new InvalidOperationException("A skipped body ran.");
+
+    public void Dispose() => TestInstanceExecutorState.Current.CheckThread("fixture:dispose:end");
+}
+
 [EngineTest(ExpectedResult.Pass)]
 [TestInstanceExecutorSelection]
 public class TestInstanceExecutorProgrammaticTests : IDisposable
@@ -391,6 +419,9 @@ public class TestInstanceExecutorVerificationTests
             await Assert.That(state.Count("executor:body")).IsEqualTo(1);
             await Assert.That(state.Count("fixture:constructor")).IsEqualTo(1);
             await Assert.That(state.Count("fixture:property")).IsEqualTo(1);
+            await Assert.That(state.Count("dependency:dispose")).IsEqualTo(1);
+            var events = state.Events.ToList();
+            await Assert.That(events.IndexOf("dependency:dispose")).IsLessThan(events.IndexOf("registration:cleanup"));
             await Assert.That(state.Count("fixture:initialize:end")).IsEqualTo(1);
             await Assert.That(state.Count("fixture:body:end")).IsEqualTo(1);
             await Assert.That(state.Count("fixture:dispose:end")).IsEqualTo(1);
@@ -473,6 +504,20 @@ public class TestInstanceExecutorVerificationTests
         await Assert.That(state.Dispatcher).IsNull();
         await Assert.That(state.Count("registration:cleanup")).IsEqualTo(1);
         await Assert.That(state.CleanupFinished).IsTrue();
+    }
+
+    [Test]
+    [DependsOn<TestInstanceExecutorSkippedDuringConstructionTests>(ProceedOnFailure = true)]
+    public async Task DisposeConstructedFixturesWhenSkippedWithOrWithoutRetry()
+    {
+        var states = TestInstanceExecutorState.ForClass<TestInstanceExecutorSkippedDuringConstructionTests>();
+        await Assert.That(states.Length).IsEqualTo(2);
+        foreach (var state in states)
+        {
+            await VerifyCompleted(state, 1);
+            await Assert.That(state.Count("fixture:dispose:end")).IsEqualTo(1);
+            await Assert.That(state.Count("executor:body")).IsEqualTo(0);
+        }
     }
 
     [Test]

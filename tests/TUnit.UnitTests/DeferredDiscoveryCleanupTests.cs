@@ -136,6 +136,112 @@ public class DeferredDiscoveryCleanupTests
         await Assert.That(secondScope.Count).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task Unstarted_Test_Releases_Its_Row_Scope_Before_Registration_Cleanup()
+    {
+        var test = CreateUnstartedTest();
+        try
+        {
+            var scope = new CountingScope();
+            test.Context.InternalEvents.GetOrCreateDataRowScopes().Register(scope);
+            var countAtCleanup = -1;
+            var registration = new TestRegisteredContext(test.Context);
+            registration.RegisterCleanup(() =>
+            {
+                countAtCleanup = scope.Count;
+                return default;
+            });
+            var logger = new TUnitFrameworkLogger(null!, null!, null!, new LogLevelProvider(new NoOptions()));
+            await TestOnDisposeRaiser.RaiseOnceAsync(test, logger);
+            await TestOnDisposeRaiser.RaiseOnceAsync(test, logger);
+
+            await Assert.That(countAtCleanup).IsEqualTo(1);
+            await Assert.That(scope.Count).IsEqualTo(1);
+        }
+        finally
+        {
+            test.Context.RemoveFromRegistry();
+        }
+    }
+
+    [Test]
+    public async Task Concurrent_Registration_And_Drains_Run_Every_Accepted_Callback_Once()
+    {
+        var test = CreateUnstartedTest();
+        try
+        {
+            var registration = new TestRegisteredContext(test.Context);
+            var logger = new TUnitFrameworkLogger(null!, null!, null!, new LogLevelProvider(new NoOptions()));
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var counts = new int[32];
+            var accepted = new bool[counts.Length];
+            void Register(int index)
+            {
+                registration.RegisterCleanup(() =>
+                {
+                    Interlocked.Increment(ref counts[index]);
+                    return default;
+                });
+                accepted[index] = true;
+            }
+
+            Register(0);
+            var workers = Enumerable.Range(1, counts.Length - 1).Select(async index =>
+            {
+                await gate.Task;
+                try { Register(index); }
+                catch (InvalidOperationException) { }
+            }).ToArray();
+            async Task Drain()
+            {
+                await gate.Task;
+                await TestOnDisposeRaiser.CompleteRegistrationAsync(test, logger);
+            }
+            var drains = new[] { Drain(), Drain() };
+            gate.SetResult();
+            await Task.WhenAll(workers.Concat(drains));
+
+            for (var i = 0; i < counts.Length; i++)
+            {
+                await Assert.That(counts[i]).IsEqualTo(accepted[i] ? 1 : 0);
+            }
+            await Assert.That(() => registration.RegisterCleanup(() => default)).Throws<InvalidOperationException>();
+        }
+        finally
+        {
+            test.Context.RemoveFromRegistry();
+        }
+    }
+
+    [Test]
+    public async Task Completing_An_Empty_Registration_Rejects_Later_Cleanup()
+    {
+        var test = CreateUnstartedTest();
+        try
+        {
+            var logger = new TUnitFrameworkLogger(null!, null!, null!, new LogLevelProvider(new NoOptions()));
+            await TestOnDisposeRaiser.CompleteRegistrationAsync(test, logger);
+            var registration = new TestRegisteredContext(test.Context);
+            await Assert.That(() => registration.RegisterCleanup(() => default)).Throws<InvalidOperationException>();
+        }
+        finally
+        {
+            test.Context.RemoveFromRegistry();
+        }
+    }
+
+    private static ExecutableTest CreateUnstartedTest()
+    {
+        var current = TestContext.Current!;
+        var builder = new TestBuilderContext { TestMetadata = current.TestDetails.MethodMetadata };
+        var context = new TestContext("Unstarted", current.ServiceProvider, current.ClassContext, builder, CancellationToken.None);
+        context.Metadata.TestDetails = current.Metadata.TestDetails;
+        return new ExecutableTest(_ => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
+        {
+            TestId = context.Id, Arguments = [], Context = context
+        };
+    }
+
     private sealed class CountingScope : IAsyncDisposable
     {
         public int Count;

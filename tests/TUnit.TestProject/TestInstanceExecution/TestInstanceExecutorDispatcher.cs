@@ -31,9 +31,10 @@ public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstanc
         return default;
     }
 
-    public async ValueTask<object> CreateTestInstance(TestContext context, Func<ValueTask<object>> action)
+    public async ValueTask<object> CreateTestInstance(TestContext context, Func<ValueTask<object>> action, CancellationToken cancellationToken)
     {
         var state = TestInstanceExecutorState.For(context);
+        CheckSessionToken(context, cancellationToken);
         state.Record("executor:create");
         state.Dispatcher ??= new TestInstanceExecutorSynchronizationContext(state);
         return await state.Dispatcher.InvokeAsync(async () =>
@@ -48,21 +49,26 @@ public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstanc
         });
     }
 
-    public ValueTask SetTestInstanceProperties(TestContext context, Func<ValueTask> action) =>
-        Execute(context, "executor:properties", action);
+    public ValueTask SetTestInstanceProperties(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) =>
+        Execute(context, "executor:properties", action, cancellationToken);
 
-    public ValueTask InitializeTestInstance(TestContext context, Func<ValueTask> action) =>
-        Execute(context, "executor:initialize", action);
+    public ValueTask InitializeTestInstance(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) =>
+        Execute(context, "executor:initialize", action, cancellationToken);
 
-    public ValueTask DisposeTestInstance(TestContext context, Func<ValueTask> action) =>
-        Execute(context, "executor:dispose", action);
+    public ValueTask DisposeTestInstance(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) =>
+        Execute(context, "executor:dispose", action, cancellationToken);
 
     public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action) =>
         Execute(context, "executor:body", action);
 
-    private static ValueTask Execute(TestContext context, string phase, Func<ValueTask> action)
+    private static void CheckSessionToken(TestContext context, CancellationToken token) =>
+        TestInstanceExecutorState.Require(token.CanBeCanceled && token == context.ClassContext.AssemblyContext.TestSessionContext.SessionCancellationToken,
+            "The lifecycle hook did not receive the session cancellation token.");
+
+    private static ValueTask Execute(TestContext context, string phase, Func<ValueTask> action, CancellationToken? lifecycleToken = null)
     {
         var state = TestInstanceExecutorState.For(context);
+        if (lifecycleToken is { } token) CheckSessionToken(context, token);
         state.Record(phase);
         return state.Dispatcher!.InvokeAsync(action);
     }

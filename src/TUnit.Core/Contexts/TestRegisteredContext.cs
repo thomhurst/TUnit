@@ -44,14 +44,15 @@ public class TestRegisteredContext
 
     /// <summary>
     /// Registers cleanup for this test registration. In an execution request it runs once after
-    /// all ordinary <see cref="TestContextEvents.OnDispose"/> handlers, regardless of their priority.
+    /// ordinary <see cref="TestContextEvents.OnDispose"/> handlers, tracked per-test objects, and data-row scopes.
     /// For discovery-only requests and deferred-enumeration placeholders it runs when registration finishes.
     /// </summary>
     /// <remarks>Callbacks are awaited in registration order. A failure is logged and later callbacks still run.</remarks>
+    /// <exception cref="InvalidOperationException">Registration cleanup has already started.</exception>
     public void RegisterCleanup(Func<ValueTask> cleanup)
     {
         if (cleanup is null) throw new ArgumentNullException(nameof(cleanup));
-        LazyInitializer.EnsureInitialized(ref TestContext.RegistrationCleanup)!.Add((_, _) => cleanup());
+        TestContext.RegisterCleanup(cleanup);
     }
 
     /// <inheritdoc cref="StateBag"/>
