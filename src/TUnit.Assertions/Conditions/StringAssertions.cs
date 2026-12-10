@@ -624,27 +624,37 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
 
     /// <summary>
     /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
-    /// For a <see cref="Regex"/> instance, it is added to the regex's own options; a regex that already ignores case
-    /// is used as it is.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options, so it changes nothing for a regex
+    /// that already ignores case.
     /// </summary>
     public StringMatchesAssertion IgnoringCase()
     {
-        _options.Value |= RegexOptions.IgnoreCase;
+        SetOptions(_options.Value | RegexOptions.IgnoreCase);
         Context.ExpressionBuilder.Append(".IgnoringCase()");
         return new StringMatchesAssertion(Context, _pattern, _regex, _options);
     }
 
     /// <summary>
     /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
-    /// For a <see cref="Regex"/> instance, they are added to the regex's own options. A regex that already ignores case
-    /// with its own culture (<see cref="RegexOptions.IgnoreCase"/> without <see cref="RegexOptions.CultureInvariant"/>)
-    /// is used as it is, as rebuilding it would switch to the current culture.
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The given <see cref="Regex"/> ignores case under the culture it was built with
+    /// (<see cref="RegexOptions.IgnoreCase"/> without <see cref="RegexOptions.CultureInvariant"/>) and
+    /// <paramref name="options"/> would add options it lacks. Rebuilding it would change its case equivalence, so create
+    /// the <see cref="Regex"/> with those options instead.
+    /// </exception>
     public StringMatchesAssertion WithOptions(RegexOptions options)
     {
-        _options.Value = options;
+        SetOptions(options);
         Context.ExpressionBuilder.Append($".WithOptions({options})");
         return new StringMatchesAssertion(Context, _pattern, _regex, _options);
+    }
+
+    private void SetOptions(RegexOptions options)
+    {
+        RegexOptionsHelper.ThrowIfCannotAdd(_regex, options);
+        _options.Value = options;
     }
 
     private static AssertionContext<RegexMatchCollection> CreateMappedContext(
@@ -742,27 +752,37 @@ public class StringDoesNotMatchAssertion : Assertion<string>
 
     /// <summary>
     /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
-    /// For a <see cref="Regex"/> instance, it is added to the regex's own options; a regex that already ignores case
-    /// is used as it is.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options, so it changes nothing for a regex
+    /// that already ignores case.
     /// </summary>
     public StringDoesNotMatchAssertion IgnoringCase()
     {
-        _options |= RegexOptions.IgnoreCase;
+        SetOptions(_options | RegexOptions.IgnoreCase);
         Context.ExpressionBuilder.Append(".IgnoringCase()");
         return this;
     }
 
     /// <summary>
     /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
-    /// For a <see cref="Regex"/> instance, they are added to the regex's own options. A regex that already ignores case
-    /// with its own culture (<see cref="RegexOptions.IgnoreCase"/> without <see cref="RegexOptions.CultureInvariant"/>)
-    /// is used as it is, as rebuilding it would switch to the current culture.
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The given <see cref="Regex"/> ignores case under the culture it was built with
+    /// (<see cref="RegexOptions.IgnoreCase"/> without <see cref="RegexOptions.CultureInvariant"/>) and
+    /// <paramref name="options"/> would add options it lacks. Rebuilding it would change its case equivalence, so create
+    /// the <see cref="Regex"/> with those options instead.
+    /// </exception>
     public StringDoesNotMatchAssertion WithOptions(RegexOptions options)
     {
-        _options = options;
+        SetOptions(options);
         Context.ExpressionBuilder.Append($".WithOptions({options})");
         return this;
+    }
+
+    private void SetOptions(RegexOptions options)
+    {
+        RegexOptionsHelper.ThrowIfCannotAdd(_regex, options);
+        _options = options;
     }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<string> metadata)
@@ -813,19 +833,41 @@ public class StringDoesNotMatchAssertion : Assertion<string>
 file static class RegexOptionsHelper
 {
     /// <summary>
+    /// Throws when <paramref name="options"/> would add options to a given <paramref name="regex"/> that ignores case
+    /// under the culture it was built with (<see cref="RegexOptions.IgnoreCase"/> without
+    /// <see cref="RegexOptions.CultureInvariant"/>). That culture cannot be read back, so a rebuilt regex would fold case
+    /// under the current culture instead.
+    /// </summary>
+    public static void ThrowIfCannotAdd(Regex? regex, RegexOptions options)
+    {
+        if (regex is null)
+        {
+            return;
+        }
+
+        var added = options & ~regex.Options;
+        var foldsCaseUnderItsOwnCulture =
+            (regex.Options & (RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) == RegexOptions.IgnoreCase;
+
+        if (added != RegexOptions.None && foldsCaseUnderItsOwnCulture)
+        {
+            throw new InvalidOperationException(
+                $"Cannot add RegexOptions.{added.ToString().Replace(", ", " | RegexOptions.")} to a Regex that ignores case "
+                + "under its own culture; rebuilding it would change its case equivalence. Create the Regex with the "
+                + "options instead.");
+        }
+    }
+
+    /// <summary>
     /// Returns <paramref name="regex"/> with <paramref name="options"/> added to its own options. The regex is rebuilt,
     /// with the same pattern and match timeout, only when that changes its options, so a source-generated regex keeps
-    /// its generated code unless a modifier asks for something it lacks.
-    /// A regex that ignores case under the culture it was built with is returned as it is: that culture cannot be
-    /// read back, and a rebuilt regex would fold case under the current culture instead.
+    /// its generated code unless a modifier asks for something it lacks. <see cref="ThrowIfCannotAdd"/> keeps the
+    /// modifiers from asking this for a regex that ignores case under its own culture.
     /// </summary>
     public static Regex WithAddedOptions(Regex regex, RegexOptions options)
     {
         var combined = regex.Options | options;
-        var foldsCaseUnderItsOwnCulture =
-            (regex.Options & (RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) == RegexOptions.IgnoreCase;
-
-        return combined == regex.Options || foldsCaseUnderItsOwnCulture
+        return combined == regex.Options
             ? regex
             : new Regex(regex.ToString(), combined, regex.MatchTimeout);
     }

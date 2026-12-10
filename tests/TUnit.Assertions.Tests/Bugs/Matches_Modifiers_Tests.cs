@@ -6,13 +6,32 @@ namespace TUnit.Assertions.Tests.Bugs;
 /// <summary>
 /// Regression tests for Matches(...).IgnoringCase() and .WithOptions(...) having no effect: the options were stored
 /// but never used to build the regex. For a <see cref="Regex"/> instance, Matches and DoesNotMatch ignored them too.
-/// They are now added to the options of the pattern or of the given regex, except that a given regex that ignores
-/// case under its own culture is used as it is.
+/// They are now added to the options of the pattern or of the given regex. A modifier that would add options to a given
+/// regex that ignores case under its own culture throws, as rebuilding it would change its case equivalence.
 /// </summary>
 public class Matches_Modifiers_Tests
 {
+    private const string CannotAddMultilineMessage =
+        "Cannot add RegexOptions.Multiline to a Regex that ignores case under its own culture; rebuilding it would "
+        + "change its case equivalence. Create the Regex with the options instead.";
+
     // Matches "a\nb\nc" only with both its own Multiline and an added IgnoreCase, so the options must be combined.
     private static Regex MultilineB() => new("^B$", RegexOptions.Multiline);
+
+    // Built under tr-TR, where "I" is the upper case of dotless "ı" and not of "i", so it rejects "I" in any culture.
+    private static Regex TurkishCaseInsensitiveI()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            return new Regex("^i$", RegexOptions.IgnoreCase);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
 
     [Test]
     public async Task Matches_Pattern_IgnoringCase_Passes()
@@ -65,20 +84,47 @@ public class Matches_Modifiers_Tests
     }
 
     [Test]
-    public async Task Regex_Ignoring_Case_Under_Its_Own_Culture_Keeps_That_Culture()
+    public async Task Matches_Regex_Ignoring_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once()
+    {
+        var regex = TurkishCaseInsensitiveI();
+        var text = "I";
+
+#pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Assert.That(text).Matches(regex).WithOptions(RegexOptions.Multiline));
+#pragma warning restore TUnitAssertions0002
+
+        await Assert.That(exception.Message).IsEqualTo(CannotAddMultilineMessage);
+    }
+
+    [Test]
+    public async Task DoesNotMatch_Regex_Ignoring_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once()
+    {
+        var regex = TurkishCaseInsensitiveI();
+        var text = "I";
+
+#pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Assert.That(text).DoesNotMatch(regex).WithOptions(RegexOptions.Multiline));
+#pragma warning restore TUnitAssertions0002
+
+        await Assert.That(exception.Message).IsEqualTo(CannotAddMultilineMessage);
+    }
+
+    [Test]
+    public async Task Regex_Ignoring_Case_Under_Its_Own_Culture_IgnoringCase_Keeps_That_Culture()
     {
         var originalCulture = CultureInfo.CurrentCulture;
         try
         {
-            // Under tr-TR, "I" is the upper case of dotless "ı", not of "i", so this regex rejects "I".
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
-            var regex = new Regex("^i$", RegexOptions.IgnoreCase);
+            var regex = TurkishCaseInsensitiveI();
+            // A regex rebuilt under en-US would accept "I", so rejecting it shows the given regex was used.
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
             var text = "I";
 
-            await Assert.That(async () => await Assert.That(text).Matches(regex).WithOptions(RegexOptions.Multiline))
+            await Assert.That(async () => await Assert.That(text).Matches(regex).IgnoringCase())
                 .Throws<AssertionException>();
-            await Assert.That(text).DoesNotMatch(regex).WithOptions(RegexOptions.Multiline);
+            await Assert.That(text).DoesNotMatch(regex).IgnoringCase();
         }
         finally
         {
