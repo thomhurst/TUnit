@@ -59,4 +59,35 @@ public class FilteredDependencyTests(TestMode testMode) : InvokableTestBase(test
                 result => result.Results.ShouldContain(x => x.TestName!.Contains("Test2")),
             ]);
     }
+
+    // #7969: a dynamic test's [DependsOn] can exist only at run time, so filtered discovery must keep the class it
+    // names even though no declared attribute shows the dependency.
+    [Test]
+    public async Task FilteringDynamicTestClass_ShouldAlsoRunRuntimeDependency()
+    {
+        await RunTestsWithFilter(
+            "/*/TUnit.TestProject.Bugs._7969/RuntimeDependencyDynamicTests/*",
+            [
+                result => result.ResultSummary.Outcome.ShouldBe("Completed"),
+                result => result.ResultSummary.Counters.Total.ShouldBe(2, "RuntimeDependencySetup.Setup should run as a dependency"),
+                result => result.ResultSummary.Counters.Passed.ShouldBe(2),
+                result => result.Results.ShouldContain(x => x.TestName!.Contains("Setup")),
+            ]);
+    }
+
+    // #7969: filter paths name a class nested in a generic class without the arity, "GenericOuter+Inner", so
+    // filtered discovery must not drop it.
+    [Test]
+    public async Task FilteringClassNestedInGenericClass_ShouldRunIt()
+    {
+        Skip.When(testMode == TestMode.AOT, "Source generation does not discover classes nested in a generic class yet: #7972.");
+
+        await RunTestsWithFilter(
+            "/*/TUnit.TestProject.Bugs._7969/GenericOuter+Inner/*",
+            [
+                result => result.ResultSummary.Outcome.ShouldBe("Completed"),
+                result => result.ResultSummary.Counters.Total.ShouldBe(1),
+                result => result.ResultSummary.Counters.Passed.ShouldBe(1),
+            ]);
+    }
 }

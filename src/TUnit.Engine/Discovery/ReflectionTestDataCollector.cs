@@ -125,7 +125,16 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         // filter that names an assembly, namespace or class builds only the classes it can match (#7969).
         // A hint for the method alone matches every type, so it would prune nothing.
         var canPruneTypes = filterHints.AssemblyName != null || filterHints.Namespace != null || filterHints.ClassName != null;
-        var selectedTypes = canPruneTypes ? SelectTypesForFilter(assemblies, filterHints) : null;
+
+        // Dynamic tests are never pruned, and a builder can give one a [DependsOn] at run time, which the
+        // declared attributes do not show. Collect them first so their dependency classes are kept too.
+        List<TestMetadata>? dynamicTests = null;
+        HashSet<Type>? selectedTypes = null;
+        if (canPruneTypes)
+        {
+            dynamicTests = await DiscoverDynamicTests(testSessionId).ConfigureAwait(false);
+            selectedTypes = SelectTypesForFilter(assemblies, filterHints, DependencyClassMatcher.GetDependencyClasses(dynamicTests));
+        }
 
         var maxConcurrency = Math.Max(1, Math.Min(assemblies.Count, Environment.ProcessorCount * 2));
         var semaphore = new SemaphoreSlim(maxConcurrency, maxConcurrency);
@@ -150,7 +159,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
 
         // Discover dynamic tests from DynamicTestBuilderAttribute methods
-        var dynamicTests = await DiscoverDynamicTests(testSessionId).ConfigureAwait(false);
+        dynamicTests ??= await DiscoverDynamicTests(testSessionId).ConfigureAwait(false);
         newTests.AddRange(dynamicTests);
 
         if (selectedTypes is not null)
@@ -176,7 +185,8 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     /// expansion after collection still finds those tests. Returns <see langword="null"/>, meaning scan every
     /// type, if the attributes cannot be read.
     /// </summary>
-    internal static HashSet<Type>? SelectTypesForFilter(IReadOnlyList<Assembly> assemblies, FilterHints filterHints)
+    internal static HashSet<Type>? SelectTypesForFilter(IReadOnlyList<Assembly> assemblies, FilterHints filterHints,
+        IEnumerable<Type>? additionalDependencyClasses = null)
     {
         // Compare the assembly name once per assembly: CouldTypeMatch would allocate an AssemblyName per type.
         var typeHints = filterHints with { AssemblyName = null };
@@ -203,26 +213,39 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         {
             HashSet<Type>? visitedDependencyClasses = null;
 
+            void SelectDependencyClass(Type dependencyClass)
+            {
+                visitedDependencyClasses ??= [];
+                if (!visitedDependencyClasses.Add(dependencyClass))
+                {
+                    return;
+                }
+
+                foreach (var assembly in assemblies)
+                {
+                    foreach (var candidate in GetAssemblyTypes(assembly))
+                    {
+                        if (!selected.Contains(candidate) && DependencyClassMatcher.CouldSatisfy(candidate, dependencyClass) && selected.Add(candidate))
+                        {
+                            pending.Enqueue(candidate);
+                        }
+                    }
+                }
+            }
+
+            if (additionalDependencyClasses != null)
+            {
+                foreach (var dependencyClass in additionalDependencyClasses)
+                {
+                    SelectDependencyClass(dependencyClass);
+                }
+            }
+
             while (pending.Count > 0)
             {
                 foreach (var dependencyClass in GetDependencyClasses(pending.Dequeue()))
                 {
-                    visitedDependencyClasses ??= [];
-                    if (!visitedDependencyClasses.Add(dependencyClass))
-                    {
-                        continue;
-                    }
-
-                    foreach (var assembly in assemblies)
-                    {
-                        foreach (var candidate in GetAssemblyTypes(assembly))
-                        {
-                            if (!selected.Contains(candidate) && CouldSatisfyDependency(candidate, dependencyClass) && selected.Add(candidate))
-                            {
-                                pending.Enqueue(candidate);
-                            }
-                        }
-                    }
+                    SelectDependencyClass(dependencyClass);
                 }
             }
         }
@@ -261,34 +284,6 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
         }
     }
 
-    // TestDependency.Matches accepts the dependency class and its subclasses, and for a generic class any
-    // construction of it. Reflection discovers generic classes as their definitions, so this compares
-    // definitions, which may select more than the dependency needs but never less.
-    private static bool CouldSatisfyDependency(Type candidate, Type dependencyClass)
-    {
-        var target = dependencyClass.IsGenericType ? dependencyClass.GetGenericTypeDefinition() : dependencyClass;
-
-        for (var current = candidate; current != null; current = current.BaseType)
-        {
-            if (current == target || (current.IsGenericType && current.GetGenericTypeDefinition() == target))
-            {
-                return true;
-            }
-        }
-
-        if (target.IsInterface)
-        {
-            foreach (var implemented in candidate.GetInterfaces())
-            {
-                if (implemented == target || (implemented.IsGenericType && implemented.GetGenericTypeDefinition() == target))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
 
     // Source generation calls a test method from generated code in the test assembly, so it supports public
     // methods and the internal and protected internal methods that assembly can see. Private, protected and

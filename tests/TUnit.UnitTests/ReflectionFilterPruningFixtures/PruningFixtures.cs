@@ -34,3 +34,20 @@ public class PruningUnrelated
     {
     }
 }
+
+public class PruningGenericOuter<T>
+{
+    public class Inner
+    {
+        public void Run()
+        {
+        }
+    }
+}
+
+public class PruningRuntimeDependency
+{
+    public void Run()
+    {
+    }
+}

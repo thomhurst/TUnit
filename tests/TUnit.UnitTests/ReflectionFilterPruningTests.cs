@@ -52,4 +52,29 @@ public class ReflectionFilterPruningTests
         await Assert.That(selected).IsNotNull();
         await Assert.That(selected!).IsEmpty();
     }
+
+    [Test]
+    public async Task Selects_A_Class_Nested_In_A_Generic_Class_By_Its_Filter_Name()
+    {
+        // The filter path names the class "PruningGenericOuter+Inner"; its reflected name is "PruningGenericOuter`1+Inner".
+        var selected = ReflectionTestDataCollector.SelectTypesForFilter(Assemblies,
+            new FilterHints { Namespace = FixtureNamespace, ClassName = "PruningGenericOuter+Inner" });
+
+        await Assert.That(selected).IsNotNull();
+        await Assert.That(selected!).Contains(typeof(PruningGenericOuter<>.Inner));
+    }
+
+    [Test]
+    public async Task Selects_Classes_That_Collected_Tests_Depend_On()
+    {
+        // Dynamic tests can carry a [DependsOn] supplied at run time, which no declared attribute shows.
+        var selected = ReflectionTestDataCollector.SelectTypesForFilter(Assemblies,
+            new FilterHints { Namespace = FixtureNamespace, ClassName = nameof(PruningUnrelated) },
+            [typeof(PruningRuntimeDependency)]);
+
+        await Assert.That(selected).IsNotNull();
+        await Assert.That(selected!).Contains(typeof(PruningUnrelated));
+        await Assert.That(selected!).Contains(typeof(PruningRuntimeDependency));
+        await Assert.That(selected!).DoesNotContain(typeof(PruningDependent));
+    }
 }
