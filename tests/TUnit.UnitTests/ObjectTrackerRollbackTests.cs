@@ -386,6 +386,44 @@ public class ObjectTrackerRollbackTests
         };
     }
 
+    [Test]
+    public async Task Canceled_Disposal_Is_Reported_And_Deeper_Objects_Are_Released()
+    {
+        var cancellation = new CancellationToken(canceled: true);
+        var root = new CanceledDisposable(cancellation);
+        var child = new TrackedDisposable();
+        var discoverer = new FakeDiscoverer
+        {
+            Discover = context =>
+            {
+                Add(context, root);
+                return Add(context, child, depth: 1);
+            }
+        };
+        var tracker = new ObjectTracker(new TrackableObjectGraphProvider(discoverer), GlobalContext.Current.Disposer);
+        var context = CreateContext();
+        try
+        {
+            tracker.TrackObjects(context);
+            var errors = await tracker.UntrackObjects(context);
+
+            await Assert.That(errors).IsNotNull();
+            var error = (OperationCanceledException)errors!.Single();
+            await Assert.That(error.CancellationToken).IsEqualTo(cancellation);
+            await Assert.That(child.DisposeCount).IsEqualTo(1);
+        }
+        finally
+        {
+            await tracker.DisposeAndClearStaticTrackingAsync();
+            context.RemoveFromRegistry();
+        }
+    }
+
+    private sealed class CanceledDisposable(CancellationToken cancellation) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => new(Task.FromCanceled(cancellation));
+    }
+
     private sealed class TrackedDisposable : IDisposable
     {
         public bool IsDisposed { get; private set; }

@@ -350,6 +350,10 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
             {
                 await whenAllTask.ConfigureAwait(false);
             }
+            catch (OperationCanceledException exception) when (whenAllTask.IsCanceled)
+            {
+                (cleanupExceptions ??= []).Add(exception);
+            }
             catch
             {
                 (cleanupExceptions ??= []).AddRange(whenAllTask.Exception!.InnerExceptions);
