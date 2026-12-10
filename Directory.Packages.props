@@ -79,9 +79,9 @@
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
     <PackageVersion Include="MassTransit" Version="9.3.0" />
     <PackageVersion Include="Serilog.Sinks.Seq" Version="9.2.0" />
-    <PackageVersion Include="AWSSDK.SQS" Version="4.1.0.4" />
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
+    <PackageVersion Include="AWSSDK.SQS" Version="4.1.0.5" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
     <!-- Public Aspire libraries retain .NET 8 support; integration tests override this to exercise Aspire 17. -->
     <PackageVersion Include="Aspire.Hosting.Testing" Version="13.6.5" />
     <PackageVersion Include="Azure.Data.Tables" Version="12.13.0" />
@@ -91,7 +91,7 @@
     <PackageVersion Include="BenchmarkDotNet.Annotations" Version="0.16.0-preview.2" />
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
-    <PackageVersion Include="CliWrap" Version="3.10.5" />
+    <PackageVersion Include="CliWrap" Version="3.12.0" />
     <PackageVersion Include="FakeItEasy" Version="9.0.1" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageVersion Include="FsCheck" Version="3.6.0" />
@@ -160,7 +160,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageVersion>
-    <PackageVersion Include="StreamJsonRpc" Version="2.26.150" />
+    <PackageVersion Include="StreamJsonRpc" Version="2.26.154" />
     <PackageVersion Include="System.Collections.Immutable" Version="9.0.0" />
     <PackageVersion Include="System.Memory" Version="4.6.3" />
     <PackageVersion Include="System.CommandLine" Version="3.0.1" />

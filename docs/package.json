@@ -53,7 +53,7 @@
     "express/path-to-regexp": "9.0.1",
     "serialize-javascript": "7.1.5",
     "brace-expansion": "5.1.4",
-    "qs": "6.17.1",
+    "qs": "6.17.2",
     "dompurify": "3.5.1",
     "node-forge": "1.4.4",
     "picomatch": "4.0.7",
