@@ -36,7 +36,7 @@ internal sealed class MockDiscoveryCache
     private static readonly ConditionalWeakTable<Compilation, MockDiscoveryCache>.CreateValueCallback Create = static _ => new MockDiscoveryCache();
 
     private int _mayReferenceGeneratedStaticExtensions = -1;
-    private Dictionary<INamedTypeSymbol, List<IMethodSymbol>>? _existingStaticExtensionMocks;
+    private Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>>? _existingStaticExtensionMocks;
 
     private MockDiscoveryCache()
     {
@@ -98,12 +98,65 @@ internal sealed class MockDiscoveryCache
             index = _existingStaticExtensionMocks!;
         }
 
-        return index.TryGetValue(type.OriginalDefinition, out var members) ? members : [];
+        if (!index.TryGetValue(type.OriginalDefinition, out var members))
+        {
+            return [];
+        }
+
+        // Entries are keyed by generic definition, but an extension generated for a closed type
+        // (Box<int>) does not extend another instantiation (Box<string>): keep only those whose
+        // receiver can be the requested type.
+        List<IMethodSymbol>? applicable = null;
+        foreach (var (mockedType, method) in members)
+        {
+            if (CanExtend(mockedType, type))
+            {
+                (applicable ??= []).Add(method);
+            }
+        }
+
+        return applicable ?? (IReadOnlyList<IMethodSymbol>)[];
     }
 
-    private static Dictionary<INamedTypeSymbol, List<IMethodSymbol>> IndexStaticExtensionMocks(Compilation compilation)
+    /// <summary>
+    /// Whether an extension whose receiver is <paramref name="extended"/> applies to
+    /// <paramref name="requested"/>. A type parameter of the extension (an open extension such as
+    /// <c>extension&lt;T&gt;(IRepository&lt;T&gt;)</c>) stands for any type argument; anything
+    /// else has to be the same type.
+    /// </summary>
+    private static bool CanExtend(ITypeSymbol extended, ITypeSymbol requested)
     {
-        var index = new Dictionary<INamedTypeSymbol, List<IMethodSymbol>>(SymbolEqualityComparer.Default);
+        if (extended is ITypeParameterSymbol)
+        {
+            return true;
+        }
+
+        if (extended is INamedTypeSymbol { IsGenericType: true } extendedNamed
+            && requested is INamedTypeSymbol { IsGenericType: true } requestedNamed
+            && SymbolEqualityComparer.Default.Equals(extendedNamed.OriginalDefinition, requestedNamed.OriginalDefinition))
+        {
+            var extendedArguments = extendedNamed.TypeArguments;
+            var requestedArguments = requestedNamed.TypeArguments;
+            for (var i = 0; i < extendedArguments.Length; i++)
+            {
+                if (!CanExtend(extendedArguments[i], requestedArguments[i]))
+                {
+                    return false;
+                }
+            }
+
+            // Arguments of an enclosing generic type are part of the receiver too.
+            return extendedNamed.ContainingType is null
+                || requestedNamed.ContainingType is null
+                || CanExtend(extendedNamed.ContainingType, requestedNamed.ContainingType);
+        }
+
+        return SymbolEqualityComparer.Default.Equals(extended, requested);
+    }
+
+    private static Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>> IndexStaticExtensionMocks(Compilation compilation)
+    {
+        var index = new Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>>(SymbolEqualityComparer.Default);
 
         var tunitMocks = compilation.GlobalNamespace.GetMembers("TUnit").OfType<INamespaceSymbol>()
             .SelectMany(static ns => ns.GetMembers("Mocks").OfType<INamespaceSymbol>())
@@ -136,7 +189,7 @@ internal sealed class MockDiscoveryCache
     }
 
     private static void AddMockMembers(
-        Dictionary<INamedTypeSymbol, List<IMethodSymbol>> index, INamedTypeSymbol container, Compilation compilation)
+        Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>> index, INamedTypeSymbol container, Compilation compilation)
     {
         foreach (var member in container.GetMembers("Mock"))
         {
@@ -153,7 +206,7 @@ internal sealed class MockDiscoveryCache
                 index[key] = members = [];
             }
 
-            members.Add(method);
+            members.Add((mockedType, method));
         }
     }
 

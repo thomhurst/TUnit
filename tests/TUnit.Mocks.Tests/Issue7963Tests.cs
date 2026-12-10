@@ -7,7 +7,8 @@ namespace TUnit.Mocks.Tests;
 /// extensions. This project must reuse them, not generate its own: a second copy makes every call
 /// below ambiguous (CS0121), so a regression fails the build of this project. The referenced
 /// RemoteEndpoint extension takes Mock() and Mock(string) but not Mock(int), so this project must
-/// still generate its own: a regression there fails the build on RemoteEndpoint.Mock(8080).
+/// still generate its own: a regression there fails the build on RemoteEndpoint.Mock(8080). The
+/// referenced RemoteBox&lt;int&gt; extension does not apply to RemoteBox&lt;string&gt;.
 /// </summary>
 public class Issue7963Tests
 {
@@ -46,6 +47,21 @@ public class Issue7963Tests
         // and Mock() bind to the referenced stand-in, whose bodies throw.
         await Assert.That(() => RemoteEndpoint.Mock("example.org")).Throws<NotSupportedException>();
         await Assert.That(() => RemoteEndpoint.Mock()).Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task Extension_For_Another_Instantiation_Of_A_Generic_Class_Does_Not_Suppress_Generation()
+    {
+        // The referenced assembly generates RemoteBox<int>.Mock(string) only. RemoteBox<string>.Mock(string)
+        // must still be generated here: no generic fallback takes constructor arguments, so a
+        // regression fails the build on this line. RemoteBox<int>.Mock(string) keeps binding to the
+        // referenced extension without ambiguity.
+        var mock = RemoteBox<string>.Mock("text-box");
+        mock.Value.Returns("boxed");
+
+        await Assert.That(mock.Object.Label).IsEqualTo("text-box");
+        await Assert.That(mock.Object.Value).IsEqualTo("boxed");
+        await Assert.That(RemoteBox<int>.Mock("int-box").Object.Label).IsEqualTo("int-box");
     }
 
     private static IRemoteStore<T> CreateStore<T>(T value)
