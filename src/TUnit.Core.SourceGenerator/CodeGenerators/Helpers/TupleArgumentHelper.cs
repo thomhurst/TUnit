@@ -30,12 +30,13 @@ public static class TupleArgumentHelper
             // An array of another element type, such as string[] for an int[] parameter, converts
             // element by element. CastHelper.Cast<int[]> cannot do that under Native AOT, where it
             // has no reflection array conversion. The element type is never an array's base type
-            // here, so ToTrailingArray cannot wrap the source array as a single element.
+            // here, so ToTrailingArray cannot wrap the source array as a single element. A converter
+            // registered for the whole array (string[] to int[]) wins, as it does in Cast<int[]>.
             var arrayTypeName = arrayType.GloballyQualified();
             var array = $"__array{depth.ToString(CultureInfo.InvariantCulture)}";
             var source = $"__arraySource{depth.ToString(CultureInfo.InvariantCulture)}";
             var other = $"__arrayOther{depth.ToString(CultureInfo.InvariantCulture)}";
-            return $"({expression} switch {{ {arrayTypeName} {array} => {array}, global::System.Array {{ Rank: 1 }} {source} => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<{arrayType.ElementType.GloballyQualified()}>({source}), var {other} => global::TUnit.Core.Helpers.CastHelper.Cast<{arrayTypeName}>({other}) }})";
+            return $"({expression} switch {{ {arrayTypeName} {array} => {array}, global::System.Array {{ Rank: 1 }} {source} when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter({source}.GetType(), typeof({arrayTypeName}), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<{arrayType.ElementType.GloballyQualified()}>({source}), var {other} => global::TUnit.Core.Helpers.CastHelper.Cast<{arrayTypeName}>({other}) }})";
         }
 
         var tupleType = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable

@@ -303,7 +303,7 @@ public class CrossCompilationAttributeTests
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"a\")");
         // A non-trailing int[] parameter converts the string[] row element by element, without the
         // reflection array conversion that Native AOT lacks.
-        await Assert.That(generated).Contains("instance.InheritedIntArrayWithOptional((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) })");
+        await Assert.That(generated).Contains("instance.InheritedIntArrayWithOptional((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) })");
 #if NET
         // nint has a public Parse(string, IFormatProvider); the compilation check below covers it.
         await Assert.That(generated).Contains("nint.Parse(\"12\"");
