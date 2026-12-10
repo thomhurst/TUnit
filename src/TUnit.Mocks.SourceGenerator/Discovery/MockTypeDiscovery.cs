@@ -999,8 +999,10 @@ internal static class MockTypeDiscovery
     /// Extension members resolve through the file's extern aliases, usings and enclosing
     /// namespaces, which are the same there, and locals, which could otherwise shadow the type,
     /// play no part once the receiver is qualified. The probe's answer therefore depends only on
-    /// the type, the file and the enclosing namespace declaration, and is memoized per
-    /// compilation on those.
+    /// the type, the file, the enclosing namespace declaration and, through accessibility (an
+    /// extension member can be private to the class that declares it), the type declaration it
+    /// is bound at. It is memoized per compilation on those, so every call in one type
+    /// declaration shares one probe.
     /// <para>
     /// The probe has no arguments, because the call's arguments can name locals. It decides a
     /// call without arguments exactly. A call with arguments may need an overload the existing
@@ -1026,7 +1028,8 @@ internal static class MockTypeDiscovery
         var key = new StaticExtensionScopeKey(
             type,
             invocation.SyntaxTree,
-            typeDeclaration.FirstAncestorOrSelf<BaseNamespaceDeclarationSyntax>()?.SpanStart ?? -1);
+            typeDeclaration.FirstAncestorOrSelf<BaseNamespaceDeclarationSyntax>()?.SpanStart ?? -1,
+            typeDeclaration.SpanStart);
 
         var cache = MockDiscoveryCache.For(semanticModel.Compilation).StaticExtensionBindings;
         if (!cache.TryGetValue(key, out var probe))

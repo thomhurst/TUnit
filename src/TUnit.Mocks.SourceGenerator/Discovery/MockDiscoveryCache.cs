@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using TUnit.Mocks.SourceGenerator.Models;
 
 namespace TUnit.Mocks.SourceGenerator.Discovery;
@@ -109,7 +110,7 @@ internal sealed class MockDiscoveryCache
         List<IMethodSymbol>? applicable = null;
         foreach (var (mockedType, method) in members)
         {
-            if (CanExtend(mockedType, type))
+            if (CanExtend(mockedType, type, compilation))
             {
                 (applicable ??= []).Add(method);
             }
@@ -121,13 +122,47 @@ internal sealed class MockDiscoveryCache
     /// <summary>
     /// Whether an extension whose receiver is <paramref name="extended"/> applies to
     /// <paramref name="requested"/>. A type parameter of the extension (an open extension such as
-    /// <c>extension&lt;T&gt;(IRepository&lt;T&gt;)</c>) stands for any type argument; anything
-    /// else has to be the same type.
+    /// <c>extension&lt;T&gt;(IRepository&lt;T&gt;)</c>) stands for one type argument: every use of
+    /// it in the receiver has to be the same type, and that type has to satisfy its constraints.
+    /// Anything else has to be the same type. When in doubt the answer is no, so the generator
+    /// emits its own overload instead of relying on one that might not apply.
     /// </summary>
-    private static bool CanExtend(ITypeSymbol extended, ITypeSymbol requested)
+    private static bool CanExtend(ITypeSymbol extended, ITypeSymbol requested, Compilation compilation)
     {
-        if (extended is ITypeParameterSymbol)
+        Dictionary<ITypeParameterSymbol, ITypeSymbol>? substitutions = null;
+        if (!TryInfer(extended, requested, ref substitutions))
         {
+            return false;
+        }
+
+        if (substitutions is null)
+        {
+            return true;
+        }
+
+        foreach (var pair in substitutions)
+        {
+            if (!SatisfiesConstraints(pair.Key, pair.Value, substitutions, compilation))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryInfer(ITypeSymbol extended, ITypeSymbol requested, ref Dictionary<ITypeParameterSymbol, ITypeSymbol>? substitutions)
+    {
+        if (extended is ITypeParameterSymbol typeParameter)
+        {
+            substitutions ??= new Dictionary<ITypeParameterSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+            if (substitutions.TryGetValue(typeParameter, out var bound))
+            {
+                // extension<T>(Pair<T, T>) extends Pair<int, int>, not Pair<int, string>.
+                return SymbolEqualityComparer.Default.Equals(bound, requested);
+            }
+
+            substitutions[typeParameter] = requested;
             return true;
         }
 
@@ -139,7 +174,7 @@ internal sealed class MockDiscoveryCache
             var requestedArguments = requestedNamed.TypeArguments;
             for (var i = 0; i < extendedArguments.Length; i++)
             {
-                if (!CanExtend(extendedArguments[i], requestedArguments[i]))
+                if (!TryInfer(extendedArguments[i], requestedArguments[i], ref substitutions))
                 {
                     return false;
                 }
@@ -148,10 +183,142 @@ internal sealed class MockDiscoveryCache
             // Arguments of an enclosing generic type are part of the receiver too.
             return extendedNamed.ContainingType is null
                 || requestedNamed.ContainingType is null
-                || CanExtend(extendedNamed.ContainingType, requestedNamed.ContainingType);
+                || TryInfer(extendedNamed.ContainingType, requestedNamed.ContainingType, ref substitutions);
+        }
+
+        if (extended is IArrayTypeSymbol extendedArray
+            && requested is IArrayTypeSymbol requestedArray
+            && extendedArray.Rank == requestedArray.Rank)
+        {
+            return TryInfer(extendedArray.ElementType, requestedArray.ElementType, ref substitutions);
         }
 
         return SymbolEqualityComparer.Default.Equals(extended, requested);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="argument"/> satisfies the constraints of
+    /// <paramref name="typeParameter"/>, with the other inferred type arguments substituted into
+    /// constraint types such as <c>IComparable&lt;T&gt;</c>.
+    /// </summary>
+    private static bool SatisfiesConstraints(
+        ITypeParameterSymbol typeParameter,
+        ITypeSymbol argument,
+        Dictionary<ITypeParameterSymbol, ITypeSymbol> substitutions,
+        Compilation compilation)
+    {
+        // Pointers are never type arguments; a ref struct needs 'allows ref struct', which the
+        // Roslyn version this generator builds against cannot read, so reject it to stay safe.
+        if (argument is IPointerTypeSymbol or IFunctionPointerTypeSymbol || argument.IsRefLikeType)
+        {
+            return false;
+        }
+
+        if (typeParameter.HasValueTypeConstraint
+            && (!argument.IsValueType || argument.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T))
+        {
+            return false;
+        }
+
+        if (typeParameter.HasReferenceTypeConstraint && !argument.IsReferenceType)
+        {
+            return false;
+        }
+
+        if (typeParameter.HasUnmanagedTypeConstraint && !argument.IsUnmanagedType)
+        {
+            return false;
+        }
+
+        if (typeParameter.HasConstructorConstraint && !HasPublicParameterlessConstructor(argument))
+        {
+            return false;
+        }
+
+        // notnull only produces nullable warnings, so it never makes an extension inapplicable.
+        foreach (var constraint in typeParameter.ConstraintTypes)
+        {
+            if (Substitute(constraint, substitutions, compilation) is not { } constraintType)
+            {
+                return false;
+            }
+
+            if (compilation is not CSharpCompilation csharp)
+            {
+                return false;
+            }
+
+            // A type argument satisfies a constraint type through an identity, implicit reference or
+            // boxing conversion, or an implicit type parameter conversion; never a user-defined one.
+            var conversion = csharp.ClassifyConversion(argument, constraintType);
+            if (!(conversion.IsIdentity || conversion.IsReference && conversion.IsImplicit || conversion.IsBoxing && conversion.IsImplicit)
+                && !(argument is ITypeParameterSymbol && conversion.IsImplicit))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool HasPublicParameterlessConstructor(ITypeSymbol type)
+    {
+        if (type.IsValueType)
+        {
+            return true;
+        }
+
+        return type switch
+        {
+            ITypeParameterSymbol typeParameter => typeParameter.HasConstructorConstraint || typeParameter.HasValueTypeConstraint,
+            INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false } named
+                => named.InstanceConstructors.Any(static c => c.Parameters.IsEmpty && c.DeclaredAccessibility == Accessibility.Public),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// <paramref name="type"/> with the inferred type arguments substituted, or <see langword="null"/>
+    /// when it mentions a type parameter that was not inferred or a shape that is not handled.
+    /// </summary>
+    private static ITypeSymbol? Substitute(ITypeSymbol type, Dictionary<ITypeParameterSymbol, ITypeSymbol> substitutions, Compilation compilation)
+    {
+        switch (type)
+        {
+            case ITypeParameterSymbol typeParameter:
+                return substitutions.TryGetValue(typeParameter, out var argument) ? argument : null;
+
+            case IArrayTypeSymbol array:
+                return Substitute(array.ElementType, substitutions, compilation) is { } element
+                    ? compilation.CreateArrayTypeSymbol(element, array.Rank)
+                    : null;
+
+            case INamedTypeSymbol { IsGenericType: true } named:
+                if (named.ContainingType is { IsGenericType: true })
+                {
+                    // Not needed for generated extensions; stay conservative.
+                    return null;
+                }
+
+                var arguments = new ITypeSymbol[named.TypeArguments.Length];
+                for (var i = 0; i < arguments.Length; i++)
+                {
+                    if (Substitute(named.TypeArguments[i], substitutions, compilation) is not { } substituted)
+                    {
+                        return null;
+                    }
+
+                    arguments[i] = substituted;
+                }
+
+                return named.OriginalDefinition.Construct(arguments);
+
+            case INamedTypeSymbol named:
+                return named.ContainingType is { IsGenericType: true } ? null : named;
+
+            default:
+                return null;
+        }
     }
 
     private static Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>> IndexStaticExtensionMocks(Compilation compilation)
@@ -351,25 +518,30 @@ internal enum StaticExtensionProbe : byte
 }
 
 /// <summary>
-/// Memo key for a <c>T.Mock()</c> binding: the mocked type, plus the syntax tree and the start of
-/// the innermost enclosing namespace declaration (-1 for none), which fix the extern aliases,
-/// usings and namespaces that extension lookup walks.
+/// Memo key for a <c>T.Mock()</c> binding: the mocked type, plus the syntax tree, the start of the
+/// innermost enclosing namespace declaration (-1 for none), which fix the extern aliases, usings
+/// and namespaces that extension lookup walks, and the start of the enclosing type declaration the
+/// probe is bound at, which fixes what is accessible there (a private extension member declared in
+/// one class is not accessible from its sibling).
 /// </summary>
 internal readonly struct StaticExtensionScopeKey : System.IEquatable<StaticExtensionScopeKey>
 {
-    public StaticExtensionScopeKey(INamedTypeSymbol type, SyntaxTree tree, int namespacePosition)
+    public StaticExtensionScopeKey(INamedTypeSymbol type, SyntaxTree tree, int namespacePosition, int typeDeclarationPosition)
     {
         Type = type;
         Tree = tree;
         NamespacePosition = namespacePosition;
+        TypeDeclarationPosition = typeDeclarationPosition;
     }
 
     public INamedTypeSymbol Type { get; }
     public SyntaxTree Tree { get; }
     public int NamespacePosition { get; }
+    public int TypeDeclarationPosition { get; }
 
     public bool Equals(StaticExtensionScopeKey other)
-        => NamespacePosition == other.NamespacePosition
+        => TypeDeclarationPosition == other.TypeDeclarationPosition
+           && NamespacePosition == other.NamespacePosition
            && ReferenceEquals(Tree, other.Tree)
            && SymbolEqualityComparer.Default.Equals(Type, other.Type);
 
@@ -382,6 +554,7 @@ internal readonly struct StaticExtensionScopeKey : System.IEquatable<StaticExten
             var hash = SymbolEqualityComparer.Default.GetHashCode(Type);
             hash = hash * 31 + RuntimeHelpers.GetHashCode(Tree);
             hash = hash * 31 + NamespacePosition;
+            hash = hash * 31 + TypeDeclarationPosition;
             return hash;
         }
     }

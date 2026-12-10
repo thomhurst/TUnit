@@ -64,6 +64,43 @@ public class Issue7963Tests
         await Assert.That(RemoteBox<int>.Mock("int-box").Object.Label).IsEqualTo("int-box");
     }
 
+    [Test]
+    public async Task Open_Extension_Repeating_A_Type_Parameter_Does_Not_Suppress_Other_Instantiations()
+    {
+        // The referenced extension<T>(RemotePair<T, T>) takes RemotePair<int, int> only.
+        // Mock(string) for RemotePair<int, string> must still be generated here: no generic
+        // fallback takes constructor arguments, so a regression fails the build on this line.
+        var mock = RemotePair<int, string>.Mock("pair");
+        mock.Second.Returns("second");
+
+        await Assert.That(mock.Object.Label).IsEqualTo("pair");
+        await Assert.That(mock.Object.Second).IsEqualTo("second");
+        await Assert.That(() => RemotePair<int, int>.Mock("same")).Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task Open_Extension_With_Unsatisfied_Constraint_Does_Not_Suppress_Generation()
+    {
+        // The referenced extension<T>(RemoteStructBox<T>) where T : struct does not take
+        // RemoteStructBox<string>, so Mock(string) for it must still be generated here.
+        var mock = RemoteStructBox<string>.Mock("text");
+        mock.Value.Returns("boxed");
+
+        await Assert.That(mock.Object.Label).IsEqualTo("text");
+        await Assert.That(mock.Object.Value).IsEqualTo("boxed");
+        await Assert.That(() => RemoteStructBox<int>.Mock("value")).Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task Private_Extension_In_One_Class_Does_Not_Hide_Generation_From_A_Sibling()
+    {
+        // Issue7963Scope.PrivateScoped_MockStaticExtension binds IPrivatelyScoped.Mock() to its own
+        // private member; the sibling below cannot see that member, so the generator must emit
+        // the public extension for it, or Issue7963Scope.Sibling fails to build.
+        await Assert.That(() => Issue7963Scope.PrivateScoped_MockStaticExtension.CreateInside()).Throws<NotSupportedException>();
+        await Assert.That(Issue7963Scope.Sibling.Create().Value()).IsEqualTo(7);
+    }
+
     private static IRemoteStore<T> CreateStore<T>(T value)
     {
         // The method's T is in scope only inside this method.
