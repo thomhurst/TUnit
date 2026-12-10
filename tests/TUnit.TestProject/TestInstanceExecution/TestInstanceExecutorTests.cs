@@ -75,7 +75,8 @@ public class TestInstanceExecutorPropertyDependency : IAsyncInitializer, IAsyncD
 
     public ValueTask DisposeAsync()
     {
-        var state = DispatcherState!;
+        // A registered data row can be released before its value was injected into a fixture.
+        if (DispatcherState is not { } state) return default;
         return state.Dispatcher!.InvokeAsync(() =>
         {
             state.Record("dependency:dispose");

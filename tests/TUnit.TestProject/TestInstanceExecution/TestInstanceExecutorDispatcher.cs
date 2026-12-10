@@ -14,7 +14,6 @@ public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstanc
         var state = new TestInstanceExecutorState(context.TestContext);
         context.StateBag.AddOrUpdate(TestInstanceExecutorState.Key, state, (_, _) =>
             throw new InvalidOperationException("The executor was registered twice for one test."));
-        TestInstanceExecutorState.All[context.TestContext.Id] = state;
         state.Record("registration");
 
         // Factories may subscribe later. Their ordinary cleanup must finish before
@@ -77,7 +76,6 @@ public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstanc
 internal sealed class TestInstanceExecutorState(TestContext context)
 {
     internal const string Key = nameof(TestInstanceExecutorState);
-    internal static readonly ConcurrentDictionary<string, TestInstanceExecutorState> All = new();
     internal readonly ConcurrentQueue<string> Events = new();
     internal readonly ConcurrentQueue<object> Instances = new();
     internal readonly TestContext Context = context;
@@ -93,8 +91,9 @@ internal sealed class TestInstanceExecutorState(TestContext context)
 
     internal static TestInstanceExecutorState Current => For(TestContext.Current!);
 
-    internal static TestInstanceExecutorState[] ForClass<T>() => All.Values
-        .Where(state => state.Context.Metadata.TestDetails.ClassType == typeof(T))
+    internal static TestInstanceExecutorState[] ForClass<T>() => TestDiscoveryContext.Current!.AllTests
+        .Where(context => context.Metadata.TestDetails.ClassType == typeof(T))
+        .Select(For)
         .ToArray();
 
     internal int Count(string phase) => Events.Count(value => value == phase);

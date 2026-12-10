@@ -54,6 +54,27 @@ public class Tests
         }
     }
 
+    [Test]
+    [Timeout(300_000)]
+    [MethodDataSource(nameof(Frameworks))]
+    public async Task LifecycleVerification_UsesOnlyTheCurrentRun(string framework, CancellationToken cancellationToken)
+    {
+        await using var session = await TestHostSession.StartAsync(framework, cancellationToken);
+        var discovered = await session.DiscoverAsync(cancellationToken);
+        var tests = discovered.Select(update => update.Node)
+            .Where(node => node.ExecutionState == "discovered" && (node.Uid.Contains(".TestInstanceExecutorGeneratedTests.")
+                || node.Uid.Contains(".GeneratedInstancesHaveExactlyOneCompleteLifecycle.")))
+            .ToArray();
+        await Assert.That(tests).Count().IsEqualTo(4);
+
+        for (var run = 0; run < 2; run++)
+        {
+            var updates = await session.RunAsync(tests, cancellationToken);
+            var completed = updates.Select(update => update.Node).Where(node => node.ExecutionState is not null and not "in-progress");
+            await Assert.That(completed.Select(node => (node.Uid, node.ExecutionState))).IsEquivalentTo(tests.Select(test => (test.Uid, (string?)"passed")));
+        }
+    }
+
     // No [Retry] on this one by design: it pins the regression for #6001. A flaky failure
     // here is exactly the signal we want to preserve — retrying would mask a re-introduced
     // race rather than surface it.
