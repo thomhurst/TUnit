@@ -111,11 +111,19 @@ public class ConstraintKeySchedulerTests
     private static (AbstractExecutableTest, IReadOnlyList<string>, int) Keyed(string testId, int priority, params string[] keys)
         => (TestRunnerTests.CreateTest(testId), keys, priority);
 
+    // A logger that writes nothing, for tests that reach a logging path.
+    internal static TUnitFrameworkLogger CreateQuietLogger()
+        => new(null!, null!, null!, new LogLevelProvider(new CommandLineOptions(logLevel: null)));
+
     private static ConstraintKeyScheduler CreateScheduler(ITestCoordinator coordinator, TraceOutputDevice? outputDevice = null)
     {
         var logger = outputDevice is null
             ? new TUnitFrameworkLogger(null!, null!, null!, new LogLevelProvider(new CommandLineOptions(logLevel: null)))
             : new TUnitFrameworkLogger(null!, outputDevice, new NoOpLogger(), new LogLevelProvider(new CommandLineOptions(logLevel: "Trace")));
+
+        // Fixed cap well above any barrier's participant count, so the session-wide slot
+        // budget never limits these tests regardless of the machine's processor count.
+        var limiter = new MaxParallelismLimiter(() => 16);
 
         var runner = new TestRunner(
             coordinator,
@@ -123,11 +131,10 @@ public class ConstraintKeySchedulerTests
             new CancellationTokenSource(),
             logger,
             new ParallelLimitLockProvider(),
-            new NotInParallelLock());
+            new NotInParallelLock(),
+            limiter);
 
-        // Fixed cap well above any barrier's participant count, so the session-wide slot
-        // budget never limits these tests regardless of the machine's processor count.
-        return new ConstraintKeyScheduler(runner, logger, new HashSetPool(), new MaxParallelismLimiter(() => 16));
+        return new ConstraintKeyScheduler(runner, logger, new HashSetPool(), limiter);
     }
 
     // Runs each test body synchronously, as a non-async [Test] method would, and returns an

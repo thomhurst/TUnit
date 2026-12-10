@@ -107,7 +107,9 @@ namespace
     {
         public ArrayType(.TypeInfo ElementType, int Rank = 1) { }
         public .TypeInfo ElementType { get; init; }
+        public bool IsVector { get; init; }
         public int Rank { get; init; }
+        public override string ToString() { }
     }
     public class Artifact
     {
@@ -2203,6 +2205,7 @@ namespace .Extensions
     {
         public static  DeclaringType(this .MethodMetadata method) { }
         public static string DisplayName(this .MethodMetadata method) { }
+        public static ? GetCustomAttribute(this .MethodMetadata method, string attributeTypeName, int occurrence) { }
         public static .<> GetCustomAttributes(this .MethodMetadata method) { }
         public static .MethodInfo GetReflectionInfo(this .MethodMetadata method) { }
         public static bool IsGenericMethodDefinition(this .MethodMetadata method) { }
@@ -2340,6 +2343,14 @@ namespace .Helpers
         public static object?[] UnwrapTuple<T1, T2, T3, T4, T5, T6>(<T1, T2, T3, T4, T5, T6> tuple) { }
         public static object?[] UnwrapTuple<T1, T2, T3, T4, T5, T6, T7>(<T1, T2, T3, T4, T5, T6, T7> tuple) { }
         public static object?[] UnwrapTupleAot(object? value) { }
+    }
+    public static class DataSourceRowMetadataReaders
+    {
+        public static T Register<T>(T dataSource, [.(new string[] {
+                "DisplayName",
+                "Skip",
+                "Categories"})] <T, <string?, string?, string[]?>> reader)
+            where T :  class, .IDataSourceAttribute { }
     }
     public static class DecimalParsingHelper
     {
@@ -2532,6 +2543,11 @@ namespace .Interfaces
         public .<object?[]> MethodData { get; init; }
         public .<string, object?> PropertyData { get; init; }
         public .<.IDataSourceAttribute> UnresolvedAttributes { get; init; }
+    }
+    public interface IAdaptiveParallelLimit : .
+    {
+        int MaximumLimit { get; }
+        int MinimumLimit { get; }
     }
     public interface IAotCompatibleAsyncDataSource : . { }
     public interface IAotCompatibleDataSource : . { }
@@ -3062,6 +3078,9 @@ namespace .Settings
     }
     public sealed class ParallelismSettings
     {
+        public bool Adaptive { get; set; }
+        public int? AdaptiveMaximumParallelTests { get; set; }
+        public int? AdaptiveMinimumParallelTests { get; set; }
         public int? MaximumParallelTests { get; set; }
     }
     public sealed class ReportingSettings

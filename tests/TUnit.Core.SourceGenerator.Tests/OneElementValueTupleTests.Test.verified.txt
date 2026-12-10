@@ -75,7 +75,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
 {
     new global::TUnit.Core.MethodDataSourceAttribute("GenericNestedRow")
     {
-        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.GenericNestedRow()),
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromRuntimeValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.OneElementValueTupleTests.GenericNestedRow()),
     },
 },
             methodMetadata: __mm_0 with { Parameters = new global::TUnit.Core.ParameterMetadata[] { __mm_0.Parameters[0] with { Type = typeof(global::System.ValueTuple<object>), TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::System.ValueTuple<object>)) } } },

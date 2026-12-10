@@ -28,6 +28,10 @@ internal sealed class TestScheduler : ITestScheduler
     private readonly IDynamicTestQueue _dynamicTestQueue;
     private readonly NotInParallelLock _notInParallelLock;
     private readonly MaxParallelismLimiter _maxParallelismLimiter;
+    private readonly ParallelLimitLockProvider _parallelLimitLockProvider;
+
+    // Cached so starting a phase does not allocate a delegate.
+    private Func<AbstractExecutableTest, CancellationToken, ValueTask>? _executeScheduledTest;
 
     // Dynamic tests the queue processor has scheduled, so a cancelled run can report the ones
     // that never started. Null until the first dynamic test arrives.
@@ -46,9 +50,11 @@ internal sealed class TestScheduler : ITestScheduler
         AfterHookPairTracker afterHookPairTracker,
         StaticPropertyHandler staticPropertyHandler,
         IDynamicTestQueue dynamicTestQueue,
-        NotInParallelLock notInParallelLock)
+        NotInParallelLock notInParallelLock,
+        ParallelLimitLockProvider parallelLimitLockProvider)
     {
         _logger = logger;
+        _parallelLimitLockProvider = parallelLimitLockProvider;
         _groupingService = groupingService;
         _messageBus = messageBus;
         _testStateManager = testStateManager;
@@ -107,7 +113,25 @@ internal sealed class TestScheduler : ITestScheduler
 
         // Covers every phase that runs user code (static property initializers, tests,
         // session hooks) so blocking tests do not delay timers in other tests.
-        using var starvationMonitor = ThreadPoolStarvationMonitor.Start(_maxParallelismLimiter.MaxParallelism, _logger);
+        // Sized for the starting limit: the monitor doubles its raise while starvation continues,
+        // which covers an adaptive limit that has grown since.
+        using var starvationMonitor = ThreadPoolStarvationMonitor.Start(_maxParallelismLimiter.Limits.Initial, _logger);
+
+        // A [ParallelLimiter] with a fixed limit keeps it as a ceiling under adaptive
+        // parallelism: the limit can come down while its tests overload the machine, and
+        // never goes above what was declared. Set before any lock is created.
+        _parallelLimitLockProvider.FixedLimitsAreCeilings = _maxParallelismLimiter.Limits.IsAdaptive;
+
+        // Joined only now, so a process that is still building or discovering tests takes
+        // no part of a budget it shares with other test processes. Before adaptive
+        // parallelism starts, which takes the limit over from this process's part.
+        using var sharedParallelBudget = SharedParallelBudget.Start(_maxParallelismLimiter, _logger);
+
+        // Disposed before the shared budget and the starvation monitor, and only after the
+        // session hooks have run.
+        using var report = _maxParallelismLimiter.Limits.ReportConstraints ? new ConstraintReport(_logger) : null;
+        _maxParallelismLimiter.Report = report;
+        using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
 
         // Initialize static properties before tests run
         try
@@ -420,6 +444,11 @@ internal sealed class TestScheduler : ITestScheduler
         // concurrently instead. ParallelGroups still serialize (cross-group exclusion).
         // Global NotInParallel runs last in declared [NotInParallel(Order)] order; the
         // "alone" semantic is enforced at runtime by NotInParallelLock, not by this phase.
+        if (groupedTests.KeyedNotInParallel.Length > 0)
+        {
+            _maxParallelismLimiter.EnableKeyedAdmission();
+        }
+
         Task? parallelPhase = null;
         if (groupedTests.Parallel.Length > 0)
         {
@@ -647,7 +676,9 @@ internal sealed class TestScheduler : ITestScheduler
         // All paths run through the shared limiter so the DOP cap is unified in
         // GetMaxParallelism. "Unlimited" is resolved to the default cap
         // (ProcessorCount * 2) there rather than being a separate code path.
-        return ExecuteWithGlobalLimitAsync(tests, _maxParallelismLimiter.Semaphore, cancellationToken);
+        // Tests with a [ParallelLimiter] get workers of their own, so the ones waiting for
+        // their limiter do not keep the other tests from starting.
+        return ParallelLimiterLanes.RunAsync(tests, _maxParallelismLimiter, _executeScheduledTest ??= ExecuteScheduledTestAsync, cancellationToken, _parallelLimitLockProvider);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
@@ -655,84 +686,37 @@ internal sealed class TestScheduler : ITestScheduler
         AbstractExecutableTest[] tests,
         CancellationToken cancellationToken)
     {
-        foreach (var test in tests)
-        {
-            // Stop on a cancelled run instead of walking every remaining test into a cancelled
-            // lock wait. The tests left behind are reported once the run winds down.
-            cancellationToken.ThrowIfCancellationRequested();
-            await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
-        }
-    }
+        // Read by adaptive parallelism: while these run one at a time, no limit holds a test back.
+        var activity = _maxParallelismLimiter.Activity;
+        activity.EnterSequentialPhase();
 
-#if NET
-    private Task ExecuteWithGlobalLimitAsync(
-        AbstractExecutableTest[] tests,
-        SemaphoreSlim globalSemaphore,
-        CancellationToken cancellationToken)
-    {
-        // MaxDegreeOfParallelism bounds this call's workers; the shared semaphore bounds the
-        // session, because the keyed phase and dynamic batches run concurrently with this one.
-        // An uncontended WaitAsync completes synchronously without allocating.
-        return Parallel.ForEachAsync(
-            tests,
-            new ParallelOptions
-            {
-                MaxDegreeOfParallelism = _maxParallelismLimiter.MaxParallelism,
-                CancellationToken = cancellationToken
-            },
-            async (test, ct) =>
-            {
-                await globalSemaphore.WaitAsync(ct).ConfigureAwait(false);
-                try
-                {
-                    await ExecuteScheduledTestAsync(test, ct).ConfigureAwait(false);
-                }
-                finally
-                {
-                    globalSemaphore.Release();
-                }
-            }
-        );
-    }
-#else
-    private async Task ExecuteWithGlobalLimitAsync(
-        AbstractExecutableTest[] tests,
-        SemaphoreSlim globalSemaphore,
-        CancellationToken cancellationToken)
-    {
-        // Fallback for netstandard2.0: Manual bounded concurrency using existing semaphore
-        var tasks = new Task[tests.Length];
-        for (var i = 0; i < tests.Length; i++)
+        try
         {
-            var test = tests[i];
-            tasks[i] = Task.Run(async () =>
+            foreach (var test in tests)
             {
-                await globalSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-                try
-                {
-                    await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
-                }
-                finally
-                {
-                    globalSemaphore.Release();
-                }
-            }, CancellationToken.None);
+                // Stop on a cancelled run instead of walking every remaining test into a cancelled
+                // lock wait. The tests left behind are reported once the run winds down.
+                cancellationToken.ThrowIfCancellationRequested();
+                await ExecuteScheduledTestAsync(test, cancellationToken).ConfigureAwait(false);
+            }
         }
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        finally
+        {
+            activity.ExitSequentialPhase();
+        }
     }
-#endif
 
     private async ValueTask ExecuteScheduledTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
     {
         if (!test.RequiresExecutionDedup)
         {
-            await _testRunner.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
+            await _testRunner.ExecuteTestAsync(test, slotOwner: test, cancellationToken).ConfigureAwait(false);
             return;
         }
 
         // Dependency recursion is the re-entrant path. Only those tests reuse the
         // scheduler task slot; independent tests may also use it for constraint wrappers.
-        test.ExecutionTask ??= _testRunner.ExecuteTestAsync(test, cancellationToken).AsTask();
+        test.ExecutionTask ??= _testRunner.ExecuteTestAsync(test, slotOwner: test, cancellationToken).AsTask();
         await test.ExecutionTask.ConfigureAwait(false);
     }
 
@@ -747,8 +731,108 @@ internal sealed class TestScheduler : ITestScheduler
         return Task.WhenAll(a, b);
     }
 
-    internal static int GetMaxParallelism(ILogger logger, ICommandLineOptions commandLineOptions)
+    /// <summary>
+    /// Resolves the limits the parallel test budget moves between. They are all the configured
+    /// maximum unless adaptive parallelism is enabled.
+    /// </summary>
+    internal static ParallelismLimits GetParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions)
     {
+        var limits = GetOwnParallelismLimits(logger, commandLineOptions, out var maxParallelism) with
+        {
+            ReportConstraints = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.ConstraintReport)
+        };
+
+        // The budget is the fixed limit, not the adaptive start: adaptive bounds can move the
+        // start, and differ between processes that otherwise agree.
+        return SharedParallelBudget.GetConfiguredName() is null ? limits : limits with { SharedBudget = maxParallelism };
+    }
+
+    private static ParallelismLimits GetOwnParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions, out int maxParallelism)
+    {
+        maxParallelism = GetMaxParallelism(logger, commandLineOptions, out var isConfigured);
+
+        var adaptive = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.AdaptiveParallelism)
+            || EnvironmentFlags.IsSet(EnvironmentConstants.AdaptiveParallelism)
+#pragma warning disable TUNITEXP001 // Adaptive parallelism is experimental
+            || TUnitSettings.Default.Parallelism.Adaptive;
+#pragma warning restore TUNITEXP001
+
+        if (!adaptive)
+        {
+            return ParallelismLimits.Fixed(maxParallelism);
+        }
+
+        if (!AdaptiveParallelismController.IsSupported)
+        {
+            // An adaptive limit starts at the default and relies on the controller to raise
+            // it, so without a controller it would hold a configured maximum down.
+            logger.LogDebug("Adaptive parallelism requires .NET 8 or later on Windows, Linux or macOS; the parallel test limit stays fixed");
+            return ParallelismLimits.Fixed(maxParallelism);
+        }
+
+#pragma warning disable TUNITEXP001 // Adaptive parallelism is experimental
+        var adaptiveMinimum = GetAdaptiveBound(
+            commandLineOptions,
+            AdaptiveParallelismCommandProvider.AdaptiveMinParallelTests,
+            EnvironmentConstants.AdaptiveMinParallelTests,
+            TUnitSettings.Default.Parallelism.AdaptiveMinimumParallelTests);
+
+        var adaptiveMaximum = GetAdaptiveBound(
+            commandLineOptions,
+            AdaptiveParallelismCommandProvider.AdaptiveMaxParallelTests,
+            EnvironmentConstants.AdaptiveMaxParallelTests,
+            TUnitSettings.Default.Parallelism.AdaptiveMaximumParallelTests);
+#pragma warning restore TUNITEXP001
+
+        return GetAdaptiveLimits(isConfigured ? maxParallelism : null, Environment.ProcessorCount, adaptiveMinimum, adaptiveMaximum);
+    }
+
+    // Command line, then environment variable, then TUnitSettings: the order every limit uses.
+    private static int? GetAdaptiveBound(ICommandLineOptions commandLineOptions, string optionName, string variableName, int? setting)
+    {
+        if (commandLineOptions.TryGetOptionArgumentList(optionName, out var args)
+            && args.Length > 0
+            && int.TryParse(args[0], out var fromCommandLine)
+            && fromCommandLine > 0)
+        {
+            return fromCommandLine;
+        }
+
+        if (int.TryParse(Environment.GetEnvironmentVariable(variableName), out var fromEnvironment) && fromEnvironment > 0)
+        {
+            return fromEnvironment;
+        }
+
+        return setting;
+    }
+
+    /// <summary>
+    /// The run starts at the limit a fixed run would use: the configured maximum, or 2 per
+    /// processor. A configured maximum is also a hard upper bound; without one the limit may
+    /// grow to 8 per processor. The limit never goes below a quarter of the default (or of a
+    /// lower configured maximum), so pressure from elsewhere on the machine cannot stall the run.
+    /// </summary>
+    /// <remarks>
+    /// The adaptive bounds replace the upper and the lower of those. The upper one wins when
+    /// they cross, and the start moves inside them.
+    /// </remarks>
+    internal static ParallelismLimits GetAdaptiveLimits(
+        int? configuredMaxParallelism,
+        int processorCount,
+        int? adaptiveMinimum = null,
+        int? adaptiveMaximum = null)
+    {
+        var maximum = adaptiveMaximum ?? configuredMaxParallelism ?? processorCount * 8;
+        var initial = Math.Min(configuredMaxParallelism ?? processorCount * 2, maximum);
+        var minimum = Math.Min(adaptiveMinimum ?? Math.Max(1, Math.Min(initial, processorCount * 2) / 4), maximum);
+        return new ParallelismLimits(Math.Max(initial, minimum), minimum, maximum) { PreferKeyedChains = true };
+    }
+
+    private static int GetMaxParallelism(ILogger logger, ICommandLineOptions commandLineOptions, out bool isConfigured)
+    {
+        // "Unlimited" (0) and no configuration both leave the choice of limit to TUnit.
+        isConfigured = false;
+
         // "Unlimited" (caller passed 0) resolves to the same cap as the default path.
         // Parallel.ForEachAsync with MaxDegreeOfParallelism = -1 is truly unbounded —
         // with thousands of tests this saturates IOCP threads, so we always apply a cap.
@@ -771,6 +855,7 @@ internal sealed class TestScheduler : ITestScheduler
             if (maxParallelTests > 0)
             {
                 logger.LogDebug($"Maximum parallel tests limit set to {maxParallelTests} (from command line)");
+                isConfigured = true;
                 return maxParallelTests;
             }
         }
@@ -788,6 +873,7 @@ internal sealed class TestScheduler : ITestScheduler
             if (envLimit > 0)
             {
                 logger.LogDebug($"Maximum parallel tests limit set to {envLimit} (from TUNIT_MAX_PARALLEL_TESTS environment variable)");
+                isConfigured = true;
                 return envLimit;
             }
         }
@@ -802,6 +888,7 @@ internal sealed class TestScheduler : ITestScheduler
             }
 
             logger.LogDebug($"Maximum parallel tests limit set to {codeLimit} (from TUnitSettings)");
+            isConfigured = true;
             return codeLimit;
         }
 

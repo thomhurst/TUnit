@@ -57,8 +57,20 @@ internal class DataUnwrapper
 
         // Then apply type-aware unwrapping
         var data = UnwrapWithTypesInternal(unwrapped, expectedParameters);
+        if (metadata is null)
+        {
+            (data, metadata) = UnwrapExposedRow(values, data);
+        }
+
         return (data, metadata);
     }
+
+    // Spreading a bare singleton tuple such as ValueTuple<TestDataRow<T>> exposes the TestDataRow it holds, which the row
+    // reader then removes, as reflection mode's DataSourceHelpers.ToObjectArray followed by UnwrapArray does (#7597).
+    private static (object?[] Data, TestDataRowMetadata? Metadata) UnwrapExposedRow(object?[] values, object?[] data)
+        => values is not [ITestDataRow] && data is [ITestDataRow]
+            ? TestDataRowUnwrapper.UnwrapArray(data)
+            : (data, null);
 
     public static object?[] UnwrapWithTypes(object?[] values, ParameterMetadata[]? expectedParameters)
     {
@@ -67,9 +79,10 @@ internal class DataUnwrapper
         var tupleType = values is [ITestDataRow]
             ? GetTupleDataParameterType(expectedParameters, out reconstructTuple)
             : null;
-        var (unwrapped, _) = TestDataRowUnwrapper.UnwrapArray(values,
+        var (unwrapped, metadata) = TestDataRowUnwrapper.UnwrapArray(values,
             tupleType, reconstructTuple);
-        return UnwrapWithTypesInternal(unwrapped, expectedParameters);
+        var data = UnwrapWithTypesInternal(unwrapped, expectedParameters);
+        return metadata is null ? UnwrapExposedRow(values, data).Data : data;
     }
 
     private static Type? GetTupleDataParameterType(ParameterMetadata[]? parameters, out bool reconstructTuple)

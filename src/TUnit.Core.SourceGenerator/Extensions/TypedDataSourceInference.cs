@@ -102,14 +102,20 @@ internal static class TypedDataSourceInference
         var requiredCount = dataParameters.Count(p => !p.IsOptional && !p.HasExplicitDefaultValue && !p.IsParams);
         var inferred = new ITypeSymbol?[method.TypeParameters.Length];
 
-        if (rowTypes.Value.Length < requiredCount || rowTypes.Value.Length > dataParameters.Length)
+        // Values past the last data parameter are loose values a trailing array or params collection collects, each
+        // binding to its element type, as the binder packs them (#7463). Any other signature rejects them.
+        var trailingElement = dataParameters.Length > 0 && rowTypes.Value.Length > dataParameters.Length
+            ? GetTrailingElementType(dataParameters[dataParameters.Length - 1])
+            : null;
+        if (rowTypes.Value.Length < requiredCount || rowTypes.Value.Length > dataParameters.Length && trailingElement is null)
         {
             return null;
         }
 
         for (var i = 0; i < rowTypes.Value.Length; i++)
         {
-            if (!MapTypeParameters(method, dataParameters[i].Type, rowTypes.Value[i], inferred))
+            var parameterType = trailingElement is not null && i >= dataParameters.Length - 1 ? trailingElement : dataParameters[i].Type;
+            if (!MapTypeParameters(method, parameterType, rowTypes.Value[i], inferred))
             {
                 return null;
             }
@@ -125,6 +131,15 @@ internal static class TypedDataSourceInference
 
         return inferred!;
     }
+
+    // The element type loose trailing values bind to: a trailing single-dimensional array's, or a params collection's
+    // single type argument. Mirrors reflection's ConstructorSelector.GetTrailingElementType.
+    private static ITypeSymbol? GetTrailingElementType(IParameterSymbol parameter) => parameter.Type switch
+    {
+        IArrayTypeSymbol { IsSZArray: true } array => array.ElementType,
+        INamedTypeSymbol { TypeArguments: [var element] } when parameter.IsParams => element,
+        _ => null
+    };
 
     // The argument types after the same invocation, unwrapping and spreading used by discovery.
     // Null means the row shape does not declare its element types reliably.

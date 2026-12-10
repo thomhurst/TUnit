@@ -9,7 +9,7 @@ sidebar_position: 5
 > Parallel execution stress tests
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-11-12** from the latest CI run.
+This benchmark was automatically generated on **2026-12-06** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.100
 :::
@@ -18,12 +18,12 @@ This benchmark was automatically generated on **2026-11-12** from the latest CI 
 
 | Framework | Version | Mean | Median | StdDev |
 |-----------|---------|------|--------|--------|
-| **TUnit** | 1.84.0 | 646.9 ms | 652.9 ms | 16.25 ms |
-| NUnit | 5.0.0 | 1,063.4 ms | 1,072.1 ms | 28.72 ms |
-| MSTest | 4.5.3 | 2,786.7 ms | 2,782.9 ms | 21.37 ms |
-| xUnit3 | 4.0.3 | 1,113.7 ms | 1,102.9 ms | 35.99 ms |
-| **TUnit (AOT)** | 1.84.0 | 365.4 ms | 365.4 ms | 1.87 ms |
-| xUnit3_AOT | 4.0.3 | 675.1 ms | 675.6 ms | 3.02 ms |
+| **TUnit** | 1.90.6 | 630.5 ms | 634.3 ms | 15.62 ms |
+| NUnit | 5.0.0 | 1,051.2 ms | 1,049.0 ms | 37.32 ms |
+| MSTest | 4.5.3 | 2,795.0 ms | 2,789.9 ms | 22.61 ms |
+| xUnit3 | 4.0.4 | 1,103.5 ms | 1,105.1 ms | 31.45 ms |
+| **TUnit (AOT)** | 1.90.6 | 365.2 ms | 365.4 ms | 1.93 ms |
+| xUnit3_AOT | 4.0.4 | 672.8 ms | 672.7 ms | 1.58 ms |
 
 ## 📈 Visual Comparison
 
@@ -61,8 +61,8 @@ This benchmark was automatically generated on **2026-11-12** from the latest CI 
 xychart-beta
   title "MassiveParallelTests Performance Comparison"
   x-axis ["TUnit", "NUnit", "MSTest", "xUnit3", "TUnit_AOT", "xUnit3_AOT"]
-  y-axis "Time (ms)" 0 --> 3345
-  bar [646.9, 1063.4, 2786.7, 1113.7, 365.4, 675.1]
+  y-axis "Time (ms)" 0 --> 3354
+  bar [630.5, 1051.2, 2795, 1103.5, 365.2, 672.8]
 ```
 
 ## 🎯 Key Insights
@@ -75,4 +75,4 @@ This benchmark compares TUnit's performance against NUnit, MSTest, xUnit3, xUnit
 View the [benchmarks overview](/docs/benchmarks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-11-12T22:35:43.065Z*
+*Last generated: 2026-12-06T00:26:17.616Z*

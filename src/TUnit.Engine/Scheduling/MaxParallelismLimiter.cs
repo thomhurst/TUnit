@@ -1,4 +1,40 @@
+using TUnit.Core;
+
 namespace TUnit.Engine.Scheduling;
+
+/// <summary>
+/// The limits the session-wide parallel test budget moves between. A fixed budget has all
+/// three equal.
+/// </summary>
+/// <param name="SharedBudget">
+/// The number of parallel tests that this process splits with the other test processes on the
+/// machine that share its budget, or 0 when it shares none. It is the limit a run without
+/// adaptive parallelism would use, so processes that are configured alike agree on it
+/// whatever adaptive bounds each of them has.
+/// </param>
+internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum, int SharedBudget = 0)
+{
+    public bool ReportConstraints { get; init; }
+    public bool PreferKeyedChains { get; init; }
+
+    public static ParallelismLimits Fixed(int maxParallelism) => new(maxParallelism, maxParallelism, maxParallelism);
+
+    /// <summary>
+    /// Whether the limit moves with machine load and throughput.
+    /// </summary>
+    public bool IsAdaptive => Minimum < Maximum;
+
+    /// <summary>
+    /// Whether the budget is shared with other test processes on the machine, so this
+    /// process's part of it changes as they start and finish.
+    /// </summary>
+    public bool IsShared => SharedBudget > 0;
+
+    /// <summary>
+    /// Whether the number of slots can change while tests run, for either reason.
+    /// </summary>
+    public bool IsResizable => IsAdaptive || IsShared;
+}
 
 /// <summary>
 /// The session-wide --maximum-parallel-tests budget. The unconstrained phase, the keyed
@@ -6,15 +42,53 @@ namespace TUnit.Engine.Scheduling;
 /// must draw from one budget for the configured cap to hold across all of them (#7074).
 /// </summary>
 /// <remarks>
+/// <para>
 /// Take a slot only immediately before entering <see cref="TestRunner"/>: never while
 /// waiting on constraint keys. A dependency that a slot holder reaches first runs inline
-/// within that holder's slot (via the <see cref="TestRunner"/> dedup ledger), so a slot
-/// holder never waits on a test that still needs a slot of its own.
+/// within that holder's slot (via the <see cref="TestRunner"/> dedup ledger).
+/// </para>
+/// <para>
+/// A slot holder never waits for anything a test without a slot may hold. Before it waits
+/// for a [ParallelLimiter], or for a test that is already running, <see cref="TestRunner"/>
+/// gives the slot back (<see cref="ReleaseWhileWaiting"/>) and takes one again afterwards.
+/// So the order is always limiter, then slot, then the global [NotInParallel] lock, and a
+/// waiting test leaves its slot to a test that can run (#7890).
+/// </para>
+/// <para>
+/// With adaptive parallelism the budget is resized while tests run (see
+/// <see cref="SetLimit"/>). It never exceeds <see cref="MaxParallelism"/>.
+/// </para>
 /// </remarks>
 internal sealed class MaxParallelismLimiter
 {
-    private readonly Lazy<int> _maxParallelism;
-    private readonly Lazy<SemaphoreSlim> _semaphore;
+    private readonly Lazy<ParallelismLimits> _limits;
+    private readonly Lazy<ResizableSemaphore> _semaphore;
+    private readonly Lock _resizeLock = new();
+
+    // What adaptive parallelism asked for, and the most this process may use of a budget it
+    // shares with other test processes. The lower of the two is the number of slots.
+    // Guarded by _resizeLock.
+    private int _requestedLimit;
+    private int _ceiling = int.MaxValue;
+
+    // This process's part of a shared budget when the limit is adaptive, and whether the
+    // part is what last set the limit: true until adaptive parallelism sets one of its own.
+    // Guarded by _resizeLock.
+    private int _share = int.MaxValue;
+    private bool _limitSetByShare;
+
+    // How many test processes share that budget, this one included.
+    private int _shareMembers = 1;
+
+    private long _slotChanges;
+    private int _backlog;
+    private int _dependencyWaits;
+
+    /// <summary>
+    /// Raised after the number of slots has changed, on the thread that changed it. Each
+    /// set of workers follows it, so a budget that never moves has as many workers as slots.
+    /// </summary>
+    public event Action? LimitChanged;
 
     /// <summary>
     /// The cap used when nothing configures one, and for "unlimited" (0). A higher cap gains
@@ -25,12 +99,418 @@ internal sealed class MaxParallelismLimiter
     public static int DefaultMaxParallelism => Environment.ProcessorCount * 2;
 
     public MaxParallelismLimiter(Func<int> resolveMaxParallelism)
+        : this(() => ParallelismLimits.Fixed(resolveMaxParallelism()))
     {
-        _maxParallelism = new Lazy<int>(resolveMaxParallelism);
-        _semaphore = new Lazy<SemaphoreSlim>(() => new SemaphoreSlim(_maxParallelism.Value, _maxParallelism.Value));
     }
 
-    public int MaxParallelism => _maxParallelism.Value;
+    public MaxParallelismLimiter(Func<ParallelismLimits> resolveLimits)
+    {
+        _limits = new Lazy<ParallelismLimits>(resolveLimits);
+        _semaphore = new Lazy<ResizableSemaphore>(() =>
+        {
+            var limits = _limits.Value;
+            _requestedLimit = limits.Initial;
+            return new ResizableSemaphore(limits.Initial, limits.Maximum, limits.IsResizable);
+        });
+    }
 
-    public SemaphoreSlim Semaphore => _semaphore.Value;
+    public ConstraintReport? Report { get; set; }
+    private KeyedSlotQueue? _slotQueue;
+
+    public void EnableKeyedAdmission()
+    {
+        if (Limits.PreferKeyedChains && _slotQueue is null)
+        {
+            Interlocked.CompareExchange(ref _slotQueue, new KeyedSlotQueue(_semaphore.Value), null);
+        }
+    }
+
+    public ParallelismLimits Limits => _limits.Value;
+
+    /// <summary>
+    /// The most tests that ever run at once: the configured cap, or the adaptive ceiling.
+    /// </summary>
+    public int MaxParallelism => _limits.Value.Maximum;
+
+    /// <summary>
+    /// The number of tests that may run at once right now.
+    /// </summary>
+    public int CurrentLimit => _semaphore.Value.CurrentLimit;
+
+    /// <summary>
+    /// How many times the number of slots has changed. Two readings that differ mean it
+    /// changed in between, even when it has since come back to what it was.
+    /// </summary>
+    public long SlotChanges => Volatile.Read(ref _slotChanges);
+
+    /// <summary>
+    /// The number of slots no test holds right now. Zero means the limit is what holds tests back.
+    /// </summary>
+    public int AvailableSlots => _semaphore.Value.AvailableSlots;
+
+    /// <summary>
+    /// The number of slots tests hold right now.
+    /// </summary>
+    public int HeldSlots => _semaphore.Value.HeldSlots;
+
+    /// <summary>
+    /// The number of tests waiting for a slot right now. A fixed budget does not count.
+    /// </summary>
+    public int Waiting => _semaphore.Value.Waiting;
+
+    /// <summary>
+    /// Counts the caller as waiting for a slot when <paramref name="wait"/> has to queue.
+    /// The caller awaits the task itself and hands the result to <see cref="EndWait"/>.
+    /// </summary>
+    public bool BeginWait(Task wait) => _semaphore.Value.BeginWait(wait);
+
+    /// <param name="counted">What <see cref="BeginWait"/> returned for the wait.</param>
+    public void EndWait(bool counted) => _semaphore.Value.EndWait(counted);
+
+    /// <summary>
+    /// The number of tests with no [ParallelLimiter] of their own that are queued behind this
+    /// budget's workers and have not started. Counted only under a budget that can be resized.
+    /// Tests queued behind a limiter are counted by its lock.
+    /// </summary>
+    public int Backlog => Volatile.Read(ref _backlog);
+
+    public void AddBacklog(int tests) => Interlocked.Add(ref _backlog, tests);
+
+    /// <summary>
+    /// Whether every slot is held while more tests could start at once: the budget, and
+    /// nothing else, is what holds them back.
+    /// </summary>
+    /// <param name="limiterTestsQueued">
+    /// Whether tests are queued behind a [ParallelLimiter] that has places free. Those wait
+    /// for a slot of this budget: their lane has no more workers than the budget has slots.
+    /// </param>
+    public bool HasUnmetDemand(bool limiterTestsQueued = false)
+        => AvailableSlots == 0 && (Backlog > 0 || Waiting > 0 || limiterTestsQueued);
+
+    /// <summary>
+    /// What the scheduler is doing that no parallel limit can change, for the adaptive
+    /// parallelism summary.
+    /// </summary>
+    public ParallelismActivity Activity { get; } = new();
+
+    /// <summary>
+    /// The number of slots a resizable budget has had released since the session started: one
+    /// per finished test. A fixed budget does not count.
+    /// </summary>
+    public long ReleasedSlots => _semaphore.Value.CountedReleases;
+
+    /// <summary>
+    /// Waits for a slot. An uncontended wait completes synchronously without allocating.
+    /// </summary>
+    public Task WaitAsync(CancellationToken cancellationToken, AbstractExecutableTest? test = null, int backlog = 0)
+        => Volatile.Read(ref _slotQueue) is { } queue
+            ? queue.WaitAsync(test is null ? default : TestPriority.ForAdmission(test), backlog, cancellationToken)
+            : _semaphore.Value.WaitAsync(cancellationToken);
+
+    /// <summary>
+    /// Returns the slot of a test that has finished.
+    /// </summary>
+    public void Release() => _semaphore.Value.Release(count: true);
+
+    /// <summary>
+    /// Returns the slot of a test that is about to wait for something other than a slot: a
+    /// [ParallelLimiter], or another test that is already running. A waiting test does no
+    /// work, so its slot goes to a test that can. The caller waits for a slot again afterwards.
+    /// </summary>
+    public void ReleaseWhileWaiting() => _semaphore.Value.Release(count: false);
+
+    /// <summary>
+    /// The number of tests that have given their slot back to wait for another test that
+    /// is already running, and are still waiting. Each of them keeps a worker of its lane
+    /// busy without using a slot, so a lane may have that many workers more than slots.
+    /// </summary>
+    public int DependencyWaits => Volatile.Read(ref _dependencyWaits);
+
+    /// <summary>
+    /// Raised when a test starts such a wait. A lane has as many workers as there are slots,
+    /// so without another worker the slot that was just given back would stay free while
+    /// the lane still has tests queued.
+    /// </summary>
+    public event Action? DependencyWaitStarted;
+
+    /// <summary>
+    /// Counts a test that has given its slot back with <see cref="ReleaseWhileWaiting"/> to
+    /// wait for another test. Paired with <see cref="EndDependencyWait"/>.
+    /// </summary>
+    /// <remarks>
+    /// Not for a test that waits for its [ParallelLimiter]: another worker of its lane
+    /// would find the same limiter full and give its slot back too.
+    /// </remarks>
+    public void BeginDependencyWait()
+    {
+        Interlocked.Increment(ref _dependencyWaits);
+        DependencyWaitStarted?.Invoke();
+    }
+
+    public void EndDependencyWait() => Interlocked.Decrement(ref _dependencyWaits);
+
+    /// <summary>
+    /// Resizes the budget, clamped to <see cref="Limits"/>, and returns the new number of
+    /// slots, which <see cref="SetCeiling"/> may hold below the limit asked for. Growing takes
+    /// effect at once. Shrinking takes free slots at once and the rest as running tests
+    /// finish: a running test is never interrupted.
+    /// </summary>
+    public int SetLimit(int limit) => SetLimit(limit, expectedSlotChanges: null, out _, out _);
+
+    /// <summary>
+    /// Resizes the budget as <see cref="SetLimit(int)"/> does, and says what this call did.
+    /// </summary>
+    /// <param name="limit">The limit asked for.</param>
+    /// <param name="expectedSlotChanges">
+    /// What <see cref="SlotChanges"/> was when the limit was decided, or <c>null</c> to
+    /// resize whatever happened since. With another count, the number of slots has been
+    /// changed from elsewhere in the meantime, and the call changes nothing: a limit decided
+    /// before this process's part of a shared budget shrank would otherwise undo the part,
+    /// and the process would keep the slots it was meant to hand over.
+    /// </param>
+    /// <param name="previousSlots">The number of slots just before this call.</param>
+    /// <param name="changed">
+    /// Whether this call changed the number of slots, which then added one to
+    /// <see cref="SlotChanges"/>. Decided under the lock every resize takes, so a change that
+    /// another thread made just before is never taken for this call's.
+    /// </param>
+    public int SetLimit(int limit, long? expectedSlotChanges, out int previousSlots, out bool changed)
+    {
+        var limits = _limits.Value;
+        var semaphore = _semaphore.Value;
+
+        int slots;
+
+        lock (_resizeLock)
+        {
+            previousSlots = semaphore.CurrentLimit;
+
+            if (expectedSlotChanges is { } expected && expected != _slotChanges)
+            {
+                changed = false;
+                return previousSlots;
+            }
+
+            _requestedLimit = Math.Min(Math.Max(limit, limits.Minimum), limits.Maximum);
+
+            // From here the limit is adaptive parallelism's, also when it happens to be the
+            // same number as the part.
+            _limitSetByShare = false;
+            slots = Apply(semaphore, out changed);
+        }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
+    }
+
+    /// <summary>
+    /// The number of slots and how many times it has changed, read together. A resize adds
+    /// to the count before it changes the slots, so two separate reads can pair a new count
+    /// with the number of slots from before it.
+    /// </summary>
+    public (long SlotChanges, int Slots) ReadSlots()
+    {
+        var semaphore = _semaphore.Value;
+
+        lock (_resizeLock)
+        {
+            return (_slotChanges, semaphore.CurrentLimit);
+        }
+    }
+
+    /// <summary>
+    /// Sets the most slots this process may use of a budget it shares with other test
+    /// processes, and returns the new number of slots. At least one slot always remains.
+    /// </summary>
+    public int SetCeiling(int ceiling)
+    {
+        var semaphore = _semaphore.Value;
+
+        int slots;
+        bool changed;
+
+        lock (_resizeLock)
+        {
+            _ceiling = Math.Max(1, ceiling);
+            slots = Apply(semaphore, out changed);
+        }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
+    }
+
+    /// <summary>
+    /// Sets this process's part of a budget it shares with other test processes, and returns
+    /// the new number of slots.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A fixed limit is held to its part for as long as the other processes run: nothing
+    /// measures what more would do.
+    /// </para>
+    /// <para>
+    /// An adaptive limit comes down to its part when the part shrinks, which makes room for
+    /// the process that has just started, and is free to move from there. While nothing has
+    /// moved it, it follows a part that grows again, up to the limit the run starts at. With the machine
+    /// short of CPU because of the budget's members it stays at its part, which is what the
+    /// budget is for. With headroom, or with CPUs that something else keeps busy, it
+    /// returns to the limit it would have alone, and beyond that on a measured gain. An equal
+    /// part that could never be exceeded took slots from a process that waited on I/O and gave
+    /// them to one that could not use them, on a machine that was half idle (#7915).
+    /// </para>
+    /// </remarks>
+    /// <param name="share">This process's part of the budget.</param>
+    /// <param name="members">How many test processes share the budget, this one included.</param>
+    public int SetShare(int share, int members = 1)
+    {
+        Volatile.Write(ref _shareMembers, Math.Max(1, members));
+        var limits = _limits.Value;
+
+        if (!limits.IsAdaptive)
+        {
+            return SetCeiling(share);
+        }
+
+        var semaphore = _semaphore.Value;
+        int slots;
+        bool changed;
+
+        lock (_resizeLock)
+        {
+            share = Math.Max(share, limits.Minimum);
+
+            if (share < _share)
+            {
+                if (_requestedLimit > share)
+                {
+                    _requestedLimit = share;
+                    _limitSetByShare = true;
+                }
+            }
+            else if (share > _share && _limitSetByShare)
+            {
+                // Still where the part put it: nothing has moved it since, so it follows
+                // the part back up, as far as the limit the run starts at. That does not
+                // wait for adaptive parallelism, which may not be running (its warm-up, or
+                // after an error) or may be held back by busy CPUs that the process which
+                // just left was the cause of. A flag, not a comparison with the part: a
+                // limit that adaptive parallelism lowered to the same number is its own,
+                // and stays down.
+                _requestedLimit = Math.Max(_requestedLimit, Math.Min(share, limits.Initial));
+            }
+
+            _share = share;
+            slots = Apply(semaphore, out changed);
+        }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
+    }
+
+    /// <summary>
+    /// The limit to fall back to when adaptive parallelism stops after an error: the limit
+    /// the run starts at, and no more than this process's part of a budget it shares with
+    /// other test processes. The part is not a ceiling for an adaptive limit, so falling
+    /// back to the starting limit alone would take the slots of the other processes.
+    /// </summary>
+    /// <summary>
+    /// How many test processes share the budget this process has a part of, this one
+    /// included. 1 when it shares none.
+    /// </summary>
+    public int ShareMembers => Volatile.Read(ref _shareMembers);
+
+    public int FallbackLimit
+    {
+        get
+        {
+            var limits = _limits.Value;
+
+            lock (_resizeLock)
+            {
+                return Math.Max(limits.Minimum, Math.Min(limits.Initial, _share));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Has the limit follow this process's part of a shared budget again, when it has one:
+    /// for a limit that adaptive parallelism has stopped moving, after an error. Setting the
+    /// fallback limit made the limit adaptive parallelism's own, which a part that grows
+    /// does not raise, and the process would keep too few slots after the others had finished.
+    /// </summary>
+    public void FollowShare()
+    {
+        lock (_resizeLock)
+        {
+            _limitSetByShare = _share != int.MaxValue;
+        }
+    }
+
+    /// <summary>
+    /// Gives this process its whole limit back after it has left a budget it shared with
+    /// other test processes, and returns the new number of slots. A fixed limit loses its
+    /// ceiling. An adaptive limit that had come down to its part returns to the limit the
+    /// run starts at: nothing else would raise it when adaptive parallelism is not running
+    /// yet, or has stopped.
+    /// </summary>
+    public int ClearShare()
+    {
+        Volatile.Write(ref _shareMembers, 1);
+        var limits = _limits.Value;
+
+        if (!limits.IsAdaptive)
+        {
+            return SetCeiling(int.MaxValue);
+        }
+
+        var semaphore = _semaphore.Value;
+        int slots;
+        bool changed;
+
+        lock (_resizeLock)
+        {
+            if (_share != int.MaxValue)
+            {
+                _requestedLimit = Math.Max(_requestedLimit, limits.Initial);
+            }
+
+            _share = int.MaxValue;
+            _limitSetByShare = false;
+            slots = Apply(semaphore, out changed);
+        }
+
+        if (changed)
+        {
+            LimitChanged?.Invoke();
+        }
+
+        return slots;
+    }
+
+    // Called with _resizeLock held.
+    private int Apply(ResizableSemaphore semaphore, out bool changed)
+    {
+        var slots = Math.Min(_requestedLimit, _ceiling);
+        changed = slots != semaphore.CurrentLimit;
+
+        if (!changed)
+        {
+            return slots;
+        }
+
+        Volatile.Write(ref _slotChanges, _slotChanges + 1);
+        return semaphore.SetLimit(slots);
+    }
 }

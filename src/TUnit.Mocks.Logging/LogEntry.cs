@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Microsoft.Extensions.Logging;
 
 namespace TUnit.Mocks.Logging;
@@ -25,7 +26,20 @@ public sealed class LogEntry
     /// <summary>The category name of the logger that produced this entry.</summary>
     public string? CategoryName { get; }
 
+    /// <summary>Named values from the log state, including the original message template when supplied.</summary>
+    public IReadOnlyDictionary<string, object?> Properties { get; }
+
+    /// <summary>Scope properties at log time. Inner scopes take precedence for duplicate keys.</summary>
+    public IReadOnlyDictionary<string, object?> Scope { get; }
+
     public LogEntry(LogLevel logLevel, EventId eventId, string message, Exception? exception, string? categoryName)
+        : this(logLevel, eventId, message, exception, categoryName,
+            ReadOnlyDictionary<string, object?>.Empty, ReadOnlyDictionary<string, object?>.Empty)
+    {
+    }
+
+    internal LogEntry(LogLevel logLevel, EventId eventId, string message, Exception? exception, string? categoryName,
+        IReadOnlyDictionary<string, object?> properties, IReadOnlyDictionary<string, object?> scope)
     {
         LogLevel = logLevel;
         EventId = eventId;
@@ -33,6 +47,8 @@ public sealed class LogEntry
         Exception = exception;
         Timestamp = DateTimeOffset.UtcNow;
         CategoryName = categoryName;
+        Properties = properties;
+        Scope = scope;
     }
 
     /// <inheritdoc />

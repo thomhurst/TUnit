@@ -244,6 +244,10 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var notInParallelLock = Register(new NotInParallelLock());
 
+        // One --maximum-parallel-tests budget shared by the unconstrained and keyed
+        // NotInParallel schedulers, whose phases run concurrently (#7074).
+        var maxParallelismLimiter = new MaxParallelismLimiter(() => TestScheduler.GetParallelismLimits(Logger, CommandLineOptions));
+
         var testRunner = Register(
             new TestRunner(
                 testCoordinator,
@@ -251,15 +255,12 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 FailFastCancellationSource,
                 Logger,
                 ParallelLimitLockProvider,
-                notInParallelLock));
+                notInParallelLock,
+                maxParallelismLimiter));
 
         // Create scheduler configuration from command line options
         var testGroupingService = Register<ITestGroupingService>(new TestGroupingService(Logger));
         var circularDependencyDetector = Register(new CircularDependencyDetector());
-
-        // One --maximum-parallel-tests budget shared by the unconstrained and keyed
-        // NotInParallel schedulers, whose phases run concurrently (#7074).
-        var maxParallelismLimiter = new MaxParallelismLimiter(() => TestScheduler.GetMaxParallelism(Logger, CommandLineOptions));
 
         var constraintKeyScheduler = Register<IConstraintKeyScheduler>(new ConstraintKeyScheduler(
             testRunner,
@@ -286,7 +287,8 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
             afterHookPairTracker,
             staticPropertyHandler,
             dynamicTestQueue,
-            notInParallelLock));
+            notInParallelLock,
+            ParallelLimitLockProvider));
 
         TestSessionCoordinator = Register(new TestSessionCoordinator(EventReceiverOrchestrator,
             Logger,

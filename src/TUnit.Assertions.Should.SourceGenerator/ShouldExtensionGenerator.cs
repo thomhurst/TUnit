@@ -607,7 +607,8 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
 
             var closed = CloseWrappedType(declared, type);
             if (closed is null) continue;
-            if (!DerivesFromAssertion(closed, assertionBase, out var typeArg)) continue;
+            if (!DerivesFromAssertion(closed, assertionBase, out var typeArg)
+                && !TryGetAssertionSourceValueType(closed, out typeArg)) continue;
 
             wrappedType = closed;
             wrappedAssertionTypeArg = typeArg;
@@ -1234,6 +1235,33 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         return false;
     }
 
+    /// <summary>
+    /// Collection sources are not assertions themselves (only their checks are), so a wrapped
+    /// source is recognised by the single <c>IAssertionSource&lt;T&gt;</c> it implements.
+    /// </summary>
+    private static bool TryGetAssertionSourceValueType(INamedTypeSymbol type, out ITypeSymbol valueType)
+    {
+        valueType = null!;
+        foreach (var iface in type.AllInterfaces)
+        {
+            if (iface.TypeArguments.Length != 1
+                || iface.OriginalDefinition.ToDisplayString(NameWithoutTypeArgsFormat) != "TUnit.Assertions.Core.IAssertionSource")
+            {
+                continue;
+            }
+
+            if (valueType is not null && !SymbolEqualityComparer.Default.Equals(valueType, iface.TypeArguments[0]))
+            {
+                valueType = null!;
+                return false;
+            }
+
+            valueType = iface.TypeArguments[0];
+        }
+
+        return valueType is not null;
+    }
+
     private static string? TryGetCallerArgumentExpressionTarget(IParameterSymbol parameter)
     {
         foreach (var attr in parameter.GetAttributes())
@@ -1290,9 +1318,9 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         // separators don't produce malformed literals like `1,5F`.
         return defaultValue switch
         {
-            string s => "\"" + s.Replace("\"", "\\\"") + "\"",
+            string s => SymbolDisplay.FormatLiteral(s, quote: true),
             bool b => b ? "true" : "false",
-            char c => $"'{c}'",
+            char c => SymbolDisplay.FormatLiteral(c, quote: true),
             float f => System.FormattableString.Invariant($"{f}F"),
             double d => System.FormattableString.Invariant($"{d}D"),
             decimal m => System.FormattableString.Invariant($"{m}M"),
@@ -1368,8 +1396,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         sb.AppendLine();
         if (!string.IsNullOrEmpty(m.RequiresUnreferencedCodeMessage))
         {
-            var escaped = m.RequiresUnreferencedCodeMessage!.Replace("\"", "\\\"");
-            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"{escaped}\")]");
+            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(m.RequiresUnreferencedCodeMessage!, quote: true)})]");
         }
 
         sb.Append($"    public {returnType} {positiveName}(");
@@ -1389,7 +1416,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         {
             if (p.CallerArgumentExpressionTarget is null) continue;
             if (!first) sb.Append(", ");
-            sb.Append($"[global::System.Runtime.CompilerServices.CallerArgumentExpression(\"{p.CallerArgumentExpressionTarget}\")] string? {p.Name} = null");
+            sb.Append($"[global::System.Runtime.CompilerServices.CallerArgumentExpression({SymbolDisplay.FormatLiteral(p.CallerArgumentExpressionTarget, quote: true)})] string? {p.Name} = null");
             first = false;
         }
         sb.AppendLine(")");
@@ -1485,12 +1512,11 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         sb.AppendLine();
         if (!string.IsNullOrEmpty(m.RequiresUnreferencedCodeMessage))
         {
-            var escaped = m.RequiresUnreferencedCodeMessage!.Replace("\"", "\\\"");
-            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"{escaped}\")]");
+            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(m.RequiresUnreferencedCodeMessage!, quote: true)})]");
         }
         foreach (var code in m.SuppressedTrimWarnings)
         {
-            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"{code}\", Justification = \"Forwarded from source method\")]");
+            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", {SymbolDisplay.FormatLiteral(code, quote: true)}, Justification = \"Forwarded from source method\")]");
         }
         foreach (var attr in m.ForwardedAttributes)
         {
@@ -1510,7 +1536,7 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         foreach (var p in m.Parameters)
         {
             if (p.CallerArgumentExpressionTarget is null) continue;
-            sb.Append($", [global::System.Runtime.CompilerServices.CallerArgumentExpression(\"{p.CallerArgumentExpressionTarget}\")] string? {p.Name} = null");
+            sb.Append($", [global::System.Runtime.CompilerServices.CallerArgumentExpression({SymbolDisplay.FormatLiteral(p.CallerArgumentExpressionTarget, quote: true)})] string? {p.Name} = null");
         }
         sb.Append(')');
 
@@ -1983,12 +2009,11 @@ public sealed class ShouldExtensionGenerator : IIncrementalGenerator
         }
         if (!string.IsNullOrEmpty(entry.RequiresUnreferencedCodeMessage))
         {
-            var escaped = entry.RequiresUnreferencedCodeMessage!.Replace("\"", "\\\"");
-            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"{escaped}\")]");
+            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(entry.RequiresUnreferencedCodeMessage!, quote: true)})]");
         }
         foreach (var code in entry.SuppressedTrimWarnings)
         {
-            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"{code}\", Justification = \"Forwarded from source method\")]");
+            sb.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", {SymbolDisplay.FormatLiteral(code, quote: true)}, Justification = \"Forwarded from source method\")]");
         }
         foreach (var attr in entry.ForwardedAttributes)
         {

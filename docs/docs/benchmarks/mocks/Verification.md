@@ -1,31 +1,31 @@
 ---
 title: "Mock Benchmark: Verification"
-description: "Verifying mock method calls — TUnit.Mocks vs Imposter vs Mockolate vs Moq vs NSubstitute vs FakeItEasy"
+description: "Mock verification workflows, including creation, setup and invocation where applicable — TUnit.Mocks vs Imposter vs Mockolate vs Moq vs NSubstitute vs FakeItEasy"
 sidebar_position: 7
 ---
 
 # Verification Benchmark
 
-> Verifying mock method calls — comparing **TUnit.Mocks** (source-generated) against runtime proxy-based mocking libraries.
+> Mock verification workflows, including creation, setup and invocation where applicable — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-11-14** from the latest CI run.
+This benchmark was automatically generated on **2026-12-09** from the latest CI run.
 
-**Environment:** Ubuntu Latest • .NET SDK 11.0.100
+**Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
 
 ## 📊 Results
 
-Verifying mock method calls:
+Mock verification workflows, including creation, setup and invocation where applicable:
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 611.05 ns | 12.019 ns | 13.841 ns | 3040 B |
-| Imposter | 232.90 ns | 3.573 ns | 3.168 ns | 1096 B |
-| Mockolate | 320.26 ns | 6.129 ns | 6.812 ns | 2088 B |
-| Moq | 216,122.59 ns | 1,147.035 ns | 1,016.817 ns | 24316 B |
-| NSubstitute | 5,076.26 ns | 95.425 ns | 84.592 ns | 10024 B |
-| FakeItEasy | 5,280.18 ns | 100.256 ns | 93.779 ns | 10506 B |
+| **TUnit.Mocks** | 356.06 ns | 2.591 ns | 2.424 ns | 1512 B |
+| Imposter | 218.14 ns | 1.662 ns | 1.388 ns | 1096 B |
+| Mockolate | 176.38 ns | 2.428 ns | 2.271 ns | 728 B |
+| Moq | 64,945.51 ns | 452.085 ns | 400.761 ns | 24314 B |
+| NSubstitute | 5,203.61 ns | 103.011 ns | 110.220 ns | 10024 B |
+| FakeItEasy | 4,116.51 ns | 70.925 ns | 62.874 ns | 10501 B |
 
 ```mermaid
 %%{init: {
@@ -51,8 +51,8 @@ Verifying mock method calls:
 xychart-beta
   title "Verification Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 259348
-  bar [611.05, 232.9, 320.26, 216122.59, 5076.26, 5280.18]
+  y-axis "Time (ns)" 0 --> 77935
+  bar [356.06, 218.14, 176.38, 64945.51, 5203.61, 4116.51]
 ```
 
 ---
@@ -61,12 +61,12 @@ xychart-beta
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 42.84 ns | 0.425 ns | 0.376 ns | 336 B |
-| Imposter | 112.29 ns | 1.159 ns | 1.028 ns | 616 B |
-| Mockolate | 186.20 ns | 2.368 ns | 2.215 ns | 1096 B |
-| Moq | 53,342.43 ns | 415.255 ns | 368.113 ns | 6917 B |
-| NSubstitute | 2,991.24 ns | 23.535 ns | 22.015 ns | 7056 B |
-| FakeItEasy | 2,750.62 ns | 50.993 ns | 45.204 ns | 5105 B |
+| **TUnit.Mocks** | 45.04 ns | 0.500 ns | 0.444 ns | 360 B |
+| Imposter | 110.71 ns | 1.316 ns | 1.231 ns | 616 B |
+| Mockolate | 60.23 ns | 0.883 ns | 0.783 ns | 384 B |
+| Moq | 15,059.87 ns | 100.648 ns | 94.146 ns | 6914 B |
+| NSubstitute | 2,416.16 ns | 14.501 ns | 12.855 ns | 7056 B |
+| FakeItEasy | 1,918.72 ns | 8.557 ns | 7.586 ns | 5118 B |
 
 ```mermaid
 %%{init: {
@@ -92,8 +92,8 @@ xychart-beta
 xychart-beta
   title "Verification (Never) Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 64011
-  bar [42.84, 112.29, 186.2, 53342.43, 2991.24, 2750.62]
+  y-axis "Time (ns)" 0 --> 18072
+  bar [45.04, 110.71, 60.23, 15059.87, 2416.16, 1918.72]
 ```
 
 ---
@@ -102,12 +102,12 @@ xychart-beta
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 1,062.85 ns | 16.716 ns | 24.502 ns | 4528 B |
-| Imposter | 479.49 ns | 9.519 ns | 9.776 ns | 2288 B |
-| Mockolate | 928.29 ns | 17.998 ns | 23.403 ns | 5128 B |
-| Moq | 300,940.04 ns | 1,484.944 ns | 1,239.996 ns | 34890 B |
-| NSubstitute | 9,187.11 ns | 65.485 ns | 54.683 ns | 16633 B |
-| FakeItEasy | 9,104.57 ns | 142.199 ns | 139.658 ns | 18703 B |
+| **TUnit.Mocks** | 644.90 ns | 7.086 ns | 6.628 ns | 2528 B |
+| Imposter | 457.54 ns | 6.678 ns | 6.246 ns | 2288 B |
+| Mockolate | 353.88 ns | 2.002 ns | 1.563 ns | 1376 B |
+| Moq | 86,055.97 ns | 800.206 ns | 668.208 ns | 35329 B |
+| NSubstitute | 8,273.06 ns | 87.208 ns | 81.575 ns | 16745 B |
+| FakeItEasy | 7,141.49 ns | 75.710 ns | 59.110 ns | 18716 B |
 
 ```mermaid
 %%{init: {
@@ -133,13 +133,13 @@ xychart-beta
 xychart-beta
   title "Verification (Multiple) Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 361129
-  bar [1062.85, 479.49, 928.29, 300940.04, 9187.11, 9104.57]
+  y-axis "Time (ns)" 0 --> 103268
+  bar [644.9, 457.54, 353.88, 86055.97, 8273.06, 7141.49]
 ```
 
 ## 🎯 Key Insights
 
-This benchmark compares **TUnit.Mocks** (source-generated) against runtime proxy-based mocking libraries for verifying mock method calls.
+This benchmark compares **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries for mock verification workflows, including creation, setup and invocation where applicable.
 
 ---
 
@@ -147,4 +147,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against runtime proxy
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-11-14T02:21:36.343Z*
+*Last generated: 2026-12-09T02:28:32.293Z*

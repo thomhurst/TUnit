@@ -1,3 +1,4 @@
+#pragma warning disable TUNITEXP001 // Exercises the experimental adaptive parallelism setting
 using TUnit.Core.Settings;
 using TUnit.Engine.Helpers;
 
@@ -16,6 +17,9 @@ public class TUnitSettingsTests
     private TimeSpan _savedForcefulExitTimeout;
     private TimeSpan _savedProcessExitHookDelay;
     private int? _savedMaximumParallelTests;
+    private bool _savedAdaptiveParallelism;
+    private int? _savedAdaptiveMinimumParallelTests;
+    private int? _savedAdaptiveMaximumParallelTests;
     private bool _savedDetailedStackTrace;
     private bool _savedFailFast;
     private bool _savedFailOnUnobservedTaskExceptions;
@@ -32,6 +36,9 @@ public class TUnitSettingsTests
         _savedForcefulExitTimeout = TUnitSettings.Default.Timeouts.ForcefulExitTimeout;
         _savedProcessExitHookDelay = TUnitSettings.Default.Timeouts.ProcessExitHookDelay;
         _savedMaximumParallelTests = TUnitSettings.Default.Parallelism.MaximumParallelTests;
+        _savedAdaptiveParallelism = TUnitSettings.Default.Parallelism.Adaptive;
+        _savedAdaptiveMinimumParallelTests = TUnitSettings.Default.Parallelism.AdaptiveMinimumParallelTests;
+        _savedAdaptiveMaximumParallelTests = TUnitSettings.Default.Parallelism.AdaptiveMaximumParallelTests;
         _savedDetailedStackTrace = TUnitSettings.Default.Display.DetailedStackTrace;
         _savedFailFast = TUnitSettings.Default.Execution.FailFast;
         _savedFailOnUnobservedTaskExceptions = TUnitSettings.Default.Execution.FailOnUnobservedTaskExceptions;
@@ -49,6 +56,9 @@ public class TUnitSettingsTests
         TUnitSettings.Default.Timeouts.ForcefulExitTimeout = _savedForcefulExitTimeout;
         TUnitSettings.Default.Timeouts.ProcessExitHookDelay = _savedProcessExitHookDelay;
         TUnitSettings.Default.Parallelism.MaximumParallelTests = _savedMaximumParallelTests;
+        TUnitSettings.Default.Parallelism.Adaptive = _savedAdaptiveParallelism;
+        TUnitSettings.Default.Parallelism.AdaptiveMinimumParallelTests = _savedAdaptiveMinimumParallelTests;
+        TUnitSettings.Default.Parallelism.AdaptiveMaximumParallelTests = _savedAdaptiveMaximumParallelTests;
         TUnitSettings.Default.Display.DetailedStackTrace = _savedDetailedStackTrace;
         TUnitSettings.Default.Execution.FailFast = _savedFailFast;
         TUnitSettings.Default.Execution.FailOnUnobservedTaskExceptions = _savedFailOnUnobservedTaskExceptions;
@@ -59,6 +69,17 @@ public class TUnitSettingsTests
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task Adaptive_Bounds_Reject_Values_That_Are_Not_Positive(int value)
+    {
+        await Assert.That(() => TUnitSettings.Default.Parallelism.AdaptiveMinimumParallelTests = value)
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => TUnitSettings.Default.Parallelism.AdaptiveMaximumParallelTests = value)
+            .Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task Defaults_Are_Correct()
     {
         await Assert.That(TUnitSettings.Default.Timeouts.DefaultTestTimeout).IsEqualTo(TimeSpan.FromMinutes(30));
@@ -66,6 +87,9 @@ public class TUnitSettingsTests
         await Assert.That(TUnitSettings.Default.Timeouts.ForcefulExitTimeout).IsEqualTo(TimeSpan.FromSeconds(30));
         await Assert.That(TUnitSettings.Default.Timeouts.ProcessExitHookDelay).IsEqualTo(TimeSpan.FromMilliseconds(500));
         await Assert.That(TUnitSettings.Default.Parallelism.MaximumParallelTests).IsNull();
+        await Assert.That(TUnitSettings.Default.Parallelism.Adaptive).IsFalse();
+        await Assert.That(TUnitSettings.Default.Parallelism.AdaptiveMinimumParallelTests).IsNull();
+        await Assert.That(TUnitSettings.Default.Parallelism.AdaptiveMaximumParallelTests).IsNull();
         await Assert.That(TUnitSettings.Default.Display.DetailedStackTrace).IsFalse();
         await Assert.That(TUnitSettings.Default.Execution.FailFast).IsFalse();
         await Assert.That(TUnitSettings.Default.Execution.FailOnUnobservedTaskExceptions).IsFalse();

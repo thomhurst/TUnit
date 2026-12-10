@@ -29,6 +29,18 @@ internal static class EnvironmentConstants
     // TUnit-specific: Execution
     public const string ExecutionMode = "TUNIT_EXECUTION_MODE";
     public const string MaxParallelTests = "TUNIT_MAX_PARALLEL_TESTS";
+    // Opts in to resizing the parallel test limit from machine load and throughput while tests run.
+    public const string AdaptiveParallelism = "TUNIT_ADAPTIVE_PARALLELISM";
+    // The lowest and highest limits adaptive parallelism moves between.
+    public const string AdaptiveMinParallelTests = "TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS";
+    public const string AdaptiveMaxParallelTests = "TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS";
+    // Experimental. Names a parallel test budget that this process splits with the other test
+    // processes on the machine that name the same one.
+    public const string SharedParallelBudget = "TUNIT_SHARED_PARALLEL_BUDGET";
+
+    // Set by a test process for the processes it starts: the name of the budget it is a
+    // member of. Not for users to set.
+    public const string SharedParallelBudgetMember = "TUNIT_SHARED_PARALLEL_BUDGET_MEMBER";
     // Opts out of the thread pool starvation monitor (raises min worker threads when tests block).
     // Takes precedence over TUnitSettings.Execution.ThreadPoolTuningEnabled.
     public const string DisableThreadPoolTuning = "TUNIT_DISABLE_THREADPOOL_TUNING";
@@ -40,6 +52,9 @@ internal static class EnvironmentConstants
     // TUnit-specific: Display and diagnostics
     public const string DisableLogo = "TUNIT_DISABLE_LOGO";
     public const string EnableIdeStreaming = "TUNIT_ENABLE_IDE_STREAMING";
+    // The minimum log level when --log-level is not passed, so CI can turn diagnostics on
+    // without changing the test arguments.
+    public const string LogLevel = "TUNIT_LOG_LEVEL";
     public const string DiscoveryDiagnostics = "TUNIT_DISCOVERY_DIAGNOSTICS";
     public const string MaxOtelExternalSpans = "TUNIT_OTEL_MAX_EXTERNAL_SPANS";
 

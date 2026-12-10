@@ -57,7 +57,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("IntValues"),
+    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("IntValues")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.DerivedClassMethodSourceTests<int>.IntValues()),
+    },
 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
@@ -100,7 +103,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("StringValues"),
+    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("StringValues")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.DerivedClassMethodSourceTests<string>.StringValues()),
+    },
 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_1,

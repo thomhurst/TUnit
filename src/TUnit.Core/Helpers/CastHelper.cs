@@ -454,8 +454,9 @@ public static class CastHelper
         Justification = "Not called in AOT mode; the source generator registers AOT converters that construct the declared converter directly.")]
     private static bool TryTypeConverterConvert(Type targetType, string value, out object? result)
     {
-        // Only declared converters that override ConvertFrom, matching what the source generator and analyzer
-        // recognise. CanConvertFrom is not consulted because the generated converter does not call it either.
+        // Only converters the source generator and analyzer also recognise: declared ones, plus the built-in ones
+        // for CultureInfo, Uri and Version (keep in sync with ParsableTypeExtensions.GetBuiltInConverter).
+        // They must override ConvertFrom. CanConvertFrom is not consulted because the generated converter does not call it either.
 #if NET
         // A parsable type only converts through Parse, as in generated code, so a rejected string stays rejected.
         if (ParseMethodCache.TryGetValue(targetType, out var parseMethod) && parseMethod is not null)
@@ -465,7 +466,8 @@ public static class CastHelper
         }
 #endif
 
-        if (targetType.IsDefined(typeof(System.ComponentModel.TypeConverterAttribute), inherit: true)
+        if ((targetType.IsDefined(typeof(System.ComponentModel.TypeConverterAttribute), inherit: true)
+                || targetType == typeof(System.Globalization.CultureInfo) || targetType == typeof(Uri) || targetType == typeof(Version))
             && System.ComponentModel.TypeDescriptor.GetConverter(targetType) is { } converter
             && converter.GetType().GetMethod(nameof(System.ComponentModel.TypeConverter.ConvertFrom),
                 [typeof(System.ComponentModel.ITypeDescriptorContext), typeof(System.Globalization.CultureInfo), typeof(object)])
@@ -552,6 +554,41 @@ public static class CastHelper
         return false;
     }
 
+    // Share the binder's cached operator discovery without executing user code.
+    internal static bool HasReflectionConversion(Type sourceType, Type targetType)
+        => !IsAotMode() && GetConversionMethodCached(sourceType, targetType) is not null;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, StructuralConversion[]> StructuralConversionMethods = new();
+
+    private sealed record StructuralConversion(Type ReturnType, Type InputType);
+
+    // Structural targets cannot be closed with MakeGenericType in AOT-safe metadata code.
+    // Match source-declared closed return types and substitute target-declared operator
+    // signatures structurally before accepting their inputs. Never invoke user code.
+    internal static bool HasStructuralReflectionConversion<TState>(Type sourceType, Type targetDefinition,
+        TState state, Func<Type, TState, bool> matchesTarget, Func<Type, Type, TState, bool> matchesOpenOperator)
+    {
+        if (IsAotMode()) return false;
+        foreach (var method in GetStructuralConversionMethods(sourceType))
+        {
+            if (matchesTarget(method.ReturnType, state) && HasReflectionConversion(sourceType, method.ReturnType))
+                return true;
+        }
+        foreach (var method in GetStructuralConversionMethods(targetDefinition))
+        {
+            if (matchesOpenOperator(method.ReturnType, method.InputType, state))
+                return true;
+        }
+        return false;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Operator discovery is disabled in Native AOT, like the binder's reflection conversion path.")]
+    private static StructuralConversion[] GetStructuralConversionMethods(Type type)
+        => StructuralConversionMethods.GetValue(type, static candidate => candidate.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(method => method.Name is "op_Implicit" or "op_Explicit")
+            .Where(method => method.GetParameters().Length == 1)
+            .Select(method => new StructuralConversion(method.ReturnType, method.GetParameters()[0].ParameterType)).ToArray());
+
     [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.")]
     private static MethodInfo? GetConversionMethodCached(Type sourceType, Type targetType)
     {
@@ -610,6 +647,8 @@ public static class CastHelper
         var parameters = method.GetParameters();
         return parameters.Length == 1 && parameters[0].ParameterType == expectedType;
     }
+
+    internal static bool IsAotModeInternal => IsAotMode();
 
     private static bool IsAotMode()
     {

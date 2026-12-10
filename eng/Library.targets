@@ -2,4 +2,20 @@
     <Import
         Project="$(MSBuildThisFileDirectory)Polyfill.targets" />
 
+    <!-- The trim, AOT and single-file analyzers cost more than the rest of the compile in our larger
+         libraries (about 27s of analyzer time per target framework in TUnit.Engine), and their
+         findings barely differ between net8.0, net10.0 and net11.0: only #if NET9_0_OR_GREATER and
+         NET11_0_OR_GREATER blocks separate them. Running them on the lowest and highest of those
+         frameworks covers that code, so net10.0 skips them when a project also builds the other two.
+         This only switches off the analyzers: IsAotCompatible stays set, so every assembly still
+         carries its IsTrimmable metadata. Defined here, not in Library.props, so it sees each
+         project's own TargetFrameworks. -->
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'
+                              and $([System.String]::Copy(';$(TargetFrameworks);').Contains(';net8.0;'))
+                              and $([System.String]::Copy(';$(TargetFrameworks);').Contains(';net11.0;'))">
+        <EnableTrimAnalyzer Condition="'$(EnableTrimAnalyzer)' == ''">false</EnableTrimAnalyzer>
+        <EnableAotAnalyzer Condition="'$(EnableAotAnalyzer)' == ''">false</EnableAotAnalyzer>
+        <EnableSingleFileAnalyzer Condition="'$(EnableSingleFileAnalyzer)' == ''">false</EnableSingleFileAnalyzer>
+    </PropertyGroup>
+
 </Project>
