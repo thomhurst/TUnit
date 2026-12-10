@@ -529,17 +529,15 @@ public static class CastHelper
                 return true;
             }
 
-            // Convert each element
+            // Convert each element through Cast, as ToTrailingArray and generated row binders do,
+            // so registered element converters apply in both discovery modes.
             try
             {
+                var lowerBound = sourceArray.GetLowerBound(0);
                 var targetArray = Array.CreateInstance(targetElementType, sourceArray.Length);
                 for (var i = 0; i < sourceArray.Length; i++)
                 {
-                    var sourceElement = sourceArray.GetValue(i);
-                    var convertedElement = sourceElement is IConvertible
-                        ? Convert.ChangeType(sourceElement, targetElementType, System.Globalization.CultureInfo.InvariantCulture)
-                        : sourceElement;
-                    targetArray.SetValue(convertedElement, i);
+                    targetArray.SetValue(Cast(targetElementType, sourceArray.GetValue(lowerBound + i)), i);
                 }
                 result = targetArray;
                 return true;
