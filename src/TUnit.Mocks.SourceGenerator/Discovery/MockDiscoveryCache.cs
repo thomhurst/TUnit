@@ -293,32 +293,60 @@ internal sealed class MockDiscoveryCache
                     ? compilation.CreateArrayTypeSymbol(element, array.Rank)
                     : null;
 
-            case INamedTypeSymbol { IsGenericType: true } named:
-                if (named.ContainingType is { IsGenericType: true })
-                {
-                    // Not needed for generated extensions; stay conservative.
-                    return null;
-                }
-
-                var arguments = new ITypeSymbol[named.TypeArguments.Length];
-                for (var i = 0; i < arguments.Length; i++)
-                {
-                    if (Substitute(named.TypeArguments[i], substitutions, compilation) is not { } substituted)
-                    {
-                        return null;
-                    }
-
-                    arguments[i] = substituted;
-                }
-
-                return named.OriginalDefinition.Construct(arguments);
-
             case INamedTypeSymbol named:
-                return named.ContainingType is { IsGenericType: true } ? null : named;
+                return SubstituteNamed(named, substitutions, compilation);
 
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// <see cref="Substitute"/> for a named type. IsGenericType is also true for a type nested in a
+    /// generic type, such as <c>Outer&lt;T&gt;.Base</c>, so the containing type is substituted first
+    /// and the nested type is looked up again in the result.
+    /// </summary>
+    private static INamedTypeSymbol? SubstituteNamed(INamedTypeSymbol named, Dictionary<ITypeParameterSymbol, ITypeSymbol> substitutions, Compilation compilation)
+    {
+        if (!named.IsGenericType)
+        {
+            return named;
+        }
+
+        var arguments = new ITypeSymbol[named.TypeArguments.Length];
+        for (var i = 0; i < arguments.Length; i++)
+        {
+            if (Substitute(named.TypeArguments[i], substitutions, compilation) is not { } substituted)
+            {
+                return null;
+            }
+
+            arguments[i] = substituted;
+        }
+
+        INamedTypeSymbol definition;
+        if (named.ContainingType is { IsGenericType: true } containingType)
+        {
+            if (SubstituteNamed(containingType, substitutions, compilation) is not { } containing)
+            {
+                return null;
+            }
+
+            // A nested type of a constructed type keeps its own type parameters open until constructed.
+            var nested = containing.GetTypeMembers(named.Name, named.Arity);
+            if (nested.Length != 1)
+            {
+                return null;
+            }
+
+            definition = nested[0];
+        }
+        else
+        {
+            definition = named.OriginalDefinition;
+        }
+
+        return arguments.Length == 0 ? definition : definition.Construct(arguments);
     }
 
     private static Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>> IndexStaticExtensionMocks(Compilation compilation)

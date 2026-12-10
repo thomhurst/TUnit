@@ -109,3 +109,32 @@ public class Issue7963Tests
         return mock.Object;
     }
 }
+
+/// <summary>
+/// The referenced assembly generates open Mock() extensions whose constraints name a type nested in
+/// a generic class (RemoteOuter&lt;int&gt;.Base, RemoteOuter&lt;TKey&gt;.Base). This project must
+/// reuse them: generating its own copy makes the Mock() calls below ambiguous (CS0121). Mock.Of
+/// builds a model for each type in this project, which is what made the generator emit a copy.
+/// </summary>
+public class Issue7963NestedConstraintTests
+{
+    [Test]
+    public async Task Extension_Constrained_To_A_Closed_Nested_Type_Is_Reused()
+    {
+        var viaOf = Mock.Of<IRemoteHandler<RemoteIntEntity>>();
+        var mock = IRemoteHandler<RemoteIntEntity>.Mock();
+
+        await Assert.That(mock.Object.Handle(new RemoteIntEntity())).IsEqualTo(0);
+        await Assert.That(viaOf.Object).IsNotNull();
+    }
+
+    [Test]
+    public async Task Extension_Constrained_To_A_Nested_Type_Of_An_Inferred_Containing_Type_Is_Reused()
+    {
+        var viaOf = Mock.Of<IRemoteKeyedHandler<RemoteIntEntity, int>>();
+        var mock = IRemoteKeyedHandler<RemoteIntEntity, int>.Mock();
+
+        await Assert.That(mock.Object.Handle(new RemoteIntEntity(), 5)).IsEqualTo(0);
+        await Assert.That(viaOf.Object).IsNotNull();
+    }
+}
