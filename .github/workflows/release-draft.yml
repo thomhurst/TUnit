@@ -43,13 +43,16 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # GitVersion's installer runs from the checkout and uses the SDK pinned in global.json.
-      # The installed GitVersion tool runs on .NET 10.
+      # GitVersion's installer runs from the checkout, so the .NET host needs the SDK global.json
+      # pins (11.0.x); the installed GitVersion tool runs on .NET 10. List both versions:
+      # setup-dotnet reads global.json's rollForward: latestMajor as the LTS channel and would
+      # install only .NET 10.
       - name: Setup .NET
         uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: '10.0.x'
-          global-json-file: global.json
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Resolve version
         id: version
