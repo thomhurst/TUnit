@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using TUnit.Assertions.Assertions.Regex;
@@ -577,24 +578,35 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
 {
     private readonly string _pattern;
     private readonly Regex? _regex;
-    private RegexOptions _options = RegexOptions.None;
+
+    // Shared with the instances the modifiers return: the mapped context builds the regex only when the value
+    // is evaluated, so it must see options set after it was created.
+    private readonly StrongBox<RegexOptions> _options;
 
     public StringMatchesAssertion(
         AssertionContext<string> context,
         string pattern)
-        : base(CreateMappedContext(context, pattern, null, RegexOptions.None))
+        : this(context, pattern, null, new StrongBox<RegexOptions>(RegexOptions.None))
     {
-        _pattern = pattern;
-        _regex = null;
     }
 
     public StringMatchesAssertion(
         AssertionContext<string> context,
         Regex regex)
-        : base(CreateMappedContext(context, regex.ToString(), regex, RegexOptions.None))
+        : this(context, regex.ToString(), regex, new StrongBox<RegexOptions>(RegexOptions.None))
     {
-        _pattern = regex.ToString();
+    }
+
+    private StringMatchesAssertion(
+        AssertionContext<string> context,
+        string pattern,
+        Regex? regex,
+        StrongBox<RegexOptions> options)
+        : base(CreateMappedContext(context, pattern, regex, options))
+    {
+        _pattern = pattern;
         _regex = regex;
+        _options = options;
     }
 
     // Private constructor for chaining methods like IgnoringCase
@@ -602,7 +614,7 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
         AssertionContext<RegexMatchCollection> mappedContext,
         string pattern,
         Regex? regex,
-        RegexOptions options)
+        StrongBox<RegexOptions> options)
         : base(mappedContext)
     {
         _pattern = pattern;
@@ -610,30 +622,41 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
         _options = options;
     }
 
+    /// <summary>
+    /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options.
+    /// </summary>
     public StringMatchesAssertion IgnoringCase()
     {
-        var newOptions = _options | RegexOptions.IgnoreCase;
+        _options.Value |= RegexOptions.IgnoreCase;
         Context.ExpressionBuilder.Append(".IgnoringCase()");
-        return new StringMatchesAssertion(Context, _pattern, _regex, newOptions);
+        return new StringMatchesAssertion(Context, _pattern, _regex, _options);
     }
 
+    /// <summary>
+    /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
+    /// </summary>
     public StringMatchesAssertion WithOptions(RegexOptions options)
     {
+        _options.Value = options;
         Context.ExpressionBuilder.Append($".WithOptions({options})");
-        return new StringMatchesAssertion(Context, _pattern, _regex, options);
+        return new StringMatchesAssertion(Context, _pattern, _regex, _options);
     }
 
     private static AssertionContext<RegexMatchCollection> CreateMappedContext(
         AssertionContext<string> context,
         string pattern,
         Regex? regex,
-        RegexOptions options)
+        StrongBox<RegexOptions> options)
     {
         return context.Map<RegexMatchCollection>(stringValue =>
         {
             // Validate the regex pattern first (by creating a Regex object if we don't have one)
             // This ensures RegexParseException is thrown before ArgumentNullException for invalid patterns
-            var regexObj = regex ?? new Regex(pattern, options);
+            var regexObj = regex is null
+                ? new Regex(pattern, options.Value)
+                : RegexOptionsHelper.WithAddedOptions(regex, options.Value);
 
             // Now check if value is null and throw ArgumentNullException
             if (stringValue == null)
@@ -714,6 +737,10 @@ public class StringDoesNotMatchAssertion : Assertion<string>
         _regex = regex;
     }
 
+    /// <summary>
+    /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options.
+    /// </summary>
     public StringDoesNotMatchAssertion IgnoringCase()
     {
         _options |= RegexOptions.IgnoreCase;
@@ -721,6 +748,10 @@ public class StringDoesNotMatchAssertion : Assertion<string>
         return this;
     }
 
+    /// <summary>
+    /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
+    /// </summary>
     public StringDoesNotMatchAssertion WithOptions(RegexOptions options)
     {
         _options = options;
@@ -740,7 +771,9 @@ public class StringDoesNotMatchAssertion : Assertion<string>
 
         // Validate the regex pattern first (by creating a Regex object if we don't have one)
         // This ensures RegexParseException is thrown before ArgumentNullException for invalid patterns
-        var regex = _regex ?? new Regex(_pattern, _options);
+        var regex = _regex is null
+            ? new Regex(_pattern, _options)
+            : RegexOptionsHelper.WithAddedOptions(_regex, _options);
 
         // Now check if value is null and throw ArgumentNullException
         if (value == null)
@@ -768,5 +801,21 @@ public class StringDoesNotMatchAssertion : Assertion<string>
             return "to not match regex";
         }
         return "to not match pattern";
+    }
+}
+
+file static class RegexOptionsHelper
+{
+    /// <summary>
+    /// Returns <paramref name="regex"/> with <paramref name="options"/> added to its own options. The regex is rebuilt,
+    /// with the same pattern and match timeout, only when that changes its options, so a source-generated regex keeps
+    /// its generated code unless a modifier asks for something it lacks.
+    /// </summary>
+    public static Regex WithAddedOptions(Regex regex, RegexOptions options)
+    {
+        var combined = regex.Options | options;
+        return combined == regex.Options
+            ? regex
+            : new Regex(regex.ToString(), combined, regex.MatchTimeout);
     }
 }

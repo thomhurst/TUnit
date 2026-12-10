@@ -125,9 +125,9 @@ public class AndOrAcrossMappedContextTests
     [Test]
     public async Task Matches_Modifiers_Keep_The_Link_To_The_Previous_Assertion()
     {
-        await Assert.That("abc").IsEmpty().Or.Matches("b").IgnoringCase();
+        await Assert.That("abc").IsEmpty().Or.Matches("B").IgnoringCase();
 
-        await Assert.That(async () => await Assert.That("abc").IsEmpty().And.Matches("b").WithOptions(RegexOptions.None))
+        await Assert.That(async () => await Assert.That("abc").IsEmpty().And.Matches("B").WithOptions(RegexOptions.IgnoreCase))
             .Throws<AssertionException>();
     }
 

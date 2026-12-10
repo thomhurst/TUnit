@@ -233,6 +233,8 @@ public async Task Matches_With_Options()
 }
 ```
 
+`IgnoringCase()` and `WithOptions(...)` also work with a `Regex` instance: their options are added to the regex's own options.
+
 ### DoesNotMatch
 
 Tests that a string does not match a pattern:
