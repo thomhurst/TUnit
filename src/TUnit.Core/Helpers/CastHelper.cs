@@ -227,7 +227,7 @@ public static class CastHelper
             targetType == typeof(int) || targetType == typeof(uint) ||
             targetType == typeof(long) || targetType == typeof(ulong)))
         {
-            result = Convert.ChangeType(value, targetType);
+            result = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
             return true;
         }
 
@@ -236,7 +236,7 @@ public static class CastHelper
         {
             try
             {
-                result = Convert.ChangeType(value, targetType);
+                result = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
                 return true;
             }
             catch
@@ -413,7 +413,7 @@ public static class CastHelper
         {
             try
             {
-                result = Convert.ChangeType(value, targetType);
+                result = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
                 return true;
             }
             catch
@@ -501,7 +501,7 @@ public static class CastHelper
             {
                 try
                 {
-                    var convertedValue = Convert.ChangeType(value, targetElementType);
+                    var convertedValue = Convert.ChangeType(value, targetElementType, System.Globalization.CultureInfo.InvariantCulture);
                     var array = Array.CreateInstance(targetElementType, 1);
                     array.SetValue(convertedValue, 0);
                     result = array;
@@ -537,7 +537,7 @@ public static class CastHelper
                 {
                     var sourceElement = sourceArray.GetValue(i);
                     var convertedElement = sourceElement is IConvertible
-                        ? Convert.ChangeType(sourceElement, targetElementType)
+                        ? Convert.ChangeType(sourceElement, targetElementType, System.Globalization.CultureInfo.InvariantCulture)
                         : sourceElement;
                     targetArray.SetValue(convertedElement, i);
                 }
