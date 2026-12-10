@@ -624,7 +624,8 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
 
     /// <summary>
     /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
-    /// For a <see cref="Regex"/> instance, it is added to the regex's own options.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options; a regex that already ignores case
+    /// is used as it is.
     /// </summary>
     public StringMatchesAssertion IgnoringCase()
     {
@@ -635,7 +636,9 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
 
     /// <summary>
     /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
-    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options. A regex that already ignores case
+    /// with its own culture (<see cref="RegexOptions.IgnoreCase"/> without <see cref="RegexOptions.CultureInvariant"/>)
+    /// is used as it is, as rebuilding it would switch to the current culture.
     /// </summary>
     public StringMatchesAssertion WithOptions(RegexOptions options)
     {
@@ -739,7 +742,8 @@ public class StringDoesNotMatchAssertion : Assertion<string>
 
     /// <summary>
     /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
-    /// For a <see cref="Regex"/> instance, it is added to the regex's own options.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options; a regex that already ignores case
+    /// is used as it is.
     /// </summary>
     public StringDoesNotMatchAssertion IgnoringCase()
     {
@@ -750,7 +754,9 @@ public class StringDoesNotMatchAssertion : Assertion<string>
 
     /// <summary>
     /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
-    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options. A regex that already ignores case
+    /// with its own culture (<see cref="RegexOptions.IgnoreCase"/> without <see cref="RegexOptions.CultureInvariant"/>)
+    /// is used as it is, as rebuilding it would switch to the current culture.
     /// </summary>
     public StringDoesNotMatchAssertion WithOptions(RegexOptions options)
     {
@@ -810,11 +816,16 @@ file static class RegexOptionsHelper
     /// Returns <paramref name="regex"/> with <paramref name="options"/> added to its own options. The regex is rebuilt,
     /// with the same pattern and match timeout, only when that changes its options, so a source-generated regex keeps
     /// its generated code unless a modifier asks for something it lacks.
+    /// A regex that ignores case under the culture it was built with is returned as it is: that culture cannot be
+    /// read back, and a rebuilt regex would fold case under the current culture instead.
     /// </summary>
     public static Regex WithAddedOptions(Regex regex, RegexOptions options)
     {
         var combined = regex.Options | options;
-        return combined == regex.Options
+        var foldsCaseUnderItsOwnCulture =
+            (regex.Options & (RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) == RegexOptions.IgnoreCase;
+
+        return combined == regex.Options || foldsCaseUnderItsOwnCulture
             ? regex
             : new Regex(regex.ToString(), combined, regex.MatchTimeout);
     }

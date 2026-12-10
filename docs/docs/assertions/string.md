@@ -233,7 +233,7 @@ public async Task Matches_With_Options()
 }
 ```
 
-`IgnoringCase()` and `WithOptions(...)` also work with a `Regex` instance: their options are added to the regex's own options.
+`IgnoringCase()` and `WithOptions(...)` also work with a `Regex` instance: their options are added to the regex's own options. A `Regex` that already ignores case with its own culture (`IgnoreCase` without `CultureInvariant`) is used as it is.
 
 ### DoesNotMatch
 
