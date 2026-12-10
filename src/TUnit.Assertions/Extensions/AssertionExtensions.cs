@@ -154,7 +154,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -197,7 +197,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -242,7 +242,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -325,7 +325,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -367,7 +367,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -411,7 +411,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -454,7 +454,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -495,7 +495,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -538,7 +538,7 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
@@ -580,7 +580,7 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
         var memberContext = parentContext.MapBranch<TMember>(async obj =>
@@ -618,7 +618,7 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
         var memberContext = parentContext.MapBranch<TMember>(async obj =>
@@ -657,7 +657,7 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
         var memberContext = parentContext.MapBranch<TMember>(async obj =>
@@ -716,7 +716,7 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
         var memberContext = parentContext.MapBranch<TMember>(async obj =>
@@ -754,7 +754,7 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
         var memberContext = parentContext.MapBranch<TMember>(async obj =>
@@ -793,7 +793,7 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
         var memberContext = parentContext.MapBranch<TMember>(async obj =>

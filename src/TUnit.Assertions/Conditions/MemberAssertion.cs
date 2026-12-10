@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using TUnit.Assertions.Core;
 using TUnit.Assertions.Exceptions;
 
@@ -142,15 +143,45 @@ internal class TypeErasedAssertion<T> : Assertion<object?>
 {
     private readonly Assertion<T> _innerAssertion;
 
+    private readonly StrongBox<bool> _innerRanInEvaluation;
+
     public TypeErasedAssertion(Assertion<T> innerAssertion)
-        : base(innerAssertion.InternalContext.Map<object?>(val => val))
+        : this(innerAssertion ?? throw new ArgumentNullException(nameof(innerAssertion)), new StrongBox<bool>())
     {
-        _innerAssertion = innerAssertion ?? throw new ArgumentNullException(nameof(innerAssertion));
     }
 
+    private TypeErasedAssertion(Assertion<T> innerAssertion, StrongBox<bool> innerRanInEvaluation)
+        : base(CreateContext(innerAssertion, innerRanInEvaluation))
+    {
+        _innerAssertion = innerAssertion;
+        _innerRanInEvaluation = innerRanInEvaluation;
+    }
+
+    // Its value is the one the inner assertion returns, read by running that assertion. Reading the inner context
+    // first would evaluate a mapped value before the assertions linked ahead of it in the chain have run.
+    private static AssertionContext<object?> CreateContext(Assertion<T> innerAssertion, StrongBox<bool> innerRanInEvaluation)
+        => new(
+            new EvaluationContext<object?>(async () =>
+            {
+                var value = await innerAssertion.AssertAsync();
+                innerRanInEvaluation.Value = true;
+                return (value, null);
+            }),
+            innerAssertion.InternalContext.ExpressionBuilder);
+
+    // The first run checks the inner assertion while reading the value. The evaluation is cached, so every later
+    // run checks it here: a failure it only recorded inside Assert.Multiple must not count as a pass the next time.
     protected override async Task<AssertionResult> CheckAsync(EvaluationMetadata<object?> metadata)
     {
-        await _innerAssertion.AssertAsync();
+        if (_innerRanInEvaluation.Value)
+        {
+            _innerRanInEvaluation.Value = false;
+        }
+        else
+        {
+            await _innerAssertion.AssertAsync();
+        }
+
         return AssertionResult.Passed;
     }
 
