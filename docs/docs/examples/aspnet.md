@@ -485,9 +485,8 @@ public abstract class EfCoreTodoTestBase : WebApplicationTest<EfCoreWebApplicati
         // creates tables when the database has none, and the check counts tables in
         // every schema: once one test has created its schema's tables, later tests'
         // EnsureCreatedAsync returns false and creates nothing.
-        // GetService<T>() needs `using Microsoft.EntityFrameworkCore.Infrastructure;`
-        // and IRelationalDatabaseCreator needs `using Microsoft.EntityFrameworkCore.Storage;`.
-        var creator = dbContext.GetService<IRelationalDatabaseCreator>();
+        var creator = dbContext.GetService<
+            Microsoft.EntityFrameworkCore.Storage.IRelationalDatabaseCreator>();
         await creator.CreateTablesAsync();
     }
 
