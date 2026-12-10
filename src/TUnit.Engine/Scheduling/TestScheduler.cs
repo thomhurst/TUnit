@@ -246,7 +246,7 @@ internal sealed class TestScheduler : ITestScheduler
         {
             if (!test.HasStartedExecution)
             {
-                await TestOnDisposeRaiser.RaiseOnceAsync(test, _logger).ConfigureAwait(false);
+                await _testRunner.CleanupUnstartedTestAsync(test).ConfigureAwait(false);
             }
         }
     }
@@ -260,7 +260,7 @@ internal sealed class TestScheduler : ITestScheduler
         {
             // The test never reached TestCoordinator, which raises OnDispose for every test it runs, so
             // release what its data sources hold here (a dependency injection scope, for example) (#7205).
-            await TestOnDisposeRaiser.RaiseOnceAsync(test, _logger).ConfigureAwait(false);
+            await _testRunner.CleanupUnstartedTestAsync(test).ConfigureAwait(false);
         }
 
         if (test.State == TestState.Failed && !test.HasStartedExecution)
@@ -367,7 +367,7 @@ internal sealed class TestScheduler : ITestScheduler
                     // Removed before execution, so the test never reaches TestCoordinator. Release what its
                     // data sources hold (a dependency injection scope, for example) before publishing, so a
                     // rejected message cannot skip it (#7205).
-                    await TestOnDisposeRaiser.RaiseOnceAsync(test, _logger).ConfigureAwait(false);
+                    await _testRunner.CleanupUnstartedTestAsync(test).ConfigureAwait(false);
                     await _messageBus.Failed(test.Context, exception, DateTimeOffset.UtcNow).ConfigureAwait(false);
                 }
             }

@@ -254,6 +254,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 isFailFastEnabled,
                 FailFastCancellationSource,
                 Logger,
+                objectTracker,
                 ParallelLimitLockProvider,
                 notInParallelLock,
                 maxParallelismLimiter));

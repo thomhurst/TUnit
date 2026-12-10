@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using TUnit.Core;
 using TUnit.Core.Logging;
 using TUnit.Core.Settings;
+using TUnit.Core.Tracking;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Logging;
 using TUnit.Engine.Services.TestExecution;
@@ -18,6 +19,7 @@ public sealed class TestRunner
     private readonly bool _isFailFastEnabled;
     private readonly CancellationTokenSource _failFastCancellationSource;
     private readonly TUnitFrameworkLogger _logger;
+    private readonly ObjectTracker _objectTracker;
     private readonly ParallelLimitLockProvider _parallelLimitLockProvider;
     private readonly NotInParallelLock _notInParallelLock;
     private readonly MaxParallelismLimiter _maxParallelismLimiter;
@@ -27,6 +29,7 @@ public sealed class TestRunner
         bool isFailFastEnabled,
         CancellationTokenSource failFastCancellationSource,
         TUnitFrameworkLogger logger,
+        ObjectTracker objectTracker,
         ParallelLimitLockProvider parallelLimitLockProvider,
         NotInParallelLock notInParallelLock,
         MaxParallelismLimiter maxParallelismLimiter)
@@ -35,6 +38,7 @@ public sealed class TestRunner
         _isFailFastEnabled = isFailFastEnabled;
         _failFastCancellationSource = failFastCancellationSource;
         _logger = logger;
+        _objectTracker = objectTracker;
         _parallelLimitLockProvider = parallelLimitLockProvider;
         _notInParallelLock = notInParallelLock;
         _maxParallelismLimiter = maxParallelismLimiter;
@@ -285,7 +289,7 @@ public sealed class TestRunner
             if (!test.HasStartedExecution)
             {
                 // TestCoordinator raises OnDispose for tests that reached it (#7205).
-                await TestOnDisposeRaiser.RaiseOnceAsync(test, _logger).ConfigureAwait(false);
+                await CleanupUnstartedTestAsync(test).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -305,6 +309,17 @@ public sealed class TestRunner
         finally
         {
             test.EndTime ??= DateTimeOffset.UtcNow;
+        }
+    }
+
+    internal async ValueTask CleanupUnstartedTestAsync(AbstractExecutableTest test)
+    {
+        if (await TestOnDisposeRaiser.RaiseOnceAsync(test, _objectTracker, _logger).ConfigureAwait(false) is { } exceptions)
+        {
+            foreach (var exception in exceptions)
+            {
+                await _logger.LogErrorAsync($"Error during cleanup for unstarted test {test.TestId}: {exception}").ConfigureAwait(false);
+            }
         }
     }
 

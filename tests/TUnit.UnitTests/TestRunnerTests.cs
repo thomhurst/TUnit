@@ -1,5 +1,6 @@
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using TUnit.Core.Tracking;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Scheduling;
 using TUnit.Engine.Services;
@@ -148,6 +149,77 @@ public class TestRunnerTests
 
         await Assert.That(() => detector.DetectCircularDependencies([test], cancellationTokenSource.Token))
             .ThrowsExactly<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task CancellationBeforeExecution_ReleasesOnlyThisTestsArgumentsBeforeRegistrationCleanup()
+    {
+        using var executionLock = new NotInParallelLock();
+        executionLock.Enable();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        var runner = CreateRunner(out var coordinator, executionLock, objectTracker: tracker);
+        var privateArgument = new DisposableArgument();
+        var sharedArgument = new DisposableArgument();
+        var first = RegisterTest("first", privateArgument, sharedArgument);
+        var second = RegisterTest("second", sharedArgument);
+        try
+        {
+            var countsAtCleanup = (-1, -1);
+            new TestRegisteredContext(first.Context).RegisterCleanup(() =>
+            {
+                countsAtCleanup = (privateArgument.DisposeCount, sharedArgument.DisposeCount);
+                return default;
+            });
+
+            var cancelled = new CancellationToken(canceled: true);
+            await runner.ExecuteTestAsync(first, cancelled);
+            await runner.ExecuteTestAsync(first, cancelled);
+
+            await Assert.That(coordinator.GetCallCount(first)).IsEqualTo(0);
+            await Assert.That(countsAtCleanup).IsEqualTo((1, 0));
+            await Assert.That(sharedArgument.DisposeCount).IsEqualTo(0);
+
+            await runner.ExecuteTestAsync(second, cancelled);
+            await Assert.That(privateArgument.DisposeCount).IsEqualTo(1);
+            await Assert.That(sharedArgument.DisposeCount).IsEqualTo(1);
+        }
+        finally
+        {
+            await tracker.DisposeAndClearStaticTrackingAsync();
+            first.Context.RemoveFromRegistry();
+            second.Context.RemoveFromRegistry();
+        }
+
+        AbstractExecutableTest RegisterTest(string id, params object[] arguments)
+        {
+            var test = CreateTest(id);
+            test.Context.TestDetails = new TestDetails([])
+            {
+                TestId = id,
+                TestName = id,
+                ClassType = typeof(TestRunnerTests),
+                ClassInstance = this,
+                MethodName = id,
+                MethodMetadata = test.Metadata.MethodMetadata,
+                ReturnType = typeof(void),
+                TestClassArguments = [],
+                TestMethodArguments = arguments,
+                AttributesByType = new Dictionary<Type, IReadOnlyList<Attribute>>()
+            };
+            tracker.TrackObjects(test.Context);
+            return test;
+        }
+    }
+
+    private sealed class DisposableArgument : IAsyncDisposable
+    {
+        public int DisposeCount { get; private set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Task.Yield();
+            DisposeCount++;
+        }
     }
 
     [Test, Timeout(5_000)]
@@ -329,7 +401,7 @@ public class TestRunnerTests
         public int Limit => 1;
     }
 
-    private static TestRunner CreateRunner(out FakeTestCoordinator coordinator, NotInParallelLock? executionLock = null, MaxParallelismLimiter? limiter = null)
+    private static TestRunner CreateRunner(out FakeTestCoordinator coordinator, NotInParallelLock? executionLock = null, MaxParallelismLimiter? limiter = null, ObjectTracker? objectTracker = null)
     {
         coordinator = new FakeTestCoordinator();
 
@@ -338,6 +410,7 @@ public class TestRunnerTests
             isFailFastEnabled: false,
             new CancellationTokenSource(),
             ConstraintKeySchedulerTests.CreateQuietLogger(),
+            objectTracker ?? new ObjectTracker(new(), GlobalContext.Current.Disposer),
             new ParallelLimitLockProvider(),
             executionLock ?? new NotInParallelLock(),
             limiter ?? new MaxParallelismLimiter(() => 64));

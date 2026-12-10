@@ -1,4 +1,5 @@
 using TUnit.Core;
+using TUnit.Core.Tracking;
 using TUnit.Engine.Logging;
 
 namespace TUnit.Engine.Services.TestExecution;
@@ -12,44 +13,37 @@ namespace TUnit.Engine.Services.TestExecution;
 internal static class TestOnDisposeRaiser
 {
     /// <summary>
-    /// Raises the callbacks unless they were already raised for <paramref name="test"/>. TestCoordinator
-    /// calls this for every test that reaches it. The scheduler calls it for tests it skips or cancels
-    /// before they reach the coordinator: a test skipped because a dependency failed, and a test the
-    /// run's cancellation stopped before it started.
+    /// Raises OnDispose and releases per-test resources once, including for registered tests
+    /// that never reach the coordinator. The caller reports any disposal errors.
     /// </summary>
-    public static async ValueTask RaiseOnceAsync(AbstractExecutableTest test, TUnitFrameworkLogger logger, bool disposeDataRow = true)
+    public static async ValueTask<List<Exception>?> RaiseOnceAsync(AbstractExecutableTest test, ObjectTracker objectTracker, TUnitFrameworkLogger logger)
     {
-        var onDispose = test.Context.InternalEventsIfCreated?.OnDispose;
         if (!test.TryClaimOnDispose())
         {
-            return;
+            return null;
         }
 
         try
         {
-            if (onDispose is not null)
+            if (test.Context.InternalEventsIfCreated?.OnDispose is { } onDispose)
             {
                 await InvokeHandlersAsync(test, onDispose, logger, "OnDispose").ConfigureAwait(false);
             }
-            // Tests bypassing the coordinator have no tracked graph to release. Release their row
-            // scopes here; the coordinator dispatches these after its depth-ordered graph cleanup.
-            if (disposeDataRow && test.Context.InternalEventsIfCreated?.DataRowScopes is { } scopes)
+
+            // Registration can acquire references before execution starts. Release roots at their
+            // graph depth, then complete any untracked row scopes while the dispatcher is still alive.
+            test.Context.StopHoldingSharedReferences();
+            var exceptions = await objectTracker.UntrackObjects(test.Context).ConfigureAwait(false);
+            if (test.Context.InternalEventsIfCreated?.DataRowScopes is { } scopes)
             {
-                if (await scopes.CompleteAsync().ConfigureAwait(false) is { } exceptions)
-                {
-                    foreach (var exception in exceptions)
-                    {
-                        await logger.LogErrorAsync($"Error during row cleanup for {test.TestId}: {exception}").ConfigureAwait(false);
-                    }
-                }
+                exceptions = await scopes.CompleteAsync(exceptions).ConfigureAwait(false);
             }
+
+            return exceptions;
         }
         finally
         {
-            if (disposeDataRow)
-            {
-                await CompleteRegistrationAsync(test, logger).ConfigureAwait(false);
-            }
+            await CompleteRegistrationAsync(test, logger).ConfigureAwait(false);
         }
     }
 

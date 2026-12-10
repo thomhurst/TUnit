@@ -1,4 +1,5 @@
 using Microsoft.Testing.Platform.CommandLine;
+using TUnit.Core.Tracking;
 using TUnit.Engine.Logging;
 using TUnit.Engine.Services;
 using TUnit.Engine.Services.TestExecution;
@@ -152,8 +153,9 @@ public class DeferredDiscoveryCleanupTests
                 return default;
             });
             var logger = new TUnitFrameworkLogger(null!, null!, null!, new LogLevelProvider(new NoOptions()));
-            await TestOnDisposeRaiser.RaiseOnceAsync(test, logger);
-            await TestOnDisposeRaiser.RaiseOnceAsync(test, logger);
+            var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+            await TestOnDisposeRaiser.RaiseOnceAsync(test, tracker, logger);
+            await TestOnDisposeRaiser.RaiseOnceAsync(test, tracker, logger);
 
             await Assert.That(countAtCleanup).IsEqualTo(1);
             await Assert.That(scope.Count).IsEqualTo(1);
