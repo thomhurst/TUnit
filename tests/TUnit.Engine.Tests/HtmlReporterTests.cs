@@ -519,6 +519,36 @@ public class HtmlReporterTests
     }
 
     [Test]
+    public void GenerateHtml_EscapesIdsAndServiceLabelsInRenderedMarkup()
+    {
+        // Ids come straight from sidecar JSON in merged reports and service labels come from
+        // span attributes, so the renderer must escape them like names and messages.
+        var html = HtmlReportGenerator.GenerateHtml(new ReportData
+        {
+            AssemblyName = "Tests",
+            MachineName = "machine",
+            Timestamp = "2026-08-09T00:00:00.0000000Z",
+            TUnitVersion = "1.0.0",
+            OperatingSystem = "Windows",
+            RuntimeVersion = ".NET 10.0",
+            TotalDurationMs = 0,
+            Summary = new ReportSummary(),
+            Groups = [],
+        });
+
+        // Attribute selectors in querySelector use CSS.escape, which is the correct escaping there.
+        Regex.IsMatch(html, @"data-id=""\$\{(?!esc\(|CSS\.escape\()").ShouldBeFalse();
+        Regex.IsMatch(html, @"\$\{(s|span)\.service\}").ShouldBeFalse();
+        html.ShouldNotContain("</span>${s}</span>");
+        html.ShouldNotContain("${t.worker}");
+
+        // A selected id is written to the URL hash; it must round-trip through percent-encoding
+        // so ids containing quotes or other reserved characters can be reopened by URL.
+        html.ShouldContain("'#test=' + encodeURIComponent(id)");
+        html.ShouldContain("decodeURIComponent(raw)");
+    }
+
+    [Test]
     public void GenerateHtml_EmitsAttemptsArray_WhenTestWasRetried()
     {
         // Per-attempt status/duration drives the renderer's flaky panel + per-test
