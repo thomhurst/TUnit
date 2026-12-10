@@ -401,7 +401,18 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
 
     private static ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
         TestContext context, CancellationToken cancellationToken)
-        => executor.InitializeTestInstance(context, () => ObjectInitializer.InitializeAsync(instance, cancellationToken), context.SessionCancellationToken);
+    {
+        return executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken);
+
+        async ValueTask InitializeAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // The dispatcher owns this call until the fixture finishes. Canceling the wait
+            // would let disposal run while the initializer still uses the fixture.
+            await ObjectInitializer.InitializeAsync(instance, CancellationToken.None).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
 
 #if NET
     /// <summary>
