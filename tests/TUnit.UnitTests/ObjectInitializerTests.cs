@@ -130,14 +130,7 @@ public class ObjectInitializerTests
         var fixture = new GatedInitializer(cancellation.Cancel);
         var failure = new InvalidOperationException("fixture initialization failed");
         var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
-        var context = TestRunnerTests.CreateTest(nameof(Dispatched_Fixture_Initialization_Finishes_Before_Cancellation_Is_Reported)).Context;
-        context.TestDetails = new TestDetails([])
-        {
-            TestId = context.Id, TestName = "fixture", ClassType = typeof(GatedInitializer), ClassInstance = fixture,
-            MethodName = "fixture", MethodMetadata = TestContext.Current!.TestDetails.MethodMetadata, ReturnType = typeof(void),
-            TestMethodArguments = [], TestClassArguments = [], AttributesByType = new Dictionary<Type, IReadOnlyList<Attribute>>()
-        };
-        context.InternalDiscoveredTest = new DiscoveredTest<object> { TestContext = context, TestExecutor = executor };
+        var context = CreateFixtureContext(fixture, executor);
         bool? completedBeforeRelease = null;
         ((ITestInstanceExecutor)executor).InitializeTestInstance(context, Arg.Any<Func<ValueTask>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -176,6 +169,96 @@ public class ObjectInitializerTests
         {
             context.RemoveFromRegistry();
             context.Dispose();
+        }
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Dispatched_Initializer_Observes_Cancellation_And_Finishes_Unwinding(bool cancelTest, bool attemptInitializer)
+    {
+        using var run = new CancellationTokenSource();
+        var fixture = attemptInitializer ? new CancellableAttemptInitializer() : new CancellableInitializer();
+        var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
+        var context = CreateFixtureContext(fixture, executor);
+        context.InitializeTestCancellation(run.Token);
+        ((ITestInstanceExecutor)executor).InitializeTestInstance(context, Arg.Any<Func<ValueTask>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                using var scope = context.MakeCurrent();
+                return call.Arg<Func<ValueTask>>()();
+            });
+        var lifecycle = (ObjectLifecycleService)TestContext.Current!.ServiceProvider.GetService(typeof(ObjectLifecycleService))!;
+        var initialization = lifecycle.InitializeTestObjectsAsync(context, run.Token);
+        try
+        {
+            await fixture.Entered.Task.WaitAsync(HangTimeout);
+            if (cancelTest)
+            {
+                context.Cancel();
+            }
+            else
+            {
+                run.Cancel();
+            }
+
+            await fixture.Unwinding.Task.WaitAsync(HangTimeout);
+            await Assert.That(initialization.IsCompleted).IsFalse();
+            fixture.Release.TrySetResult();
+            var error = await CaptureAsync(initialization);
+            await Assert.That(error).IsAssignableTo<OperationCanceledException>();
+            await Assert.That(((OperationCanceledException)error!).CancellationToken).IsEqualTo(context.Execution.CancellationToken);
+        }
+        finally
+        {
+            fixture.Release.TrySetResult();
+            await CaptureAsync(initialization);
+            context.RemoveFromRegistry();
+            context.Dispose();
+        }
+    }
+
+    private static TestContext CreateFixtureContext(object fixture, ITestExecutor executor)
+    {
+        var context = TestRunnerTests.CreateTest(fixture.GetType().Name).Context;
+        context.TestDetails = new TestDetails([])
+        {
+            TestId = context.Id, TestName = "fixture", ClassType = fixture.GetType(), ClassInstance = fixture,
+            MethodName = "fixture", MethodMetadata = TestContext.Current!.TestDetails.MethodMetadata, ReturnType = typeof(void),
+            TestMethodArguments = [], TestClassArguments = [], AttributesByType = new Dictionary<Type, IReadOnlyList<Attribute>>()
+        };
+        context.InternalDiscoveredTest = new DiscoveredTest<object> { TestContext = context, TestExecutor = executor };
+        return context;
+    }
+
+    private sealed class CancellableAttemptInitializer : CancellableInitializer, ITestAttemptInitializer
+    {
+        public bool IsInitialized => false;
+        public override Task InitializeAsync() => throw new InvalidOperationException("The attempt initializer should run.");
+        public ValueTask InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken) => new(WaitForCancellationAsync(cancellationToken));
+    }
+
+    private class CancellableInitializer : IAsyncInitializer
+    {
+        internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Unwinding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public virtual Task InitializeAsync() => WaitForCancellationAsync(TestContext.Current!.Execution.CancellationToken);
+
+        protected async Task WaitForCancellationAsync(CancellationToken cancellationToken)
+        {
+            Entered.SetResult();
+            try
+            {
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+            finally
+            {
+                Unwinding.SetResult();
+                await Release.Task;
+            }
         }
     }
 

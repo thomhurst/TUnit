@@ -6,7 +6,7 @@ namespace TUnit.Core.Interfaces;
 /// </summary>
 /// <remarks>
 /// Implement this interface on the executor selected by <see cref="TestRegisteredContext.SetTestExecutor"/>
-/// or <see cref="TUnit.Core.Executors.TestExecutorAttribute{T}"/>. Existing executors retain their current behavior.
+/// or <see cref="TUnit.Core.Executors.TestExecutorAttribute{T}"/>. Executors opt into dispatch by implementing this interface.
 /// Each method must invoke its action exactly once and await its completion. TUnit retains ownership
 /// of instance creation, initialization deduplication, retries, disposal, and exception handling.
 /// The session token can signal cancellation at any stage. An executor must still dispose an owned

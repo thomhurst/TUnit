@@ -393,7 +393,9 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         if (ReferenceEquals(obj, context.Metadata.TestDetails.ClassInstance)
             && context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
         {
-            return InitializeInstanceWithExecutor(executor, obj, context, cancellationToken);
+            // During execution this token also observes cancellation of the individual test.
+            var testToken = context.Execution.CancellationToken;
+            return InitializeInstanceWithExecutor(executor, obj, context, testToken.CanBeCanceled ? testToken : cancellationToken);
         }
 
         return ObjectInitializer.InitializeAsync(obj, cancellationToken);
@@ -407,9 +409,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         async ValueTask InitializeAsync()
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // The dispatcher owns this call until the fixture finishes. Canceling the wait
-            // would let disposal run while the initializer still uses the fixture.
-            await ObjectInitializer.InitializeAsync(instance, CancellationToken.None).ConfigureAwait(false);
+            await ObjectInitializer.InitializeOwnedFixtureAsync(instance, context, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
         }
     }

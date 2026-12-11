@@ -892,7 +892,7 @@ TUnit.Engine.Scheduling.TestRunner::ExecuteTestInternalAsync
 TUnit.Core.AbstractExecutableTest::get_RequiresGlobalNotInParallelLock
 TUnit.Engine.Scheduling.NotInParallelLock::EnterAsync
 TUnit.Core.TestContext::get_ParallelLimiter
-TUnit.Core.AbstractExecutableTest::set_HasStartedExecution
+TUnit.Core.AbstractExecutableTest::TryStartExecution
 TUnit.Core.AbstractExecutableTest::set_State
 TUnit.Core.AbstractExecutableTest::set_StartTime
 TUnit.Core.TestContext::set_TestStart

@@ -374,6 +374,20 @@ public class TestInstanceExecutorSkippedDuringConstructionTests : IDisposable
     public void Dispose() => TestInstanceExecutorState.Current.CheckThread("fixture:dispose:end");
 }
 
+public class TestInstanceExecutorDefaultSkipDuringConstructionTests : IDisposable
+{
+    public TestInstanceExecutorDefaultSkipDuringConstructionTests() =>
+        new TestRegisteredContext(TestContext.Current!).SetSkipped("Skipped during construction.");
+
+    [Test]
+    public void NoRetry() => throw new InvalidOperationException("A skipped body ran.");
+
+    [Test, Retry(1)]
+    public void WithRetry() => throw new InvalidOperationException("A skipped body ran.");
+
+    public void Dispose() => TestContext.Current!.StateBag.Items.AddOrUpdate(nameof(Dispose), 1, (_, count) => (int)count! + 1);
+}
+
 [EngineTest(ExpectedResult.Pass)]
 [TestInstanceExecutorSelection]
 public class TestInstanceExecutorProgrammaticTests : IDisposable
@@ -518,6 +532,19 @@ public class TestInstanceExecutorVerificationTests
             await VerifyCompleted(state, 1);
             await Assert.That(state.Count("fixture:dispose:end")).IsEqualTo(1);
             await Assert.That(state.Count("executor:body")).IsEqualTo(0);
+        }
+    }
+
+    [Test]
+    [DependsOn<TestInstanceExecutorDefaultSkipDuringConstructionTests>(ProceedOnFailure = true)]
+    public async Task OrdinaryConstructedFixturesAreDisposedWhenSkipped()
+    {
+        var tests = TestDiscoveryContext.Current!.AllTests.Where(context => context.Metadata.TestDetails.ClassType == typeof(TestInstanceExecutorDefaultSkipDuringConstructionTests)).ToArray();
+        await Assert.That(tests.Length).IsEqualTo(2);
+        foreach (var test in tests)
+        {
+            await Assert.That(test.Execution.Result?.State).IsEqualTo(TestState.Skipped);
+            await Assert.That((int)test.StateBag.Items[nameof(IDisposable.Dispose)]!).IsEqualTo(1);
         }
     }
 

@@ -137,9 +137,10 @@ internal sealed class TestBuilder : ITestBuilder
     private sealed class TestInstanceFactory(TestBuilder builder, TestMetadata metadata,
         Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext)
     {
-        public TestContext Context { get; set; } = null!;
+        public TestContext? Context { get; set; }
 
-        public Task<object> Create() => builder.CreateInstance(metadata, resolvedClassGenericArgs, classData, builderContext, Context);
+        public Task<object> Create() => builder.CreateInstance(metadata, resolvedClassGenericArgs, classData, builderContext,
+            Context ?? throw new InvalidOperationException("The test instance factory cannot run before its TestContext is bound."));
     }
 
     [RequiresUnreferencedCode("Test building in reflection mode uses generic type resolution which requires unreferenced code")]

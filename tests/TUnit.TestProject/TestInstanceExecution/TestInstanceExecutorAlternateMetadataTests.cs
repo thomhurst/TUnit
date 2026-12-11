@@ -75,6 +75,17 @@ public class TestInstanceExecutorDynamicConsumer : IAsyncDisposable
 {
     private readonly TestInstanceExecutorState _state = TestInstanceExecutorState.Current;
 
+    [ClassDataSource<TestInstanceExecutorNestedDependency>]
+    public TestInstanceExecutorNestedDependency? Dependency
+    {
+        get;
+        set
+        {
+            _state.CheckThread("fixture:property");
+            field = value;
+        }
+    }
+
     public TestInstanceExecutorDynamicConsumer()
     {
         _state.CheckThread("fixture:constructor");
@@ -86,6 +97,9 @@ public class TestInstanceExecutorDynamicConsumer : IAsyncDisposable
         await Task.Yield();
         _state.CheckThread("fixture:body:end");
         await Assert.That(_state.Count("fixture:constructor")).IsEqualTo(1);
+        await Assert.That(_state.Count("executor:properties")).IsEqualTo(1);
+        await Assert.That(_state.Count("fixture:property")).IsEqualTo(1);
+        await Assert.That(Dependency?.InitializationCount).IsEqualTo(1);
         await Assert.That(_state.Count("executor:create")).IsEqualTo(1);
         await Assert.That(_state.Instances.Single()).IsSameReferenceAs(this);
     }

@@ -211,6 +211,46 @@ public class TestRunnerTests
         }
     }
 
+    [Test]
+    public async Task UnstartedCleanupAndCoordinatorCannotBothOwnTheTest()
+    {
+        var runner = CreateRunner(out var coordinator);
+        var cleaned = CreateTest("cleanup-first");
+        var started = CreateTest("execution-first");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runningCleanupCount = 0;
+        cleaned.Context.RegisterCleanup(() =>
+        {
+            cleanupEntered.SetResult();
+            return new ValueTask(release.Task);
+        });
+        started.Context.RegisterCleanup(() =>
+        {
+            runningCleanupCount++;
+            return default;
+        });
+        coordinator.SetExecutionTask(started, release.Task);
+        var cleanup = runner.CleanupUnstartedTestAsync(cleaned).AsTask();
+        var execution = runner.ExecuteTestAsync(started, CancellationToken.None).AsTask();
+        try
+        {
+            await cleanupEntered.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            await Assert.That(coordinator.GetCallCount(started)).IsEqualTo(1);
+            await runner.CleanupUnstartedTestAsync(started);
+            await runner.ExecuteTestAsync(cleaned, CancellationToken.None);
+            await Assert.That(runningCleanupCount).IsEqualTo(0);
+            await Assert.That(coordinator.GetCallCount(cleaned)).IsEqualTo(0);
+        }
+        finally
+        {
+            release.SetResult();
+            await Task.WhenAll(cleanup, execution);
+            cleaned.Context.RemoveFromRegistry();
+            started.Context.RemoveFromRegistry();
+        }
+    }
+
     private sealed class DisposableArgument : IAsyncDisposable
     {
         public int DisposeCount { get; private set; }

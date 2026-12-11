@@ -133,21 +133,9 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
                     () => new(constructor.Create(metadata.TestClassType, classConstructorMetadata)));
             }
 
-            var instance = await testContext.CreateTestInstanceAsync(executor,
+            // PrepareTestAsync assigns the resolved properties after construction.
+            return await testContext.CreateTestInstanceAsync(executor,
                 () => new ValueTask<object>(metadata.InstanceFactory(Type.EmptyTypes, modifiedContext.ClassArguments)));
-
-            // Keep the original value-factory/setter ordering. Only each setter is dispatched;
-            // resolving a later property's value must still observe the preceding assignment.
-            foreach (var property in metadata.PropertyInjections)
-            {
-                var value = property.ValueFactory();
-                await executor.SetTestInstanceProperties(testContext, () =>
-                {
-                    property.Setter(instance, value);
-                    return default;
-                }, testContext.SessionCancellationToken);
-            }
-            return instance;
         }
 
         var invokeTest = metadata.TestInvoker ?? throw new InvalidOperationException("Test invoker is null");

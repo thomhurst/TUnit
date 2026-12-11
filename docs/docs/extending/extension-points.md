@@ -104,7 +104,7 @@ public async Task Without_STA()
 
 An executor selected through `[TestExecutor<T>]` or `TestRegisteredContext.SetTestExecutor` can also implement `ITestInstanceExecutor` to control where the test-class instance is constructed, receives injected properties, initializes, and disposes. This is useful for UI frameworks and other resources that require a particular thread or synchronization context for the instance's entire lifetime.
 
-`ITestInstanceExecutor` is an optional capability of the selected test executor. It does not replace the class constructor, add another executor-selection mechanism, or change existing executors that do not implement it.
+`ITestInstanceExecutor` is an optional capability of the selected test executor. TUnit uses its existing executor selection and native class constructor. A fixture returned after its constructor marks the test skipped is disposed once with any executor, including the default executor.
 
 | Method | Operation supplied by TUnit |
 | --- | --- |
@@ -113,7 +113,7 @@ An executor selected through `[TestExecutor<T>]` or `TestRegisteredContext.SetTe
 | `InitializeTestInstance(TestContext, Func<ValueTask>, CancellationToken)` | Initialize this instance through TUnit's existing initializer and deduplication path. |
 | `DisposeTestInstance(TestContext, Func<ValueTask>, CancellationToken)` | Dispose this instance through TUnit's existing asynchronous-or-synchronous disposal path. |
 
-Each hook receives the session cancellation token, including construction before the test starts and disposal after the body completes. The test timeout applies to the body. An executor can observe session cancellation while waiting for its dispatcher. It must still dispose an owned fixture if the token is already canceled and await any action it has started. Once fixture initialization starts, TUnit waits for it to finish before disposal, even if cancellation arrives while the initializer is suspended.
+Each hook receives the session cancellation token, including construction before the test starts and disposal after the body completes. The test timeout applies to the body. An executor can observe session cancellation while waiting for its dispatcher. It must still dispose an owned fixture if the token is already canceled and await any action it has started. A fixture that waits for a resource in `IAsyncInitializer.InitializeAsync` should pass `TestContext.Current!.Execution.CancellationToken` to that wait. It observes session abort, fail-fast, and cancellation of the individual test. TUnit waits for initialization to exit before releasing the fixture and its dispatcher. An initializer that ignores cancellation and never returns can therefore keep the session open.
 
 Each method must invoke its supplied action exactly once and await its completion. `CreateTestInstance` returns `ValueTask<object>`; the other methods return `ValueTask`. An executor may dispatch the action to its own thread or synchronization context, but TUnit continues to own the instance, retries, dependencies, and exception handling. The executor should preserve the caller's execution context when crossing threads and can use `context.MakeCurrent()` while invoking the action.
 

@@ -65,10 +65,17 @@ public sealed class GenericTestMetadata : TestMetadata
                 }
 
                 // Fall back to runtime resolution (existing logic)
-                Func<TestContext, Task<object>> createInstance = testContext =>
-                    testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor
+                Task<object> CreateInstance(TestContext testContext)
+                {
+                    if (context.TestClassInstanceFactory is { } factory)
+                    {
+                        return factory();
+                    }
+
+                    return testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor
                         ? CreateWithExecutor(executor, testContext)
                         : CreateInstanceCore(testContext);
+                }
 
                 // Keep the capturing action off the path used by ordinary executors.
                 Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext) =>
@@ -195,7 +202,7 @@ public sealed class GenericTestMetadata : TestMetadata
                     }
                 };
 
-                return new ExecutableTest(createInstance, invokeTest)
+                return new ExecutableTest(CreateInstance, invokeTest)
                 {
                     TestId = context.TestId,
                     Metadata = metadata,

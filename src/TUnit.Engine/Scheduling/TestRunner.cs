@@ -251,7 +251,11 @@ public sealed class TestRunner
                     .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken)
                     .ConfigureAwait(false);
 
-                test.HasStartedExecution = true;
+                if (!test.TryStartExecution())
+                {
+                    return;
+                }
+
                 test.State = TestState.Running;
                 test.StartTime = DateTimeOffset.UtcNow;
 
@@ -314,6 +318,11 @@ public sealed class TestRunner
 
     internal async ValueTask CleanupUnstartedTestAsync(AbstractExecutableTest test)
     {
+        if (!test.TryClaimUnstartedCleanup())
+        {
+            return;
+        }
+
         if (await TestOnDisposeRaiser.RaiseOnceAsync(test, _objectTracker, _logger).ConfigureAwait(false) is { } exceptions)
         {
             foreach (var exception in exceptions)
