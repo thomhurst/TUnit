@@ -78,7 +78,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var configuration = frameworkServiceProvider.GetConfiguration();
 
         TestContext.Configuration = new ConfigurationAdapter(configuration);
-        TestContext.ResultsDirectory = configuration.GetTestResultDirectory();
+        TestContext.ResultsDirectory = ResultsDirectory = configuration.GetTestResultDirectory();
 
         // Register capabilities so they're available to test contexts
         Register<ITestFrameworkCapabilities>(capabilities);
@@ -303,7 +303,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
             deferredTestExpander,
             dependencyResolver));
 
-        Register<ITestRegistry>(new TestRegistry(TestBuilderPipeline, testCoordinator, dynamicTestQueue, TestFilterService, objectTracker, TestSessionId, CancellationToken.Token));
+        Register<ITestRegistry>(new TestRegistry(TestBuilderPipeline, testCoordinator, dynamicTestQueue, TestFilterService, objectTracker, Logger, TestSessionId, CancellationToken.Token));
 
         InitializeConsoleInterceptors();
     }
@@ -311,6 +311,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
     public ContextProvider ContextProvider { get; }
 
     public string TestSessionId { get; }
+    internal string ResultsDirectory { get; }
 
     private void InitializeConsoleInterceptors()
     {

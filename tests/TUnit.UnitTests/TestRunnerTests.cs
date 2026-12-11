@@ -436,6 +436,49 @@ public class TestRunnerTests
         }
     }
 
+    [Test]
+    public async Task WaitingForDetachedFixtureCapacityLeavesASlotForUnrelatedWork()
+    {
+        var budget = new MaxParallelismLimiter(() => 2);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var cleanup = new DispatchedFixtureCleanup();
+        var owner = CreateTest("detached");
+        owner.Context.ParallelLimiter = new LimitOfTwo();
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, release.Task);
+
+        var running = CreateTest("healthy");
+        var waiting = CreateTest("waiting");
+        running.Context.ParallelLimiter = waiting.Context.ParallelLimiter = new LimitOfTwo();
+        coordinator.SetExecutionTask(running, release.Task);
+        var first = RunInSlotAsync(runner, budget, running);
+        var second = RunInSlotAsync(runner, budget, waiting);
+        try
+        {
+            await Assert.That(coordinator.GetCallCount(running)).IsEqualTo(1);
+            await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(0);
+            await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+            var sibling = CreateTest("unlimited");
+            await RunInSlotAsync(runner, budget, sibling).WaitAsync(HangTimeout);
+            await Assert.That(coordinator.GetCallCount(sibling)).IsEqualTo(1);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(first, second).WaitAsync(HangTimeout);
+            cleanup.End(owner);
+        }
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(1);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(2);
+    }
+
+    private sealed class LimitOfTwo : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 2;
+    }
+
     private sealed class LimitOfOne : TUnit.Core.Interfaces.IParallelLimit
     {
         public int Limit => 1;
@@ -459,7 +502,7 @@ public class TestRunnerTests
     internal static AbstractExecutableTest CreateTest(
         string testId,
         AbstractExecutableTest[]? dependencies = null,
-        TestDependency[]? dependencyMetadata = null)
+        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null)
     {
         var metadata = CreateMetadata(testId, dependencyMetadata);
         var beforeDiscoveryContext = new BeforeTestDiscoveryContext { TestFilter = null };
@@ -481,7 +524,7 @@ public class TestRunnerTests
         {
             TestMetadata = metadata.MethodMetadata
         };
-        var context = new TestContext(testId, new FakeServiceProvider(), classContext, builderContext, CancellationToken.None);
+        var context = new TestContext(testId, services ?? new FakeServiceProvider(), classContext, builderContext, CancellationToken.None);
 
         var test = new StubExecutableTest
         {

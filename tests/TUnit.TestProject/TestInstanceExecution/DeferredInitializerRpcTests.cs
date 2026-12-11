@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO.Pipes;
 using TUnit.Assertions.Enums;
 using TUnit.Core.Executors;
+using TUnit.Core.Extensions;
 using TUnit.Core.Interfaces;
 
 namespace TUnit.TestProject.TestInstanceExecution;
@@ -42,7 +43,23 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         FixtureRpcProbe.State = TestInstanceExecutorState.Current;
         FixtureRpcProbe.Events.Enqueue("initialize");
         FixtureRpcProbe.Entered.SetResult();
-        if (FixtureRpcProbe.Mode is "individual" or "synchronous") TestContext.Current!.Execution.Cancel();
+        if (FixtureRpcProbe.Mode == "individual")
+        {
+            // Cancel during the child's registration. The second RPC releases it after the queue closes.
+            try
+            {
+                await TestContext.Current!.AddDynamicTest(new DynamicTest<DeferredInitializerDynamicChild>
+                {
+                    TestMethod = child => child.Body(),
+                    Attributes = [new DeferredInitializerDynamicChild.RegisterAttribute()]
+                });
+            }
+            catch (InvalidOperationException) when (FixtureRpcProbe.Release.Task.IsCompleted)
+            {
+                FixtureRpcProbe.Events.Enqueue("queue-closed");
+            }
+        }
+        if (FixtureRpcProbe.Mode == "synchronous") TestContext.Current!.Execution.Cancel();
         if (FixtureRpcProbe.Mode == "abort")
         {
             using var pipe = new NamedPipeClientStream(".", Environment.GetEnvironmentVariable("TUNIT_RPC_INITIALIZER_PIPE")!, PipeDirection.Out, PipeOptions.Asynchronous);
@@ -64,6 +81,15 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         if (FixtureRpcProbe.Mode == "fail-fast") throw new InvalidOperationException("Late initializer failure.");
     }
 
+    [After(TestSession)]
+    public static void AttachDeferredArtifact(TestSessionContext session)
+    {
+        if (FixtureRpcProbe.Mode != "individual" || session != FixtureRpcProbe.State?.Context.ClassContext.AssemblyContext.TestSessionContext) return;
+        var file = new FileInfo(Path.Combine(TestContext.ResultsDirectory, "late-fixture.txt"));
+        File.WriteAllText(file.FullName, session.Id);
+        session.AddArtifact(new Artifact { File = file, DisplayName = "Late fixture output", Description = "Created by the original session hook." });
+    }
+
     [Test, Retry(1)]
     public void Body()
     {
@@ -81,6 +107,32 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         if (FixtureRpcProbe.Mode is null) return;
         FixtureRpcProbe.Events.Enqueue("after-class");
         FixtureRpcProbe.Finished.TrySetResult();
+    }
+}
+
+public class DeferredInitializerDynamicChild
+{
+    public Task Body() => throw new InvalidOperationException("The child ran after its request completed.");
+
+    public sealed class RegisterAttribute : Attribute, ITestRegisteredEventReceiver
+    {
+        public int Order => 0;
+
+        public async ValueTask OnTestRegistered(TestRegisteredContext context)
+        {
+            (context.Events.OnDispose ??= new()).Add((_, _) =>
+            {
+                FixtureRpcProbe.Events.Enqueue("child-dispose");
+                return default;
+            });
+            context.RegisterCleanup(() =>
+            {
+                FixtureRpcProbe.Events.Enqueue("child-cleanup");
+                return default;
+            });
+            FixtureRpcProbe.State!.Context.Execution.Cancel();
+            await FixtureRpcProbe.Release.Task;
+        }
     }
 }
 
@@ -134,8 +186,10 @@ public class DeferredInitializerRpcControl
             FixtureRpcProbe.Release.TrySetResult();
         }
         await FixtureRpcProbe.Finished.Task;
-        await Assert.That(FixtureRpcProbe.Events.ToArray()).IsEquivalentTo(
-            new[] { "initialize", "resumed", "after-test", "dispose", "dependency", "after-class" }, CollectionOrdering.Matching);
+        string[] expected = FixtureRpcProbe.Mode == "individual"
+            ? ["initialize", "child-dispose", "child-cleanup", "queue-closed", "resumed", "after-test", "dispose", "dependency", "after-class"]
+            : ["initialize", "resumed", "after-test", "dispose", "dependency", "after-class"];
+        await Assert.That(FixtureRpcProbe.Events.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
         await Assert.That(FixtureRpcProbe.State!.Dispatcher!.Stopped).IsTrue();
         await Assert.That(FixtureRpcProbe.State.CleanupFinished).IsTrue();
     }

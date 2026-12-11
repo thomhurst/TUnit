@@ -101,23 +101,79 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
             // process (IDE server mode) creates fresh fixtures instead of reusing disposed ones.
             // Runs after After(TestSession) hooks and static property disposal (both inside
             // ExecuteTestsCore via the scheduler), preserving existing disposal ordering.
+            var session = _contextProvider.TestSessionContext;
+            List<Artifact> artifacts;
             if (_serviceProvider.TestExecutor.FixtureCleanup.HasPending)
             {
-                _serviceProvider.TestExecutor.FixtureCleanup.Defer(ReleaseSessionResourcesAsync);
+                artifacts = session.TakeArtifacts();
+                await DeferSessionCleanupAsync(session, artifacts).ConfigureAwait(false);
             }
             else
             {
                 await ReleaseSessionResourcesAsync().ConfigureAwait(false);
+                artifacts = session.TakeArtifacts();
             }
 
             TestDataContainer.Reset();
 
             await ReportUnobservedTaskExceptionsAsync();
 
-            foreach (var artifact in _contextProvider.TestSessionContext.Artifacts)
+            foreach (var artifact in artifacts)
             {
                 await _messageBus.SessionArtifact(artifact);
             }
+        }
+    }
+
+    private async Task DeferSessionCleanupAsync(TestSessionContext session, List<Artifact> artifacts)
+    {
+        // MTP closes the request bus at logical completion. The locator survives clients copying
+        // attachments immediately, and the final index is committed in the originating results directory.
+        var prefix = Path.Combine(_serviceProvider.ResultsDirectory, $"tunit-deferred-artifacts-{Guid.NewGuid():N}");
+        var locator = new FileInfo(prefix + ".location.txt");
+        var index = prefix + ".txt";
+        try
+        {
+            locator.Directory!.Create();
+            File.WriteAllText(locator.FullName, $"When session {session.Id} finishes cleanup, its artifact list will be available at:{Environment.NewLine}{index}{Environment.NewLine}");
+            artifacts.Add(new Artifact { File = locator, DisplayName = "Deferred session artifacts", Description = $"Live results path: {index}" });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await _logger.LogErrorAsync($"Could not create the deferred artifact locator for session {session.Id}: {ex.Message}").ConfigureAwait(false);
+        }
+        finally
+        {
+            _serviceProvider.TestExecutor.FixtureCleanup.Defer(async () =>
+            {
+                try
+                {
+                    await ReleaseSessionResourcesAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    var late = session.TakeArtifacts();
+                    try
+                    {
+                        using (var writer = File.CreateText(index + ".tmp"))
+                        {
+                            writer.WriteLine($"Session {session.Id}");
+                            foreach (var artifact in late)
+                            {
+                                writer.WriteLine($"{artifact.DisplayName}: {artifact.File.FullName}");
+                                if (artifact.Description is not null) writer.WriteLine(artifact.Description);
+                            }
+                        }
+                        File.Move(index + ".tmp", index);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        await _logger.LogErrorAsync($"Could not write deferred artifacts for session {session.Id}: {ex.Message}").ConfigureAwait(false);
+                        foreach (var artifact in late)
+                            await _logger.LogErrorAsync($"{artifact.DisplayName}: {artifact.File.FullName}").ConfigureAwait(false);
+                    }
+                }
+            });
         }
     }
 

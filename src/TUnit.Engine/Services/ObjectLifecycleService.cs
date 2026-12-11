@@ -406,21 +406,23 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     {
         if (context.FixtureInitializationCancelled is { } cancelled)
         {
-            // Let the coordinator observe cancellation even if user code blocks before its first await.
-            await Task.Yield();
             var cleanup = ((AfterHookPairTracker)context.Services.GetService(typeof(AfterHookPairTracker))!).FixtureCleanup;
             var test = context.InternalExecutableTest!;
             cleanup.Begin(test);
             try
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 using var registration = cancellationToken.Register(static state => ((TaskCompletionSource<bool>)state!).TrySetResult(true), cancelled);
+                // Let the coordinator observe cancellation even if user code blocks before its first await.
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
                 await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                if (cancelled.Task.IsCompleted)
+                // Disposing the registration can remove a callback that cancellation hasn't reached yet.
+                if (cancellationToken.IsCancellationRequested)
                 {
+                    cancelled.TrySetResult(true);
                     await context.FixtureCancellationReported!.Task.ConfigureAwait(false);
                 }
                 else
@@ -428,7 +430,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
                     cleanup.End(test);
                 }
             }
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancelled.Task.IsCompleted) throw new OperationCanceledException(cancellationToken);
             return;
         }
 

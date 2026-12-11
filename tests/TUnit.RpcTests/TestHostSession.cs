@@ -41,7 +41,7 @@ internal sealed class TestHostSession : IAsyncDisposable
         Client = client;
     }
 
-    public static async Task<TestHostSession> StartAsync(string framework, CancellationToken cancellationToken, string? fixtureProbe = null, bool reflection = false, string? initializerPipe = null)
+    public static async Task<TestHostSession> StartAsync(string framework, CancellationToken cancellationToken, string? fixtureProbe = null, bool reflection = false, string? initializerPipe = null, string? resultsDirectory = null)
     {
         await TestProjectBuilds.EnsureBuiltAsync(framework, cancellationToken);
 
@@ -57,6 +57,7 @@ internal sealed class TestHostSession : IAsyncDisposable
                 TestProjectBuilds.HostAssemblyPath(framework),
                 "--server",
                 "--client-port", port.ToString(),
+                .. resultsDirectory is null ? Array.Empty<string>() : new[] { "--results-directory", resultsDirectory },
                 .. reflection ? new[] { "--reflection" } : Array.Empty<string>(),
                 .. fixtureProbe == "fail-fast" ? new[] { "--fail-fast" } : Array.Empty<string>()
             ])

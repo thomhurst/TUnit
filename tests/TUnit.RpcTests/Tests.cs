@@ -27,7 +27,8 @@ public class Tests
         var pipeName = $"tunit-init-{Guid.NewGuid():N}";
         using var pipe = mode == "abort" ? new NamedPipeServerStream(pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous) : null;
         using var abort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        await using var session = await TestHostSession.StartAsync("net11.0", cancellationToken, mode, reflection, pipeName);
+        var results = Path.Combine(TestContext.ResultsDirectory, pipeName);
+        await using var session = await TestHostSession.StartAsync("net11.0", cancellationToken, mode, reflection, pipeName, results);
         var discovered = (await session.DiscoverAsync(cancellationToken)).Select(update => update.Node).ToArray();
         var stuck = discovered.Single(node => node.Uid.Contains(".DeferredInitializerRpcFixture.") && node.ExecutionState == "discovered");
         var fail = discovered.Single(node => node.Uid.Contains(".TriggerFailFast.") && node.ExecutionState == "discovered");
@@ -63,11 +64,28 @@ public class Tests
             await Assert.That(later.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
         }
 
+        string? index = null;
+        if (mode == "individual")
+        {
+            var locator = Directory.GetFiles(results, "tunit-deferred-artifacts-*.location.txt").Single();
+            index = File.ReadAllLines(locator).Last();
+            await Assert.That(File.Exists(index)).IsFalse();
+            await Assert.That(File.Exists(Path.Combine(results, "late-fixture.txt"))).IsFalse();
+        }
+
         var second = await session.RunAsync([release], cancellationToken).WaitAsync(cancellationToken);
         await Assert.That(second.Count(update => update.Node.Uid == release.Uid && update.Node.ExecutionState == "passed")).IsEqualTo(1);
         await Assert.That(second.Any(update => update.Node.Uid == stuck.Uid)).IsFalse();
         if (mode == "individual")
         {
+            // The original request published its index before the later hook created its output.
+            while (!File.Exists(index)) await Task.Delay(20, cancellationToken);
+            var listing = await File.ReadAllTextAsync(index!, cancellationToken);
+            var lateFile = Path.Combine(results, "late-fixture.txt");
+            await Assert.That(listing).Contains($"Late fixture output: {lateFile}");
+            await Assert.That(listing).Contains($"Session {await File.ReadAllTextAsync(lateFile, cancellationToken)}");
+            await Assert.That(Directory.GetFiles(results, "tunit-deferred-artifacts-*.location.txt").Length).IsEqualTo(1);
+
             // The final class hook can signal just before the coordinator releases the key.
             var sameKey = discovered.Single(node => node.Uid.Contains(".ConflictingLaterRequest.") && node.ExecutionState == "discovered");
             while (true)

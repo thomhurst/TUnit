@@ -246,7 +246,13 @@ public sealed class TestRunner
 
                 if (acquiredLimiter is not null)
                 {
-                    enteredLimiter = await DispatchedFixtureCleanup.EnterLimiterAsync(acquiredLimiter, cancellationToken).ConfigureAwait(false);
+                    var admission = DispatchedFixtureCleanup.EnterLimiterAsync(acquiredLimiter, cancellationToken);
+                    var gaveSlotBack = !admission.IsCompleted && TryGiveSlotBack(slotOwner);
+                    enteredLimiter = await admission.ConfigureAwait(false);
+                    if (gaveSlotBack)
+                    {
+                        await TakeSlotAgainAsync(slotOwner!, cancellationToken).ConfigureAwait(false);
+                    }
                     if (!enteredLimiter) test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
                 }
 

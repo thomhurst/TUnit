@@ -220,9 +220,9 @@ public class ObjectInitializerTests
         }
     }
 
-    private static TestContext CreateFixtureContext(object fixture, ITestExecutor executor)
+    private static TestContext CreateFixtureContext(object fixture, ITestExecutor executor, IServiceProvider? services = null)
     {
-        var context = TestRunnerTests.CreateTest(fixture.GetType().Name).Context;
+        var context = TestRunnerTests.CreateTest(fixture.GetType().Name, services: services).Context;
         context.TestDetails = new TestDetails([])
         {
             TestId = context.Id, TestName = "fixture", ClassType = fixture.GetType(), ClassInstance = fixture,
@@ -231,6 +231,58 @@ public class ObjectInitializerTests
         };
         context.InternalDiscoveredTest = new DiscoveredTest<object> { TestContext = context, TestExecutor = executor };
         return context;
+    }
+
+    [Test]
+    public async Task CancellationAtTheDispatchYieldIsReportedBeforeCleanup()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
+        var context = CreateFixtureContext(new CancellableInitializer(), executor, TestContext.Current!.ServiceProvider);
+        var lifecycle = (ObjectLifecycleService)context.Services.GetService(typeof(ObjectLifecycleService))!;
+        var cleanup = ((AfterHookPairTracker)context.Services.GetService(typeof(AfterHookPairTracker))!).FixtureCleanup;
+        context.FixtureInitializationCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.FixtureCancellationReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var previous = SynchronizationContext.Current;
+        var yield = new QueuedContinuation();
+        Task initialization;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(yield);
+            initialization = lifecycle.InitializeTestObjectsAsync(context, cancellation.Token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+        try
+        {
+            var resume = await yield.Continuation.Task.WaitAsync(HangTimeout);
+            cancellation.Cancel();
+            resume();
+            await Assert.That(context.IsFixtureInitializationCancelled).IsTrue();
+            await Assert.That(initialization.IsCompleted).IsFalse();
+            context.FixtureCancellationReported.SetResult(true);
+            var error = await CaptureAsync(initialization);
+            await Assert.That(error).IsTypeOf<OperationCanceledException>();
+            await ((ITestInstanceExecutor)executor).DidNotReceiveWithAnyArgs().InitializeTestInstance(default!, default!, default);
+        }
+        finally
+        {
+            context.FixtureCancellationReported.TrySetResult(true);
+            cleanup.End(context.InternalExecutableTest!);
+            context.RemoveFromRegistry();
+            context.Dispose();
+        }
+    }
+
+    private sealed class QueuedContinuation : SynchronizationContext
+    {
+        public TaskCompletionSource<Action> Continuation { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            if (!Continuation.TrySetResult(() => callback(state))) base.Post(callback, state);
+        }
     }
 
     private sealed class CancellableAttemptInitializer : CancellableInitializer, ITestAttemptInitializer
