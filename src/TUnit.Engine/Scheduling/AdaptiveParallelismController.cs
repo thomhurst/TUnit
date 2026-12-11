@@ -95,7 +95,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         _limiter = limiter;
         _logger = logger;
         _lockProvider = lockProvider;
-        _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger, explorationBudget: _explorationBudget);
+        _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger, explorationBudget: _explorationBudget, telemetry: _limiter.Telemetry);
         // The limit as it is now: this process's part, when it shares a budget.
         _startLimit = _lowestLimit = _highestLimit = limiter.CurrentLimit;
     }
@@ -418,9 +418,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
             var collectiveBudgetCpuShare = _limiter.CollectiveBudgetCpuShare;
             _explorationBudget.Advance(elapsed);
 
-            // The reading every limit is decided from. Each policy adds its own tests and
-            // failure counts to it (ContentionFailedTests is intentionally 0 here so each
-            // [ParallelLimiter] receives only its own contention failures, not process-wide ones).
+            // The reading every limit is decided from. Each policy adds its own test/failure/
+            // contention/latency/hook-wait signals to it so session-wide signals from unrelated
+            // tests never block or distort an individual [ParallelLimiter]'s policy.
             var reading = new AdaptiveSample(
                 elapsed,
                 cpuUtilization,
@@ -433,8 +433,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 OwnCores: ownCores,
                 OwnCoresChangedBasis: ownCoresChangedBasis,
                 GcPauseRatio: gcPauseRatio,
-                LatencyRatio: telemetry.LatencyRatio,
-                HookWaitShare: telemetry.HookWaitShare,
+                LatencyRatio: 0,
+                HookWaitShare: 0,
                 ContentionFailedTests: 0,
                 CollectiveBudgetCpuShare: collectiveBudgetCpuShare);
 
@@ -491,6 +491,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         CompletedTests = releasedSlots - previousReleasedSlots,
                         FailedTests = telemetry.Failures,
                         ContentionFailedTests = telemetry.ContentionFailures,
+                        LatencyRatio = telemetry.LatencyRatio,
+                        HookWaitShare = telemetry.HookWaitShare,
                         LimitReached = hasUnmetDemand,
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,

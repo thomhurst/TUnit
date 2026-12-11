@@ -33,9 +33,15 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
     private readonly ulong[] _usage = new ulong[RusageInfoV0Length];
     private readonly Queue<(int Pid, int RootChildPid)> _parents = new();
     private int[] _children = new int[64];
+    private long? _lastReapedChildrenTicks;
 
     public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
+        // Read reaped-children CPU BEFORE walking the live process tree so any child that exits
+        // and is reaped during/after the walk cannot already be included in _lastReapedChildrenTicks
+        // while still present in processes (which would double-count it and its exited grandchildren).
+        _lastReapedChildrenTicks = ReadReapedChildrenCpuTicks();
+
         // The clock of ri_proc_start_abstime. Before the processes, so that one which starts
         // during the walk counts as new.
         now = (long) mach_absolute_time();
@@ -108,7 +114,9 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
 
     private const int RusageChildren = -1;
 
-    public long? TryReadReapedChildrenCpuTicks()
+    public long? TryReadReapedChildrenCpuTicks() => _lastReapedChildrenTicks;
+
+    private static long? ReadReapedChildrenCpuTicks()
     {
         if (getrusage(RusageChildren, out var usage) != 0)
         {

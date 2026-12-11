@@ -54,6 +54,15 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
         _processes.Clear();
         _lastSelfReapedClockTicks = null;
 
+        // Capture our own reaped-children counter BEFORE walking descendant /proc/[pid]/stat files
+        // so a child that exits and is reaped during the walk cannot appear in both the reaped
+        // total and the live snapshot.
+        var selfLength = _readFile(string.Create(CultureInfo.InvariantCulture, $"/proc/{_processId}/stat"), _stat);
+        if (selfLength > 0 && TryParseStat(_stat.AsSpan(0, selfLength), out _, out _, out var selfReapedClockTicks, out _))
+        {
+            _lastSelfReapedClockTicks = selfReapedClockTicks;
+        }
+
         // Before the processes, so that one which starts during the walk counts as new.
         now = ReadUptimeClockTicks();
 
@@ -62,14 +71,9 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
             // A process that exits between the listing and the read is simply left out.
             var length = _readFile(string.Create(CultureInfo.InvariantCulture, $"/proc/{processId}/stat"), _stat);
 
-            if (length > 0 && TryParseStat(_stat.AsSpan(0, length), out var parent, out var cpuClockTicks, out var reapedChildrenClockTicks, out var startTime))
+            if (length > 0 && TryParseStat(_stat.AsSpan(0, length), out var parent, out var cpuClockTicks, out _, out var startTime))
             {
                 _processes[processId] = (parent, cpuClockTicks, startTime);
-
-                if (processId == _processId)
-                {
-                    _lastSelfReapedClockTicks = reapedChildrenClockTicks;
-                }
 
                 // No process starts in the future. If the two clocks disagree, the later one
                 // is used, which errs toward counting too little.

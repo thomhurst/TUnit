@@ -316,7 +316,8 @@ public sealed class TestRunner
                             elapsedTicks,
                             test.BeforeHookTicks,
                             failed,
-                            isContention);
+                            isContention,
+                            acquiredLimiter?.LimitType);
                     }
                 }
 

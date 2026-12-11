@@ -48,12 +48,25 @@ internal sealed class TestExecutionTelemetry
     // Per-test observed durations (ticks) when execution profiling is enabled.
     private readonly ConcurrentDictionary<string, long> _testDurations = new(StringComparer.Ordinal);
 
+    // Per-[ParallelLimiter] window accumulators so each limiter's policy receives its own
+    // LatencyRatio and HookWaitShare rather than unrelated tests' session-wide signals.
+    private readonly ConcurrentDictionary<Type, LimiterWindowState> _limiterWindows = new();
+
     private sealed class ClassLatencyState
     {
         // Guarded by lock on this small per-class object (contended only when tests of the
         // same class finish at the exact same microsecond).
         public double BaselineTicks;
         public int Samples;
+    }
+
+    private sealed class LimiterWindowState
+    {
+        public readonly Lock Sync = new();
+        public long SlotTicks;
+        public long HookTicks;
+        public long LatencyRatioMilliSum;
+        public long LatencyRatioCount;
     }
 
     public bool IsObserved
@@ -69,7 +82,8 @@ internal sealed class TestExecutionTelemetry
     }
 
     /// <summary>
-    /// Records a completed test's slot duration, before-hook duration, and failure status.
+    /// Records a completed test's slot duration, before-hook duration, failure status,
+    /// and optional owning [ParallelLimiter] type.
     /// </summary>
     public void RecordCompletion(
         string testKey,
@@ -77,7 +91,8 @@ internal sealed class TestExecutionTelemetry
         long slotDurationTicks,
         long hookDurationTicks,
         bool failed,
-        bool isContentionFailure)
+        bool isContentionFailure,
+        Type? limiterType = null)
     {
         if (!_isObserved && !_recordPerTestDurations)
         {
@@ -134,6 +149,22 @@ internal sealed class TestExecutionTelemetry
             {
                 _windowLatencyRatioMilliSum += (long)(ratio * 1000);
                 _windowLatencyRatioCount++;
+            }
+        }
+
+        if (limiterType is not null)
+        {
+            var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
+            lock (limiterWindow.Sync)
+            {
+                limiterWindow.SlotTicks += slotDurationTicks;
+                limiterWindow.HookTicks += hookDurationTicks;
+
+                if (ratio > 0)
+                {
+                    limiterWindow.LatencyRatioMilliSum += (long)(ratio * 1000);
+                    limiterWindow.LatencyRatioCount++;
+                }
             }
         }
 
@@ -237,6 +268,40 @@ internal sealed class TestExecutionTelemetry
             contentionFailures,
             latencyRatio,
             hookWaitShare);
+    }
+
+    /// <summary>
+    /// Drains the latency ratio and hook-wait share accumulated specifically by tests inside
+    /// <paramref name="limiterType"/> since the previous sample.
+    /// </summary>
+    public (double LatencyRatio, double HookWaitShare) DrainLimiterSample(Type limiterType)
+    {
+        if (!_limiterWindows.TryGetValue(limiterType, out var state))
+        {
+            return (0, 0);
+        }
+
+        long slotTicks;
+        long hookTicks;
+        long ratioSum;
+        long ratioCount;
+
+        lock (state.Sync)
+        {
+            slotTicks = state.SlotTicks;
+            hookTicks = state.HookTicks;
+            ratioSum = state.LatencyRatioMilliSum;
+            ratioCount = state.LatencyRatioCount;
+
+            state.SlotTicks = 0;
+            state.HookTicks = 0;
+            state.LatencyRatioMilliSum = 0;
+            state.LatencyRatioCount = 0;
+        }
+
+        var latencyRatio = ratioCount > 0 ? (double)ratioSum / (ratioCount * 1000.0) : 0;
+        var hookWaitShare = slotTicks > 0 ? Math.Clamp((double)hookTicks / slotTicks, 0, 1) : 0;
+        return (latencyRatio, hookWaitShare);
     }
 
     /// <summary>

@@ -969,6 +969,111 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(provider.AllLocks[0]).IsSameReferenceAs(fixedLock);
     }
 
+    [Test]
+    public async Task Hook_Wait_And_Latency_Inflation_Are_Scoped_Per_Limiter()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var healthyLock = provider.GetLock(new HealthyAdaptiveLimit());
+        var trials = new AdaptiveLimiterTrials(provider, new TUnit.Core.Logging.NullLogger(), processorCount: 4, telemetry: telemetry);
+
+        // Hold all places in healthyLock with queued demand so it wants to grow.
+        for (var i = 0; i < healthyLock.Initial; i++)
+        {
+            await healthyLock.EnterAsync(CancellationToken.None);
+        }
+
+        healthyLock.AddBacklog(20);
+
+        var slot10ms = Stopwatch.Frequency / 100;
+        var slot50ms = Stopwatch.Frequency / 20;
+
+        // Establish class baseline for unrelated tests, then pump heavy hook wait (90%) and 3x latency inflation
+        // from unrelated (non-limiter) tests while healthyLock's own tests have 0% hook wait and steady latency.
+        telemetry.RecordCompletion("u1", "UnrelatedClass", slot10ms, 0, false, false, limiterType: null);
+        telemetry.RecordCompletion("u2", "UnrelatedClass", slot10ms, 0, false, false, limiterType: null);
+        telemetry.RecordCompletion("h1", "HealthyClass", slot10ms, 0, false, false, limiterType: typeof(HealthyAdaptiveLimit));
+        telemetry.RecordCompletion("h2", "HealthyClass", slot10ms, 0, false, false, limiterType: typeof(HealthyAdaptiveLimit));
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(typeof(HealthyAdaptiveLimit));
+
+        for (var tick = 0; tick < 12; tick++)
+        {
+            // Unrelated tests spend 90% in before-hooks and 5x baseline latency.
+            telemetry.RecordCompletion($"u-bad-{tick}", "UnrelatedClass", slot50ms, slot50ms * 9 / 10, false, false, limiterType: null);
+            // Healthy limiter's own tests have 0 hook wait and steady 1.0x latency.
+            telemetry.RecordCompletion($"h-ok-{tick}", "HealthyClass", slot10ms, 0, false, false, limiterType: typeof(HealthyAdaptiveLimit));
+
+            // Session-wide drain reflects unrelated hook wait, but shared machine reading passes 0,0
+            // and AdaptiveLimiterTrials drains HealthyAdaptiveLimit's own clean telemetry.
+            var sessionWindow = telemetry.DrainSample();
+            await Assert.That(sessionWindow.HookWaitShare).IsGreaterThan(0.70);
+
+            var machine = new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.15,
+                ProcessCpuUtilization: 0.10,
+                MemoryLoad: 0.25,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 0,
+                LimitReached: false,
+                OwnCores: 0.4,
+                LatencyRatio: 0,
+                HookWaitShare: 0);
+
+            trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: false);
+            if (healthyLock.CurrentLimit > healthyLock.Initial)
+            {
+                break;
+            }
+        }
+
+        // Healthy limiter MUST still grow despite unrelated tests' 90% hook wait and latency inflation!
+        await Assert.That(healthyLock.CurrentLimit).IsGreaterThan(healthyLock.Initial);
+
+        for (var i = 0; i < healthyLock.Initial; i++)
+        {
+            healthyLock.Exit(false);
+        }
+    }
+
+    [Test]
+    public async Task LinuxProcessTreeReader_Reads_Self_Reaped_Counter_Before_Descendant_Stats()
+    {
+        var readOrder = new List<string>();
+        const int selfPid = 1000;
+        var files = new Dictionary<string, string>
+        {
+            ["/proc/uptime"] = "12.34 0.00\n",
+            ["/proc/1000/stat"] = "1000 (dotnet) S 1 1 1 0 -1 0 0 0 0 0 10 5 40 10 20 0 1 0 100 0 0\n",
+            ["/proc/2000/stat"] = "2000 (child) S 1000 1 1 0 -1 0 0 0 0 0 20 5 0 0 20 0 1 0 150 0 0\n",
+        };
+
+        var reader = new LinuxProcessTreeReader(
+            () => [2000, 1000],
+            (path, buffer) =>
+            {
+                readOrder.Add(path);
+                return files.TryGetValue(path, out var text) ? Encoding.ASCII.GetBytes(text, buffer) : -1;
+            },
+            selfPid,
+            clockTicksPerSecond: 100);
+
+        var processes = new Dictionary<int, ProcessCpuTime>();
+        await Assert.That(reader.TryRead(processes, out _)).IsTrue();
+        await Assert.That(readOrder[0]).IsEqualTo("/proc/1000/stat");
+        await Assert.That(reader.TryReadReapedChildrenCpuTicks()).IsEqualTo(TimeSpan.FromMilliseconds(500).Ticks);
+    }
+
+#pragma warning disable TUNITEXP001
+    private sealed class HealthyAdaptiveLimit : IAdaptiveParallelLimit
+    {
+        public int Limit => 4;
+        public int MinimumLimit => 1;
+        public int MaximumLimit => 16;
+    }
+#pragma warning restore TUNITEXP001
+
     private static class OtherNamespaceLimitWrapper
     {
         public sealed class DummyLimit : IParallelLimit
