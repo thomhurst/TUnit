@@ -1162,6 +1162,71 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(after.Change).IsEqualTo(AdaptiveLimitChange.None);
     }
 
+    [Test]
+    public async Task Completed_Zero_Hook_Samples_Are_Included_In_Window_Hook_Wait_Average()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Trigger PhysicsProbe 8 -> 12.
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 8,
+            LatencyRatio: 1.0), 10);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(12);
+
+        // Settle at 12 (2s = 8 ticks), then feed 1 sample with HookWaitShare = 0.8 followed by
+        // 11 samples of completed hook-free tests (HookWaitShare = 0.0). The weighted window
+        // average is ~0.067 (< 0.45), so the probe MUST NOT revert for HookWait.
+        for (var i = 0; i < 8; i++)
+        {
+            policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.20,
+                ProcessCpuUtilization: 0.15,
+                MemoryLoad: 0.25,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 1,
+                LimitReached: true,
+                OwnCores: 0.6,
+                ActiveSlots: 12,
+                LatencyRatio: 1.0));
+        }
+
+        AdaptiveDecision verdict = default;
+        for (var i = 0; i < 12; i++)
+        {
+            verdict = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.20,
+                ProcessCpuUtilization: 0.15,
+                MemoryLoad: 0.25,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 1,
+                LimitReached: true,
+                OwnCores: 0.6,
+                ActiveSlots: 12,
+                LatencyRatio: 1.0,
+                HookWaitShare: i == 0 ? 0.8 : 0.0));
+            if (verdict.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(verdict.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(policy.Limit).IsGreaterThanOrEqualTo(12);
+        await Assert.That(policy.RaiseBlocker).IsNotEqualTo(AdaptiveRaiseBlocker.HookWait);
+    }
+
     private sealed class ThrowingMessageException : Exception
     {
         public override string Message => throw new InvalidOperationException("broken Message getter");

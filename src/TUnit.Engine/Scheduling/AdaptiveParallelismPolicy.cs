@@ -557,7 +557,7 @@ internal sealed class AdaptiveParallelismPolicy
     private double _windowLatencyRatioSum;
     private int _windowLatencyRatioSamples;
     private double _windowHookWaitSum;
-    private int _windowHookWaitSamples;
+    private long _windowHookWaitWeight;
     private int _windowActiveSlotSamples;
     private double _windowCollectiveCpuSeconds;
 
@@ -834,7 +834,7 @@ internal sealed class AdaptiveParallelismPolicy
         var windowOwnCores = _windowOwnCoreSeconds / _windowElapsed.TotalSeconds;
         var windowGcPause = _windowGcPauseSeconds / _windowElapsed.TotalSeconds;
         var windowLatencyRatio = _windowLatencyRatioSamples > 0 ? _windowLatencyRatioSum / _windowLatencyRatioSamples : 0;
-        var windowHookWait = _windowHookWaitSamples > 0 ? _windowHookWaitSum / _windowHookWaitSamples : 0;
+        var windowHookWait = _windowHookWaitWeight > 0 ? _windowHookWaitSum / _windowHookWaitWeight : 0;
         var windowHadActiveSlots = _windowActiveSlotSamples > 0;
         var windowCollectiveCpu = _windowCollectiveCpuSeconds / _windowElapsed.TotalSeconds;
 
@@ -1919,10 +1919,11 @@ internal sealed class AdaptiveParallelismPolicy
             _windowLatencyRatioSamples++;
         }
 
-        if (sample.HookWaitShare > 0)
+        if (sample.HookWaitShare > 0 || sample.CompletedTests > 0)
         {
-            _windowHookWaitSum += sample.HookWaitShare;
-            _windowHookWaitSamples++;
+            var weight = sample.CompletedTests > 0 ? sample.CompletedTests : 1;
+            _windowHookWaitSum += sample.HookWaitShare * weight;
+            _windowHookWaitWeight += weight;
         }
 
         if (sample.ActiveSlots > 0)
@@ -2025,7 +2026,7 @@ internal sealed class AdaptiveParallelismPolicy
         _windowLatencyRatioSum = 0;
         _windowLatencyRatioSamples = 0;
         _windowHookWaitSum = 0;
-        _windowHookWaitSamples = 0;
+        _windowHookWaitWeight = 0;
         _windowActiveSlotSamples = 0;
         _windowSamples = 0;
         _windowLimitReachedSamples = 0;
