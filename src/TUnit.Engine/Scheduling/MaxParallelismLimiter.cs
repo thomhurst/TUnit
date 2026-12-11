@@ -245,6 +245,33 @@ internal sealed class MaxParallelismLimiter
         }
     }
 
+    /// <summary>
+    /// Caps <see cref="StableMeasuredLimit"/> at <paramref name="limit"/> when the controller
+    /// itself lowers the limit for memory pressure, GC contention, or failure backoff, so a
+    /// run that ends while settling does not save a higher pre-reduction limit.
+    /// </summary>
+    public void CapStableMeasuredLimit(int limit)
+    {
+        if (limit <= 0)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            var current = Volatile.Read(ref _stableMeasuredLimit);
+            if (current > 0 && current <= limit)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _stableMeasuredLimit, limit, current) == current)
+            {
+                return;
+            }
+        }
+    }
+
     public void UpdateRuntimeMetrics(double ownCpuCores, double machineCpuUtilization)
     {
         Volatile.Write(ref _ownCpuCores, ownCpuCores);
@@ -405,6 +432,20 @@ internal sealed class MaxParallelismLimiter
     }
 
     /// <summary>
+    /// Reads the slot-change count, current slot limit, and shared-budget member count
+    /// together as one atomic snapshot under <see cref="_resizeLock"/>.
+    /// </summary>
+    public (long SlotChanges, int Slots, int ShareMembers) ReadSlotState()
+    {
+        var semaphore = _semaphore.Value;
+
+        lock (_resizeLock)
+        {
+            return (_slotChanges, semaphore.CurrentLimit, _shareMembers);
+        }
+    }
+
+    /// <summary>
     /// Sets the most slots this process may use of a budget it shares with other test
     /// processes, and returns the new number of slots. At least one slot always remains.
     /// </summary>
@@ -453,11 +494,12 @@ internal sealed class MaxParallelismLimiter
     /// <param name="members">How many test processes share the budget, this one included.</param>
     public int SetShare(int share, int members = 1)
     {
-        Volatile.Write(ref _shareMembers, Math.Max(1, members));
+        var memberCount = Math.Max(1, members);
         var limits = _limits.Value;
 
         if (!limits.IsAdaptive)
         {
+            Volatile.Write(ref _shareMembers, memberCount);
             return SetCeiling(share);
         }
 
@@ -467,6 +509,7 @@ internal sealed class MaxParallelismLimiter
 
         lock (_resizeLock)
         {
+            Volatile.Write(ref _shareMembers, memberCount);
             share = Math.Max(share, limits.Minimum);
 
             if (share < _share)
@@ -549,11 +592,11 @@ internal sealed class MaxParallelismLimiter
     /// </summary>
     public int ClearShare()
     {
-        Volatile.Write(ref _shareMembers, 1);
         var limits = _limits.Value;
 
         if (!limits.IsAdaptive)
         {
+            Volatile.Write(ref _shareMembers, 1);
             return SetCeiling(int.MaxValue);
         }
 
@@ -563,6 +606,7 @@ internal sealed class MaxParallelismLimiter
 
         lock (_resizeLock)
         {
+            Volatile.Write(ref _shareMembers, 1);
             if (_share != int.MaxValue)
             {
                 _requestedLimit = Math.Max(_requestedLimit, limits.Initial);

@@ -455,7 +455,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // it, as one snapshot: a resize counts itself before it moves the slots, and a
             // new count paired with the old number would leave the policy at a limit that
             // is no longer applied, with no difference left for the next sample to see.
-            var (slotChanges, limitNow) = _limiter.ReadSlots();
+            var (slotChanges, limitNow, shareMembers) = _limiter.ReadSlotState();
             var slotsSetElsewhere = slotChanges != previousSlotChanges;
             var slotsSetHere = false;
             previousSlotChanges = slotChanges;
@@ -499,7 +499,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,
                         OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
-                        BudgetMembers = _limiter.ShareMembers,
+                        BudgetMembers = shareMembers,
                         ProcessShareCountsChildProcesses = childProcesses.HasReading || childProcesses.Unavailable,
                         ActiveSlots = _limiter.HeldSlots,
                     });
@@ -517,6 +517,14 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     slotsSetHere = true;
                     knownLimit = limit;
 
+                    if (decision.Change is AdaptiveLimitChange.MemoryPressure
+                        or AdaptiveLimitChange.GcContention
+                        or AdaptiveLimitChange.ContentionFailureBackoff
+                        or AdaptiveLimitChange.ProbeRevertedForFailures)
+                    {
+                        _limiter.CapStableMeasuredLimit(limit);
+                    }
+
                     if (_logger.IsEnabled(LogLevel.Debug))
                     {
                         // Both CPU figures: a busy machine with an idle test process means the load
@@ -531,7 +539,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     && (_limiter.HeldSlots > 0 || releasedSlots > previousReleasedSlots);
                 if (!slotsSetElsewhere
                     && !policy.IsBusy
-                    && _limiter.ShareMembers <= 1
+                    && shareMembers <= 1
                     && hasParallelWork)
                 {
                     _limiter.RecordStableMeasuredLimit(knownLimit);

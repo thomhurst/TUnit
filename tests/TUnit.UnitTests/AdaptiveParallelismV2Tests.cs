@@ -1115,6 +1115,15 @@ public class AdaptiveParallelismV2Tests
 
         await Assert.That(limiter.CurrentLimit).IsEqualTo(2);
         await Assert.That(limiter.StableMeasuredLimit).IsEqualTo(16);
+
+        // ReadSlotState exposes changes, slots, and share members from one coherent snapshot.
+        var (_, slots, members) = limiter.ReadSlotState();
+        await Assert.That(slots).IsEqualTo(2);
+        await Assert.That(members).IsEqualTo(2);
+
+        // Memory/pressure lowering caps StableMeasuredLimit even if the run ends while settling.
+        limiter.CapStableMeasuredLimit(8);
+        await Assert.That(limiter.StableMeasuredLimit).IsEqualTo(8);
     }
 
     [Test]
