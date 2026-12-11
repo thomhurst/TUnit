@@ -41,6 +41,10 @@ public abstract class AbstractExecutableTest
     // and takes one again afterwards. Only the flow that runs the test reads or writes this.
     internal bool HoldsParallelSlot { get; set; }
 
+    // Stopwatch ticks spent inside [Before(Test)] hooks for this execution, read by
+    // TestRunner when adaptive telemetry is active.
+    internal long BeforeHookTicks { get; set; }
+
     // The coordinator handoff and cleanup of an unstarted test compete for the same ownership.
     // HasStartedExecution also distinguishes failures published by the coordinator from failures
     // that the scheduler must report when a run is cancelled (#7119).

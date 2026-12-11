@@ -552,14 +552,33 @@ function Get-MainCandidate {
     }
 }
 
+# `gh pr list` returns at most 100 status checks, comments and reviews per PR, while
+# `gh pr view` returns them all. A truncated survey misses checks past the first 100, and
+# its fingerprint never matches the full one that Select-Item reads after the claim, so
+# the PR would be released as changed on every survey and never dispatched. Re-read a PR
+# with `gh pr view` when any of those lists may be truncated.
+function Test-PrListTruncated($Pr) {
+    @($Pr.statusCheckRollup).Count -ge 100 -or @($Pr.comments).Count -ge 100 -or @($Pr.reviews).Count -ge 100
+}
+
+function Get-OpenPrs {
+    $prs = gh pr list --repo $repoSlug --author '@me' --state open --limit 500 --json $prFields | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw 'gh pr list failed.' }
+    foreach ($pr in @($prs)) {
+        if (-not (Test-PrListTruncated $pr)) { $pr; continue }
+        $full = gh pr view $pr.number --repo $repoSlug --json $prFields | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0) { throw "gh pr view $($pr.number) failed." }
+        $full
+    }
+}
+
 function Get-Candidates {
     $candidates = [Collections.Generic.List[object]]::new()
 
     $main = Get-MainCandidate
     if ($main) { $candidates.Add($main) }
 
-    $prs = gh pr list --repo $repoSlug --author '@me' --state open --limit 500 --json $prFields | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0) { throw 'gh pr list failed.' }
+    $prs = @(Get-OpenPrs)
     # An open search can still return a node that already merged.
     $prs = @($prs | Where-Object state -eq OPEN)
     $script:lastPrs = $prs

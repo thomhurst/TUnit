@@ -34,6 +34,10 @@ internal static class EnvironmentConstants
     // The lowest and highest limits adaptive parallelism moves between.
     public const string AdaptiveMinParallelTests = "TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS";
     public const string AdaptiveMaxParallelTests = "TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS";
+    // Experimental. Path to a cross-run adaptive profile file (or "auto") for warm-start concurrency and LPT ordering.
+    public const string AdaptiveProfile = "TUNIT_ADAPTIVE_PROFILE";
+    // Experimental. Runs with [NotInParallel] and [ParallelLimiter] disabled to audit load-only constraints.
+    public const string AuditParallelConstraints = "TUNIT_AUDIT_PARALLEL_CONSTRAINTS";
     // Experimental. Names a parallel test budget that this process splits with the other test
     // processes on the machine that name the same one.
     public const string SharedParallelBudget = "TUNIT_SHARED_PARALLEL_BUDGET";

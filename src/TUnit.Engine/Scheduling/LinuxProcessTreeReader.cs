@@ -47,9 +47,21 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
         _ticksPerClockTick = TimeSpan.TicksPerSecond / _clockTicksPerSecond;
     }
 
+    private long? _lastSelfReapedClockTicks;
+
     public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
         _processes.Clear();
+        _lastSelfReapedClockTicks = null;
+
+        // Capture our own reaped-children counter BEFORE walking descendant /proc/[pid]/stat files
+        // so a child that exits and is reaped during the walk cannot appear in both the reaped
+        // total and the live snapshot.
+        var selfLength = _readFile(string.Create(CultureInfo.InvariantCulture, $"/proc/{_processId}/stat"), _stat);
+        if (selfLength > 0 && TryParseStat(_stat.AsSpan(0, selfLength), out _, out _, out var selfReapedClockTicks, out _))
+        {
+            _lastSelfReapedClockTicks = selfReapedClockTicks;
+        }
 
         // Before the processes, so that one which starts during the walk counts as new.
         now = ReadUptimeClockTicks();
@@ -59,7 +71,7 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
             // A process that exits between the listing and the read is simply left out.
             var length = _readFile(string.Create(CultureInfo.InvariantCulture, $"/proc/{processId}/stat"), _stat);
 
-            if (length > 0 && TryParseStat(_stat.AsSpan(0, length), out var parent, out var cpuClockTicks, out var startTime))
+            if (length > 0 && TryParseStat(_stat.AsSpan(0, length), out var parent, out var cpuClockTicks, out _, out var startTime))
             {
                 _processes[processId] = (parent, cpuClockTicks, startTime);
 
@@ -76,14 +88,17 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
 
         foreach (var (processId, process) in _processes)
         {
-            if (processId != _processId && DescendsFromThisProcess(process.Parent))
+            if (processId != _processId && TryGetRootChildPid(processId, process.Parent, out var rootChildPid))
             {
-                processes[processId] = new ProcessCpuTime(process.StartTime, process.CpuClockTicks * _ticksPerClockTick);
+                processes[processId] = new ProcessCpuTime(process.StartTime, process.CpuClockTicks * _ticksPerClockTick, rootChildPid);
             }
         }
 
         return true;
     }
+
+    public long? TryReadReapedChildrenCpuTicks()
+        => _lastSelfReapedClockTicks is { } clockTicks ? clockTicks * _ticksPerClockTick : null;
 
     // /proc/uptime starts with the seconds since boot, to a hundredth: "12345.67 ...". Start
     // times in /proc/[pid]/stat are clock ticks on the same clock.
@@ -103,36 +118,47 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
             : 0;
     }
 
-    private bool DescendsFromThisProcess(int parent)
+    private bool TryGetRootChildPid(int processId, int parent, out int rootChildPid)
     {
+        var current = processId;
+
         // A chain of parents is no longer than the number of processes, unless a reused
         // process ID has closed a loop, which this bound ends.
         for (var depth = 0; depth <= _processes.Count; depth++)
         {
             if (parent == _processId)
             {
+                rootChildPid = current;
                 return true;
             }
 
             if (!_processes.TryGetValue(parent, out var process))
             {
+                rootChildPid = 0;
                 return false;
             }
 
+            current = parent;
             parent = process.Parent;
         }
 
+        rootChildPid = 0;
         return false;
     }
 
     /// <summary>
-    /// Reads the parent process ID (field 4), the user and system CPU time (fields 14 and 15)
-    /// and the start time (field 22) from the text of <c>/proc/[pid]/stat</c>.
+    /// Reads the parent process ID (field 4), the user and system CPU time (fields 14 and 15),
+    /// the reaped children user and system CPU time (fields 16 and 17), and the start time (field 22)
+    /// from the text of <c>/proc/[pid]/stat</c>.
     /// </summary>
     internal static bool TryParseStat(ReadOnlySpan<byte> stat, out int parent, out long cpuClockTicks, out long startTime)
+        => TryParseStat(stat, out parent, out cpuClockTicks, out _, out startTime);
+
+    internal static bool TryParseStat(ReadOnlySpan<byte> stat, out int parent, out long cpuClockTicks, out long reapedChildrenClockTicks, out long startTime)
     {
         parent = 0;
         cpuClockTicks = 0;
+        reapedChildrenClockTicks = 0;
         startTime = 0;
 
         // Field 2 is the program name in parentheses, and the name may itself contain
@@ -145,6 +171,7 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
 
         var fields = stat[(nameEnd + 1)..];
         long userTime = 0;
+        long childUserTime = 0;
 
         // The first field after the name is field 3.
         var field = 2;
@@ -162,7 +189,7 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
 
             field++;
 
-            if (field is not (4 or 14 or 15 or 22))
+            if (field is not (4 or 14 or 15 or 16 or 17 or 22))
             {
                 continue;
             }
@@ -187,6 +214,12 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
                     break;
                 case 15:
                     cpuClockTicks = userTime + number;
+                    break;
+                case 16:
+                    childUserTime = number;
+                    break;
+                case 17:
+                    reapedChildrenClockTicks = Math.Max(0, childUserTime + number);
                     break;
                 default:
                     startTime = number;

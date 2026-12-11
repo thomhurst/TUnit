@@ -35,11 +35,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
     // figure must not come and go within the measurement.
     private static readonly TimeSpan ChildProcessSamplingHold = TimeSpan.FromSeconds(60);
 
-    // The CPU time of child processes is read only from here up, and only while this process
-    // alone uses too little to count as the cause: the one case where it changes the decision.
-    // Reading it walks the process tree, which is too much work for every sample of every
-    // run. Below the level that counts as saturated, so a reading exists when that is reached.
-    private const double ChildProcessSamplingCpuUtilization = 0.9;
+    // The CPU time of child processes is read once CPUs reach this share (or earlier under
+    // shared budgets) so short-lived and browser child processes are tracked before saturation.
+    private const double ChildProcessSamplingCpuUtilization = 0.65;
 
     // And then once a second, not at every sample: a walk reads one file or makes one call
     // for each process on the machine, and a shared CI runner stays saturated for the whole run.
@@ -76,6 +74,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private long? _decisionSlotChanges;
     private string? _lastCpuLowering;
     private double? _peakMemoryUsed;
+    private double _peakGcPauseRatio;
     private string? _memoryAtLowering;
 
     // How many changes of each kind were made, for the summary's details.
@@ -96,7 +95,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         _limiter = limiter;
         _logger = logger;
         _lockProvider = lockProvider;
-        _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger, explorationBudget: _explorationBudget);
+        _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger, explorationBudget: _explorationBudget, telemetry: _limiter.Telemetry);
         // The limit as it is now: this process's part, when it shares a budget.
         _startLimit = _lowestLimit = _highestLimit = limiter.CurrentLimit;
     }
@@ -146,6 +145,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
             return null;
         }
 
+        // Attach the Windows Job Object eagerly before any static initializer or test spawns
+        // child processes so early workers are included in aggregate child CPU accounting.
+        AttachWindowsJobIfNeeded();
+
         var controller = new AdaptiveParallelismController(limiter, logger, lockProvider);
 
         if (adjustsSessionLimit || limiter.Report is not null)
@@ -171,6 +174,14 @@ internal sealed class AdaptiveParallelismController : IDisposable
     }
 
 #if NET
+    private static void AttachWindowsJobIfNeeded()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsProcessTreeReader.EnsureJobAttached();
+        }
+    }
+
     // A dedicated thread: sampling must continue while every pool thread is busy or blocked,
     // which is exactly when the limit needs lowering.
     [SupportedOSPlatform("windows")]
@@ -181,6 +192,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
         if (Interlocked.Exchange(ref _threadStarted, 1) != 0)
         {
             return;
+        }
+
+        if (_limiter.Limits.IsAdaptive || _lockProvider is not null)
+        {
+            _limiter.Telemetry.IsObserved = true;
         }
 
         var thread = new Thread(Run)
@@ -281,6 +297,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         }
         var activity = _limiter.Activity;
         var previousCpuTime = getProcessCpuTime();
+        var previousGcPause = GC.GetTotalPauseDuration();
         var previousTimestamp = Stopwatch.GetTimestamp();
         var previousReleasedSlots = _limiter.ReleasedSlots;
         var machineCpuUtilization = 0d;
@@ -299,9 +316,15 @@ internal sealed class AdaptiveParallelismController : IDisposable
         while (!_stopSignal.Wait(SampleInterval))
         {
             var cpuTime = getProcessCpuTime();
+            var gcPause = GC.GetTotalPauseDuration();
             var timestamp = Stopwatch.GetTimestamp();
             var releasedSlots = _limiter.ReleasedSlots;
             var elapsed = Stopwatch.GetElapsedTime(previousTimestamp, timestamp);
+
+            var gcPauseRatio = elapsed > TimeSpan.Zero
+                ? Math.Clamp((gcPause - previousGcPause).TotalSeconds / elapsed.TotalSeconds, 0, 1)
+                : 0;
+            previousGcPause = gcPause;
 
             // How many processors' worth of CPU time this process used.
             var processCores = elapsed <= TimeSpan.Zero ? 0 : (cpuTime - previousCpuTime) / elapsed;
@@ -362,9 +385,19 @@ internal sealed class AdaptiveParallelismController : IDisposable
             ownCoresIncludeChildProcesses = childProcesses.HasReading;
             var processShare = GetProcessShare(ownCores, ownCapacity, machineCpuCount, machineCpuUtilization, machineLoad.CpuThrottled);
 
-            // For the log and the summary, both as shares of the machine.
-            var processCpu = Math.Min(1, processCores / machineCpuCount);
-            var childProcessCpu = Math.Min(1 - processCpu, childProcessCores / machineCpuCount);
+            // Publish live metrics for SharedParallelBudget (collective CPU attribution) and
+            // ThreadPoolStarvationMonitor (avoid adding threads during CPU saturation).
+            _limiter.UpdateRuntimeMetrics(ownCores, cpuUtilization);
+
+            // When pinned to a subset of cores or under a CPU quota, report process/child CPU
+            // relative to allowed capacity rather than total host cores (#7915).
+            var reportCapacity = ownCapacity < machineCpuCount ? ownCapacity : machineCpuCount;
+            var capacityDenominator = reportCapacity > 0 ? reportCapacity : 1;
+            var reportMachineCpu = ownCapacity < machineCpuCount
+                ? cpuUtilization
+                : (hasMachineCpuReading ? machineCpuUtilization : cpuUtilization);
+            var processCpu = Math.Min(1, processCores / capacityDenominator);
+            var childProcessCpu = Math.Min(1 - processCpu, childProcessCores / capacityDenominator);
 
             var measuredMemoryLoad = machineLoad.MemoryUsed is { } memoryUsed
                 ? memoryUsed / HighMemoryUse
@@ -381,9 +414,13 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             var queueDelay = SampleQueueDelay(timestamp);
             var cpuStalled = IsCpuStalled(machineLoad, cpuUtilization);
+            var telemetry = _limiter.Telemetry.DrainSample();
+            var collectiveBudgetCpuShare = _limiter.CollectiveBudgetCpuShare;
             _explorationBudget.Advance(elapsed);
 
-            // The reading every limit is decided from. Each policy adds its own tests to it.
+            // The reading every limit is decided from. Each policy adds its own test/failure/
+            // contention/latency/hook-wait signals to it so session-wide signals from unrelated
+            // tests never block or distort an individual [ParallelLimiter]'s policy.
             var reading = new AdaptiveSample(
                 elapsed,
                 cpuUtilization,
@@ -394,7 +431,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 LimitReached: false,
                 cpuStalled,
                 OwnCores: ownCores,
-                OwnCoresChangedBasis: ownCoresChangedBasis);
+                OwnCoresChangedBasis: ownCoresChangedBasis,
+                GcPauseRatio: gcPauseRatio,
+                LatencyRatio: 0,
+                HookWaitShare: 0,
+                ContentionFailedTests: 0,
+                CollectiveBudgetCpuShare: collectiveBudgetCpuShare);
 
             // Saturated CPUs lower the limit that admits the tests which cause them. While
             // most of the running tests are inside one [ParallelLimiter], that is its limit:
@@ -413,7 +455,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // it, as one snapshot: a resize counts itself before it moves the slots, and a
             // new count paired with the old number would leave the policy at a limit that
             // is no longer applied, with no difference left for the next sample to see.
-            var (slotChanges, limitNow) = _limiter.ReadSlots();
+            var (slotChanges, limitNow, shareMembers) = _limiter.ReadSlotState();
             var slotsSetElsewhere = slotChanges != previousSlotChanges;
             var slotsSetHere = false;
             previousSlotChanges = slotChanges;
@@ -428,12 +470,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
                 if (slotsSetElsewhere)
                 {
-                    // This sample was measured under more than one limit. It is discarded,
-                    // along with the trial and the measurements it would add to, and the
-                    // policy goes on from the limit the part left it at.
-                    policy.Rebase(elapsed, limitNow);
+                    // This sample was measured under more than one limit. Throughput measurements
+                    // are discarded, while any failures/timeouts observed in this sample are still
+                    // passed to Rebase so a failing raise trial pins its failure ceiling (and reverts
+                    // if the rebased limit still exceeds it).
+                    decision = policy.Rebase(elapsed, limitNow, telemetry.Failures, telemetry.ContentionFailures);
                     NoteLimitSetElsewhere(knownLimit, limitNow);
-                    decision = new AdaptiveDecision(limitNow, AdaptiveLimitChange.None);
 
                     if (_logger.IsEnabled(LogLevel.Debug))
                     {
@@ -447,12 +489,19 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     decision = policy.OnSample(reading with
                     {
                         CompletedTests = releasedSlots - previousReleasedSlots,
+                        FailedTests = telemetry.Failures,
+                        ContentionFailedTests = telemetry.ContentionFailures,
+                        LatencyRatio = telemetry.LatencyRatio,
+                        HookWaitShare = telemetry.HookWaitShare,
+                        SlotTicks = telemetry.SlotTicks,
+                        HookTicks = telemetry.HookTicks,
                         LimitReached = hasUnmetDemand,
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,
                         OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
-                        BudgetMembers = _limiter.ShareMembers,
+                        BudgetMembers = shareMembers,
                         ProcessShareCountsChildProcesses = childProcesses.HasReading || childProcesses.Unavailable,
+                        ActiveSlots = _limiter.HeldSlots,
                     });
                 }
 
@@ -468,12 +517,32 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     slotsSetHere = true;
                     knownLimit = limit;
 
+                    if (decision.Change is AdaptiveLimitChange.MemoryPressure
+                        or AdaptiveLimitChange.GcContention
+                        or AdaptiveLimitChange.ContentionFailureBackoff
+                        or AdaptiveLimitChange.ProbeRevertedForFailures)
+                    {
+                        _limiter.CapStableMeasuredLimit(limit);
+                    }
+
                     if (_logger.IsEnabled(LogLevel.Debug))
                     {
                         // Both CPU figures: a busy machine with an idle test process means the load
                         // comes from elsewhere, such as other test processes.
                         _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%.{pressureEvidence}{AdaptiveParallelismSummary.DescribeMeasurement(decision.Change, policy)}");
                     }
+                }
+
+                // Record a stable measured limit for --adaptive-profile only under unshared
+                // parallel execution outside unfinished trials or sequential phases.
+                var hasParallelWork = !activity.InSequentialPhase
+                    && (_limiter.HeldSlots > 0 || releasedSlots > previousReleasedSlots);
+                if (!slotsSetElsewhere
+                    && !policy.IsBusy
+                    && shareMembers <= 1
+                    && hasParallelWork)
+                {
+                    _limiter.RecordStableMeasuredLimit(knownLimit);
                 }
 
                 // What holds tests back right now, for the summary. The session-wide limit
@@ -493,9 +562,14 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         _peakMemoryUsed = Math.Max(_peakMemoryUsed ?? 0, used);
                     }
 
+                    if (gcPauseRatio > _peakGcPauseRatio)
+                    {
+                        _peakGcPauseRatio = gcPauseRatio;
+                    }
+
                     _totals.Add(
                         elapsed,
-                        hasMachineCpuReading ? machineCpuUtilization : cpuUtilization,
+                        reportMachineCpu,
                         processCpu,
                         policy.RaiseBlocker,
                         policy.HeldForOutsideLoad,
@@ -662,10 +736,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
             switch (change)
             {
                 case AdaptiveLimitChange.CpuSaturation:
+                case AdaptiveLimitChange.GcContention:
                     _beforeCpuTrial = Current;
                     if (belowStart) Current = change;
                     break;
                 case AdaptiveLimitChange.MemoryPressure when belowStart:
+                case AdaptiveLimitChange.ContentionFailureBackoff when belowStart:
                     Current = change;
                     break;
                 case AdaptiveLimitChange.LowerReverted:
@@ -801,12 +877,16 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
             // Against the whole run, warm-up included: that is the duration the reader
             // sees next to this line.
+            var (hookWaitShare, hookWaitTime, topHookClass) = _limiter.Telemetry.GetHookWaitSummary();
             var statistics = _totals.ToStatistics() is { } totals
                 ? totals with
                 {
                     RunTime = Stopwatch.GetElapsedTime(_startedAt),
                     MostWaitedKey = _limiter.Activity.MostWaitedKey?.Key,
                     KeysWaitedFor = _limiter.Activity.KeysWaitedFor,
+                    HookWaitShare = hookWaitShare,
+                    HookWaitTime = hookWaitTime,
+                    TopHookClass = topHookClass,
                 }
                 : (AdaptiveRunStatistics?) null;
 
@@ -818,6 +898,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
             if (_peakMemoryUsed is { } peak)
             {
                 details += FormattableString.Invariant($" Peak sampled memory use: {peak:0%}.");
+            }
+            if (_peakGcPauseRatio >= AdaptiveParallelismPolicy.GcHeadroomPauseRatio)
+            {
+                details += FormattableString.Invariant($" Peak GC pause overhead: {_peakGcPauseRatio:0%}.");
             }
             details += _memoryAtLowering + _lastCpuLowering;
 

@@ -10,6 +10,7 @@ public class ParallelLimitLockProvider
     // Written under the lock, read without one by the thread that adjusts the limits.
     private readonly Lock _adaptiveLocksLock = new();
     private volatile ParallelLimitLock[] _adaptiveLocks = [];
+    private volatile ParallelLimitLock[] _allLocks = [];
 
     /// <summary>
     /// Whether the limit of a [ParallelLimiter] that is not an <see cref="IAdaptiveParallelLimit"/>
@@ -35,6 +36,12 @@ public class ParallelLimitLockProvider
     internal ParallelLimitLock[] AdaptiveLocks => _adaptiveLocks;
 
     /// <summary>
+    /// Every [ParallelLimiter] lock created so far, including fixed locks when adaptive
+    /// parallelism is off, so shared parallel budgets can see queued limiter backlog.
+    /// </summary>
+    internal ParallelLimitLock[] AllLocks => _allLocks;
+
+    /// <summary>
     /// Called each time a lock that adaptive parallelism follows is created.
     /// </summary>
     internal Action? AdaptiveLockCreated { get; set; }
@@ -43,13 +50,18 @@ public class ParallelLimitLockProvider
     {
         var parallelLimitLock = ParallelLimitLock.Create(parallelLimit, FixedLimitsAreCeilings);
 
-        if (parallelLimitLock.IsObserved)
+        lock (_adaptiveLocksLock)
         {
-            lock (_adaptiveLocksLock)
+            _allLocks = [.. _allLocks, parallelLimitLock];
+
+            if (parallelLimitLock.IsObserved)
             {
                 _adaptiveLocks = [.. _adaptiveLocks, parallelLimitLock];
             }
+        }
 
+        if (parallelLimitLock.IsObserved)
+        {
             AdaptiveLockCreated?.Invoke();
         }
 
@@ -65,9 +77,12 @@ internal sealed class ParallelLimitLock
 {
     private readonly ResizableSemaphore _semaphore;
 
-    // Tests that have left an adaptive lock in the low 32 bits, and how many of them failed
-    // in the high 32. One field, so a reader never sees a failure without the test it belongs to.
-    private long _counts;
+    // Guarded together so readers always observe finished, failed, and contention counts
+    // as one coherent snapshot without a contention increment ever preceding its failure count.
+    private readonly Lock _countsLock = new();
+    private long _finished;
+    private long _failed;
+    private long _contentionFailures;
 
     // Tests of this limiter that are queued behind its workers and have not started.
     private int _backlog;
@@ -187,8 +202,22 @@ internal sealed class ParallelLimitLock
     /// </summary>
     public (long Finished, long Failed) ReadCounts()
     {
-        var counts = Volatile.Read(ref _counts);
-        return (counts & uint.MaxValue, counts >> 32);
+        lock (_countsLock)
+        {
+            return (_finished, _failed);
+        }
+    }
+
+    /// <summary>
+    /// Reads finished, failed, and contention/timeout failure counts for this limiter alone
+    /// as one coherent snapshot.
+    /// </summary>
+    public (long Finished, long Failed, long ContentionFailed) ReadCountsWithContention()
+    {
+        lock (_countsLock)
+        {
+            return (_finished, _failed, _contentionFailures);
+        }
     }
 
     /// <summary>
@@ -200,11 +229,24 @@ internal sealed class ParallelLimitLock
     public Task EnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
 
     /// <param name="testFailed">Whether the test that leaves failed. Counted only when <see cref="IsObserved"/>.</param>
-    public void Exit(bool testFailed)
+    /// <param name="isContentionFailure">Whether the failure looks like a timeout or transient resource contention.</param>
+    public void Exit(bool testFailed, bool isContentionFailure = false)
     {
         if (IsObserved)
         {
-            Interlocked.Add(ref _counts, testFailed ? (1L << 32) + 1 : 1);
+            lock (_countsLock)
+            {
+                _finished++;
+                if (testFailed)
+                {
+                    _failed++;
+                }
+
+                if (isContentionFailure)
+                {
+                    _contentionFailures++;
+                }
+            }
         }
 
         _semaphore.Release();
