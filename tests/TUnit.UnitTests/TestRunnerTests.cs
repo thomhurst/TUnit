@@ -524,6 +524,38 @@ public class TestRunnerTests
     }
 
     [Test]
+    public async Task RaisingLimiterCapacityAdmitsAWaiterWhileCancelledFixtureIsStillRunning()
+    {
+        var cleanup = new DispatchedFixtureCleanup();
+        var owner = CreateTest("detached");
+        var limit = new ResizableLimitOfThree();
+        owner.Context.ParallelLimiter = limit;
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, release.Task);
+
+        var limiter = ParallelLimitLock.Create(limit, fixedLimitIsCeiling: true);
+        limiter.SetLimit(2);
+        var running = await DispatchedFixtureCleanup.EnterLimiterAsync(limiter, CancellationToken.None);
+        var waiting = DispatchedFixtureCleanup.EnterLimiterAsync(limiter, CancellationToken.None).AsTask();
+        try
+        {
+            await Assert.That(running).IsTrue();
+            await Assert.That(waiting.IsCompleted).IsFalse();
+            limiter.SetLimit(3);
+            await Assert.That(await waiting.WaitAsync(HangTimeout)).IsTrue();
+        }
+        finally
+        {
+            cleanup.End(owner);
+            release.TrySetResult();
+            if (running) DispatchedFixtureCleanup.ExitLimiter(limiter);
+            if (await waiting.WaitAsync(HangTimeout)) DispatchedFixtureCleanup.ExitLimiter(limiter);
+        }
+    }
+
+    [Test]
     public async Task CancelledFixtureJoinsAssemblyHookBeforeItsCancellationCallbackRuns()
     {
         var tracker = new AfterHookPairTracker();
@@ -559,6 +591,11 @@ public class TestRunnerTests
     private sealed class LimitOfTwo : TUnit.Core.Interfaces.IParallelLimit
     {
         public int Limit => 2;
+    }
+
+    private sealed class ResizableLimitOfThree : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 3;
     }
 
     private sealed class LimitOfOne : TUnit.Core.Interfaces.IParallelLimit

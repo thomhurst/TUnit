@@ -107,6 +107,7 @@ internal sealed class DispatchedFixtureCleanup
         while (true)
         {
             Task changed;
+            int capacity;
             lock (DetachedLock)
             {
                 var detached = 0;
@@ -114,7 +115,7 @@ internal sealed class DispatchedFixtureCleanup
                 {
                     if (owner.Context.ParallelLimiter?.GetType() == limiter.LimitType) detached++;
                 }
-                var capacity = limiter.CurrentLimit;
+                capacity = limiter.CurrentLimit;
                 if (detached >= capacity) return false;
                 LimitedExecutions.TryGetValue(limiter.LimitType, out var running);
                 if (detached == 0 || running + detached < capacity)
@@ -124,7 +125,30 @@ internal sealed class DispatchedFixtureCleanup
                 }
                 changed = (s_capacityChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
             }
-            await changed.WaitAsync(token).ConfigureAwait(false);
+            if (limiter.IsAdaptive) await WaitForResizeOrCapacityChangeAsync(limiter, capacity, changed, token).ConfigureAwait(false);
+            else await changed.WaitAsync(token).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WaitForResizeOrCapacityChangeAsync(ParallelLimitLock limiter, int capacity, Task changed, CancellationToken token)
+    {
+        void OnLimitChanged()
+        {
+            lock (DetachedLock)
+            {
+                if (s_capacityChanged?.Task == changed) SignalCapacityChange();
+            }
+        }
+
+        limiter.LimitChanged += OnLimitChanged;
+        try
+        {
+            // A resize between the admission check and subscription has already made the decision stale.
+            if (limiter.CurrentLimit == capacity) await changed.WaitAsync(token).ConfigureAwait(false);
+        }
+        finally
+        {
+            limiter.LimitChanged -= OnLimitChanged;
         }
     }
 
