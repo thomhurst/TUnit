@@ -9,7 +9,10 @@ namespace TUnit.Pipeline.Modules;
 // Runs in aot.yml with the Packaging modules, so its native AOT publishes don't compete with the
 // test matrix for CPUs. The test module shares the NugetTester project's bin and obj folders, so a
 // local run that registers both still runs them in turn; aot.yml doesn't register it.
+// Its publishes run one at a time, and never beside PublishTestProjectAOTModule's: see the comment
+// on that module.
 [ModuleCategory(PipelineCategories.Aot)]
+[NotInParallel(PublishTestProjectAOTModule.AotPublishKey)]
 [DependsOn<TestNugetPackageModule>(Optional = true)]
 [DependsOn<GenerateVersionModule>]
 [DependsOn<CopyToLocalNuGetModule>]
