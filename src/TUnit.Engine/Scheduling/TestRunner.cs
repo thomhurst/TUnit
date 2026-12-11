@@ -296,6 +296,8 @@ public sealed class TestRunner
 
                 var recordTelemetry = _maxParallelismLimiter.Telemetry.IsObserved || _maxParallelismLimiter.Telemetry.RecordPerTestDurations;
                 var executionStartTicks = recordTelemetry ? Stopwatch.GetTimestamp() : 0;
+                var sessionEpoch = recordTelemetry ? _maxParallelismLimiter.SlotChanges : -1;
+                var limiterEpoch = recordTelemetry && acquiredLimiter is not null ? acquiredLimiter.LimitChanges : -1;
 
                 // TestCoordinator handles sending InProgress message
                 try
@@ -317,7 +319,9 @@ public sealed class TestRunner
                             test.BeforeHookTicks,
                             failed,
                             isContention,
-                            acquiredLimiter?.LimitType);
+                            acquiredLimiter?.LimitType,
+                            sessionEpoch,
+                            limiterEpoch);
                     }
                 }
 

@@ -83,6 +83,7 @@ internal sealed class ParallelLimitLock
     private long _finished;
     private long _failed;
     private long _contentionFailures;
+    private long _limitChanges;
 
     // Tests of this limiter that are queued behind its workers and have not started.
     private int _backlog;
@@ -159,6 +160,12 @@ internal sealed class ParallelLimitLock
     public bool IsDeclaredAdaptive { get; private init; }
 
     public int CurrentLimit => _semaphore.CurrentLimit;
+
+    /// <summary>
+    /// How many times this limiter's slot count has changed. Used to distinguish tests
+    /// admitted under the current limit from tests that were already running before a change.
+    /// </summary>
+    public long LimitChanges => Volatile.Read(ref _limitChanges);
 
     /// <summary>
     /// Whether as many tests are inside the lock as it admits, so the limit is what holds
@@ -262,6 +269,7 @@ internal sealed class ParallelLimitLock
 
         if (current != previous)
         {
+            Interlocked.Increment(ref _limitChanges);
             LimitChanged?.Invoke();
         }
 

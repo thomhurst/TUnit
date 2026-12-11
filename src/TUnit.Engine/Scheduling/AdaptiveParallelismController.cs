@@ -66,6 +66,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     // Guards the fields below, so no limit change lands after Dispose has reported the summary.
     private readonly Lock _stateLock = new();
     private readonly int _startLimit;
+    private int _trackedLimit;
     private int _lowestLimit;
     private int _highestLimit;
     private int _changes;
@@ -97,7 +98,32 @@ internal sealed class AdaptiveParallelismController : IDisposable
         _lockProvider = lockProvider;
         _limiterTrials = lockProvider is null ? null : new AdaptiveLimiterTrials(lockProvider, logger, explorationBudget: _explorationBudget, telemetry: _limiter.Telemetry);
         // The limit as it is now: this process's part, when it shares a budget.
-        _startLimit = _lowestLimit = _highestLimit = limiter.CurrentLimit;
+        _startLimit = _trackedLimit = _lowestLimit = _highestLimit = limiter.CurrentLimit;
+        _limiter.LimitChanged += OnLimiterLimitChanged;
+    }
+
+    // Tracks every limit change (including those made by a shared budget during WarmUp) so
+    // lowest/highest and time-at-limit never contradict the headline's start or final limit.
+    private void OnLimiterLimitChanged()
+    {
+        lock (_stateLock)
+        {
+            if (_stopped)
+            {
+                return;
+            }
+
+            var current = _limiter.CurrentLimit;
+            if (current == _trackedLimit)
+            {
+                return;
+            }
+
+            AddTimeAtLimit(_trackedLimit);
+            _trackedLimit = current;
+            _lowestLimit = Math.Min(_lowestLimit, current);
+            _highestLimit = Math.Max(_highestLimit, current);
+        }
     }
 #endif
 
@@ -297,7 +323,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         }
         var activity = _limiter.Activity;
         var previousCpuTime = getProcessCpuTime();
-        var previousGcPause = GC.GetTotalPauseDuration();
+        var gcPauseWindow = new GcPauseWindow(GC.GetTotalPauseDuration());
         var previousTimestamp = Stopwatch.GetTimestamp();
         var previousReleasedSlots = _limiter.ReleasedSlots;
         var machineCpuUtilization = 0d;
@@ -321,10 +347,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
             var releasedSlots = _limiter.ReleasedSlots;
             var elapsed = Stopwatch.GetElapsedTime(previousTimestamp, timestamp);
 
-            var gcPauseRatio = elapsed > TimeSpan.Zero
-                ? Math.Clamp((gcPause - previousGcPause).TotalSeconds / elapsed.TotalSeconds, 0, 1)
-                : 0;
-            previousGcPause = gcPause;
+            // Compute GC pause overhead over a rolling 10s window (requiring >= 5s of history)
+            // so a single normal 200-300ms Gen2 STW pause never aliases to 80-99% on a 250ms tick.
+            var gcPauseRatio = gcPauseWindow.Record(elapsed, gcPause);
 
             // How many processors' worth of CPU time this process used.
             var processCores = elapsed <= TimeSpan.Zero ? 0 : (cpuTime - previousCpuTime) / elapsed;
@@ -489,6 +514,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     decision = policy.OnSample(reading with
                     {
                         CompletedTests = releasedSlots - previousReleasedSlots,
+                        CurrentEpochCompletions = telemetry.CurrentEpochCompletions,
                         FailedTests = telemetry.Failures,
                         ContentionFailedTests = telemetry.ContentionFailures,
                         LatencyRatio = telemetry.LatencyRatio,
@@ -500,6 +526,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         PressureElsewhere = pressureOwner is not null,
                         OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
                         BudgetMembers = shareMembers,
+                        SharedCeiling = _limiter.AdaptiveSharedCeiling,
                         ProcessShareCountsChildProcesses = childProcesses.HasReading || childProcesses.Unavailable,
                         ActiveSlots = _limiter.HeldSlots,
                     });
@@ -689,7 +716,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 return false;
             }
 
-            AddTimeAtLimit(previousLimit);
+            if (_trackedLimit != limit)
+            {
+                AddTimeAtLimit(_trackedLimit);
+                _trackedLimit = limit;
+            }
+
             _lowestLimit = Math.Min(_lowestLimit, limit);
             _highestLimit = Math.Max(_highestLimit, limit);
             // A partial recovery can leave the run below its start. Keep the reason
@@ -720,7 +752,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 return;
             }
 
-            AddTimeAtLimit(previousLimit);
+            if (_trackedLimit != limit)
+            {
+                AddTimeAtLimit(_trackedLimit);
+                _trackedLimit = limit;
+            }
+
             _lowestLimit = Math.Min(_lowestLimit, limit);
             _highestLimit = Math.Max(_highestLimit, limit);
         }
@@ -742,6 +779,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     break;
                 case AdaptiveLimitChange.MemoryPressure when belowStart:
                 case AdaptiveLimitChange.ContentionFailureBackoff when belowStart:
+                case AdaptiveLimitChange.SharedBudgetCap when belowStart:
                     Current = change;
                     break;
                 case AdaptiveLimitChange.LowerReverted:
@@ -845,6 +883,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
         // a sample stuck in the operating system.
         _thread?.Join(TimeSpan.FromSeconds(1));
 
+        _limiter.LimitChanged -= OnLimiterLimitChanged;
+
         if (_lockProvider is not null)
         {
             _lockProvider.AdaptiveLockCreated = null;
@@ -873,6 +913,14 @@ internal sealed class AdaptiveParallelismController : IDisposable
             _stopped = true;
 
             var (slotChanges, finalLimit) = _limiter.ReadSlots();
+            if (_trackedLimit != finalLimit)
+            {
+                AddTimeAtLimit(_trackedLimit);
+                _trackedLimit = finalLimit;
+            }
+
+            _lowestLimit = Math.Min(_lowestLimit, finalLimit);
+            _highestLimit = Math.Max(_highestLimit, finalLimit);
             AddTimeAtLimit(finalLimit);
 
             // Against the whole run, warm-up included: that is the duration the reader
@@ -928,3 +976,77 @@ internal sealed class AdaptiveParallelismController : IDisposable
 #endif
     }
 }
+
+#if NET
+/// <summary>
+/// Computes GC stop-the-world pause overhead over a rolling 10-second window (requiring at
+/// least 5 seconds of elapsed wall time before reporting a non-zero ratio). Prevents a single
+/// normal 200-300ms Gen2 GC pause from aliasing to 80-99% on a 250ms sampling interval (#7915).
+/// </summary>
+internal sealed class GcPauseWindow
+{
+    internal static readonly TimeSpan MinimumWindow = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan WindowDuration = TimeSpan.FromSeconds(10);
+
+    private const int Capacity = 64;
+    private readonly (TimeSpan Clock, TimeSpan TotalPause)[] _ring = new (TimeSpan, TimeSpan)[Capacity];
+    private int _head;
+    private int _count;
+    private TimeSpan _clock;
+
+    public GcPauseWindow(TimeSpan initialTotalPause)
+    {
+        _ring[0] = (TimeSpan.Zero, initialTotalPause);
+        _head = 0;
+        _count = 1;
+    }
+
+    public double Record(TimeSpan elapsed, TimeSpan totalPause)
+    {
+        if (elapsed <= TimeSpan.Zero)
+        {
+            return 0;
+        }
+
+        _clock += elapsed;
+
+        if (_count == Capacity)
+        {
+            _head = (_head + 1) % Capacity;
+            _count--;
+        }
+
+        var tail = (_head + _count) % Capacity;
+        _ring[tail] = (_clock, totalPause);
+        _count++;
+
+        // Evict oldest samples while keeping the window spanning at least WindowDuration.
+        while (_count >= 3)
+        {
+            var nextHead = (_head + 1) % Capacity;
+            if (_clock - _ring[nextHead].Clock < WindowDuration)
+            {
+                break;
+            }
+
+            _head = nextHead;
+            _count--;
+        }
+
+        var oldest = _ring[_head];
+        var span = _clock - oldest.Clock;
+        if (span < MinimumWindow)
+        {
+            return 0;
+        }
+
+        var pauseDelta = totalPause - oldest.TotalPause;
+        if (pauseDelta <= TimeSpan.Zero)
+        {
+            return 0;
+        }
+
+        return Math.Clamp(pauseDelta.TotalSeconds / span.TotalSeconds, 0, 1);
+    }
+}
+#endif

@@ -49,7 +49,13 @@ internal sealed class SharedParallelBudget : IDisposable
     private readonly ILogger _logger;
     private readonly string _name;
     private readonly int _budget;
+    private readonly bool _isAutoConfigured;
     private readonly SharedParallelBudgetMembership _membership;
+    private readonly SharedBudgetPressureGate _pressureGate = new();
+
+    // Smoothed EWMA of this process's own CPU cores so single 500ms bursts never flap peers.
+    private double _smoothedOwnCores;
+    private bool _hasSmoothedOwnCores;
 
     // What the member variable held when this process started: set when it was started by a
     // member of another budget. Put back when this process leaves its own.
@@ -67,13 +73,22 @@ internal sealed class SharedParallelBudget : IDisposable
     private int _highestPart;
     private int _part;
     private int _mostMembers = 1;
+    private bool _everEngagedAutoCap;
+    private int _engagedBudget;
 
-    private SharedParallelBudget(MaxParallelismLimiter limiter, ILogger logger, string name, SharedParallelBudgetMembership membership, ParallelLimitLockProvider? lockProvider)
+    private SharedParallelBudget(
+        MaxParallelismLimiter limiter,
+        ILogger logger,
+        string name,
+        bool isAutoConfigured,
+        SharedParallelBudgetMembership membership,
+        ParallelLimitLockProvider? lockProvider)
     {
         _limiter = limiter;
         _lockProvider = lockProvider;
         _logger = logger;
         _name = name;
+        _isAutoConfigured = isAutoConfigured;
         _membership = membership;
 
         // What this process would run alone with a fixed limit. Processes that are
@@ -87,7 +102,11 @@ internal sealed class SharedParallelBudget : IDisposable
     /// disabled with <c>TUNIT_SHARED_PARALLEL_BUDGET=0|off|false|none</c>.
     /// </summary>
     public static string? GetConfiguredName(bool isAdaptive = false)
+        => GetConfiguredName(isAdaptive, out _);
+
+    public static string? GetConfiguredName(bool isAdaptive, out bool isAutoConfigured)
     {
+        isAutoConfigured = false;
         var configured = Environment.GetEnvironmentVariable(EnvironmentConstants.SharedParallelBudget)?.Trim();
         if (configured is { Length: > 0 })
         {
@@ -101,13 +120,21 @@ internal sealed class SharedParallelBudget : IDisposable
 
             if (configured.Equals("auto", StringComparison.OrdinalIgnoreCase))
             {
+                isAutoConfigured = isAdaptive;
                 return DeriveAutoBudgetName() ?? $"tunit-auto-local-{Environment.UserName}";
             }
 
             return configured;
         }
 
-        return isAdaptive ? DeriveAutoBudgetName() : null;
+        if (!isAdaptive)
+        {
+            return null;
+        }
+
+        var autoName = DeriveAutoBudgetName();
+        isAutoConfigured = autoName is not null;
+        return autoName;
     }
 
     private static string? DeriveAutoBudgetName()
@@ -155,7 +182,7 @@ internal sealed class SharedParallelBudget : IDisposable
     /// </summary>
     public static SharedParallelBudget? Start(MaxParallelismLimiter limiter, ILogger logger, ParallelLimitLockProvider? lockProvider = null)
     {
-        if (!limiter.Limits.IsShared || GetConfiguredName(limiter.Limits.IsAdaptive) is not { } name)
+        if (!limiter.Limits.IsShared || GetConfiguredName(limiter.Limits.IsAdaptive, out var isAutoConfigured) is not { } name)
         {
             return null;
         }
@@ -182,7 +209,7 @@ internal sealed class SharedParallelBudget : IDisposable
         try
         {
             var membership = SharedParallelBudgetMembership.Join(GetDirectory(name));
-            budget = new SharedParallelBudget(limiter, logger, name, membership, lockProvider);
+            budget = new SharedParallelBudget(limiter, logger, name, isAutoConfigured, membership, lockProvider);
 
             try
             {
@@ -341,8 +368,9 @@ internal sealed class SharedParallelBudget : IDisposable
     }
 
     /// <summary>
-    /// Computes the machine-wide shared budget dynamically for adaptive mode based on the
-    /// collective CPU cores consumed by all sibling test processes.
+    /// Computes the machine-wide shared budget when multiple sibling processes share a runner.
+    /// A solo process (<paramref name="members"/> &lt;= 1) is never contracted or expanded by
+    /// the shared budget: its own adaptive controller manages it directly.
     /// </summary>
     internal static int ComputeDynamicBudget(
         int fixedBudget,
@@ -352,7 +380,7 @@ internal sealed class SharedParallelBudget : IDisposable
         int members,
         bool isAdaptive)
     {
-        if (!isAdaptive)
+        if (!isAdaptive || members <= 1)
         {
             return Math.Max(1, fixedBudget);
         }
@@ -360,44 +388,76 @@ internal sealed class SharedParallelBudget : IDisposable
         var cores = Math.Max(1, processorCount);
         var utilization = collectiveOwnCores / cores;
 
-        if (utilization >= 0.85)
+        if (utilization >= SharedBudgetPressureGate.EngageUtilization)
         {
-            // Siblings are collectively saturating the machine: cap total concurrency near core count.
-            var cpuBoundTarget = Math.Max(members, Math.Min(fixedBudget, (int) Math.Ceiling(cores * 1.25)));
+            // Siblings are collectively saturating the machine: cap total concurrency near 1.5x cores
+            // so cores stay fed without N * Initial thread oversubscription.
+            var cpuBoundTarget = Math.Max(members, Math.Min(fixedBudget, (int) Math.Ceiling(cores * 1.5)));
             return Math.Max(1, cpuBoundTarget);
         }
 
-        if (utilization <= 0.50)
+        if (utilization <= SharedBudgetPressureGate.ReleaseUtilization)
         {
-            // Siblings are I/O-bound with ample CPU headroom: expand the shared pool so active
-            // I/O suites are not starved below what the machine can comfortably handle (#7915).
+            // Siblings are I/O-bound with ample CPU headroom: allow each sibling room without
+            // artificially dividing the fixed budget below what the machine comfortably handles.
             var ioTarget = Math.Min(maxAdaptiveBudget, Math.Max(fixedBudget, cores * 4));
             return Math.Max(fixedBudget, ioTarget);
         }
 
-        // Smooth interpolation between 50% and 85% collective CPU.
         return Math.Max(members, fixedBudget);
     }
 
     private void Refresh()
     {
         var ownDemand = EstimateOwnDemand();
-        var ownCores = _limiter.OwnCpuCores;
-        _membership.PublishDemand(ownDemand, ownCores);
+        var rawOwnCores = _limiter.OwnCpuCores;
+        if (_hasSmoothedOwnCores)
+        {
+            _smoothedOwnCores = _smoothedOwnCores * 0.75 + rawOwnCores * 0.25;
+        }
+        else
+        {
+            _smoothedOwnCores = rawOwnCores;
+            _hasSmoothedOwnCores = rawOwnCores > 0;
+        }
 
-        var snapshot = _membership.ReadMembersWithDemand(_budget, ownDemand, ownCores);
+        _membership.PublishDemand(ownDemand, _smoothedOwnCores);
+
+        var snapshot = _membership.ReadMembersWithDemand(_budget, ownDemand, _smoothedOwnCores);
         var processorCount = Math.Max(1, Environment.ProcessorCount);
-        _limiter.UpdateCollectiveBudgetCpuShare(snapshot.CollectiveOwnCores / processorCount);
+        var collectiveCpuShare = snapshot.CollectiveOwnCores / processorCount;
+        _limiter.UpdateCollectiveBudgetCpuShare(collectiveCpuShare);
 
-        var effectiveBudget = ComputeDynamicBudget(
-            _budget,
-            _limiter.Limits.Maximum,
-            processorCount,
-            snapshot.CollectiveOwnCores,
-            snapshot.Members,
-            _limiter.Limits.IsAdaptive);
+        if (!_limiter.Limits.IsAdaptive)
+        {
+            var fixedPart = ComputeDemandWeightedPart(_budget, snapshot.Demands, snapshot.OwnPosition);
+            SetPart(fixedPart, snapshot.Members);
+            return;
+        }
 
-        var part = ComputeDemandWeightedPart(effectiveBudget, snapshot.Demands, snapshot.OwnPosition);
+        if (_isAutoConfigured)
+        {
+            // CI auto-coordination is completely passive when running alone or when sibling
+            // processes are I/O-bound. It engages a demand-weighted soft CPU ceiling only
+            // after sustained collective CPU saturation across multiple sibling processes,
+            // with hysteresis so limits never flap on 500ms bursts (#7915).
+            var engaged = _pressureGate.Update(RefreshInterval, collectiveCpuShare, snapshot.Members);
+            if (!engaged)
+            {
+                SetAutoCap(cap: null, sharedCpuBudget: 0, snapshot.Members);
+                return;
+            }
+
+            var sharedCpuBudget = Math.Max(snapshot.Members, Math.Min(_budget, (int) Math.Ceiling(processorCount * 1.5)));
+            var cap = ComputeDemandWeightedPart(sharedCpuBudget, snapshot.Demands, snapshot.OwnPosition);
+            SetAutoCap(cap, sharedCpuBudget, snapshot.Members);
+            return;
+        }
+
+        // Explicit TUNIT_SHARED_PARALLEL_BUDGET in adaptive mode: a solo process runs at its
+        // full budget without flapping; multiple siblings split the budget by live demand.
+        var explicitBudget = snapshot.Members <= 1 ? _budget : Math.Max(snapshot.Members, _budget);
+        var part = ComputeDemandWeightedPart(explicitBudget, snapshot.Demands, snapshot.OwnPosition);
         SetPart(part, snapshot.Members);
     }
 
@@ -428,6 +488,43 @@ internal sealed class SharedParallelBudget : IDisposable
         // advertise 0 demand before ExecuteGroupedTestsAsync populates the backlog.
         var estimated = _limiter.EstimateDemandedSlots(additionalLimiterDemand);
         return estimated > 0 ? estimated : _budget;
+    }
+
+    private void SetAutoCap(int? cap, int sharedCpuBudget, int members)
+    {
+        lock (_stateLock)
+        {
+            if (_stopped)
+            {
+                return;
+            }
+
+            var previous = _part;
+            _mostMembers = Math.Max(_mostMembers, members);
+            _limiter.SetAdaptiveSharedCeiling(cap, members);
+
+            if (cap is { } value)
+            {
+                _part = value;
+                _everEngagedAutoCap = true;
+                _engagedBudget = sharedCpuBudget;
+                _lowestPart = Math.Min(_lowestPart, value);
+                _highestPart = Math.Max(_highestPart, value);
+
+                if (value != previous && _logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug($"Shared parallel budget '{_name}': {members} test processes collectively saturated the CPUs; soft cap for this process is {value} of {sharedCpuBudget} tests in parallel");
+                }
+            }
+            else if (previous != 0)
+            {
+                _part = 0;
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug($"Shared parallel budget '{_name}': collective CPU pressure eased; shared soft cap released");
+                }
+            }
+        }
     }
 
     private void SetPart(int part, int members)
@@ -464,8 +561,8 @@ internal sealed class SharedParallelBudget : IDisposable
     {
         var range = lowestPart == highestPart ? $"{lowestPart}" : $"{lowestPart} to {highestPart}";
 
-        // A range reads as a setting unless the line says what moved it.
-        var grows = lowestPart == highestPart ? "" : " (the part grows as other processes finish)";
+        // Only explain that the part grew as other processes finished when multiple processes shared it.
+        var grows = lowestPart == highestPart || mostMembers <= 1 ? "" : " (the part grows as other processes finish)";
 
         var parts = adaptive
             ? $"had a part of {range} tests in parallel{grows}, which is where its adaptive limit starts"
@@ -478,6 +575,31 @@ internal sealed class SharedParallelBudget : IDisposable
             : $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes shared a budget of {budget}, and this one {parts}";
     }
 
+    internal static string FormatAutoCoordinatedSummary(
+        string name,
+        int mostMembers,
+        bool everEngagedCap,
+        int engagedBudget,
+        int lowestCap,
+        int highestCap,
+        string? processName = null)
+    {
+        var source = processName is null ? "" : $" ({processName})";
+
+        if (mostMembers <= 1)
+        {
+            return $"Shared parallel budget '{name}'{source}: no other test process joined this CI job, so no shared cap was applied";
+        }
+
+        if (!everEngagedCap)
+        {
+            return $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; collective CPU stayed within capacity so no shared cap was applied";
+        }
+
+        var range = lowestCap == highestCap ? $"{lowestCap}" : $"{lowestCap} to {highestCap}";
+        return $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated under collective CPU load (shared CPU budget {engagedBudget}), capping this process to {range} tests in parallel";
+    }
+
     public void Dispose()
     {
         _stopSignal.Set();
@@ -487,6 +609,7 @@ internal sealed class SharedParallelBudget : IDisposable
         _thread?.Join(TimeSpan.FromSeconds(1));
 
         string summary;
+        bool logAsSessionMessage;
 
         lock (_stateLock)
         {
@@ -497,7 +620,24 @@ internal sealed class SharedParallelBudget : IDisposable
 
             // From here a refresh that outlived the join can no longer change the limit.
             _stopped = true;
-            summary = FormatSummary(_name, _budget, _lowestPart, _highestPart, _mostMembers, _limiter.Limits.IsAdaptive, TestProcessName.Current);
+            if (_isAutoConfigured)
+            {
+                // A solo CI process with auto-coordination needs no session-level budget line.
+                logAsSessionMessage = _mostMembers > 1;
+                summary = FormatAutoCoordinatedSummary(
+                    _name,
+                    _mostMembers,
+                    _everEngagedAutoCap,
+                    _engagedBudget,
+                    _lowestPart,
+                    _highestPart,
+                    TestProcessName.Current);
+            }
+            else
+            {
+                logAsSessionMessage = true;
+                summary = FormatSummary(_name, _budget, _lowestPart, _highestPart, _mostMembers, _limiter.Limits.IsAdaptive, TestProcessName.Current);
+            }
         }
 
         // The other processes take this one's part once its file is closed.
@@ -507,9 +647,82 @@ internal sealed class SharedParallelBudget : IDisposable
         // value this process inherited is put back: it may run under a member of another.
         Environment.SetEnvironmentVariable(EnvironmentConstants.SharedParallelBudgetMember, _inheritedMemberOf);
 
-        // Information, not Debug: a failure that depends on how many tests ran at once can
-        // only be understood from a log that says how many did.
-        _logger.LogSessionMessage(summary);
+        if (logAsSessionMessage)
+        {
+            // Information, not Debug: a failure that depends on how many tests ran at once can
+            // only be understood from a log that says how many did.
+            _logger.LogSessionMessage(summary);
+        }
+        else if (_logger.IsEnabled(LogLevel.Debug))
+        {
+            _logger.LogDebug(summary);
+        }
+    }
+}
+
+/// <summary>
+/// Hysteretic collective-CPU pressure gate for auto-coordinated sibling processes.
+/// Prevents single-sample 500ms flapping and avoids throttling I/O-bound or solo processes.
+/// </summary>
+internal sealed class SharedBudgetPressureGate
+{
+    internal const double EngageUtilization = 0.85;
+    internal const double ReleaseUtilization = 0.65;
+    internal static readonly TimeSpan EngageDuration = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan ReleaseDuration = TimeSpan.FromSeconds(3);
+
+    private bool _engaged;
+    private TimeSpan _highDuration;
+    private TimeSpan _lowDuration;
+
+    public bool IsEngaged => _engaged;
+
+    public bool Update(TimeSpan elapsed, double collectiveCpuUtilization, int members)
+    {
+        if (members <= 1)
+        {
+            _engaged = false;
+            _highDuration = TimeSpan.Zero;
+            _lowDuration = TimeSpan.Zero;
+            return false;
+        }
+
+        if (!_engaged)
+        {
+            if (collectiveCpuUtilization >= EngageUtilization)
+            {
+                _highDuration += elapsed;
+                if (_highDuration >= EngageDuration)
+                {
+                    _engaged = true;
+                    _highDuration = TimeSpan.Zero;
+                    _lowDuration = TimeSpan.Zero;
+                }
+            }
+            else
+            {
+                _highDuration = TimeSpan.Zero;
+            }
+        }
+        else
+        {
+            if (collectiveCpuUtilization <= ReleaseUtilization)
+            {
+                _lowDuration += elapsed;
+                if (_lowDuration >= ReleaseDuration)
+                {
+                    _engaged = false;
+                    _highDuration = TimeSpan.Zero;
+                    _lowDuration = TimeSpan.Zero;
+                }
+            }
+            else
+            {
+                _lowDuration = TimeSpan.Zero;
+            }
+        }
+
+        return _engaged;
     }
 }
 

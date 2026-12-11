@@ -343,13 +343,14 @@ internal sealed class AdaptiveLimiterTrials
                 var hasUnmetDemand = limiter.Lock.HasUnmetDemand;
 
                 var (finished, failed, contentionFailed) = limiter.Lock.ReadCountsWithContention();
-                var (limiterLatencyRatio, limiterHookWaitShare, limiterSlotTicks, limiterHookTicks) = _telemetry is not null
+                var (limiterLatencyRatio, limiterHookWaitShare, limiterSlotTicks, limiterHookTicks, limiterEpochCompletions) = _telemetry is not null
                     ? _telemetry.DrainLimiterSample(limiter.Lock.LimitType)
-                    : (machine.LatencyRatio, machine.HookWaitShare, machine.SlotTicks, machine.HookTicks);
+                    : (machine.LatencyRatio, machine.HookWaitShare, machine.SlotTicks, machine.HookTicks, -1L);
 
                 var decision = limiter.Policy.OnSample(machine with
                 {
                     CompletedTests = finished - limiter.PreviousFinished,
+                    CurrentEpochCompletions = _telemetry is not null ? limiterEpochCompletions : -1L,
                     FailedTests = failed - limiter.PreviousFailed,
                     ContentionFailedTests = contentionFailed - limiter.PreviousContentionFailed,
                     LatencyRatio = limiterLatencyRatio,
@@ -542,6 +543,8 @@ internal sealed class AdaptiveLimiterTrials
         {
             return;
         }
+
+        _telemetry?.AdvanceLimiterEpoch(limiter.Lock.LimitType, limiter.Lock.LimitChanges);
 
         limiter.Lowest = Math.Min(limiter.Lowest, limit);
         limiter.Highest = Math.Max(limiter.Highest, limit);
