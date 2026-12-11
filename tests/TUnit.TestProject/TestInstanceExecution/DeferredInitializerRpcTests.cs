@@ -23,6 +23,13 @@ internal static class FixtureRpcProbe
     {
         if (Mode is not null) Events.Enqueue(phase);
     }
+
+    internal static async Task WaitForHookReleaseAsync(string scope)
+    {
+        var path = Path.Combine(TestContext.ResultsDirectory, scope);
+        while (!File.Exists(path + ".release")) await Task.Delay(20);
+        File.WriteAllText(path + ".finished", "");
+    }
 }
 
 internal sealed class RpcLogSink(string path) : ILogSink, IDisposable
@@ -70,6 +77,7 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
     public async Task InitializeAsync()
     {
         if (FixtureRpcProbe.Mode is not ("individual" or "synchronous" or "abort" or "fail-fast")) return;
+        Dependency!.UsedByInitializer = true;
         FixtureRpcProbe.State = TestInstanceExecutorState.Current;
         FixtureRpcProbe.Events.Enqueue("initialize");
         FixtureRpcProbe.Entered.SetResult();
@@ -77,6 +85,7 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         {
             RpcLogSink.Register("original");
             Console.WriteLine("rpc-sink:before-cancel");
+            AttachTestArtifact("before-cancel");
             // Cancel during the child's registration. The second RPC releases it after the queue closes.
             try
             {
@@ -120,30 +129,64 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         if (FixtureRpcProbe.Mode is "individual" or "synchronous" or "abort" or "fail-fast") FixtureRpcProbe.Events.Enqueue("body");
     }
 
+    [Test, DependsOn(nameof(Body), ProceedOnFailure = true)]
+    public void QueuedSibling() { }
+
     [After(Test)]
-    public void AfterTest() => FixtureRpcProbe.Record("after-test");
+    public void AfterTest()
+    {
+        FixtureRpcProbe.Record("after-test");
+        if (FixtureRpcProbe.Mode == "individual") AttachTestArtifact("after-test");
+    }
+
+    private static void AttachTestArtifact(string name)
+    {
+        var path = Path.Combine(TestContext.ResultsDirectory, name + ".txt");
+        File.WriteAllText(path, name);
+        FixtureRpcProbe.State!.Context.Output.AttachArtifact(path, name);
+    }
 
     public void Dispose()
     {
-        if (FixtureRpcProbe.Mode == "individual") Console.WriteLine("rpc-sink:fixture-dispose");
+        if (FixtureRpcProbe.Mode == "individual")
+        {
+            Console.WriteLine("rpc-sink:fixture-dispose");
+            AttachTestArtifact("fixture-dispose");
+        }
         FixtureRpcProbe.Record("dispose");
     }
 
     [After(Class)]
-    public static void AfterClass()
+    public static async Task AfterClass()
     {
         if (FixtureRpcProbe.Mode is null) return;
         FixtureRpcProbe.Events.Enqueue("after-class");
         FixtureRpcProbe.Finished.TrySetResult();
+        if (FixtureRpcProbe.Mode == "fail-fast") await FixtureRpcProbe.WaitForHookReleaseAsync("class");
     }
 }
 
 public static class DeferredInitializerRpcSessionHooks
 {
+    [After(Assembly)]
+    public static async Task FinishAssembly(AssemblyHookContext assembly)
+    {
+        if (FixtureRpcProbe.Mode == "fail-fast" && assembly.TestSessionContext == FixtureRpcProbe.State?.Context.ClassContext.AssemblyContext.TestSessionContext)
+            await FixtureRpcProbe.WaitForHookReleaseAsync("assembly");
+    }
+
     [After(TestSession)]
     public static void AttachDeferredArtifact(TestSessionContext session)
     {
-        if (FixtureRpcProbe.Mode != "individual" || session != FixtureRpcProbe.State?.Context.ClassContext.AssemblyContext.TestSessionContext) return;
+        if (session != FixtureRpcProbe.State?.Context.ClassContext.AssemblyContext.TestSessionContext) return;
+        if (FixtureRpcProbe.Mode == "fail-fast")
+        {
+            var finished = new[] { "class", "assembly" }.All(scope => File.Exists(Path.Combine(TestContext.ResultsDirectory, scope + ".finished")));
+            var path = Path.Combine(TestContext.ResultsDirectory, "scoped-hooks.txt");
+            File.WriteAllText(path + ".tmp", finished.ToString());
+            File.Move(path + ".tmp", path);
+        }
+        if (FixtureRpcProbe.Mode != "individual") return;
         session.GetDefaultLogger().LogInformation("rpc-sink:after-session");
         var file = new FileInfo(Path.Combine(TestContext.ResultsDirectory, "late-fixture.txt"));
         File.WriteAllText(file.FullName, session.Id);
@@ -180,11 +223,13 @@ public class DeferredInitializerDynamicChild
 public class DeferredInitializerRpcDependency : IDisposable
 {
     public bool Disposed { get; private set; }
+    internal bool UsedByInitializer { get; set; }
 
     public void Dispose()
     {
         Disposed = true;
-        FixtureRpcProbe.Record("dependency");
+        // The unstarted sibling also acquired a dependency during registration.
+        if (UsedByInitializer) FixtureRpcProbe.Record("dependency");
     }
 }
 
@@ -198,10 +243,10 @@ public class DeferredInitializerRpcControl
         throw new InvalidOperationException("Trigger fail-fast during fixture initialization.");
     }
 
-    [Test, DependsOn<DeferredInitializerRpcFixture>(ProceedOnFailure = true), ParallelLimiter<RpcFixtureParallelLimit>]
+    [Test, DependsOn<DeferredInitializerRpcFixture>(nameof(DeferredInitializerRpcFixture.Body), ProceedOnFailure = true), ParallelLimiter<RpcFixtureParallelLimit>]
     public void IndependentSibling() { }
 
-    [Test, DependsOn<DeferredInitializerRpcFixture>(ProceedOnFailure = true), NotInParallel("deferred initializer RPC fixture")]
+    [Test, DependsOn<DeferredInitializerRpcFixture>(nameof(DeferredInitializerRpcFixture.Body), ProceedOnFailure = true), NotInParallel("deferred initializer RPC fixture")]
     public void ConflictingSibling()
     {
         if (FixtureRpcProbe.Mode == "individual") throw new InvalidOperationException("A conflicting fixture overlapped initialization.");

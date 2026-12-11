@@ -14,19 +14,25 @@ internal sealed class DispatchedFixtureCleanup
     private static readonly Dictionary<Type, int> LimitedExecutions = new();
     private static TaskCompletionSource<bool>? s_capacityChanged;
     private readonly Lock _lock = new();
-    private readonly Dictionary<AbstractExecutableTest, TaskCompletionSource<bool>> _owners = new();
+    private readonly Dictionary<AbstractExecutableTest, FixtureOwner> _owners = new();
     private Task? _pending;
+
+    private sealed class FixtureOwner
+    {
+        internal readonly TaskCompletionSource<bool> ResourcesReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<bool>? Finished;
+    }
 
     internal void Begin(AbstractExecutableTest test)
     {
-        lock (_lock) _owners.Add(test, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        lock (_lock) _owners.Add(test, new());
     }
 
     internal void ReleaseResources(AbstractExecutableTest test)
     {
         lock (_lock)
         {
-            if (_owners.TryGetValue(test, out var owner)) owner.TrySetResult(true);
+            if (_owners.TryGetValue(test, out var owner)) owner.ResourcesReleased.TrySetResult(true);
         }
     }
 
@@ -34,7 +40,11 @@ internal sealed class DispatchedFixtureCleanup
     {
         lock (_lock)
         {
-            if (_owners.Remove(test, out var owner)) owner.TrySetResult(true);
+            if (_owners.Remove(test, out var owner))
+            {
+                owner.ResourcesReleased.TrySetResult(true);
+                owner.Finished?.TrySetResult(true);
+            }
         }
 
         if (test.Context.IsFixtureInitializationCancelled)
@@ -47,28 +57,25 @@ internal sealed class DispatchedFixtureCleanup
         }
     }
 
-    internal void AfterFixtureResources(Func<ValueTask<List<Exception>>> hook, Assembly? assembly = null, Type? type = null)
+    internal Task RunAfterFixturesAsync(Func<ValueTask<List<Exception>>> hook, Assembly? assembly = null, Type? type = null)
     {
         Task[] owners;
         lock (_lock)
         {
             owners = _owners.Where(pair => (type is null || pair.Key.Metadata.TestClassType == type)
                     && (assembly is null || pair.Key.Metadata.TestClassType.Assembly == assembly))
-                .Select(pair => pair.Value.Task).ToArray();
+                // Session hooks wait for scoped teardown too. Scoped hooks wait only for
+                // fixture resources, since physical completion itself awaits those hooks.
+                .Select(pair => assembly is null
+                    ? (pair.Value.Finished ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task
+                    : pair.Value.ResourcesReleased.Task).ToArray();
         }
 
-        if (owners.Length == 0)
-        {
-            _ = hook();
-        }
-        else
-        {
-            _ = ObserveAsync(InvokeAfterOwnersAsync());
-        }
+        return ObserveAsync(InvokeAfterOwnersAsync());
 
         async Task InvokeAfterOwnersAsync()
         {
-            await Task.WhenAll(owners).ConfigureAwait(false);
+            if (owners.Length > 0) await Task.WhenAll(owners).ConfigureAwait(false);
             await hook().ConfigureAwait(false);
         }
     }

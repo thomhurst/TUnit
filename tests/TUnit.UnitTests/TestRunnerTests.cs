@@ -523,6 +523,39 @@ public class TestRunnerTests
         await Assert.That(budget.AvailableSlots).IsEqualTo(2);
     }
 
+    [Test]
+    public async Task CancelledFixtureJoinsAssemblyHookBeforeItsCancellationCallbackRuns()
+    {
+        var tracker = new AfterHookPairTracker();
+        using var cancellation = new CancellationTokenSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        tracker.RegisterAfterAssemblyHook(typeof(TestRunnerTests).Assembly, cancellation.Token, async _ =>
+        {
+            Interlocked.Increment(ref calls);
+            await release.Task;
+            return [];
+        });
+
+        Task? joined = null;
+        // Cancellation invokes this newer registration first, while the assembly callback is still queued.
+        using var registration = cancellation.Token.Register(() => joined = tracker.JoinCancelledScopeHooksAsync(typeof(TestRunnerTests)));
+        try
+        {
+            await tracker.JoinCancelledScopeHooksAsync(typeof(TestRunnerTests));
+            await Assert.That(calls).IsEqualTo(0);
+            await cancellation.CancelAsync();
+            await Assert.That(calls).IsEqualTo(1);
+            await Assert.That(joined!.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            release.TrySetResult();
+            tracker.Dispose();
+        }
+        await joined!.WaitAsync(HangTimeout);
+    }
+
     private sealed class LimitOfTwo : TUnit.Core.Interfaces.IParallelLimit
     {
         public int Limit => 2;
@@ -733,7 +766,7 @@ public class TestRunnerTests
             return default;
         }
 
-        public ValueTask Cancelled(TestContext testContext, DateTimeOffset start)
+        public ValueTask Cancelled(TestContext testContext, DateTimeOffset start, IReadOnlyList<Artifact>? artifacts = null)
         {
             _ = testContext;
             _ = start;

@@ -30,7 +30,8 @@ public class Tests
         var results = Path.Combine(TestContext.ResultsDirectory, pipeName);
         await using var session = await TestHostSession.StartAsync("net11.0", cancellationToken, mode, reflection, pipeName, results);
         var discovered = (await session.DiscoverAsync(cancellationToken)).Select(update => update.Node).ToArray();
-        var stuck = discovered.Single(node => node.Uid.Contains(".DeferredInitializerRpcFixture.") && node.ExecutionState == "discovered");
+        var stuck = discovered.Single(node => node.Uid.Contains(".DeferredInitializerRpcFixture.") && node.Uid.Contains(".Body.") && node.ExecutionState == "discovered");
+        var queued = discovered.Single(node => node.Uid.Contains(".QueuedSibling.") && node.ExecutionState == "discovered");
         var fail = discovered.Single(node => node.Uid.Contains(".TriggerFailFast.") && node.ExecutionState == "discovered");
         var release = discovered.Single(node => node.Uid.Contains(".ReleaseAndVerify.") && node.ExecutionState == "discovered");
 
@@ -39,7 +40,7 @@ public class Tests
         TestNode[] selected = mode switch
         {
             "individual" => [stuck, independent, conflicting],
-            "fail-fast" => [stuck, fail],
+            "fail-fast" => [stuck, fail, queued],
             _ => [stuck]
         };
         var run = session.RunAsync(selected, abort.Token, expectSessionFailure: true);
@@ -73,9 +74,36 @@ public class Tests
             await Assert.That(File.Exists(Path.Combine(results, "late-fixture.txt"))).IsFalse();
         }
 
-        var second = await session.RunAsync([release], cancellationToken).WaitAsync(cancellationToken);
-        await Assert.That(second.Count(update => update.Node.Uid == release.Uid && update.Node.ExecutionState == "passed")).IsEqualTo(1);
-        await Assert.That(second.Any(update => update.Node.Uid == stuck.Uid)).IsFalse();
+        try
+        {
+            var second = await session.RunAsync([release], cancellationToken).WaitAsync(cancellationToken);
+            await Assert.That(second.Count(update => update.Node.Uid == release.Uid && update.Node.ExecutionState == "passed")).IsEqualTo(1);
+            await Assert.That(second.Any(update => update.Node.Uid == stuck.Uid)).IsFalse();
+            if (mode == "fail-fast")
+            {
+                var sameKey = discovered.Single(node => node.Uid.Contains(".ConflictingLaterRequest.") && node.ExecutionState == "discovered");
+                var duringClassHook = await session.RunAsync([sameKey], cancellationToken);
+                await Assert.That(duringClassHook.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
+                File.WriteAllText(Path.Combine(results, "class.release"), "");
+                while (!File.Exists(Path.Combine(results, "class.finished"))) await Task.Delay(20, cancellationToken);
+                var duringAssemblyHook = await session.RunAsync([sameKey], cancellationToken);
+                await Assert.That(duringAssemblyHook.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
+            }
+        }
+        finally
+        {
+            if (mode == "fail-fast")
+            {
+                File.WriteAllText(Path.Combine(results, "class.release"), "");
+                File.WriteAllText(Path.Combine(results, "assembly.release"), "");
+            }
+        }
+        if (mode == "fail-fast")
+        {
+            var hookOrder = Path.Combine(results, "scoped-hooks.txt");
+            while (!File.Exists(hookOrder)) await Task.Delay(20, cancellationToken);
+            await Assert.That(await File.ReadAllTextAsync(hookOrder, cancellationToken)).IsEqualTo("True");
+        }
         if (mode == "individual")
         {
             // The locator is already published. Its index appears after the deferred hook creates its output.
@@ -83,6 +111,13 @@ public class Tests
             var listing = await File.ReadAllTextAsync(index!, cancellationToken);
             var lateFile = Path.Combine(results, "late-fixture.txt");
             await Assert.That(listing).Contains($"Late fixture output: {lateFile}");
+            foreach (var name in new[] { "after-test", "fixture-dispose" })
+            {
+                var path = Path.Combine(results, name + ".txt");
+                await Assert.That(listing.Split(Environment.NewLine).Count(line => line == $"{name}: {path}")).IsEqualTo(1);
+                await Assert.That(await File.ReadAllTextAsync(path, cancellationToken)).IsEqualTo(name);
+            }
+            await Assert.That(listing).DoesNotContain("before-cancel.txt");
             await Assert.That(listing).Contains($"Session {await File.ReadAllTextAsync(lateFile, cancellationToken)}");
             await Assert.That(Directory.GetFiles(results, "tunit-deferred-artifacts-*.location.txt").Length).IsEqualTo(1);
 

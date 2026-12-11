@@ -78,8 +78,33 @@ internal sealed class AfterHookPairTracker
     // Per-test timeout tokens are applied inside TestExecutor via a linked source scoped to the test
     // body only — they never reach this method. Therefore when the session cancels,
     // the first test's registered CT still fires regardless of whether that test has completed.
-    private readonly ConcurrentHashSet<Assembly> _assemblyHookRegistered = new();
-    private readonly ConcurrentHashSet<Type> _classHookRegistered = new();
+    private readonly ConcurrentDictionary<Assembly, CancellationHook> _assemblyHooks = new();
+    private readonly ConcurrentDictionary<Type, CancellationHook> _classHooks = new();
+
+    private sealed class CancellationHook(CancellationToken token, Func<Task> run)
+    {
+        private readonly Lazy<Task> _execution = new(run);
+        internal Task JoinIfCancelled() => token.IsCancellationRequested ? _execution.Value : Task.CompletedTask;
+        internal CancellationTokenRegistration Register() => token.Register(static state => _ = ((CancellationHook)state!)._execution.Value, this);
+
+        // Keep the closures off the registration fast path for subsequent tests in the same scope.
+        internal static CancellationHook ForAssembly(AfterHookPairTracker tracker, Assembly assembly, CancellationToken token, Func<Assembly, ValueTask<List<Exception>>> execute)
+            => new(token, () => tracker.FixtureCleanup.RunAfterFixturesAsync(() => tracker.GetOrCreateAfterAssemblyTask(assembly, execute), assembly));
+
+        [UnconditionalSuppressMessage("Trimming", "IL2077", Justification = "The captured test class is annotated at the method boundary.")]
+        internal static CancellationHook ForClass(AfterHookPairTracker tracker,
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type type,
+            CancellationToken token, AfterClassCleanup cleanup)
+            => new(token, () => tracker.FixtureCleanup.RunAfterFixturesAsync(() => tracker.GetOrCreateAfterClassTask(type, cleanup), type.Assembly, type));
+    }
+
+    internal async Task JoinCancelledScopeHooksAsync(Type testClass)
+    {
+        // Cancellation may still be delivering callbacks on another thread. Start or
+        // join the registered task even if its callback hasn't run yet.
+        if (_classHooks.TryGetValue(testClass, out var classHook)) await classHook.JoinIfCancelled().ConfigureAwait(false);
+        if (_assemblyHooks.TryGetValue(testClass.Assembly, out var assemblyHook)) await assemblyHook.JoinIfCancelled().ConfigureAwait(false);
+    }
 
     // Track cancellation registrations for cleanup
     private readonly ConcurrentBag<CancellationTokenRegistration> _registrations = [];
@@ -104,7 +129,7 @@ internal sealed class AfterHookPairTracker
             var (pairTracker, afterHookExecutor) = ((AfterHookPairTracker, Func<ValueTask<List<Exception>>>))state!;
             // Use sync-over-async here because CancellationToken.Register requires Action (not Func<Task>)
             // Fire-and-forget is acceptable here - exceptions will be collected when hooks run normally
-            pairTracker.FixtureCleanup.AfterFixtureResources(() => pairTracker.GetOrCreateAfterTestSessionTask(afterHookExecutor));
+            _ = pairTracker.FixtureCleanup.RunAfterFixturesAsync(() => pairTracker.GetOrCreateAfterTestSessionTask(afterHookExecutor));
         }, (this, afterHookExecutor));
 
         _registrations.Add(registration);
@@ -124,18 +149,13 @@ internal sealed class AfterHookPairTracker
         CancellationToken sessionCancellationToken,
         Func<Assembly, ValueTask<List<Exception>>> afterHookExecutor)
     {
-        if (!_assemblyHookRegistered.Add(assembly))
+        if (_assemblyHooks.ContainsKey(assembly))
         {
             return;
         }
 
-        var registration = sessionCancellationToken.Register(static state =>
-        {
-            var (pairTracker, assembly, afterHookExecutor) = ((AfterHookPairTracker, Assembly, Func<Assembly, ValueTask<List<Exception>>>))state!;
-            pairTracker.FixtureCleanup.AfterFixtureResources(() => pairTracker.GetOrCreateAfterAssemblyTask(assembly, afterHookExecutor), assembly);
-        }, (this, assembly, afterHookExecutor));
-
-        _registrations.Add(registration);
+        var hook = CancellationHook.ForAssembly(this, assembly, sessionCancellationToken, afterHookExecutor);
+        if (_assemblyHooks.TryAdd(assembly, hook)) _registrations.Add(hook.Register());
     }
 
     /// <summary>
@@ -147,26 +167,19 @@ internal sealed class AfterHookPairTracker
     /// class registers a callback; subsequent calls short-circuit. Passing a narrower per-test
     /// token would cause After hooks to miss cancellation when later tests' tokens fire.
     /// </param>
-     [UnconditionalSuppressMessage("Trimming", "IL2077",
-            Justification = "Type parameter is annotated at the method boundary.")]
     public void RegisterAfterClassHook(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
         Type testClass,
         CancellationToken sessionCancellationToken,
         AfterClassCleanup cleanup)
     {
-        if (!_classHookRegistered.Add(testClass))
+        if (_classHooks.ContainsKey(testClass))
         {
             return;
         }
 
-        var registration = sessionCancellationToken.Register(static state =>
-        {
-            var (pairTracker, testClass, cleanup) = ((AfterHookPairTracker, Type, AfterClassCleanup))state!;
-            pairTracker.FixtureCleanup.AfterFixtureResources(() => pairTracker.GetOrCreateAfterClassTask(testClass, cleanup), testClass.Assembly, testClass);
-        }, (this, testClass, cleanup));
-
-        _registrations.Add(registration);
+        var hook = CancellationHook.ForClass(this, testClass, sessionCancellationToken, cleanup);
+        if (_classHooks.TryAdd(testClass, hook)) _registrations.Add(hook.Register());
     }
 
     /// <summary>

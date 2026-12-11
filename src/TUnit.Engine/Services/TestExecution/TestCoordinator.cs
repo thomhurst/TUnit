@@ -64,6 +64,7 @@ internal sealed class TestCoordinator : ITestCoordinator
         var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         test.Context.FixtureCancellationReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
         test.Context.FixtureInitializationCancelled = cancelled;
+        var publishedArtifactCount = 0;
         var execution = RunToCompletionAsync();
         await Task.WhenAny(execution, cancelled.Task).ConfigureAwait(false);
         if (!cancelled.Task.IsCompleted)
@@ -77,7 +78,9 @@ internal sealed class TestCoordinator : ITestCoordinator
         {
             test.SetResult(TestState.Cancelled);
             test.Context.ClassContext.AssemblyContext.TestSessionContext.MarkFailure();
-            await _messageBus.Cancelled(test.Context, test.StartTime.GetValueOrDefault()).ConfigureAwait(false);
+            var artifacts = test.Context.Artifacts;
+            await _messageBus.Cancelled(test.Context, test.StartTime.GetValueOrDefault(), artifacts).ConfigureAwait(false);
+            publishedArtifactCount = artifacts.Count;
         }
         finally
         {
@@ -92,9 +95,16 @@ internal sealed class TestCoordinator : ITestCoordinator
             }
             finally
             {
-                _testExecutor.FixtureCleanup.End(test);
-                test.Context.FixtureInitializationCancelled = null;
-                test.Context.FixtureCancellationReported = null;
+                try
+                {
+                    if (cancelled.Task.IsCompleted) await _testExecutor.FinishCancelledFixtureAsync(test, publishedArtifactCount).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _testExecutor.FixtureCleanup.End(test);
+                    test.Context.FixtureInitializationCancelled = null;
+                    test.Context.FixtureCancellationReported = null;
+                }
             }
         }
     }

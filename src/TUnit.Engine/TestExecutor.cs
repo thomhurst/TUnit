@@ -722,6 +722,18 @@ internal class TestExecutor
         return null;
     }
 
+    internal async ValueTask FinishCancelledFixtureAsync(AbstractExecutableTest test, int publishedArtifactCount)
+    {
+        FixtureCleanup.ReleaseResources(test);
+        await _afterHookPairTracker.JoinCancelledScopeHooksAsync(test.Metadata.TestClassType).ConfigureAwait(false);
+
+        // The platform has already received the test result. Route later attachments
+        // through its original session before the deferred artifact index is finalized.
+        var artifacts = test.Context.Artifacts;
+        var session = test.Context.ClassContext.AssemblyContext.TestSessionContext;
+        for (var i = publishedArtifactCount; i < artifacts.Count; i++) session.AddArtifact(artifacts[i]);
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2067",
         Justification = "The class cleanup delegate is invoked with the annotated testClass parameter.")]
     internal async Task<List<Exception>?> ExecuteAfterClassAssemblyHooks(AbstractExecutableTest executableTest,
