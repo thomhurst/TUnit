@@ -1117,6 +1117,51 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(limiter.StableMeasuredLimit).IsEqualTo(16);
     }
 
+    [Test]
+    public async Task Rebase_During_Failing_Probe_Reverts_And_Pins_Failure_Ceiling()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Trigger PhysicsProbe 8 -> 12.
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 8,
+            LatencyRatio: 1.0), 10);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(12);
+
+        // Shared-budget resize drops limit to 10 in the same sample that timeouts occur during the probe.
+        // Rebase must revert to the pre-probe ceiling (8) and pin _failureCeiling so future headroom
+        // cannot probe back above 8.
+        var rebased = policy.Rebase(Tick, limit: 10, failedTests: 1, contentionFailedTests: 1);
+        await Assert.That(rebased.Change).IsEqualTo(AdaptiveLimitChange.ProbeRevertedForFailures);
+        await Assert.That(rebased.Limit).IsEqualTo(8);
+
+        // Even with sustained idle headroom afterwards, policy must stay capped at 8.
+        var after = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.10,
+            ProcessCpuUtilization: 0.08,
+            MemoryLoad: 0.20,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 4,
+            LimitReached: true,
+            OwnCores: 0.3,
+            ActiveSlots: 8,
+            LatencyRatio: 1.0), 120);
+
+        await Assert.That(policy.Limit).IsLessThanOrEqualTo(8);
+        await Assert.That(after.Change).IsEqualTo(AdaptiveLimitChange.None);
+    }
+
     private sealed class ThrowingMessageException : Exception
     {
         public override string Message => throw new InvalidOperationException("broken Message getter");

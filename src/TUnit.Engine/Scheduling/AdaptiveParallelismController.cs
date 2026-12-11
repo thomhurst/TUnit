@@ -470,12 +470,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
                 if (slotsSetElsewhere)
                 {
-                    // This sample was measured under more than one limit. It is discarded,
-                    // along with the trial and the measurements it would add to, and the
-                    // policy goes on from the limit the part left it at.
-                    policy.Rebase(elapsed, limitNow);
+                    // This sample was measured under more than one limit. Throughput measurements
+                    // are discarded, while any failures/timeouts observed in this sample are still
+                    // passed to Rebase so a failing raise trial pins its failure ceiling (and reverts
+                    // if the rebased limit still exceeds it).
+                    decision = policy.Rebase(elapsed, limitNow, telemetry.Failures, telemetry.ContentionFailures);
                     NoteLimitSetElsewhere(knownLimit, limitNow);
-                    decision = new AdaptiveDecision(limitNow, AdaptiveLimitChange.None);
 
                     if (_logger.IsEnabled(LogLevel.Debug))
                     {

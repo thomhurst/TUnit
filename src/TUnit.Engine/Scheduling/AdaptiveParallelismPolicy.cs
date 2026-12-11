@@ -1498,13 +1498,56 @@ internal sealed class AdaptiveParallelismPolicy
     /// </summary>
     /// <param name="elapsed">Time since the previous sample, which this call stands in for.</param>
     /// <param name="limit">The limit as it is now.</param>
-    public void Rebase(TimeSpan elapsed, int limit)
+    /// <param name="failedTests">Tests that failed since the previous sample. Failures during a raise still pin the failure ceiling.</param>
+    /// <param name="contentionFailedTests">Timeouts or transient resource-contention failures since the previous sample.</param>
+    public AdaptiveDecision Rebase(TimeSpan elapsed, int limit, long failedTests = 0, long contentionFailedTests = 0)
     {
+        var wasProbe = _trial == AdaptiveLimitChange.Probe;
+        var probeLimitBefore = _limitBeforeTrial;
+        var hadFailuresInProbe = wasProbe && _failuresDuringTrial + failedTests > 0 && !_failuresBeforeTrial;
+        var hadContentionInProbe = wasProbe && contentionFailedTests > 0;
+
         Advance(elapsed);
         ResetMeasurements();
         _trial = AdaptiveLimitChange.None;
-        ChangeLimit(Math.Min(Math.Max(limit, _limits.Minimum), _limits.Maximum), AdaptiveLimitChange.None);
+        _physicsTrial = false;
+
+        var clamped = Math.Min(Math.Max(limit, _limits.Minimum), _limits.Maximum);
+        ChangeLimit(clamped, AdaptiveLimitChange.None);
         _belowStartForPart = _limit < _limits.Initial;
+
+        if (hadFailuresInProbe || hadContentionInProbe)
+        {
+            var ceiling = Math.Max(probeLimitBefore, _limits.Initial);
+            _failureCeiling = Math.Min(_failureCeiling, ceiling);
+            HoldRaises();
+            CountRevertedRaise();
+
+            if (_limit > ceiling)
+            {
+                return ChangeLimit(ceiling, AdaptiveLimitChange.ProbeRevertedForFailures);
+            }
+
+            return NoChange();
+        }
+
+        if (contentionFailedTests > 0
+            && _limit > _limits.Minimum
+            && _clock >= _pressureCooldownUntil
+            && (!_relievesMemoryPressure || _limit > _limits.Initial))
+        {
+            var floor = _relievesMemoryPressure ? Math.Max(_limits.Minimum, _limits.Initial) : _limits.Minimum;
+            var lowered = Math.Max(floor, LowerBy(ContentionFailureBackoffFactor));
+            if (lowered < _limit)
+            {
+                _failureCeiling = Math.Min(_failureCeiling, lowered);
+                _pressureCooldownUntil = _clock + PressureCooldown;
+                HoldRaises();
+                return ChangeLimit(lowered, AdaptiveLimitChange.ContentionFailureBackoff);
+            }
+        }
+
+        return NoChange();
     }
 
     private void ResetMeasurements()
