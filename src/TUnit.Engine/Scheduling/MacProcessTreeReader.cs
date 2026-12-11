@@ -31,20 +31,27 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
 
     private readonly int _processId = Environment.ProcessId;
     private readonly ulong[] _usage = new ulong[RusageInfoV0Length];
-    private readonly Queue<int> _parents = new();
+    private readonly Queue<(int Pid, int RootChildPid)> _parents = new();
     private int[] _children = new int[64];
+    private long? _lastReapedChildrenTicks;
 
     public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
+        // Read reaped-children CPU BEFORE walking the live process tree so any child that exits
+        // and is reaped during/after the walk cannot already be included in _lastReapedChildrenTicks
+        // while still present in processes (which would double-count it and its exited grandchildren).
+        _lastReapedChildrenTicks = ReadReapedChildrenCpuTicks();
+
         // The clock of ri_proc_start_abstime. Before the processes, so that one which starts
         // during the walk counts as new.
         now = (long) mach_absolute_time();
 
         _parents.Clear();
-        _parents.Enqueue(_processId);
+        _parents.Enqueue((_processId, 0));
 
-        while (_parents.TryDequeue(out var parent))
+        while (_parents.TryDequeue(out var entry))
         {
+            var (parent, rootChildPid) = entry;
             var count = ListChildren(parent);
 
             for (var index = 0; index < count; index++)
@@ -63,10 +70,12 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
                     continue;
                 }
 
+                var childRoot = parent == _processId ? child : rootChildPid;
                 processes[child] = new ProcessCpuTime(
                     (long) _usage[StartTimeIndex],
-                    (long) ((_usage[UserTimeIndex] + _usage[SystemTimeIndex]) * TicksPerTimeUnit));
-                _parents.Enqueue(child);
+                    (long) ((_usage[UserTimeIndex] + _usage[SystemTimeIndex]) * TicksPerTimeUnit),
+                    childRoot);
+                _parents.Enqueue((child, childRoot));
             }
         }
 
@@ -103,6 +112,22 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
         return nanosecondsPerUnit / TimeSpan.NanosecondsPerTick;
     }
 
+    private const int RusageChildren = -1;
+
+    public long? TryReadReapedChildrenCpuTicks() => _lastReapedChildrenTicks;
+
+    private static long? ReadReapedChildrenCpuTicks()
+    {
+        if (getrusage(RusageChildren, out var usage) != 0)
+        {
+            return null;
+        }
+
+        var userTicks = usage.UserSeconds * TimeSpan.TicksPerSecond + usage.UserMicroseconds * 10L;
+        var sysTicks = usage.SystemSeconds * TimeSpan.TicksPerSecond + usage.SystemMicroseconds * 10L;
+        return Math.Max(0, userTicks + sysTicks);
+    }
+
     [DllImport(SystemLibrary)]
     private static extern int proc_listpids(uint type, uint typeInfo, [Out] int[] buffer, int bufferSize);
 
@@ -115,11 +140,25 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
     [DllImport(SystemLibrary)]
     private static extern ulong mach_absolute_time();
 
+    [DllImport(SystemLibrary)]
+    private static extern int getrusage(int who, out Rusage usage);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Timebase
     {
         public uint Numerator;
         public uint Denominator;
+    }
+
+    // macOS struct rusage (64-bit): starts with two struct timeval (long tv_sec + int tv_usec + 4 bytes padding),
+    // followed by 14 long counters (total 144 bytes).
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct Rusage
+    {
+        [FieldOffset(0)] public long UserSeconds;
+        [FieldOffset(8)] public int UserMicroseconds;
+        [FieldOffset(16)] public long SystemSeconds;
+        [FieldOffset(24)] public int SystemMicroseconds;
     }
 }
 #endif

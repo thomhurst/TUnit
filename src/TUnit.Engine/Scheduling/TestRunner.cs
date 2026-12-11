@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using TUnit.Core;
 using TUnit.Core.Logging;
 using TUnit.Core.Settings;
@@ -291,9 +292,34 @@ public sealed class TestRunner
                 test.HasStartedExecution = true;
                 test.State = TestState.Running;
                 test.StartTime = DateTimeOffset.UtcNow;
+                test.BeforeHookTicks = 0;
+
+                var recordTelemetry = _maxParallelismLimiter.Telemetry.IsObserved || _maxParallelismLimiter.Telemetry.RecordPerTestDurations;
+                var executionStartTicks = recordTelemetry ? Stopwatch.GetTimestamp() : 0;
 
                 // TestCoordinator handles sending InProgress message
-                await _testCoordinator.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await _testCoordinator.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (recordTelemetry)
+                    {
+                        var elapsedTicks = Stopwatch.GetTimestamp() - executionStartTicks;
+                        var failed = test.Result?.State is TestState.Failed or TestState.Timeout;
+                        var isContention = failed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
+                        var className = test.Metadata.TestClassType.FullName ?? test.Metadata.TestClassType.Name;
+                        _maxParallelismLimiter.Telemetry.RecordCompletion(
+                            test.TestId,
+                            className,
+                            elapsedTicks,
+                            test.BeforeHookTicks,
+                            failed,
+                            isContention,
+                            acquiredLimiter?.LimitType);
+                    }
+                }
 
                 if ((_isFailFastEnabled || TUnitSettings.Default.Execution.FailFast) && test.Result?.State == TestState.Failed)
                 {
@@ -312,7 +338,17 @@ public sealed class TestRunner
                 // failing tests is put back.
                 if (acquiredLimiter is not null)
                 {
-                    acquiredLimiter.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
+                    var limiterFailed = test.Result?.State is TestState.Failed or TestState.Timeout;
+                    var limiterContention = false;
+                    try
+                    {
+                        limiterContention = limiterFailed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
+                    }
+                    finally
+                    {
+                        acquiredLimiter.Exit(testFailed: limiterFailed, isContentionFailure: limiterContention);
+                    }
+
                     _maxParallelismLimiter.Report?.LimiterChanged(acquiredLimiter);
                 }
             }

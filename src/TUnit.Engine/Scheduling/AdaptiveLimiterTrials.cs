@@ -40,6 +40,7 @@ internal sealed class AdaptiveLimiterTrials
     private readonly ParallelLimitLockProvider _lockProvider;
     private readonly ILogger _logger;
     private readonly int _processorCount;
+    private readonly TestExecutionTelemetry? _telemetry;
 
     // Shared with the session-wide limit's policy when there is one, which then advances it.
     private readonly AdaptiveExplorationBudget _explorationBudget;
@@ -68,13 +69,14 @@ internal sealed class AdaptiveLimiterTrials
     /// The allowance for trials that are put back, shared with the session-wide limit, whose
     /// owner advances it once per sample. Without one the limiters share their own.
     /// </param>
-    public AdaptiveLimiterTrials(ParallelLimitLockProvider lockProvider, ILogger logger, int? processorCount = null, AdaptiveExplorationBudget? explorationBudget = null)
+    public AdaptiveLimiterTrials(ParallelLimitLockProvider lockProvider, ILogger logger, int? processorCount = null, AdaptiveExplorationBudget? explorationBudget = null, TestExecutionTelemetry? telemetry = null)
     {
         _lockProvider = lockProvider;
         _logger = logger;
         _processorCount = processorCount ?? Environment.ProcessorCount;
         _explorationBudget = explorationBudget ?? new AdaptiveExplorationBudget();
         _ownsExplorationBudget = explorationBudget is null;
+        _telemetry = telemetry;
     }
 
     /// <summary>
@@ -308,10 +310,19 @@ internal sealed class AdaptiveLimiterTrials
                 // a raise still counts against the raise.
                 foreach (var limiter in _limiters)
                 {
-                    var (abandonedFinished, abandonedFailed) = limiter.Lock.ReadCounts();
-                    Apply(limiter, limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed));
+                    var (abandonedFinished, abandonedFailed, abandonedContention) = limiter.Lock.ReadCountsWithContention();
+                    _telemetry?.DrainLimiterSample(limiter.Lock.LimitType);
+                    var abandonedDecision = limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed);
+                    Apply(limiter, abandonedDecision);
                     limiter.PreviousFinished = abandonedFinished;
                     limiter.PreviousFailed = abandonedFailed;
+
+                    // Only consume contention evidence if Abandon already acted on the failures
+                    // by reverting a raise trial; otherwise preserve it for the next normal sample.
+                    if (abandonedDecision.Change == AdaptiveLimitChange.ProbeRevertedForFailures)
+                    {
+                        limiter.PreviousContentionFailed = abandonedContention;
+                    }
 
                     // The measurement is dropped, the wait is not: tests that waited for the
                     // limiter in this sample waited whatever the session-wide limit did.
@@ -331,22 +342,32 @@ internal sealed class AdaptiveLimiterTrials
                 var wasBusy = limiter.Policy.IsBusy;
                 var hasUnmetDemand = limiter.Lock.HasUnmetDemand;
 
-                var (finished, failed) = limiter.Lock.ReadCounts();
+                var (finished, failed, contentionFailed) = limiter.Lock.ReadCountsWithContention();
+                var (limiterLatencyRatio, limiterHookWaitShare, limiterSlotTicks, limiterHookTicks) = _telemetry is not null
+                    ? _telemetry.DrainLimiterSample(limiter.Lock.LimitType)
+                    : (machine.LatencyRatio, machine.HookWaitShare, machine.SlotTicks, machine.HookTicks);
 
                 var decision = limiter.Policy.OnSample(machine with
                 {
                     CompletedTests = finished - limiter.PreviousFinished,
                     FailedTests = failed - limiter.PreviousFailed,
+                    ContentionFailedTests = contentionFailed - limiter.PreviousContentionFailed,
+                    LatencyRatio = limiterLatencyRatio,
+                    HookWaitShare = limiterHookWaitShare,
+                    SlotTicks = limiterSlotTicks,
+                    HookTicks = limiterHookTicks,
                     LimitReached = hasUnmetDemand,
 
                     // Its own trial in progress is not blocked: only another limit's is.
                     TrialsBlocked = sessionLimitBusy || (anyBusy && !wasBusy),
                     PressureElsewhere = !ReferenceEquals(pressureOwner, limiter.Lock),
                     OverLimit = limiter.Lock.HeldPlaces > limiter.Lock.CurrentLimit,
+                    ActiveSlots = limiter.Lock.HeldPlaces,
                 });
 
                 limiter.PreviousFinished = finished;
                 limiter.PreviousFailed = failed;
+                limiter.PreviousContentionFailed = contentionFailed;
                 limiter.Add(machine.Elapsed, hasUnmetDemand, machine.CpuUtilization);
 
                 Apply(limiter, decision);
@@ -565,6 +586,7 @@ internal sealed class AdaptiveLimiterTrials
 
         public long PreviousFinished { get; set; }
         public long PreviousFailed { get; set; }
+        public long PreviousContentionFailed { get; set; }
         public int Lowest { get; set; } = parallelLimitLock.Initial;
         public int Highest { get; set; } = parallelLimitLock.Initial;
         public int Changes { get; set; }

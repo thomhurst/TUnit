@@ -8,7 +8,13 @@ namespace TUnit.Engine.Scheduling;
 /// </summary>
 /// <param name="StartTime">When the process started, on a clock of the reader's choosing. With the process ID it identifies the process.</param>
 /// <param name="CpuTicks">The CPU time the process has used since it started, in 100 ns ticks.</param>
-internal readonly record struct ProcessCpuTime(long StartTime, long CpuTicks);
+/// <param name="RootChildPid">
+/// The PID of this process's direct-child ancestor (the process whose parent is this test process,
+/// or this process's own PID when it is a direct child), or <c>0</c> if unknown. Used to hold
+/// exited grandchild CPU credits until their direct-child ancestor exits and rolls into this
+/// process's reaped-children counter.
+/// </param>
+internal readonly record struct ProcessCpuTime(long StartTime, long CpuTicks, int RootChildPid = 0);
 
 /// <summary>
 /// Reads the CPU time of the processes that descend from this one: the browsers, tools and
@@ -22,6 +28,20 @@ internal interface IProcessTreeReader
     /// <param name="processes">Receives the descendants.</param>
     /// <param name="now">The time of the read, on the clock of <see cref="ProcessCpuTime.StartTime"/>.</param>
     bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now);
+
+    /// <summary>
+    /// Cumulative CPU time (in 100 ns ticks) of already-reaped child processes when the OS
+    /// provides it (e.g., Linux /proc/self/stat cutime+cstime, macOS getrusage(RUSAGE_CHILDREN)),
+    /// or <c>null</c> when unavailable.
+    /// </summary>
+    long? TryReadReapedChildrenCpuTicks() => null;
+
+    /// <summary>
+    /// Total cumulative descendant CPU time (live + exited, in 100 ns ticks) when the OS
+    /// provides direct aggregate accounting (e.g., Windows Job Objects), or <c>null</c> to
+    /// use <see cref="TryRead"/> + <see cref="TryReadReapedChildrenCpuTicks"/>.
+    /// </summary>
+    long? TryReadTotalDescendantCpuTicks() => null;
 }
 
 /// <summary>
@@ -45,6 +65,13 @@ internal sealed class ProcessTreeCpuSampler
     // is new. One that did not was there before, and that sample missed it.
     private long _previousRead;
     private long _previousTimestamp;
+    private long? _previousReapedTicks;
+    private long _unreapedAccountedTicks;
+    // Exited grandchild CPU already counted live, held per live direct-child ancestor until
+    // that direct child exits and can roll its subtree into this process's reaped counter.
+    private readonly Dictionary<int, (long StartTime, long ExitedDescendantTicks)> _liveRootChildCredits = [];
+    private long? _previousTotalDescendantTicks;
+    private bool? _lastUsedAggregateSource;
     private bool _hasPrevious;
 
     public ProcessTreeCpuSampler(IProcessTreeReader reader)
@@ -102,11 +129,45 @@ internal sealed class ProcessTreeCpuSampler
 
         try
         {
+            // Fast path: OS-level aggregate descendant accounting (e.g., Windows Job Object)
+            // captures both live and short-lived exited children in a single kernel call.
+            if (_reader.TryReadTotalDescendantCpuTicks() is { } totalDescendantTicks)
+            {
+                if (_lastUsedAggregateSource == false)
+                {
+                    Reset();
+                }
+
+                var aggregateElapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
+                var prevTotal = _previousTotalDescendantTicks;
+                _previousTotalDescendantTicks = totalDescendantTicks;
+                _previousTimestamp = timestamp;
+                _lastUsedAggregateSource = true;
+                _hasPrevious = true;
+
+                if (prevTotal is { } beforeTotal && aggregateElapsed > TimeSpan.Zero)
+                {
+                    var deltaTicks = Math.Max(0, totalDescendantTicks - beforeTotal);
+                    return TimeSpan.FromTicks(deltaTicks) / aggregateElapsed;
+                }
+
+                return null;
+            }
+
+            if (_lastUsedAggregateSource == true)
+            {
+                // Re-baseline when falling back from aggregate accounting to a tree walk so
+                // neither source mixes timestamps or charges pre-existing child lifetime CPU.
+                Reset();
+            }
+
             if (!_reader.TryRead(_current, out now))
             {
                 Reset();
                 return null;
             }
+
+            _lastUsedAggregateSource = false;
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException)
         {
@@ -144,6 +205,55 @@ internal sealed class ProcessTreeCpuSampler
             // measures from here. Counting all of it would charge minutes of CPU time to one sample.
         }
 
+        // Retain previously counted live CPU of any descendant that exited in this sample
+        // until it can be absorbed into this process's OS reaped-children counter.
+        // Grandchildren whose direct-child ancestor is still alive are held on that root child
+        // rather than in _unreapedAccountedTicks, so unrelated short-lived children that get
+        // reaped in the meantime are never subtracted against a still-live subtree's credit.
+        foreach (var (processId, before) in _previous)
+        {
+            if (!_current.TryGetValue(processId, out var after) || after.StartTime != before.StartTime)
+            {
+                var rootPid = before.RootChildPid;
+                if (rootPid != 0
+                    && rootPid != processId
+                    && _current.TryGetValue(rootPid, out var liveRoot)
+                    && (!_previous.TryGetValue(rootPid, out var prevRoot) || prevRoot.StartTime == liveRoot.StartTime))
+                {
+                    if (_liveRootChildCredits.TryGetValue(rootPid, out var existing) && existing.StartTime == liveRoot.StartTime)
+                    {
+                        _liveRootChildCredits[rootPid] = (liveRoot.StartTime, existing.ExitedDescendantTicks + before.CpuTicks);
+                    }
+                    else
+                    {
+                        _liveRootChildCredits[rootPid] = (liveRoot.StartTime, before.CpuTicks);
+                    }
+                }
+                else
+                {
+                    _unreapedAccountedTicks += before.CpuTicks;
+
+                    if (_liveRootChildCredits.Remove(processId, out var rootCredit) && rootCredit.StartTime == before.StartTime)
+                    {
+                        _unreapedAccountedTicks += rootCredit.ExitedDescendantTicks;
+                    }
+                }
+            }
+        }
+
+        // Account for short-lived children that exited and were reaped between samples
+        // (e.g., 0.4s pwsh processes missed by the periodic tree walk), crediting any
+        // previously counted live CPU before adding the unaccounted remainder.
+        var reapedTicks = _reader.TryReadReapedChildrenCpuTicks();
+        if (reapedTicks is { } currentReaped && _previousReapedTicks is { } previousReaped && currentReaped > previousReaped)
+        {
+            var reapedDelta = currentReaped - previousReaped;
+            var alreadyCounted = Math.Min(reapedDelta, _unreapedAccountedTicks);
+            _unreapedAccountedTicks -= alreadyCounted;
+            ticks += reapedDelta - alreadyCounted;
+        }
+
+        _previousReapedTicks = reapedTicks;
         _previousRead = now;
 
         var elapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
@@ -166,6 +276,11 @@ internal sealed class ProcessTreeCpuSampler
     public void Reset()
     {
         _hasPrevious = false;
+        _previousReapedTicks = null;
+        _unreapedAccountedTicks = 0;
+        _liveRootChildCredits.Clear();
+        _previousTotalDescendantTicks = null;
+        _lastUsedAggregateSource = null;
         _previous.Clear();
     }
 }

@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using TUnit.Core;
 using TUnit.Core.Logging;
 using TUnit.Engine.Configuration;
 using TUnit.Engine.Logging;
@@ -43,6 +45,7 @@ internal sealed class SharedParallelBudget : IDisposable
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMilliseconds(500);
 
     private readonly MaxParallelismLimiter _limiter;
+    private readonly ParallelLimitLockProvider? _lockProvider;
     private readonly ILogger _logger;
     private readonly string _name;
     private readonly int _budget;
@@ -65,9 +68,10 @@ internal sealed class SharedParallelBudget : IDisposable
     private int _part;
     private int _mostMembers = 1;
 
-    private SharedParallelBudget(MaxParallelismLimiter limiter, ILogger logger, string name, SharedParallelBudgetMembership membership)
+    private SharedParallelBudget(MaxParallelismLimiter limiter, ILogger logger, string name, SharedParallelBudgetMembership membership, ParallelLimitLockProvider? lockProvider)
     {
         _limiter = limiter;
+        _lockProvider = lockProvider;
         _logger = logger;
         _name = name;
         _membership = membership;
@@ -79,11 +83,58 @@ internal sealed class SharedParallelBudget : IDisposable
 
     /// <summary>
     /// The name of the budget this process shares, or <c>null</c> when it shares none.
+    /// In adaptive mode inside a CI job, auto-derives a job-scoped budget unless explicitly
+    /// disabled with <c>TUNIT_SHARED_PARALLEL_BUDGET=0|off|false|none</c>.
     /// </summary>
-    public static string? GetConfiguredName()
+    public static string? GetConfiguredName(bool isAdaptive = false)
     {
-        var name = Environment.GetEnvironmentVariable(EnvironmentConstants.SharedParallelBudget)?.Trim();
-        return string.IsNullOrEmpty(name) ? null : name;
+        var configured = Environment.GetEnvironmentVariable(EnvironmentConstants.SharedParallelBudget)?.Trim();
+        if (configured is { Length: > 0 })
+        {
+            if (configured.Equals("0", StringComparison.OrdinalIgnoreCase)
+                || configured.Equals("false", StringComparison.OrdinalIgnoreCase)
+                || configured.Equals("off", StringComparison.OrdinalIgnoreCase)
+                || configured.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (configured.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return DeriveAutoBudgetName() ?? $"tunit-auto-local-{Environment.UserName}";
+            }
+
+            return configured;
+        }
+
+        return isAdaptive ? DeriveAutoBudgetName() : null;
+    }
+
+    private static string? DeriveAutoBudgetName()
+    {
+        // Auto-coordinate sibling test processes sharing one CI runner job (e.g. dotnet test
+        // over a multi-project solution) without affecting unrelated local runs.
+        var ghRunId = Environment.GetEnvironmentVariable(EnvironmentConstants.GitHubRunId);
+        if (!string.IsNullOrEmpty(ghRunId))
+        {
+            var ghJob = Environment.GetEnvironmentVariable(EnvironmentConstants.GitHubJob) ?? "job";
+            var ghAttempt = Environment.GetEnvironmentVariable(EnvironmentConstants.GitHubRunAttempt) ?? "1";
+            return $"tunit-ci-gh-{ghRunId}-{ghAttempt}-{ghJob}";
+        }
+
+        var gitlabJobId = Environment.GetEnvironmentVariable("CI_JOB_ID");
+        if (!string.IsNullOrEmpty(gitlabJobId))
+        {
+            return $"tunit-ci-gl-{gitlabJobId}";
+        }
+
+        var azpJobId = Environment.GetEnvironmentVariable("SYSTEM_JOBID");
+        if (!string.IsNullOrEmpty(azpJobId))
+        {
+            return $"tunit-ci-azp-{azpJobId}";
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -102,9 +153,9 @@ internal sealed class SharedParallelBudget : IDisposable
     /// Joins the budget and starts keeping this process to its part of it. Returns
     /// <c>null</c> when no budget is configured, or when it cannot be joined.
     /// </summary>
-    public static SharedParallelBudget? Start(MaxParallelismLimiter limiter, ILogger logger)
+    public static SharedParallelBudget? Start(MaxParallelismLimiter limiter, ILogger logger, ParallelLimitLockProvider? lockProvider = null)
     {
-        if (!limiter.Limits.IsShared || GetConfiguredName() is not { } name)
+        if (!limiter.Limits.IsShared || GetConfiguredName(limiter.Limits.IsAdaptive) is not { } name)
         {
             return null;
         }
@@ -131,7 +182,7 @@ internal sealed class SharedParallelBudget : IDisposable
         try
         {
             var membership = SharedParallelBudgetMembership.Join(GetDirectory(name));
-            budget = new SharedParallelBudget(limiter, logger, name, membership);
+            budget = new SharedParallelBudget(limiter, logger, name, membership, lockProvider);
 
             try
             {
@@ -235,10 +286,148 @@ internal sealed class SharedParallelBudget : IDisposable
         }
     }
 
+    /// <summary>
+    /// Work-conserving Max-Min Fair water-filling allocation of <paramref name="totalBudget"/>
+    /// across sibling processes according to their live <paramref name="demands"/>. A process
+    /// blocked in a serial phase or behind a narrow [ParallelLimiter] takes only what it can
+    /// use, releasing idle slots immediately to siblings with queued work (#7915).
+    /// </summary>
+    internal static int ComputeDemandWeightedPart(int totalBudget, ReadOnlySpan<int> demands, int ownIndex)
+    {
+        var members = demands.Length;
+        if (members <= 1)
+        {
+            return Math.Max(1, totalBudget);
+        }
+
+        if (ownIndex < 0 || ownIndex >= members)
+        {
+            return GetPart(totalBudget, members, Math.Clamp(ownIndex, 0, members - 1));
+        }
+
+        if (totalBudget <= members)
+        {
+            return 1;
+        }
+
+        Span<int> allocation = members <= 64 ? stackalloc int[members] : new int[members];
+        allocation.Fill(1);
+        var remaining = totalBudget - members;
+
+        while (remaining > 0)
+        {
+            var progressed = false;
+            for (var i = 0; i < members && remaining > 0; i++)
+            {
+                if (allocation[i] < demands[i])
+                {
+                    allocation[i]++;
+                    remaining--;
+                    progressed = true;
+                }
+            }
+
+            if (!progressed)
+            {
+                // All members' current demands are satisfied; distribute spare headroom evenly
+                // so any member whose demand rises next has room without waiting a full cycle.
+                var extra = remaining / members;
+                var remainder = remaining % members;
+                return allocation[ownIndex] + extra + (ownIndex < remainder ? 1 : 0);
+            }
+        }
+
+        return allocation[ownIndex];
+    }
+
+    /// <summary>
+    /// Computes the machine-wide shared budget dynamically for adaptive mode based on the
+    /// collective CPU cores consumed by all sibling test processes.
+    /// </summary>
+    internal static int ComputeDynamicBudget(
+        int fixedBudget,
+        int maxAdaptiveBudget,
+        int processorCount,
+        double collectiveOwnCores,
+        int members,
+        bool isAdaptive)
+    {
+        if (!isAdaptive)
+        {
+            return Math.Max(1, fixedBudget);
+        }
+
+        var cores = Math.Max(1, processorCount);
+        var utilization = collectiveOwnCores / cores;
+
+        if (utilization >= 0.85)
+        {
+            // Siblings are collectively saturating the machine: cap total concurrency near core count.
+            var cpuBoundTarget = Math.Max(members, Math.Min(fixedBudget, (int) Math.Ceiling(cores * 1.25)));
+            return Math.Max(1, cpuBoundTarget);
+        }
+
+        if (utilization <= 0.50)
+        {
+            // Siblings are I/O-bound with ample CPU headroom: expand the shared pool so active
+            // I/O suites are not starved below what the machine can comfortably handle (#7915).
+            var ioTarget = Math.Min(maxAdaptiveBudget, Math.Max(fixedBudget, cores * 4));
+            return Math.Max(fixedBudget, ioTarget);
+        }
+
+        // Smooth interpolation between 50% and 85% collective CPU.
+        return Math.Max(members, fixedBudget);
+    }
+
     private void Refresh()
     {
-        var (members, position) = _membership.CountMembers();
-        SetPart(GetPart(_budget, members, position), members);
+        var ownDemand = EstimateOwnDemand();
+        var ownCores = _limiter.OwnCpuCores;
+        _membership.PublishDemand(ownDemand, ownCores);
+
+        var snapshot = _membership.ReadMembersWithDemand(_budget, ownDemand, ownCores);
+        var processorCount = Math.Max(1, Environment.ProcessorCount);
+        _limiter.UpdateCollectiveBudgetCpuShare(snapshot.CollectiveOwnCores / processorCount);
+
+        var effectiveBudget = ComputeDynamicBudget(
+            _budget,
+            _limiter.Limits.Maximum,
+            processorCount,
+            snapshot.CollectiveOwnCores,
+            snapshot.Members,
+            _limiter.Limits.IsAdaptive);
+
+        var part = ComputeDemandWeightedPart(effectiveBudget, snapshot.Demands, snapshot.OwnPosition);
+        SetPart(part, snapshot.Members);
+    }
+
+    private int EstimateOwnDemand()
+    {
+        if (_limiter.Activity.InSequentialPhase)
+        {
+            return 1;
+        }
+
+        var additionalLimiterDemand = 0;
+        if (_lockProvider is not null)
+        {
+            foreach (var lockItem in _lockProvider.AllLocks)
+            {
+                // Running limiter tests already hold session slots (HeldSlots). Add only
+                // queued limiter tests that can still enter free places of their limiter.
+                var freePlaces = Math.Max(0, lockItem.CurrentLimit - lockItem.HeldPlaces);
+                var waitingForLimiter = lockItem.Backlog + lockItem.Waiting;
+                if (freePlaces > 0 && waitingForLimiter > 0)
+                {
+                    additionalLimiterDemand += Math.Min(freePlaces, waitingForLimiter);
+                }
+            }
+        }
+
+        // Before tests enter workers (initial startup), default to full fixed budget so we don't
+        // advertise 0 demand before ExecuteGroupedTestsAsync populates the backlog.
+        var estimated = _limiter.EstimateDemandedSlots(additionalLimiterDemand);
+        return estimated > 0 ? estimated : _budget;
     }
 
     private void SetPart(int part, int members)
@@ -331,6 +520,7 @@ internal sealed class SharedParallelBudget : IDisposable
 internal sealed class SharedParallelBudgetMembership : IDisposable
 {
     private const string Extension = ".member";
+    private const string DemandExtension = ".demand";
 
     // Off Windows a file is created first and locked second, so for a moment a new member's
     // file exists unlocked. A file younger than this is taken to belong to a live process
@@ -409,6 +599,129 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
         }
 
         throw new NotSupportedException("files in the temporary directory are not locked while they are open, so test processes cannot tell which of them are still running");
+    }
+
+    public void PublishDemand(int demandedSlots, double ownCores)
+    {
+        string path;
+        lock (_fileLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            path = GetDemandPath(_directory, _fileName);
+        }
+
+        try
+        {
+            var coresMilli = (int) Math.Clamp(Math.Round(ownCores * 1000), 0, 1_000_000);
+            var payload = FormattableString.Invariant($"{Math.Max(0, demandedSlots)} {coresMilli}\n");
+            using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, bufferSize: 64);
+            var bytes = Encoding.ASCII.GetBytes(payload);
+            stream.Write(bytes, 0, bytes.Length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort telemetry: peers fall back to full demand and 0 cores if unreadable.
+        }
+    }
+
+    internal readonly record struct MemberDemandSnapshot(int Members, int OwnPosition, int[] Demands, double CollectiveOwnCores);
+
+    public MemberDemandSnapshot ReadMembersWithDemand(int defaultDemand, int ownDemand, double ownCores)
+    {
+        var files = ListFiles();
+        string ownFileName;
+
+        lock (_fileLock)
+        {
+            if (_disposed)
+            {
+                return new MemberDemandSnapshot(1, 0, [ownDemand], ownCores);
+            }
+
+            if (Array.IndexOf(files, Path.Combine(_directory, _fileName)) < 0)
+            {
+                _file.Dispose();
+                (_fileName, _file) = CreateFile(_directory);
+                files = ListFiles();
+            }
+
+            ownFileName = _fileName;
+        }
+
+        var live = new List<(string FileName, int Demand, double Cores)>
+        {
+            (ownFileName, Math.Max(0, ownDemand), Math.Max(0, ownCores))
+        };
+        var now = _utcNow();
+
+        foreach (var path in files)
+        {
+            var fileName = Path.GetFileName(path);
+
+            if (string.Equals(fileName, ownFileName, StringComparison.Ordinal) || !IsHeldByAnotherProcess(path, now))
+            {
+                continue;
+            }
+
+            var (demand, cores) = TryReadPeerDemand(GetDemandPath(_directory, fileName), defaultDemand);
+            live.Add((fileName, demand, cores));
+        }
+
+        live.Sort(static (a, b) => string.CompareOrdinal(a.FileName, b.FileName));
+
+        var demands = new int[live.Count];
+        var ownPosition = 0;
+        var collectiveCores = 0.0;
+        for (var i = 0; i < live.Count; i++)
+        {
+            demands[i] = live[i].Demand;
+            collectiveCores += live[i].Cores;
+            if (string.Equals(live[i].FileName, ownFileName, StringComparison.Ordinal))
+            {
+                ownPosition = i;
+            }
+        }
+
+        return new MemberDemandSnapshot(live.Count, ownPosition, demands, collectiveCores);
+    }
+
+    private static string GetDemandPath(string directory, string memberFileName)
+        => Path.Combine(directory, Path.ChangeExtension(memberFileName, DemandExtension));
+
+    private static (int Demand, double Cores) TryReadPeerDemand(string demandPath, int defaultDemand)
+    {
+        try
+        {
+            using var stream = new FileStream(demandPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 64);
+            var buffer = new byte[64];
+            var read = stream.Read(buffer, 0, buffer.Length);
+            if (read <= 0)
+            {
+                return (defaultDemand, 0);
+            }
+
+            var text = Encoding.ASCII.GetString(buffer, 0, read).Trim();
+            var space = text.IndexOf(' ');
+            if (space <= 0)
+            {
+                return (defaultDemand, 0);
+            }
+
+            if (int.TryParse(text.Substring(0, space), NumberStyles.None, CultureInfo.InvariantCulture, out var demand)
+                && int.TryParse(text.Substring(space + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var coresMilli))
+            {
+                return (Math.Max(0, demand), Math.Max(0, coresMilli) / 1000.0);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return (defaultDemand, 0);
     }
 
     /// <summary>
@@ -493,6 +806,7 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
 
             // Opening it with no sharing succeeds only when no process holds it.
             using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
+            TryDeleteFile(Path.ChangeExtension(path, DemandExtension));
             return false;
         }
         catch (FileNotFoundException)
@@ -517,10 +831,30 @@ internal sealed class SharedParallelBudgetMembership : IDisposable
 
     public void Dispose()
     {
+        string? demandPath = null;
         lock (_fileLock)
         {
             _disposed = true;
+            demandPath = GetDemandPath(_directory, _fileName);
             _file.Dispose();
+        }
+
+        TryDeleteFile(demandPath);
+    }
+
+    private static void TryDeleteFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 }
