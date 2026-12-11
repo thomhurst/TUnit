@@ -631,6 +631,7 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
     /// The given <see cref="Regex"/> turns on case-insensitive matching only with an inline group such as <c>(?i)</c>,
     /// under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>). Rebuilding it would
     /// change its case equivalence, so create the <see cref="Regex"/> with <see cref="RegexOptions.IgnoreCase"/> instead.
+    /// Text that only looks like such a group, for example inside a character class, counts too.
     /// </exception>
     public StringMatchesAssertion IgnoringCase()
     {
@@ -647,7 +648,8 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
     /// The given <see cref="Regex"/> ignores case, through <see cref="RegexOptions.IgnoreCase"/> or an inline group
     /// such as <c>(?i)</c>, under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>),
     /// and <paramref name="options"/> would add options it lacks. Rebuilding it would change its case equivalence, so
-    /// create the <see cref="Regex"/> with those options instead.
+    /// create the <see cref="Regex"/> with those options instead. Text that only looks like such a group, for example
+    /// inside a character class, counts too.
     /// </exception>
     public StringMatchesAssertion WithOptions(RegexOptions options)
     {
@@ -764,6 +766,7 @@ public class StringDoesNotMatchAssertion : Assertion<string>
     /// The given <see cref="Regex"/> turns on case-insensitive matching only with an inline group such as <c>(?i)</c>,
     /// under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>). Rebuilding it would
     /// change its case equivalence, so create the <see cref="Regex"/> with <see cref="RegexOptions.IgnoreCase"/> instead.
+    /// Text that only looks like such a group, for example inside a character class, counts too.
     /// </exception>
     public StringDoesNotMatchAssertion IgnoringCase()
     {
@@ -780,7 +783,8 @@ public class StringDoesNotMatchAssertion : Assertion<string>
     /// The given <see cref="Regex"/> ignores case, through <see cref="RegexOptions.IgnoreCase"/> or an inline group
     /// such as <c>(?i)</c>, under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>),
     /// and <paramref name="options"/> would add options it lacks. Rebuilding it would change its case equivalence, so
-    /// create the <see cref="Regex"/> with those options instead.
+    /// create the <see cref="Regex"/> with those options instead. Text that only looks like such a group, for example
+    /// inside a character class, counts too.
     /// </exception>
     public StringDoesNotMatchAssertion WithOptions(RegexOptions options)
     {
@@ -871,57 +875,20 @@ file static class RegexOptionsHelper
     }
 
     /// <summary>
-    /// Whether <paramref name="pattern"/> turns on case-insensitive matching with an inline option group such as
-    /// <c>(?i)</c>, <c>(?Im:...)</c> or <c>(?i-s)</c>. Escaped characters, character classes and <c>(?#...)</c> comments
-    /// are skipped. A <c>#</c> comment under <see cref="RegexOptions.IgnorePatternWhitespace"/> is not, so text in one
-    /// can give a false yes, which at worst makes a modifier throw.
+    /// Whether <paramref name="pattern"/> has an inline option group that turns on case-insensitive matching, such as
+    /// <c>(?i)</c>, <c>(?Im:...)</c> or <c>(?-m+i)</c>. The pattern is read as plain text on purpose: a real option group
+    /// always appears as <c>(?</c> and its letters, so none is missed, while text that only looks like one (inside a
+    /// character class or a comment) also counts, which at worst makes a modifier throw.
     /// </summary>
     private static bool TurnsOnIgnoreCaseInline(string pattern)
     {
-        var inCharacterClass = false;
-
-        for (var i = 0; i < pattern.Length; i++)
+        for (var i = pattern.IndexOf("(?", StringComparison.Ordinal);
+             i >= 0;
+             i = pattern.IndexOf("(?", i + 2, StringComparison.Ordinal))
         {
-            var c = pattern[i];
-
-            if (c == '\\')
+            if (OptionGroupTurnsOnIgnoreCase(pattern, i + 2))
             {
-                i++;
-            }
-            else if (inCharacterClass)
-            {
-                inCharacterClass = c != ']';
-            }
-            else if (c == '[')
-            {
-                inCharacterClass = true;
-
-                // A ']' straight after '[' or '[^' is a literal, not the end of the class.
-                if (i + 1 < pattern.Length && pattern[i + 1] == '^')
-                {
-                    i++;
-                }
-
-                if (i + 1 < pattern.Length && pattern[i + 1] == ']')
-                {
-                    i++;
-                }
-            }
-            else if (c == '(' && i + 1 < pattern.Length && pattern[i + 1] == '?')
-            {
-                if (i + 2 < pattern.Length && pattern[i + 2] == '#')
-                {
-                    // A comment group ends at the first ')'.
-                    i = pattern.IndexOf(')', i);
-                    if (i < 0)
-                    {
-                        return false;
-                    }
-                }
-                else if (OptionGroupTurnsOnIgnoreCase(pattern, i + 2))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
@@ -930,8 +897,8 @@ file static class RegexOptionsHelper
 
     /// <summary>
     /// Whether the text at <paramref name="start"/>, just after a <c>(?</c>, is an option group (<c>imnsx</c> letters in
-    /// either case, an optional <c>-</c> before the ones it turns off, then <c>)</c> or <c>:</c>) that leaves
-    /// <c>i</c> on.
+    /// either case, with <c>-</c> before the ones it turns off and <c>+</c> before the ones it turns on again, then
+    /// <c>)</c> or <c>:</c>) that leaves <c>i</c> on.
     /// </summary>
     private static bool OptionGroupTurnsOnIgnoreCase(string pattern, int start)
     {
@@ -949,6 +916,9 @@ file static class RegexOptionsHelper
                     break;
                 case '-':
                     turningOn = false;
+                    break;
+                case '+':
+                    turningOn = true;
                     break;
                 case ')' or ':':
                     return ignoreCase;

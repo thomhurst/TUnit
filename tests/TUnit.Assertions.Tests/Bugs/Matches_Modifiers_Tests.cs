@@ -114,6 +114,22 @@ public class Matches_Modifiers_Tests
     }
 
     [Test]
+    public async Task WithOptions_Adding_Several_Options_Names_Each_Of_Them()
+    {
+        var regex = UnderTurkishCulture("^i$", RegexOptions.IgnoreCase);
+        var text = "I";
+
+#pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Assert.That(text).Matches(regex).WithOptions(RegexOptions.Multiline | RegexOptions.Singleline));
+#pragma warning restore TUnitAssertions0002
+
+        await Assert.That(exception.Message).IsEqualTo(
+            "Cannot add RegexOptions.Multiline | RegexOptions.Singleline to a Regex that ignores case under its own "
+            + "culture; rebuilding it would change its case equivalence. Create the Regex with the options instead.");
+    }
+
+    [Test]
     public async Task Regex_Ignoring_Case_Under_Its_Own_Culture_IgnoringCase_Keeps_That_Culture()
     {
         var originalCulture = CultureInfo.CurrentCulture;
@@ -135,13 +151,20 @@ public class Matches_Modifiers_Tests
     }
 
     [Test]
-    [Arguments("(?i:^i$)")]
-    [Arguments("(?i)^i$")]
-    [Arguments("(?Im)^i$")]
-    [Arguments("(?i-s:^i$)")]
-    public async Task Matches_Regex_With_Inline_Ignore_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once(string pattern)
+    [Arguments("(?i:^i$)", RegexOptions.None)]
+    [Arguments("(?i)^i$", RegexOptions.None)]
+    [Arguments("(?Im)^i$", RegexOptions.None)]
+    [Arguments("(?i-s:^i$)", RegexOptions.None)]
+    [Arguments("(?-m+i:^i$)", RegexOptions.None)]
+#if NET // .NET Framework rejects these two patterns ("Unterminated [] set")
+    [Arguments("^[^](?i:i)$", RegexOptions.ECMAScript)]
+    [Arguments(@"^\c[(?i:i)$", RegexOptions.None)]
+#endif
+    [Arguments("(?x)# [\n(?i:^i$)", RegexOptions.None)]
+    public async Task Matches_Regex_With_Inline_Ignore_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once(
+        string pattern, RegexOptions options)
     {
-        var regex = UnderTurkishCulture(pattern);
+        var regex = UnderTurkishCulture(pattern, options);
         var text = "I";
 
 #pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
@@ -182,22 +205,37 @@ public class Matches_Modifiers_Tests
             + "change its case equivalence. Create the Regex with the options instead.");
     }
 
+    // Each pattern matches the middle line of "a\nb\nc" only with Multiline, so a rebuild without it fails.
     [Test]
-    [Arguments(@"(?-i)b", RegexOptions.None)]
-    [Arguments(@"(?i-i)b", RegexOptions.None)]
-    [Arguments(@"\(\?i\)|b", RegexOptions.None)]
-    [Arguments(@"[(?i)]|b", RegexOptions.None)]
-    [Arguments(@"[](?i)]|b", RegexOptions.None)]
-    [Arguments(@"[^](?i)]", RegexOptions.None)]
-    [Arguments(@"(?#see (?i)b", RegexOptions.None)]
-    [Arguments(@"(?i)B", RegexOptions.CultureInvariant)]
+    [Arguments(@"(?-i)^b$", RegexOptions.None)]
+    [Arguments(@"(?i-i)^b$", RegexOptions.None)]
+    [Arguments(@"(?i-i+s)^b$", RegexOptions.None)]
+    [Arguments(@"^(?:\(\?i\)|b)$", RegexOptions.None)]
+    [Arguments(@"(?i)^B$", RegexOptions.CultureInvariant)]
     public async Task WithOptions_Rebuilds_A_Regex_Whose_Case_Folding_Does_Not_Depend_On_Its_Culture(
         string pattern, RegexOptions options)
     {
         var regex = UnderTurkishCulture(pattern, options);
-        var text = "b";
+        var text = "a\nb\nc";
 
         await Assert.That(text).Matches(regex).WithOptions(RegexOptions.Multiline);
+    }
+
+    [Test]
+    [Arguments(@"[(?i)]|b")]
+    [Arguments(@"(?#see (?i)b")]
+    [Arguments("(?x)# (?i)\n^b$")]
+    public async Task Text_That_Only_Looks_Like_An_Inline_Ignore_Case_Group_Also_Throws(string pattern)
+    {
+        var regex = UnderTurkishCulture(pattern);
+        var text = "b";
+
+#pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Assert.That(text).Matches(regex).WithOptions(RegexOptions.Multiline));
+#pragma warning restore TUnitAssertions0002
+
+        await Assert.That(exception.Message).IsEqualTo(CannotAddMultilineMessage);
     }
 
     [Test]

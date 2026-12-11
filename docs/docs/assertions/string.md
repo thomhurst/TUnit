@@ -233,7 +233,7 @@ public async Task Matches_With_Options()
 }
 ```
 
-`IgnoringCase()` and `WithOptions(...)` also work with a `Regex` instance: their options are added to the regex's own options. The exception is a `Regex` that ignores case under its own culture, through `IgnoreCase` or an inline group such as `(?i)`, without `CultureInvariant`: rebuilding it would change its case equivalence, so a modifier that would add options to it throws an `InvalidOperationException`. Create that `Regex` with the options instead.
+`IgnoringCase()` and `WithOptions(...)` also work with a `Regex` instance: their options are added to the regex's own options. The exception is a `Regex` that ignores case under its own culture, through `IgnoreCase` or an inline group such as `(?i)`, without `CultureInvariant`: rebuilding it would change its case equivalence, so a modifier that would add options to it throws an `InvalidOperationException`. Create that `Regex` with the options instead. Text that only looks like such a group, for example inside a character class, counts too.
 
 ### DoesNotMatch
 
