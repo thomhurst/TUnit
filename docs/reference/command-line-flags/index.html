@@ -8,7 +8,7 @@
 
 <script>window.tlumaConfig={source:"thomhurst/tunit",theme:"auto",brandColor:"green",button:"bottom-right",welcomePulse:!0,edgePadding:"1rem",autoOpen:!1,desktopFullscreenByDefault:!1}</script>
 <script src="https://tluma.ai/widget.js" async></script><link rel="stylesheet" href="/assets/css/styles.be4c87e3.css">
-<script src="/assets/js/runtime~main.0c675ee7.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.125acc14.js" defer="defer"></script>
 <script src="/assets/js/main.9d321a10.js" defer="defer"></script>
 </head>
 <body>
@@ -46,7 +46,9 @@ If the specified directory doesn&#x27;t exist, it&#x27;s created.
 The default is TestResults in the directory that contains the test application.</p><p>--timeout
 A global test execution timeout.
 Takes one argument as string in the format [h|m|s] where &#x27;value&#x27; is float.</p><p>--parallel-constraint-report
-Experimental. Report contention for each parallel constraint in this run</p><p>--adaptive-parallelism
+Experimental. Report contention for each parallel constraint in this run</p><p>--audit-parallel-constraints
+Experimental. Run with [NotInParallel] and [ParallelLimiter] disabled to identify load-only constraints vs real state conflicts</p><p>--adaptive-profile
+Experimental. Path to a cross-run adaptive profile file (or &#x27;auto&#x27;) for warm-start concurrency and longest-first scheduling</p><p>--adaptive-parallelism
 Experimental. Adjust parallelism using machine load and throughput, and favor tests holding keys needed by other tests
 Programmatic equivalent: context.Settings.Parallelism.Adaptive</p><p>--adaptive-min-parallel-tests
 Experimental. The lowest number of parallel tests --adaptive-parallelism goes to (defaults to a quarter of the starting limit)
