@@ -1371,6 +1371,17 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(TestExecutionTelemetry.IsContentionException(
             new FakeAssertionException("Expected status to be 'ok' but found 'timeout'"))).IsFalse();
 
+        // Grouped assertions wrapped in AggregateException (e.g. AssertionScope) must inspect children
+        // rather than matching AggregateException.Message.
+        await Assert.That(TestExecutionTelemetry.IsContentionException(
+            new AggregateException(
+                new FakeAssertionException("Expected status to be 'ok' but found 'timeout'"),
+                new FakeAssertionException("Expected latency < 100ms")))).IsFalse();
+        await Assert.That(TestExecutionTelemetry.IsContentionException(
+            new AggregateException(
+                new FakeAssertionException("other assertion"),
+                new FakeDbException("53300", "sorry, too many clients already")))).IsTrue();
+
         // End-to-end: hitting Postgres 53300 during an E2E probe reverts immediately and pins failure ceiling.
         var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(16, 4, 64), processorCount: 8);
         var raised = Step(policy, new AdaptiveSample(
@@ -1637,6 +1648,102 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(w2.Completions).IsEqualTo(1);
         await Assert.That(w2.CurrentEpochCompletions).IsEqualTo(1);
         await Assert.That(w2.LatencyRatio).IsGreaterThan(0.8);
+
+        // Undrained completion arriving right before AdvanceSessionEpoch/AdvanceLimiterEpoch must
+        // be cleared so it cannot masquerade as new-epoch evidence on the next drain.
+        telemetry.RecordCompletion("stale-race", "MyClass", 10 * ms, 0, false, false, limiterType: typeof(HealthyAdaptiveLimit), sessionEpoch: 1, limiterEpoch: 0);
+        telemetry.AdvanceSessionEpoch(2);
+        telemetry.AdvanceLimiterEpoch(typeof(HealthyAdaptiveLimit), 1);
+
+        var wAfterAdvance = telemetry.DrainSample();
+        await Assert.That(wAfterAdvance.CurrentEpochCompletions).IsEqualTo(0);
+        await Assert.That(wAfterAdvance.LatencyRatio).IsEqualTo(0);
+
+        var limiterAfterAdvance = telemetry.DrainLimiterSample(typeof(HealthyAdaptiveLimit));
+        await Assert.That(limiterAfterAdvance.CurrentEpochCompletions).IsEqualTo(0);
+        await Assert.That(limiterAfterAdvance.LatencyRatio).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task First_Physics_Probe_Of_60s_Suite_Uses_Observed_Duration_And_Does_Not_Timeout_At_30s()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(16, 4, 64), processorCount: 8);
+        var slot60s = Stopwatch.Frequency * 60L;
+
+        // 4 baseline 60-second tests finish (below the 8-completion measurable throughput window):
+        // triggers probe 16 -> 20 with observed test duration = 60s -> deadline = 150s (not 30s).
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.25,
+            ProcessCpuUtilization: 0.15,
+            MemoryLoad: 0.35,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            LimitReached: true,
+            OwnCores: 1.2,
+            ActiveSlots: 16,
+            LatencyRatio: 1.0,
+            SlotTicks: slot60s), 12);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(20);
+
+        // Wait 60 seconds (240 ticks) while newly admitted 60s tests are still running: MUST NOT time out at 30s!
+        var waiting = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.28,
+            ProcessCpuUtilization: 0.18,
+            MemoryLoad: 0.35,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 0,
+            CurrentEpochCompletions: 0,
+            LimitReached: true,
+            OwnCores: 1.4,
+            ActiveSlots: 20), 240);
+
+        await Assert.That(waiting.Change).IsEqualTo(AdaptiveLimitChange.None);
+        await Assert.That(policy.Limit).IsEqualTo(20);
+
+        // Once 4 newly admitted 60s tests finish cleanly with steady latency, the probe is accepted!
+        var accepted = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.28,
+            ProcessCpuUtilization: 0.18,
+            MemoryLoad: 0.35,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 4,
+            CurrentEpochCompletions: 4,
+            LimitReached: true,
+            OwnCores: 1.4,
+            ActiveSlots: 20,
+            LatencyRatio: 1.03,
+            SlotTicks: slot60s * 4), 4);
+
+        await Assert.That(accepted.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(policy.Limit).IsGreaterThanOrEqualTo(20);
+    }
+
+    [Test]
+    [NotInParallel("TUNIT_SHARED_PARALLEL_BUDGET_ENV")]
+    public async Task SharedParallelBudget_Explicit_Auto_Enables_Pressure_Coordinated_Mode_In_Adaptive()
+    {
+        var previous = Environment.GetEnvironmentVariable("TUNIT_SHARED_PARALLEL_BUDGET");
+        try
+        {
+            Environment.SetEnvironmentVariable("TUNIT_SHARED_PARALLEL_BUDGET", "auto");
+
+            var adaptiveName = SharedParallelBudget.GetConfiguredName(isAdaptive: true, out var adaptiveIsAuto);
+            await Assert.That(adaptiveName).IsNotNull();
+            await Assert.That(adaptiveIsAuto).IsTrue();
+
+            var fixedName = SharedParallelBudget.GetConfiguredName(isAdaptive: false, out var fixedIsAuto);
+            await Assert.That(fixedName).IsNotNull();
+            await Assert.That(fixedIsAuto).IsFalse();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TUNIT_SHARED_PARALLEL_BUDGET", previous);
+        }
     }
 
     [Test]

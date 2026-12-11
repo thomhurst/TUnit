@@ -120,6 +120,7 @@ internal sealed class SharedParallelBudget : IDisposable
 
             if (configured.Equals("auto", StringComparison.OrdinalIgnoreCase))
             {
+                isAutoConfigured = isAdaptive;
                 return DeriveAutoBudgetName() ?? $"tunit-auto-local-{Environment.UserName}";
             }
 

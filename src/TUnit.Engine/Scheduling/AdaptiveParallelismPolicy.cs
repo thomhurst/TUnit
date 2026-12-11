@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace TUnit.Engine.Scheduling;
 
 /// <summary>
@@ -320,7 +322,7 @@ internal sealed class AdaptiveParallelismPolicy
     private static readonly TimeSpan MinimumGcContentionDuration = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PhysicsProbeHold = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan PhysicsProbeVerifyWindow = TimeSpan.FromSeconds(3);
-    private static readonly TimeSpan MaximumPhysicsProbeWait = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan MaximumPhysicsProbeWait = TimeSpan.FromSeconds(180);
     private static readonly TimeSpan IdleEscapeDuration = TimeSpan.FromMilliseconds(1500);
 
     // Physics guardrails: GC pause overhead, hook wait domination, and latency inflation.
@@ -561,6 +563,7 @@ internal sealed class AdaptiveParallelismPolicy
     private long _totalCompletions;
     private long _trialEpochCompletions;
     private int _physicsProbeRequiredCompletions;
+    private TimeSpan _observedTestDuration;
     private double _coresPerSlotEwma;
     private double _workBeforeTrial;
     private TimeSpan _physicsHeadroomTime;
@@ -702,6 +705,18 @@ internal sealed class AdaptiveParallelismPolicy
         if (observedCompletions > 0)
         {
             _totalCompletions += observedCompletions;
+
+            // Track observed per-test duration right from the first completion so the first
+            // physics probe of a slow suite (e.g. 60s E2E tests) sizes its deadline properly
+            // before an 8-completion measurable window has ever updated _averageSlotTime.
+            if (sample.SlotTicks > 0)
+            {
+                var meanSeconds = (double) sample.SlotTicks / Stopwatch.Frequency / observedCompletions;
+                var observed = TimeSpan.FromSeconds(Math.Clamp(meanSeconds, 0.001, MaximumPhysicsProbeWait.TotalSeconds));
+                _observedTestDuration = _observedTestDuration <= TimeSpan.Zero
+                    ? observed
+                    : TimeSpan.FromTicks((long) (_observedTestDuration.Ticks * 0.7 + observed.Ticks * 0.3));
+            }
         }
 
         if (_physicsTrial && _trial == AdaptiveLimitChange.Probe && epochCompletions > 0)
@@ -842,7 +857,9 @@ internal sealed class AdaptiveParallelismPolicy
 
         if (_physicsTrial && _trial == AdaptiveLimitChange.Probe)
         {
-            var maxWait = TimeSpan.FromTicks(Math.Clamp(_averageSlotTime.Ticks * 3, MaximumWindow.Ticks, MaximumPhysicsProbeWait.Ticks));
+            var estimatedDurationTicks = Math.Max(_averageSlotTime.Ticks, _observedTestDuration.Ticks);
+            var scaledWaitTicks = estimatedDurationTicks * 5 / 2;
+            var maxWait = TimeSpan.FromTicks(Math.Clamp(scaledWaitTicks, MaximumWindow.Ticks, MaximumPhysicsProbeWait.Ticks));
             var hasEnoughCompletions = _trialEpochCompletions >= _physicsProbeRequiredCompletions && _windowElapsed >= PhysicsProbeVerifyWindow;
             var timedOut = _windowElapsed >= maxWait;
 

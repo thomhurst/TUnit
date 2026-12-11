@@ -87,22 +87,34 @@ internal sealed class TestExecutionTelemetry
     }
 
     /// <summary>
-    /// Advances the session limit epoch so subsequent samples can separate tests admitted
-    /// under the current limit from tests that started before the latest resize.
+    /// Advances the session limit epoch and discards any epoch-specific completion or latency
+    /// evidence that arrived under the previous epoch before the resize took effect.
     /// </summary>
     public void AdvanceSessionEpoch(long epoch)
     {
-        Volatile.Write(ref _currentSessionEpoch, epoch);
+        lock (_windowLock)
+        {
+            _currentSessionEpoch = epoch;
+            _windowCurrentEpochCompletions = 0;
+            _windowLatencyRatioMilliSum = 0;
+            _windowLatencyRatioCount = 0;
+        }
     }
 
     /// <summary>
-    /// Advances a [ParallelLimiter]'s limit epoch so its trials only count tests admitted
-    /// after its latest resize.
+    /// Advances a [ParallelLimiter]'s limit epoch and resets its epoch-specific accumulators
+    /// under the same lock used when recording completions.
     /// </summary>
     public void AdvanceLimiterEpoch(Type limiterType, long epoch)
     {
         var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
-        Volatile.Write(ref limiterWindow.CurrentEpoch, epoch);
+        lock (limiterWindow.Sync)
+        {
+            limiterWindow.CurrentEpoch = epoch;
+            limiterWindow.CurrentEpochCompletions = 0;
+            limiterWindow.LatencyRatioMilliSum = 0;
+            limiterWindow.LatencyRatioCount = 0;
+        }
     }
 
     /// <summary>
@@ -155,10 +167,9 @@ internal sealed class TestExecutionTelemetry
             ratio = RecordClassLatency(className, slotDurationTicks);
         }
 
-        var isCurrentSessionEpoch = sessionEpoch < 0 || sessionEpoch >= Volatile.Read(ref _currentSessionEpoch);
-
         lock (_windowLock)
         {
+            var isCurrentSessionEpoch = sessionEpoch < 0 || sessionEpoch >= _currentSessionEpoch;
             _windowCompletions++;
             if (isCurrentSessionEpoch)
             {
@@ -188,9 +199,9 @@ internal sealed class TestExecutionTelemetry
         if (limiterType is not null)
         {
             var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
-            var isCurrentLimiterEpoch = limiterEpoch < 0 || limiterEpoch >= Volatile.Read(ref limiterWindow.CurrentEpoch);
             lock (limiterWindow.Sync)
             {
+                var isCurrentLimiterEpoch = limiterEpoch < 0 || limiterEpoch >= limiterWindow.CurrentEpoch;
                 if (isCurrentLimiterEpoch)
                 {
                     limiterWindow.CurrentEpochCompletions++;
@@ -415,6 +426,22 @@ internal sealed class TestExecutionTelemetry
                 return true;
             }
 
+            // Inspect AggregateException children directly rather than matching its combined
+            // Message, so grouped assertions (e.g. AssertionScope) mentioning "timeout" do
+            // not bypass the assertion filter.
+            if (current is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.InnerExceptions)
+                {
+                    if (IsContentionException(inner))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
 #if NET
             // SQLSTATE class 53 = Insufficient Resources (e.g., Postgres 53300 too_many_connections,
             // 53200 out_of_memory, 53400 configuration_limit_exceeded) and HYT00/HYT01 = timeout expired.
@@ -466,20 +493,6 @@ internal sealed class TestExecutionTelemetry
                 {
                     return true;
                 }
-            }
-
-            if (current is AggregateException aggregate)
-            {
-                foreach (var inner in aggregate.InnerExceptions)
-                {
-                    if (IsContentionException(inner))
-                    {
-                        return true;
-                    }
-                }
-
-                // InnerException is already InnerExceptions[0]; do not re-traverse it.
-                break;
             }
         }
 
