@@ -1103,6 +1103,20 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(TestExecutionTelemetry.IsContentionException(ex)).IsFalse();
     }
 
+    [Test]
+    public async Task StableMeasuredLimit_Survives_Later_Shared_Budget_Share_Reduction()
+    {
+        var limiter = new MaxParallelismLimiter(() => new ParallelismLimits(8, 2, 32, SharedBudget: 16));
+        await Assert.That(limiter.StableMeasuredLimit).IsNull();
+
+        limiter.RecordStableMeasuredLimit(16);
+        // Simulate a late [NotInParallel] phase dropping shared-budget share to 2.
+        limiter.SetShare(2, members: 2);
+
+        await Assert.That(limiter.CurrentLimit).IsEqualTo(2);
+        await Assert.That(limiter.StableMeasuredLimit).IsEqualTo(16);
+    }
+
     private sealed class ThrowingMessageException : Exception
     {
         public override string Message => throw new InvalidOperationException("broken Message getter");

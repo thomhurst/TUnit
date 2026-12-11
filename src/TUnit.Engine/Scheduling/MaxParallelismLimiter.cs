@@ -88,6 +88,7 @@ internal sealed class MaxParallelismLimiter
     private double _ownCpuCores;
     private double _collectiveBudgetCpuShare;
     private double _currentMachineCpuUtilization;
+    private int _stableMeasuredLimit;
 
     /// <summary>
     /// Raised after the number of slots has changed, on the thread that changed it. Each
@@ -221,6 +222,28 @@ internal sealed class MaxParallelismLimiter
     /// Collective CPU share (0..1) of all sibling test processes sharing a parallel budget.
     /// </summary>
     public double CollectiveBudgetCpuShare => Volatile.Read(ref _collectiveBudgetCpuShare);
+
+    /// <summary>
+    /// Last stable adaptive limit measured under parallel demand (excluding sequential phases,
+    /// externally imposed shared-budget share reductions, and unfinished trials), or <c>null</c>
+    /// if no such sample was observed.
+    /// </summary>
+    public int? StableMeasuredLimit
+    {
+        get
+        {
+            var value = Volatile.Read(ref _stableMeasuredLimit);
+            return value > 0 ? value : null;
+        }
+    }
+
+    public void RecordStableMeasuredLimit(int limit)
+    {
+        if (limit > 0)
+        {
+            Volatile.Write(ref _stableMeasuredLimit, limit);
+        }
+    }
 
     public void UpdateRuntimeMetrics(double ownCpuCores, double machineCpuUtilization)
     {

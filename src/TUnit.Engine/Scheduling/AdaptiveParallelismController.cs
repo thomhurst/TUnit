@@ -523,6 +523,18 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     }
                 }
 
+                // Record a stable measured limit for --adaptive-profile only under unshared
+                // parallel execution outside unfinished trials or sequential phases.
+                var hasParallelWork = !activity.InSequentialPhase
+                    && (_limiter.HeldSlots > 0 || releasedSlots > previousReleasedSlots);
+                if (!slotsSetElsewhere
+                    && !policy.IsBusy
+                    && _limiter.ShareMembers <= 1
+                    && hasParallelWork)
+                {
+                    _limiter.RecordStableMeasuredLimit(knownLimit);
+                }
+
                 // What holds tests back right now, for the summary. The session-wide limit
                 // first: when tests wait for it, it is the one this controller can move.
                 ParallelLimitLock? bindingLimiter = null;

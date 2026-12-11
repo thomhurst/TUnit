@@ -218,7 +218,7 @@ internal sealed class TestScheduler : ITestScheduler
 
             if (executionProfile is not null && !cancellationToken.IsCancellationRequested)
             {
-                int? convergedLimit = _maxParallelismLimiter.Limits.IsAdaptive ? _maxParallelismLimiter.CurrentLimit : null;
+                int? convergedLimit = _maxParallelismLimiter.Limits.IsAdaptive ? _maxParallelismLimiter.StableMeasuredLimit : null;
                 executionProfile.UpdateAndSave(convergedLimit, _maxParallelismLimiter.Telemetry.ObservedTestDurations, _logger);
             }
         }
