@@ -493,6 +493,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         ContentionFailedTests = telemetry.ContentionFailures,
                         LatencyRatio = telemetry.LatencyRatio,
                         HookWaitShare = telemetry.HookWaitShare,
+                        SlotTicks = telemetry.SlotTicks,
+                        HookTicks = telemetry.HookTicks,
                         LimitReached = hasUnmetDemand,
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,

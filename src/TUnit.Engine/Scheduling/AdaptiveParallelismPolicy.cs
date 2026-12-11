@@ -47,7 +47,9 @@ internal readonly record struct AdaptiveSample(
     double LatencyRatio = 0,
     double HookWaitShare = 0,
     long ContentionFailedTests = 0,
-    double CollectiveBudgetCpuShare = 0);
+    double CollectiveBudgetCpuShare = 0,
+    long SlotTicks = 0,
+    long HookTicks = 0);
 
 // Values count up from 0 with no gaps: they index arrays that count changes by kind.
 internal enum AdaptiveLimitChange
@@ -557,7 +559,9 @@ internal sealed class AdaptiveParallelismPolicy
     private double _windowLatencyRatioSum;
     private int _windowLatencyRatioSamples;
     private double _windowHookWaitSum;
-    private long _windowHookWaitWeight;
+    private int _windowHookWaitSamples;
+    private long _windowSlotTicks;
+    private long _windowHookTicks;
     private int _windowActiveSlotSamples;
     private double _windowCollectiveCpuSeconds;
 
@@ -834,7 +838,9 @@ internal sealed class AdaptiveParallelismPolicy
         var windowOwnCores = _windowOwnCoreSeconds / _windowElapsed.TotalSeconds;
         var windowGcPause = _windowGcPauseSeconds / _windowElapsed.TotalSeconds;
         var windowLatencyRatio = _windowLatencyRatioSamples > 0 ? _windowLatencyRatioSum / _windowLatencyRatioSamples : 0;
-        var windowHookWait = _windowHookWaitWeight > 0 ? _windowHookWaitSum / _windowHookWaitWeight : 0;
+        var windowHookWait = _windowSlotTicks > 0
+            ? Math.Clamp((double)_windowHookTicks / _windowSlotTicks, 0, 1)
+            : (_windowHookWaitSamples > 0 ? _windowHookWaitSum / _windowHookWaitSamples : 0);
         var windowHadActiveSlots = _windowActiveSlotSamples > 0;
         var windowCollectiveCpu = _windowCollectiveCpuSeconds / _windowElapsed.TotalSeconds;
 
@@ -1919,11 +1925,15 @@ internal sealed class AdaptiveParallelismPolicy
             _windowLatencyRatioSamples++;
         }
 
-        if (sample.HookWaitShare > 0 || sample.CompletedTests > 0)
+        if (sample.SlotTicks > 0)
         {
-            var weight = sample.CompletedTests > 0 ? sample.CompletedTests : 1;
-            _windowHookWaitSum += sample.HookWaitShare * weight;
-            _windowHookWaitWeight += weight;
+            _windowSlotTicks += sample.SlotTicks;
+            _windowHookTicks += Math.Clamp(sample.HookTicks, 0, sample.SlotTicks);
+        }
+        else if (sample.HookWaitShare > 0 || sample.CompletedTests > 0)
+        {
+            _windowHookWaitSum += sample.HookWaitShare;
+            _windowHookWaitSamples++;
         }
 
         if (sample.ActiveSlots > 0)
@@ -2026,7 +2036,9 @@ internal sealed class AdaptiveParallelismPolicy
         _windowLatencyRatioSum = 0;
         _windowLatencyRatioSamples = 0;
         _windowHookWaitSum = 0;
-        _windowHookWaitWeight = 0;
+        _windowHookWaitSamples = 0;
+        _windowSlotTicks = 0;
+        _windowHookTicks = 0;
         _windowActiveSlotSamples = 0;
         _windowSamples = 0;
         _windowLimitReachedSamples = 0;

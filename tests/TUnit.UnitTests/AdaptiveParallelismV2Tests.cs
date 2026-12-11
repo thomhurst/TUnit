@@ -1227,6 +1227,41 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(policy.RaiseBlocker).IsNotEqualTo(AdaptiveRaiseBlocker.HookWait);
     }
 
+    [Test]
+    public async Task Long_Hook_Wait_Is_Weighted_By_Slot_Ticks_Not_Completion_Count()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // One 10s test with 8s in hooks followed by 100 hook-free 1ms tests = 8000ms / 10100ms = 79.2% hook wait.
+        // Weighting by SlotTicks/HookTicks MUST still detect HookWait dominance and block raises.
+        var slot10s = TimeSpan.FromSeconds(10).Ticks;
+        var hook8s = TimeSpan.FromSeconds(8).Ticks;
+        var slot100x1ms = TimeSpan.FromMilliseconds(100).Ticks;
+
+        AdaptiveDecision last = default;
+        for (var i = 0; i < 40; i++)
+        {
+            var isLongHookTick = i % 12 == 0;
+            last = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.10,
+                ProcessCpuUtilization: 0.08,
+                MemoryLoad: 0.20,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: isLongHookTick ? 1 : 100,
+                LimitReached: true,
+                OwnCores: 0.2,
+                ActiveSlots: 8,
+                HookWaitShare: isLongHookTick ? 0.8 : 0.0,
+                SlotTicks: isLongHookTick ? slot10s : slot100x1ms,
+                HookTicks: isLongHookTick ? hook8s : 0));
+        }
+
+        await Assert.That(last.Change).IsEqualTo(AdaptiveLimitChange.None);
+        await Assert.That(policy.Limit).IsEqualTo(8);
+        await Assert.That(policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.HookWait);
+    }
+
     private sealed class ThrowingMessageException : Exception
     {
         public override string Message => throw new InvalidOperationException("broken Message getter");

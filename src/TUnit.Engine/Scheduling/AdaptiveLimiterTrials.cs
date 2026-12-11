@@ -343,9 +343,9 @@ internal sealed class AdaptiveLimiterTrials
                 var hasUnmetDemand = limiter.Lock.HasUnmetDemand;
 
                 var (finished, failed, contentionFailed) = limiter.Lock.ReadCountsWithContention();
-                var (limiterLatencyRatio, limiterHookWaitShare) = _telemetry is not null
+                var (limiterLatencyRatio, limiterHookWaitShare, limiterSlotTicks, limiterHookTicks) = _telemetry is not null
                     ? _telemetry.DrainLimiterSample(limiter.Lock.LimitType)
-                    : (machine.LatencyRatio, machine.HookWaitShare);
+                    : (machine.LatencyRatio, machine.HookWaitShare, machine.SlotTicks, machine.HookTicks);
 
                 var decision = limiter.Policy.OnSample(machine with
                 {
@@ -354,6 +354,8 @@ internal sealed class AdaptiveLimiterTrials
                     ContentionFailedTests = contentionFailed - limiter.PreviousContentionFailed,
                     LatencyRatio = limiterLatencyRatio,
                     HookWaitShare = limiterHookWaitShare,
+                    SlotTicks = limiterSlotTicks,
+                    HookTicks = limiterHookTicks,
                     LimitReached = hasUnmetDemand,
 
                     // Its own trial in progress is not blocked: only another limit's is.

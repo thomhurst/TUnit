@@ -267,18 +267,20 @@ internal sealed class TestExecutionTelemetry
             failures,
             contentionFailures,
             latencyRatio,
-            hookWaitShare);
+            hookWaitShare,
+            slotTicks,
+            hookTicks);
     }
 
     /// <summary>
-    /// Drains the latency ratio and hook-wait share accumulated specifically by tests inside
+    /// Drains the latency ratio and hook-wait timing accumulated specifically by tests inside
     /// <paramref name="limiterType"/> since the previous sample.
     /// </summary>
-    public (double LatencyRatio, double HookWaitShare) DrainLimiterSample(Type limiterType)
+    public (double LatencyRatio, double HookWaitShare, long SlotTicks, long HookTicks) DrainLimiterSample(Type limiterType)
     {
         if (!_limiterWindows.TryGetValue(limiterType, out var state))
         {
-            return (0, 0);
+            return (0, 0, 0, 0);
         }
 
         long slotTicks;
@@ -301,7 +303,7 @@ internal sealed class TestExecutionTelemetry
 
         var latencyRatio = ratioCount > 0 ? (double)ratioSum / (ratioCount * 1000.0) : 0;
         var hookWaitShare = slotTicks > 0 ? Math.Clamp((double)hookTicks / slotTicks, 0, 1) : 0;
-        return (latencyRatio, hookWaitShare);
+        return (latencyRatio, hookWaitShare, slotTicks, hookTicks);
     }
 
     /// <summary>
@@ -410,4 +412,6 @@ internal readonly record struct TelemetryWindow(
     long Failures,
     long ContentionFailures,
     double LatencyRatio,
-    double HookWaitShare);
+    double HookWaitShare,
+    long SlotTicks = 0,
+    long HookTicks = 0);
