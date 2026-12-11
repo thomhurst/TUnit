@@ -26,14 +26,14 @@ internal sealed class TestExecutionTelemetry
     private volatile bool _isObserved;
     private volatile bool _recordPerTestDurations;
 
-    // Window accumulators (drained by the controller on each sample via Interlocked.Exchange).
+    // Window accumulators guarded by _windowLock so related numerator/denominator pairs
+    // (slotTicks/hookTicks and ratioSum/ratioCount) are drained as one coherent snapshot.
+    private readonly Lock _windowLock = new();
     private long _windowSlotTicks;
     private long _windowHookTicks;
     private long _windowCompletions;
     private long _windowFailures;
     private long _windowContentionFailures;
-
-    // Scaled by 1000 so Interlocked.Add can accumulate fractional ratios lock-free.
     private long _windowLatencyRatioMilliSum;
     private long _windowLatencyRatioCount;
 
@@ -108,21 +108,37 @@ internal sealed class TestExecutionTelemetry
             return;
         }
 
-        Interlocked.Increment(ref _windowCompletions);
-        Interlocked.Add(ref _windowSlotTicks, slotDurationTicks);
-        Interlocked.Add(ref _windowHookTicks, hookDurationTicks);
+        double ratio = 0;
+        if (slotDurationTicks >= MinLatencyBaselineTicks && !string.IsNullOrEmpty(className))
+        {
+            ratio = RecordClassLatency(className, slotDurationTicks);
+        }
+
+        lock (_windowLock)
+        {
+            _windowCompletions++;
+            _windowSlotTicks += slotDurationTicks;
+            _windowHookTicks += hookDurationTicks;
+
+            if (failed)
+            {
+                _windowFailures++;
+            }
+
+            if (isContentionFailure)
+            {
+                _windowContentionFailures++;
+            }
+
+            if (ratio > 0)
+            {
+                _windowLatencyRatioMilliSum += (long)(ratio * 1000);
+                _windowLatencyRatioCount++;
+            }
+        }
+
         Interlocked.Add(ref _totalSlotTicks, slotDurationTicks);
         Interlocked.Add(ref _totalHookTicks, hookDurationTicks);
-
-        if (failed)
-        {
-            Interlocked.Increment(ref _windowFailures);
-        }
-
-        if (isContentionFailure)
-        {
-            Interlocked.Increment(ref _windowContentionFailures);
-        }
 
         if (hookDurationTicks > MinLatencyBaselineTicks && !string.IsNullOrEmpty(className) && _hookWaitByClass.Count < MaxTrackedClasses)
         {
@@ -132,20 +148,15 @@ internal sealed class TestExecutionTelemetry
             _hookWaitByClass.AddOrUpdate(className, hookDurationTicks, (_, total) => total + hookDurationTicks);
 #endif
         }
-
-        if (slotDurationTicks >= MinLatencyBaselineTicks && !string.IsNullOrEmpty(className))
-        {
-            RecordClassLatency(className, slotDurationTicks);
-        }
     }
 
-    private void RecordClassLatency(string className, long durationTicks)
+    private double RecordClassLatency(string className, long durationTicks)
     {
         if (!_classLatency.TryGetValue(className, out var state))
         {
             if (_classLatency.Count >= MaxTrackedClasses)
             {
-                return;
+                return 0;
             }
 
             state = _classLatency.GetOrAdd(className, static _ => new ClassLatencyState());
@@ -158,7 +169,7 @@ internal sealed class TestExecutionTelemetry
             {
                 state.BaselineTicks = durationTicks;
                 state.Samples = 1;
-                return;
+                return 0;
             }
 
             // Compare against the class's established baseline (observed before queueing).
@@ -182,11 +193,7 @@ internal sealed class TestExecutionTelemetry
             state.Samples++;
         }
 
-        if (ratio > 0)
-        {
-            Interlocked.Add(ref _windowLatencyRatioMilliSum, (long)(ratio * 1000));
-            Interlocked.Increment(ref _windowLatencyRatioCount);
-        }
+        return ratio;
     }
 
     /// <summary>
@@ -194,13 +201,32 @@ internal sealed class TestExecutionTelemetry
     /// </summary>
     public TelemetryWindow DrainSample()
     {
-        var completions = Interlocked.Exchange(ref _windowCompletions, 0);
-        var slotTicks = Interlocked.Exchange(ref _windowSlotTicks, 0);
-        var hookTicks = Interlocked.Exchange(ref _windowHookTicks, 0);
-        var failures = Interlocked.Exchange(ref _windowFailures, 0);
-        var contentionFailures = Interlocked.Exchange(ref _windowContentionFailures, 0);
-        var ratioSum = Interlocked.Exchange(ref _windowLatencyRatioMilliSum, 0);
-        var ratioCount = Interlocked.Exchange(ref _windowLatencyRatioCount, 0);
+        long completions;
+        long slotTicks;
+        long hookTicks;
+        long failures;
+        long contentionFailures;
+        long ratioSum;
+        long ratioCount;
+
+        lock (_windowLock)
+        {
+            completions = _windowCompletions;
+            slotTicks = _windowSlotTicks;
+            hookTicks = _windowHookTicks;
+            failures = _windowFailures;
+            contentionFailures = _windowContentionFailures;
+            ratioSum = _windowLatencyRatioMilliSum;
+            ratioCount = _windowLatencyRatioCount;
+
+            _windowCompletions = 0;
+            _windowSlotTicks = 0;
+            _windowHookTicks = 0;
+            _windowFailures = 0;
+            _windowContentionFailures = 0;
+            _windowLatencyRatioMilliSum = 0;
+            _windowLatencyRatioCount = 0;
+        }
 
         var latencyRatio = ratioCount > 0 ? (double)ratioSum / (ratioCount * 1000.0) : 0;
         var hookWaitShare = slotTicks > 0 ? Math.Clamp((double)hookTicks / slotTicks, 0, 1) : 0;
@@ -276,6 +302,16 @@ internal sealed class TestExecutionTelemetry
                 return true;
             }
 
+            var message = current.Message;
+            if (!string.IsNullOrEmpty(message)
+                && (message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+                    || message.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+                    || message.Contains("connection pool", StringComparison.OrdinalIgnoreCase)
+                    || message.Contains("too many connections", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
             if (current is AggregateException aggregate)
             {
                 foreach (var inner in aggregate.InnerExceptions)
@@ -285,16 +321,9 @@ internal sealed class TestExecutionTelemetry
                         return true;
                     }
                 }
-            }
 
-            var message = current.Message;
-            if (!string.IsNullOrEmpty(message)
-                && (message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("timeout", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("connection pool", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("too many connections", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
+                // InnerException is already InnerExceptions[0]; do not re-traverse it.
+                break;
             }
         }
 

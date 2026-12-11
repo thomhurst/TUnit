@@ -60,7 +60,9 @@ internal sealed class ProcessTreeCpuSampler
     private long _previousRead;
     private long _previousTimestamp;
     private long? _previousReapedTicks;
+    private long _unreapedAccountedTicks;
     private long? _previousTotalDescendantTicks;
+    private bool? _lastUsedAggregateSource;
     private bool _hasPrevious;
 
     public ProcessTreeCpuSampler(IProcessTreeReader reader)
@@ -122,10 +124,16 @@ internal sealed class ProcessTreeCpuSampler
             // captures both live and short-lived exited children in a single kernel call.
             if (_reader.TryReadTotalDescendantCpuTicks() is { } totalDescendantTicks)
             {
+                if (_lastUsedAggregateSource == false)
+                {
+                    Reset();
+                }
+
                 var aggregateElapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
                 var prevTotal = _previousTotalDescendantTicks;
                 _previousTotalDescendantTicks = totalDescendantTicks;
                 _previousTimestamp = timestamp;
+                _lastUsedAggregateSource = true;
                 _hasPrevious = true;
 
                 if (prevTotal is { } beforeTotal && aggregateElapsed > TimeSpan.Zero)
@@ -137,11 +145,20 @@ internal sealed class ProcessTreeCpuSampler
                 return null;
             }
 
+            if (_lastUsedAggregateSource == true)
+            {
+                // Re-baseline when falling back from aggregate accounting to a tree walk so
+                // neither source mixes timestamps or charges pre-existing child lifetime CPU.
+                Reset();
+            }
+
             if (!_reader.TryRead(_current, out now))
             {
                 Reset();
                 return null;
             }
+
+            _lastUsedAggregateSource = false;
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException)
         {
@@ -179,27 +196,28 @@ internal sealed class ProcessTreeCpuSampler
             // measures from here. Counting all of it would charge minutes of CPU time to one sample.
         }
 
+        // Retain previously counted live CPU of any descendant that exited in this sample
+        // until it is absorbed into the OS reaped-children counter. Retaining this credit
+        // across samples prevents double-counting both delayed reaping and grandchildren
+        // reaped by an intermediate parent that exits later.
+        foreach (var (processId, before) in _previous)
+        {
+            if (!_current.TryGetValue(processId, out var after) || after.StartTime != before.StartTime)
+            {
+                _unreapedAccountedTicks += before.CpuTicks;
+            }
+        }
+
         // Account for short-lived children that exited and were reaped between samples
-        // (e.g., 0.4s pwsh processes missed by the periodic tree walk). Subtract any CPU
-        // already counted while exited processes were still live in the previous sample so
-        // nothing is double-counted.
+        // (e.g., 0.4s pwsh processes missed by the periodic tree walk), crediting any
+        // previously counted live CPU before adding the unaccounted remainder.
         var reapedTicks = _reader.TryReadReapedChildrenCpuTicks();
         if (reapedTicks is { } currentReaped && _previousReapedTicks is { } previousReaped && currentReaped > previousReaped)
         {
-            long exitedPreviouslyCounted = 0;
-            foreach (var (processId, before) in _previous)
-            {
-                if (!_current.TryGetValue(processId, out var after) || after.StartTime != before.StartTime)
-                {
-                    exitedPreviouslyCounted += before.CpuTicks;
-                }
-            }
-
             var reapedDelta = currentReaped - previousReaped;
-            if (reapedDelta > exitedPreviouslyCounted)
-            {
-                ticks += reapedDelta - exitedPreviouslyCounted;
-            }
+            var alreadyCounted = Math.Min(reapedDelta, _unreapedAccountedTicks);
+            _unreapedAccountedTicks -= alreadyCounted;
+            ticks += reapedDelta - alreadyCounted;
         }
 
         _previousReapedTicks = reapedTicks;
@@ -226,7 +244,9 @@ internal sealed class ProcessTreeCpuSampler
     {
         _hasPrevious = false;
         _previousReapedTicks = null;
+        _unreapedAccountedTicks = 0;
         _previousTotalDescendantTicks = null;
+        _lastUsedAggregateSource = null;
         _previous.Clear();
     }
 }

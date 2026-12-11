@@ -145,6 +145,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
             return null;
         }
 
+        // Attach the Windows Job Object eagerly before any static initializer or test spawns
+        // child processes so early workers are included in aggregate child CPU accounting.
+        AttachWindowsJobIfNeeded();
+
         var controller = new AdaptiveParallelismController(limiter, logger, lockProvider);
 
         if (adjustsSessionLimit || limiter.Report is not null)
@@ -170,6 +174,14 @@ internal sealed class AdaptiveParallelismController : IDisposable
     }
 
 #if NET
+    private static void AttachWindowsJobIfNeeded()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsProcessTreeReader.EnsureJobAttached();
+        }
+    }
+
     // A dedicated thread: sampling must continue while every pool thread is busy or blocked,
     // which is exactly when the limit needs lowering.
     [SupportedOSPlatform("windows")]
@@ -380,11 +392,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // When pinned to a subset of cores or under a CPU quota, report process/child CPU
             // relative to allowed capacity rather than total host cores (#7915).
             var reportCapacity = ownCapacity < machineCpuCount ? ownCapacity : machineCpuCount;
+            var capacityDenominator = reportCapacity > 0 ? reportCapacity : 1;
             var reportMachineCpu = ownCapacity < machineCpuCount
                 ? cpuUtilization
                 : (hasMachineCpuReading ? machineCpuUtilization : cpuUtilization);
-            var processCpu = Math.Min(1, processCores / Math.Max(1, reportCapacity));
-            var childProcessCpu = Math.Min(1 - processCpu, childProcessCores / Math.Max(1, reportCapacity));
+            var processCpu = Math.Min(1, processCores / capacityDenominator);
+            var childProcessCpu = Math.Min(1 - processCpu, childProcessCores / capacityDenominator);
 
             var measuredMemoryLoad = machineLoad.MemoryUsed is { } memoryUsed
                 ? memoryUsed / HighMemoryUse
@@ -405,7 +418,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
             var collectiveBudgetCpuShare = _limiter.CollectiveBudgetCpuShare;
             _explorationBudget.Advance(elapsed);
 
-            // The reading every limit is decided from. Each policy adds its own tests to it.
+            // The reading every limit is decided from. Each policy adds its own tests and
+            // failure counts to it (ContentionFailedTests is intentionally 0 here so each
+            // [ParallelLimiter] receives only its own contention failures, not process-wide ones).
             var reading = new AdaptiveSample(
                 elapsed,
                 cpuUtilization,
@@ -420,7 +435,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 GcPauseRatio: gcPauseRatio,
                 LatencyRatio: telemetry.LatencyRatio,
                 HookWaitShare: telemetry.HookWaitShare,
-                ContentionFailedTests: telemetry.ContentionFailures,
+                ContentionFailedTests: 0,
                 CollectiveBudgetCpuShare: collectiveBudgetCpuShare);
 
             // Saturated CPUs lower the limit that admits the tests which cause them. While
@@ -475,6 +490,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     {
                         CompletedTests = releasedSlots - previousReleasedSlots,
                         FailedTests = telemetry.Failures,
+                        ContentionFailedTests = telemetry.ContentionFailures,
                         LimitReached = hasUnmetDemand,
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,

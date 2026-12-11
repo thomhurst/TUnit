@@ -408,22 +408,25 @@ internal sealed class SharedParallelBudget : IDisposable
             return 1;
         }
 
-        var limiterDemand = 0;
+        var additionalLimiterDemand = 0;
         if (_lockProvider is not null)
         {
-            foreach (var lockItem in _lockProvider.AdaptiveLocks)
+            foreach (var lockItem in _lockProvider.AllLocks)
             {
-                if (lockItem.HeldPlaces > 0 || lockItem.Backlog > 0 || lockItem.Waiting > 0)
+                // Running limiter tests already hold session slots (HeldSlots). Add only
+                // queued limiter tests that can still enter free places of their limiter.
+                var freePlaces = Math.Max(0, lockItem.CurrentLimit - lockItem.HeldPlaces);
+                var waitingForLimiter = lockItem.Backlog + lockItem.Waiting;
+                if (freePlaces > 0 && waitingForLimiter > 0)
                 {
-                    // A limiter can never consume more session slots simultaneously than its current limit.
-                    limiterDemand += Math.Min(lockItem.CurrentLimit, lockItem.HeldPlaces + lockItem.Backlog + lockItem.Waiting);
+                    additionalLimiterDemand += Math.Min(freePlaces, waitingForLimiter);
                 }
             }
         }
 
         // Before tests enter workers (initial startup), default to full fixed budget so we don't
         // advertise 0 demand before ExecuteGroupedTestsAsync populates the backlog.
-        var estimated = _limiter.EstimateDemandedSlots(limiterDemand);
+        var estimated = _limiter.EstimateDemandedSlots(additionalLimiterDemand);
         return estimated > 0 ? estimated : _budget;
     }
 

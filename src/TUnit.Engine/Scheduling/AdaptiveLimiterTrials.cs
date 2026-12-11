@@ -308,10 +308,11 @@ internal sealed class AdaptiveLimiterTrials
                 // a raise still counts against the raise.
                 foreach (var limiter in _limiters)
                 {
-                    var (abandonedFinished, abandonedFailed) = limiter.Lock.ReadCounts();
+                    var (abandonedFinished, abandonedFailed, abandonedContention) = limiter.Lock.ReadCountsWithContention();
                     Apply(limiter, limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed));
                     limiter.PreviousFinished = abandonedFinished;
                     limiter.PreviousFailed = abandonedFailed;
+                    limiter.PreviousContentionFailed = abandonedContention;
 
                     // The measurement is dropped, the wait is not: tests that waited for the
                     // limiter in this sample waited whatever the session-wide limit did.
@@ -331,12 +332,13 @@ internal sealed class AdaptiveLimiterTrials
                 var wasBusy = limiter.Policy.IsBusy;
                 var hasUnmetDemand = limiter.Lock.HasUnmetDemand;
 
-                var (finished, failed) = limiter.Lock.ReadCounts();
+                var (finished, failed, contentionFailed) = limiter.Lock.ReadCountsWithContention();
 
                 var decision = limiter.Policy.OnSample(machine with
                 {
                     CompletedTests = finished - limiter.PreviousFinished,
                     FailedTests = failed - limiter.PreviousFailed,
+                    ContentionFailedTests = contentionFailed - limiter.PreviousContentionFailed,
                     LimitReached = hasUnmetDemand,
 
                     // Its own trial in progress is not blocked: only another limit's is.
@@ -348,6 +350,7 @@ internal sealed class AdaptiveLimiterTrials
 
                 limiter.PreviousFinished = finished;
                 limiter.PreviousFailed = failed;
+                limiter.PreviousContentionFailed = contentionFailed;
                 limiter.Add(machine.Elapsed, hasUnmetDemand, machine.CpuUtilization);
 
                 Apply(limiter, decision);
@@ -566,6 +569,7 @@ internal sealed class AdaptiveLimiterTrials
 
         public long PreviousFinished { get; set; }
         public long PreviousFailed { get; set; }
+        public long PreviousContentionFailed { get; set; }
         public int Lowest { get; set; } = parallelLimitLock.Initial;
         public int Highest { get; set; } = parallelLimitLock.Initial;
         public int Changes { get; set; }

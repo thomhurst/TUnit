@@ -61,6 +61,14 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
 
     public long? TryReadTotalDescendantCpuTicks() => _readJobDescendantCpuTicks?.Invoke();
 
+    /// <summary>
+    /// Eagerly attaches this process to an anonymous Windows Job Object before any test or
+    /// fixture spawns child processes, so early workers are always included in job accounting.
+    /// Safe to call multiple times; no-op if nested job assignment is disallowed.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static void EnsureJobAttached() => Native.EnsureSharedJobAttached();
+
     public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
         _parents.Clear();
@@ -143,23 +151,35 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
         private const int ProcessIdOffset = 8;
 
         private readonly byte[] _entry = new byte[EntrySize];
-        private IntPtr _jobHandle;
-        private bool _jobInitialized;
+        private static readonly Lock SharedJobLock = new();
+        private static IntPtr _sharedJobHandle;
+        private static bool _sharedJobInitialized;
 
-        // Lazily attaches this process to an anonymous Job Object (without KILL_ON_JOB_CLOSE)
+        // Attaches this process once to an anonymous Job Object (without KILL_ON_JOB_CLOSE)
         // so Windows tracks live AND short-lived exited descendant CPU time in one kernel call.
-        // Falls back to null if the environment disallows nested job assignment.
-        public long? TryReadJobDescendantCpuTicks()
+        // Calling EnsureSharedJobAttached() before tests start guarantees early child processes
+        // inherit the job; falls back to null if nested job assignment is disallowed.
+        public static void EnsureSharedJobAttached()
         {
-            if (!_jobInitialized)
+            if (_sharedJobInitialized)
             {
-                _jobInitialized = true;
+                return;
+            }
+
+            lock (SharedJobLock)
+            {
+                if (_sharedJobInitialized)
+                {
+                    return;
+                }
+
+                _sharedJobInitialized = true;
                 var job = CreateJobObjectW(IntPtr.Zero, null);
                 if (job != IntPtr.Zero)
                 {
                     if (AssignProcessToJobObject(job, GetCurrentProcess()))
                     {
-                        _jobHandle = job;
+                        _sharedJobHandle = job;
                     }
                     else
                     {
@@ -167,13 +187,22 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
                     }
                 }
             }
+        }
 
-            if (_jobHandle == IntPtr.Zero)
+        public long? TryReadJobDescendantCpuTicks()
+        {
+            if (!_sharedJobInitialized)
+            {
+                EnsureSharedJobAttached();
+            }
+
+            var jobHandle = _sharedJobHandle;
+            if (jobHandle == IntPtr.Zero)
             {
                 return null;
             }
 
-            if (!QueryInformationJobObject(_jobHandle, JobObjectBasicAccountingInformation, out var accounting, (uint) Marshal.SizeOf<JobObjectBasicAccounting>(), out _))
+            if (!QueryInformationJobObject(jobHandle, JobObjectBasicAccountingInformation, out var accounting, (uint) Marshal.SizeOf<JobObjectBasicAccounting>(), out _))
             {
                 return null;
             }

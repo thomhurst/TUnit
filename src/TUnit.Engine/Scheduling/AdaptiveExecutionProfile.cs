@@ -51,7 +51,7 @@ internal sealed class AdaptiveExecutionProfile
     {
         if (!configured.Equals("auto", StringComparison.OrdinalIgnoreCase))
         {
-            return configured;
+            return System.IO.Path.GetFullPath(configured);
         }
 
         var key = FormattableString.Invariant($"{TestProcessName.Current ?? "tunit"}|{Environment.OSVersion.Platform}|{processorCount}");
@@ -237,6 +237,8 @@ internal sealed class AdaptiveExecutionProfile
             }
         }
 
+        string? tempPath = null;
+        var moved = false;
         try
         {
             var directory = System.IO.Path.GetDirectoryName(Path);
@@ -245,7 +247,7 @@ internal sealed class AdaptiveExecutionProfile
                 Directory.CreateDirectory(directory);
             }
 
-            var tempPath = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            tempPath = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             using (var writer = new StreamWriter(tempPath, append: false, Utf8NoBom))
             {
                 writer.WriteLine(Header);
@@ -272,10 +274,25 @@ internal sealed class AdaptiveExecutionProfile
 
             File.Move(tempPath, Path);
 #endif
+            moved = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger?.LogDebug($"Adaptive execution profile could not be saved to '{Path}': {ex.Message}");
+        }
+        finally
+        {
+            if (!moved && tempPath is not null)
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Best-effort cleanup of abandoned temporary file.
+                }
+            }
         }
     }
 }

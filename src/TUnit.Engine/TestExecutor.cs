@@ -324,10 +324,16 @@ internal class TestExecutor
             {
 #if NET
                 var beforeHookStart = Stopwatch.GetTimestamp();
-#endif
+                try
+                {
+                    await _hookExecutor.ExecuteBeforeTestHooksAsync(executableTest, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    executableTest.BeforeHookTicks += Stopwatch.GetTimestamp() - beforeHookStart;
+                }
+#else
                 await _hookExecutor.ExecuteBeforeTestHooksAsync(executableTest, cancellationToken).ConfigureAwait(false);
-#if NET
-                executableTest.BeforeHookTicks = Stopwatch.GetTimestamp() - beforeHookStart;
 #endif
             }
 

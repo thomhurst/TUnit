@@ -893,8 +893,11 @@ internal sealed class AdaptiveParallelismPolicy
             // Physics-verified CPU retention (fixes ModularPipelines 1.90.6 thrashing):
             // when the lower limit is still fully saturating our CPUs (>= 92% own-core retention
             // and >= 92% CPU busy by our own process), fewer slots left zero CPU idle while
-            // cutting context switches and GC overhead. Only reject on severe throughput collapse.
-            var cpuRetained = windowHadActiveSlots
+            // cutting context switches and GC overhead. Only applies when this policy judges
+            // lowering by process CPU (never for per-limiter policies, where unrelated tests
+            // can absorb released CPU), and still enforces the severe-drop guard once pooled.
+            var cpuRetained = _judgesLoweringByCpuTime
+                && windowHadActiveSlots
                 && _workBeforeLowering > 0
                 && windowOwnCores >= _workBeforeLowering * 0.92
                 && cpuUtilization >= 0.92
@@ -921,10 +924,6 @@ internal sealed class AdaptiveParallelismPolicy
                 }
 
                 AcceptLowering(_pooledThroughput);
-            }
-            else if (cpuRetained)
-            {
-                AcceptLowering(throughput);
             }
         }
         else if (_trial == AdaptiveLimitChange.Probe)

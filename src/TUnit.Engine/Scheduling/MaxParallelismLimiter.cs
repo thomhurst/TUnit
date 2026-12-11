@@ -237,14 +237,18 @@ internal sealed class MaxParallelismLimiter
     /// Estimated number of parallel slots this process can productively use right now,
     /// respecting sequential phases and queued work, for demand-weighted shared budgets.
     /// </summary>
-    public int EstimateDemandedSlots(int limiterQueuedAndHeld = 0)
+    /// <param name="additionalLimiterDemand">
+    /// Queued tests behind [ParallelLimiter]s that still have free places beyond the tests
+    /// already counted in <see cref="HeldSlots"/>.
+    /// </param>
+    public int EstimateDemandedSlots(int additionalLimiterDemand = 0)
     {
         if (Activity.InSequentialPhase)
         {
             return 1;
         }
 
-        var demanded = HeldSlots + Backlog + Waiting + limiterQueuedAndHeld;
+        var demanded = HeldSlots + Backlog + Waiting + Math.Max(0, additionalLimiterDemand);
         return Math.Clamp(demanded, 0, Limits.Maximum);
     }
 

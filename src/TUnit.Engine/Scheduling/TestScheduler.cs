@@ -37,6 +37,9 @@ internal sealed class TestScheduler : ITestScheduler
     // that never started. Null until the first dynamic test arrives.
     private List<AbstractExecutableTest>? _dynamicTests;
 
+    // Active constraint audit tracker when --audit-parallel-constraints is enabled.
+    private ConstraintAuditTracker? _auditTracker;
+
     public TestScheduler(
         TUnitFrameworkLogger logger,
         ITestGroupingService groupingService,
@@ -146,6 +149,7 @@ internal sealed class TestScheduler : ITestScheduler
         if (_maxParallelismLimiter.Limits.AuditConstraints)
         {
             auditTracker = new ConstraintAuditTracker();
+            _auditTracker = auditTracker;
             auditTracker.StripConstraints(executableTests);
         }
 
@@ -209,7 +213,8 @@ internal sealed class TestScheduler : ITestScheduler
             // shared fixtures the hooks may still be using.
             sessionHooksSucceeded = await RunAfterTestSessionAsync(cancellationToken).ConfigureAwait(false);
 
-            auditTracker?.LogReport(_logger);
+            _auditTracker = null;
+            auditTracker?.LogReport(_logger, runCancelled: cancellationToken.IsCancellationRequested || _testRunner.IsFailFastTriggered);
 
             if (executionProfile is not null && !cancellationToken.IsCancellationRequested)
             {
@@ -627,6 +632,10 @@ internal sealed class TestScheduler : ITestScheduler
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
     private async Task ExecuteDynamicBatchAsync(List<AbstractExecutableTest> dynamicTests, CancellationToken cancellationToken)
     {
+        // Strip constraints on dynamically added tests too when auditing so they are
+        // included in the audit report rather than silently obeying constraints.
+        _auditTracker?.StripConstraints(dynamicTests);
+
         // Route through the same phase pipeline as the main test set so dynamically-added
         // tests with [NotInParallel(key)], [ParallelGroup(...)] etc. honour their constraints
         // instead of being silently dropped.

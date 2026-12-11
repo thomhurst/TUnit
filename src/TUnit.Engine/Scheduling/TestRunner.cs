@@ -337,7 +337,9 @@ public sealed class TestRunner
                 // failing tests is put back.
                 if (acquiredLimiter is not null)
                 {
-                    acquiredLimiter.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
+                    var limiterFailed = test.Result?.State is TestState.Failed or TestState.Timeout;
+                    var limiterContention = limiterFailed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
+                    acquiredLimiter.Exit(testFailed: limiterFailed, isContentionFailure: limiterContention);
                     _maxParallelismLimiter.Report?.LimiterChanged(acquiredLimiter);
                 }
             }

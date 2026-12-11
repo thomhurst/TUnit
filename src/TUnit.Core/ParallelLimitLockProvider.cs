@@ -10,6 +10,7 @@ public class ParallelLimitLockProvider
     // Written under the lock, read without one by the thread that adjusts the limits.
     private readonly Lock _adaptiveLocksLock = new();
     private volatile ParallelLimitLock[] _adaptiveLocks = [];
+    private volatile ParallelLimitLock[] _allLocks = [];
 
     /// <summary>
     /// Whether the limit of a [ParallelLimiter] that is not an <see cref="IAdaptiveParallelLimit"/>
@@ -35,6 +36,12 @@ public class ParallelLimitLockProvider
     internal ParallelLimitLock[] AdaptiveLocks => _adaptiveLocks;
 
     /// <summary>
+    /// Every [ParallelLimiter] lock created so far, including fixed locks when adaptive
+    /// parallelism is off, so shared parallel budgets can see queued limiter backlog.
+    /// </summary>
+    internal ParallelLimitLock[] AllLocks => _allLocks;
+
+    /// <summary>
     /// Called each time a lock that adaptive parallelism follows is created.
     /// </summary>
     internal Action? AdaptiveLockCreated { get; set; }
@@ -43,13 +50,18 @@ public class ParallelLimitLockProvider
     {
         var parallelLimitLock = ParallelLimitLock.Create(parallelLimit, FixedLimitsAreCeilings);
 
-        if (parallelLimitLock.IsObserved)
+        lock (_adaptiveLocksLock)
         {
-            lock (_adaptiveLocksLock)
+            _allLocks = [.. _allLocks, parallelLimitLock];
+
+            if (parallelLimitLock.IsObserved)
             {
                 _adaptiveLocks = [.. _adaptiveLocks, parallelLimitLock];
             }
+        }
 
+        if (parallelLimitLock.IsObserved)
+        {
             AdaptiveLockCreated?.Invoke();
         }
 
@@ -68,6 +80,9 @@ internal sealed class ParallelLimitLock
     // Tests that have left an adaptive lock in the low 32 bits, and how many of them failed
     // in the high 32. One field, so a reader never sees a failure without the test it belongs to.
     private long _counts;
+
+    // Subset of failed tests inside this limiter that look like timeouts or transient resource contention.
+    private long _contentionFailures;
 
     // Tests of this limiter that are queued behind its workers and have not started.
     private int _backlog;
@@ -192,6 +207,18 @@ internal sealed class ParallelLimitLock
     }
 
     /// <summary>
+    /// Reads finished, failed, and contention/timeout failure counts for this limiter alone.
+    /// </summary>
+    public (long Finished, long Failed, long ContentionFailed) ReadCountsWithContention()
+    {
+        // Read _counts first (written after _contentionFailures in Exit) so a newly recorded
+        // failure is paired with its contention increment.
+        var counts = Volatile.Read(ref _counts);
+        var contentionFailed = Volatile.Read(ref _contentionFailures);
+        return (counts & uint.MaxValue, counts >> 32, contentionFailed);
+    }
+
+    /// <summary>
     /// Takes a place without waiting. The task is already complete, with <c>false</c> when
     /// the lock is full.
     /// </summary>
@@ -200,10 +227,16 @@ internal sealed class ParallelLimitLock
     public Task EnterAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
 
     /// <param name="testFailed">Whether the test that leaves failed. Counted only when <see cref="IsObserved"/>.</param>
-    public void Exit(bool testFailed)
+    /// <param name="isContentionFailure">Whether the failure looks like a timeout or transient resource contention.</param>
+    public void Exit(bool testFailed, bool isContentionFailure = false)
     {
         if (IsObserved)
         {
+            if (isContentionFailure)
+            {
+                Interlocked.Increment(ref _contentionFailures);
+            }
+
             Interlocked.Add(ref _counts, testFailed ? (1L << 32) + 1 : 1);
         }
 

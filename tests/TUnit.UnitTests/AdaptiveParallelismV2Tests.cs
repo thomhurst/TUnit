@@ -659,12 +659,320 @@ public class AdaptiveParallelismV2Tests
         var report = string.Join("\n", tracker.FormatReport("AuditTests"));
         await Assert.That(report).Contains("KEEP [NotInParallel(\"SharedState\")]: 1 of 1 test(s) failed");
         await Assert.That(report).Contains("CANDIDATE [NotInParallel(\"LoadThrottle\")]: all 1 test(s) passed");
-        await Assert.That(report).Contains("CANDIDATE [ParallelLimiter] DummyLimit: all 1 test(s) passed");
+        await Assert.That(report).Contains($"CANDIDATE [ParallelLimiter] {typeof(DummyLimit).FullName}: all 1 test(s) passed");
     }
 
     private sealed class DummyLimit : IParallelLimit
     {
         public int Limit => 2;
+    }
+
+#pragma warning disable TUNITEXP001 // Adaptive parallel limits are experimental
+    private sealed class LimiterA : IAdaptiveParallelLimit
+    {
+        public int Limit => 6;
+        public int MinimumLimit => 2;
+        public int MaximumLimit => 12;
+    }
+
+    private sealed class LimiterB : IAdaptiveParallelLimit
+    {
+        public int Limit => 6;
+        public int MinimumLimit => 2;
+        public int MaximumLimit => 12;
+    }
+#pragma warning restore TUNITEXP001
+
+    [Test]
+    public async Task Contention_Failure_In_One_Limiter_Does_Not_Back_Off_Unrelated_Limiter()
+    {
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var lockA = provider.GetLock(new LimiterA());
+        var lockB = provider.GetLock(new LimiterB());
+        var trials = new AdaptiveLimiterTrials(provider, new TUnit.Core.Logging.NullLogger(), processorCount: 4);
+
+        // Simulate a test entering and timing out inside LimiterA only.
+        await lockA.EnterAsync(CancellationToken.None);
+        lockA.Exit(testFailed: true, isContentionFailure: true);
+
+        // Pass a machine sample with ContentionFailedTests: 0 (as AdaptiveParallelismController does).
+        var machine = new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.25,
+            ProcessCpuUtilization: 0.15,
+            MemoryLoad: 0.30,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 0,
+            LimitReached: false,
+            ContentionFailedTests: 0);
+
+        trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: false);
+
+        // LimiterA backed off from 6, while unrelated LimiterB stayed untouched at 6.
+        await Assert.That(lockA.CurrentLimit).IsLessThan(6);
+        await Assert.That(lockB.CurrentLimit).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task ProcessTreeCpuSampler_Retains_Exited_And_Grandchild_Cpu_Across_Delayed_Reaping()
+    {
+        var reader = new FakeProcessTreeReader();
+        var sampler = new ProcessTreeCpuSampler(reader);
+        var freq = Stopwatch.Frequency;
+
+        // Sample 1 (t=0): parent (100, 300ms) and grandchild (101, 500ms) are both live.
+        reader.Live = new Dictionary<int, ProcessCpuTime>
+        {
+            [100] = new(StartTime: 10, CpuTicks: TimeSpan.FromMilliseconds(300).Ticks),
+            [101] = new(StartTime: 20, CpuTicks: TimeSpan.FromMilliseconds(500).Ticks),
+        };
+        reader.ReapedTicks = 0;
+        reader.Now = 100;
+        await Assert.That(sampler.Sample(0)).IsNull();
+
+        // Sample 2 (t=1s): grandchild exited and was reaped by parent (not our process yet),
+        // so it disappears from Live while our reaped total is still 0. Parent stays at 300ms.
+        reader.Live = new Dictionary<int, ProcessCpuTime>
+        {
+            [100] = new(StartTime: 10, CpuTicks: TimeSpan.FromMilliseconds(300).Ticks),
+        };
+        reader.ReapedTicks = 0;
+        reader.Now = 200;
+        var sample2 = sampler.Sample(freq);
+        await Assert.That(sample2).IsNotNull();
+        await Assert.That(sample2!.Value).IsEqualTo(0);
+
+        // Sample 3 (t=2s): parent exits and is reaped by us; our reaped total jumps by 800ms
+        // (300ms parent + 500ms grandchild), all of which was ALREADY counted in Sample 1!
+        reader.Live = new Dictionary<int, ProcessCpuTime>();
+        reader.ReapedTicks = TimeSpan.FromMilliseconds(800).Ticks;
+        reader.Now = 300;
+        var sample3 = sampler.Sample(2 * freq);
+        await Assert.That(sample3).IsNotNull();
+        await Assert.That(sample3!.Value).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task SharedParallelBudget_Does_Not_Double_Count_Limiter_Held_Tests()
+    {
+        var session = new MaxParallelismLimiter(() => new ParallelismLimits(8, 2, 32, SharedBudget: 8));
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var limiter = provider.GetLock(new DummyLimit()); // Limit = 2
+
+        // 2 tests running inside the limiter also hold 2 session slots; 50 more wait in limiter backlog.
+        await session.WaitAsync(CancellationToken.None);
+        await session.WaitAsync(CancellationToken.None);
+        await limiter.EnterAsync(CancellationToken.None);
+        await limiter.EnterAsync(CancellationToken.None);
+        limiter.AddBacklog(50);
+
+        // Full limiter of 2 has 0 free places -> additional limiter demand is 0 -> total demand is 2 (not 4!).
+        var freePlaces = Math.Max(0, limiter.CurrentLimit - limiter.HeldPlaces);
+        var additional = Math.Min(freePlaces, limiter.Backlog + limiter.Waiting);
+        await Assert.That(additional).IsEqualTo(0);
+        await Assert.That(session.EstimateDemandedSlots(additional)).IsEqualTo(2);
+
+        limiter.Exit(false);
+        limiter.Exit(false);
+        session.Release();
+        session.Release();
+    }
+
+    [Test]
+    public async Task ConstraintAuditTracker_Marks_Skipped_Unrun_And_Cancelled_Groups_Incomplete_And_Handles_Dynamic_Batches()
+    {
+        var skippedTest = TestRunnerTests.CreateTest("skipped-1");
+        ((ITestParallelization) skippedTest.Context).AddConstraint(new NotInParallelConstraint(["SkippedKey"]));
+        skippedTest.SetResult(TestState.Skipped);
+
+        var unstartedTest = TestRunnerTests.CreateTest("unstarted-1");
+        ((ITestParallelization) unstartedTest.Context).AddConstraint(new NotInParallelConstraint(["UnstartedKey"]));
+
+        var dynamicPassing = TestRunnerTests.CreateTest("dynamic-pass");
+        ((ITestParallelization) dynamicPassing.Context).AddConstraint(new NotInParallelConstraint(["DynamicKey"]));
+        dynamicPassing.SetResult(TestState.Passed);
+
+        var tracker = new ConstraintAuditTracker();
+        tracker.StripConstraints([skippedTest, unstartedTest]);
+        // Simulate dynamic batch added mid-run.
+        tracker.StripConstraints([dynamicPassing]);
+
+        await Assert.That(dynamicPassing.Context.ParallelConstraints.Count).IsEqualTo(0);
+
+        var report = string.Join("\n", tracker.FormatReport("AuditTests", runCancelled: false));
+        await Assert.That(report).Contains("INCOMPLETE [NotInParallel(\"SkippedKey\")]");
+        await Assert.That(report).Contains("INCOMPLETE [NotInParallel(\"UnstartedKey\")]");
+        await Assert.That(report).Contains("CANDIDATE [NotInParallel(\"DynamicKey\")]: all 1 test(s) passed");
+
+        var cancelledReport = string.Join("\n", tracker.FormatReport("AuditTests", runCancelled: true));
+        await Assert.That(cancelledReport).Contains("INCOMPLETE [NotInParallel(\"DynamicKey\")]");
+        await Assert.That(cancelledReport).DoesNotContain("CANDIDATE");
+    }
+
+    [Test]
+    public async Task Limiter_Policy_Does_Not_Accept_Lowering_Via_Process_Cpu_Retention()
+    {
+        var policy = new AdaptiveParallelismPolicy(
+            new ParallelismLimits(8, 2, 32),
+            processorCount: 4,
+            startupLowerHold: TimeSpan.Zero,
+            judgesLoweringByCpuTime: false);
+
+        // Saturate CPU and trigger lowering (8 -> 6).
+        var lowered = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.98,
+            ProcessCpuUtilization: 0.96,
+            MemoryLoad: 0.40,
+            QueueDelay: TimeSpan.FromMilliseconds(150),
+            CompletedTests: 4,
+            LimitReached: true,
+            CpuStalled: true,
+            OwnCores: 3.9,
+            ActiveSlots: 8), 30);
+
+        await Assert.That(lowered.Change).IsEqualTo(AdaptiveLimitChange.CpuSaturation);
+        await Assert.That(lowered.Limit).IsLessThan(8);
+
+        // Unrelated tests keep process CPU at 97% (3.85 cores), while this limiter's throughput
+        // drops 25% (4 -> 3). Because judgesLoweringByCpuTime is false, CPU retention MUST NOT
+        // override the throughput drop — lowering must be rejected back to 8.
+        var rejected = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.97,
+            ProcessCpuUtilization: 0.95,
+            MemoryLoad: 0.40,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 3,
+            LimitReached: true,
+            OwnCores: 3.85,
+            ActiveSlots: lowered.Limit), 40);
+
+        await Assert.That(rejected.Change).IsEqualTo(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(rejected.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task Cpu_Retention_Still_Rejects_Severe_Throughput_Collapse_On_First_Measurable_Trial()
+    {
+        var policy = new AdaptiveParallelismPolicy(
+            new ParallelismLimits(8, 2, 32),
+            processorCount: 4,
+            startupLowerHold: TimeSpan.Zero);
+
+        var lowered = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.98,
+            ProcessCpuUtilization: 0.96,
+            MemoryLoad: 0.40,
+            QueueDelay: TimeSpan.FromMilliseconds(150),
+            CompletedTests: 10,
+            LimitReached: true,
+            CpuStalled: true,
+            OwnCores: 3.9,
+            ActiveSlots: 8), 30);
+
+        await Assert.That(lowered.Change).IsEqualTo(AdaptiveLimitChange.CpuSaturation);
+
+        // Severe throughput collapse (10 -> 4, i.e., 40% < 70% guard) even though CPU stays 97%:
+        // must NOT accept on the first window and must reject once pooled.
+        var rejected = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.97,
+            ProcessCpuUtilization: 0.95,
+            MemoryLoad: 0.40,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 4,
+            LimitReached: true,
+            OwnCores: 3.85,
+            ActiveSlots: lowered.Limit), 40);
+
+        await Assert.That(rejected.Change).IsEqualTo(AdaptiveLimitChange.LowerReverted);
+        await Assert.That(rejected.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task ProcessTreeCpuSampler_Rebaselines_When_Switching_Between_Aggregate_And_TreeWalk()
+    {
+        var reader = new FakeProcessTreeReader();
+        var sampler = new ProcessTreeCpuSampler(reader);
+        var freq = Stopwatch.Frequency;
+
+        // Sample 1 (t=0): aggregate returns 1s CPU -> establishes aggregate baseline.
+        reader.TotalDescendantTicks = TimeSpan.FromSeconds(1).Ticks;
+        await Assert.That(sampler.Sample(0)).IsNull();
+
+        // Sample 2 (t=1s): aggregate temporarily returns null -> falls back to tree walk with a
+        // long-lived child that already accumulated 10s of CPU. Switching sources must re-baseline
+        // (return null) instead of charging 10s lifetime CPU or polluting aggregate timestamps.
+        reader.TotalDescendantTicks = null;
+        reader.Live = new Dictionary<int, ProcessCpuTime>
+        {
+            [200] = new(StartTime: 5, CpuTicks: TimeSpan.FromSeconds(10).Ticks),
+        };
+        reader.Now = 100;
+        await Assert.That(sampler.Sample(freq)).IsNull();
+
+        // Sample 3 (t=2s): aggregate returns 3s CPU -> switched back to aggregate, so it must
+        // establish a fresh aggregate baseline (null) rather than computing (3s-1s)/1s = 2 cores!
+        reader.TotalDescendantTicks = TimeSpan.FromSeconds(3).Ticks;
+        await Assert.That(sampler.Sample(2 * freq)).IsNull();
+
+        // Sample 4 (t=3s): aggregate returns 4s CPU -> now cleanly measures (4s-3s)/1s = 1.0 core.
+        reader.TotalDescendantTicks = TimeSpan.FromSeconds(4).Ticks;
+        var sample4 = sampler.Sample(3 * freq);
+        await Assert.That(sample4).IsNotNull();
+        await Assert.That(sample4!.Value).IsEqualTo(1.0).Within(0.01);
+    }
+
+    [Test]
+    public async Task ConstraintAuditTracker_Deduplicates_Repeated_Keys_And_Separates_Distinct_Limiter_Types()
+    {
+        var test1 = TestRunnerTests.CreateTest("dup-key");
+        ((ITestParallelization) test1.Context).AddConstraint(new NotInParallelConstraint(["Shared"]));
+        ((ITestParallelization) test1.Context).AddConstraint(new NotInParallelConstraint(["Shared"]));
+        test1.Context.ParallelLimiter = new DummyLimit();
+        test1.SetResult(TestState.Passed);
+
+        var test2 = TestRunnerTests.CreateTest("other-limiter");
+        test2.Context.ParallelLimiter = new OtherNamespaceLimitWrapper.DummyLimit();
+        test2.SetResult(TestState.Failed);
+
+        var tracker = new ConstraintAuditTracker();
+        tracker.StripConstraints([test1, test2]);
+
+        var report = string.Join("\n", tracker.FormatReport("AuditTests"));
+        // Duplicate NotInParallel key on test1 counted once (1 test, not 2).
+        await Assert.That(report).Contains("CANDIDATE [NotInParallel(\"Shared\")]: all 1 test(s) passed");
+        // Distinct DummyLimit types remain separate rows (one CANDIDATE, one KEEP).
+        await Assert.That(report).Contains("CANDIDATE [ParallelLimiter]");
+        await Assert.That(report).Contains("KEEP [ParallelLimiter]");
+    }
+
+    [Test]
+    public async Task AdaptiveExecutionProfile_ResolvePath_Normalizes_Relative_Paths()
+    {
+        var resolved = AdaptiveExecutionProfile.ResolvePath(Path.Combine("cache", "run.profile"), processorCount: 4);
+        await Assert.That(Path.IsPathRooted(resolved)).IsTrue();
+        await Assert.That(resolved).EndsWith(Path.Combine("cache", "run.profile"));
+    }
+
+    [Test]
+    public async Task ParallelLimitLockProvider_Exposes_Fixed_Locks_In_AllLocks_For_Shared_Budget_Demand()
+    {
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = false };
+        var fixedLock = provider.GetLock(new DummyLimit());
+        await Assert.That(provider.AdaptiveLocks.Length).IsEqualTo(0);
+        await Assert.That(provider.AllLocks.Length).IsEqualTo(1);
+        await Assert.That(provider.AllLocks[0]).IsSameReferenceAs(fixedLock);
+    }
+
+    private static class OtherNamespaceLimitWrapper
+    {
+        public sealed class DummyLimit : IParallelLimit
+        {
+            public int Limit => 2;
+        }
     }
 
     private sealed class FakeProcessTreeReader : IProcessTreeReader
