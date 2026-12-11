@@ -7,7 +7,8 @@ namespace TUnit.Assertions.Tests.Bugs;
 /// Regression tests for Matches(...).IgnoringCase() and .WithOptions(...) having no effect: the options were stored
 /// but never used to build the regex. For a <see cref="Regex"/> instance, Matches and DoesNotMatch ignored them too.
 /// They are now added to the options of the pattern or of the given regex. A modifier that would add options to a given
-/// regex that ignores case under its own culture throws, as rebuilding it would change its case equivalence.
+/// regex that ignores case under its own culture, by option or inline group, throws, as rebuilding it would change its
+/// case equivalence.
 /// </summary>
 public class Matches_Modifiers_Tests
 {
@@ -18,14 +19,15 @@ public class Matches_Modifiers_Tests
     // Matches "a\nb\nc" only with both its own Multiline and an added IgnoreCase, so the options must be combined.
     private static Regex MultilineB() => new("^B$", RegexOptions.Multiline);
 
-    // Built under tr-TR, where "I" is the upper case of dotless "ı" and not of "i", so it rejects "I" in any culture.
-    private static Regex TurkishCaseInsensitiveI()
+    // Under tr-TR, "I" is the upper case of dotless "ı" and not of "i", so a case-insensitive "^i$" built there
+    // rejects "I" in any culture.
+    private static Regex UnderTurkishCulture(string pattern, RegexOptions options = RegexOptions.None)
     {
         var originalCulture = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
-            return new Regex("^i$", RegexOptions.IgnoreCase);
+            return new Regex(pattern, options);
         }
         finally
         {
@@ -86,7 +88,7 @@ public class Matches_Modifiers_Tests
     [Test]
     public async Task Matches_Regex_Ignoring_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once()
     {
-        var regex = TurkishCaseInsensitiveI();
+        var regex = UnderTurkishCulture("^i$", RegexOptions.IgnoreCase);
         var text = "I";
 
 #pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
@@ -100,7 +102,7 @@ public class Matches_Modifiers_Tests
     [Test]
     public async Task DoesNotMatch_Regex_Ignoring_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once()
     {
-        var regex = TurkishCaseInsensitiveI();
+        var regex = UnderTurkishCulture("^i$", RegexOptions.IgnoreCase);
         var text = "I";
 
 #pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
@@ -117,7 +119,7 @@ public class Matches_Modifiers_Tests
         var originalCulture = CultureInfo.CurrentCulture;
         try
         {
-            var regex = TurkishCaseInsensitiveI();
+            var regex = UnderTurkishCulture("^i$", RegexOptions.IgnoreCase);
             // A regex rebuilt under en-US would accept "I", so rejecting it shows the given regex was used.
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
             var text = "I";
@@ -130,6 +132,72 @@ public class Matches_Modifiers_Tests
         {
             CultureInfo.CurrentCulture = originalCulture;
         }
+    }
+
+    [Test]
+    [Arguments("(?i:^i$)")]
+    [Arguments("(?i)^i$")]
+    [Arguments("(?Im)^i$")]
+    [Arguments("(?i-s:^i$)")]
+    public async Task Matches_Regex_With_Inline_Ignore_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once(string pattern)
+    {
+        var regex = UnderTurkishCulture(pattern);
+        var text = "I";
+
+#pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Assert.That(text).Matches(regex).WithOptions(RegexOptions.Multiline));
+#pragma warning restore TUnitAssertions0002
+
+        await Assert.That(exception.Message).IsEqualTo(CannotAddMultilineMessage);
+    }
+
+    [Test]
+    public async Task DoesNotMatch_Regex_With_Inline_Ignore_Case_Under_Its_Own_Culture_WithOptions_Throws_At_Once()
+    {
+        var regex = UnderTurkishCulture("(?i:^i$)");
+        var text = "I";
+
+#pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Assert.That(text).DoesNotMatch(regex).WithOptions(RegexOptions.Multiline));
+#pragma warning restore TUnitAssertions0002
+
+        await Assert.That(exception.Message).IsEqualTo(CannotAddMultilineMessage);
+    }
+
+    [Test]
+    public async Task Regex_With_Inline_Ignore_Case_Under_Its_Own_Culture_IgnoringCase_Throws_At_Once()
+    {
+        var regex = UnderTurkishCulture("(?i:^i$)");
+        var text = "I";
+
+#pragma warning disable TUnitAssertions0002 // The modifier throws before there is an assertion to await
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Assert.That(text).Matches(regex).IgnoringCase());
+#pragma warning restore TUnitAssertions0002
+
+        await Assert.That(exception.Message).IsEqualTo(
+            "Cannot add RegexOptions.IgnoreCase to a Regex that ignores case under its own culture; rebuilding it would "
+            + "change its case equivalence. Create the Regex with the options instead.");
+    }
+
+    [Test]
+    [Arguments(@"(?-i)b", RegexOptions.None)]
+    [Arguments(@"(?i-i)b", RegexOptions.None)]
+    [Arguments(@"\(\?i\)|b", RegexOptions.None)]
+    [Arguments(@"[(?i)]|b", RegexOptions.None)]
+    [Arguments(@"[](?i)]|b", RegexOptions.None)]
+    [Arguments(@"[^](?i)]", RegexOptions.None)]
+    [Arguments(@"(?#see (?i)b", RegexOptions.None)]
+    [Arguments(@"(?i)B", RegexOptions.CultureInvariant)]
+    public async Task WithOptions_Rebuilds_A_Regex_Whose_Case_Folding_Does_Not_Depend_On_Its_Culture(
+        string pattern, RegexOptions options)
+    {
+        var regex = UnderTurkishCulture(pattern, options);
+        var text = "b";
+
+        await Assert.That(text).Matches(regex).WithOptions(RegexOptions.Multiline);
     }
 
     [Test]
