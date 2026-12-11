@@ -467,8 +467,14 @@ public class TestRunnerTests
         finally
         {
             release.TrySetResult();
-            await Task.WhenAll(first, second).WaitAsync(HangTimeout);
-            cleanup.End(owner);
+            try
+            {
+                await Task.WhenAll(first, second).WaitAsync(HangTimeout);
+            }
+            finally
+            {
+                cleanup.End(owner);
+            }
         }
         await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(1);
         await Assert.That(budget.AvailableSlots).IsEqualTo(2);

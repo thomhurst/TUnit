@@ -59,6 +59,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
     public ParallelLimitLockProvider ParallelLimitLockProvider { get; }
     public ObjectLifecycleService ObjectLifecycleService { get; }
     public bool SessionFailed { get; set; }
+    internal TUnitLoggerFactory.SinkCollection LogSinks { get; } = new();
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection mode is not used in AOT/trimmed scenarios")]
     [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection mode is not used in AOT scenarios")]
@@ -147,14 +148,14 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         // Register log sinks based on output mode
 
         // TestOutputSink: Always registered - accumulates to Context.OutputWriter/ErrorOutputWriter for test results
-        TUnitLoggerFactory.AddSink(new TestOutputSink());
+        TUnitLoggerFactory.SinkCollection.Add(new TestOutputSink(), LogSinks);
 
         // ConsoleOutputSink: For --output Detailed mode - real-time console output
         if (VerbosityService.IsDetailedOutput)
         {
-            TUnitLoggerFactory.AddSink(new ConsoleOutputSink(
+            TUnitLoggerFactory.SinkCollection.Add(new ConsoleOutputSink(
                 StandardOutConsoleInterceptor.DefaultOut,
-                StandardErrorConsoleInterceptor.DefaultError));
+                StandardErrorConsoleInterceptor.DefaultError), LogSinks);
         }
 
         // IdeStreamingSink: For IDE clients - real-time output streaming
@@ -164,7 +165,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         if (VerbosityService.IsIdeClient &&
             Environment.GetEnvironmentVariable(EnvironmentConstants.EnableIdeStreaming) == "1")
         {
-            TUnitLoggerFactory.AddSink(new IdeStreamingSink(MessageBus));
+            TUnitLoggerFactory.SinkCollection.Add(new IdeStreamingSink(MessageBus), LogSinks);
         }
 
         CancellationToken = Register(new EngineCancellationToken());
@@ -174,7 +175,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         ParallelLimitLockProvider = Register(new ParallelLimitLockProvider());
 
-        ContextProvider = Register(new ContextProvider(this, TestSessionId, FilterParser.StringifyFilter(Filter)));
+        ContextProvider = Register(new ContextProvider(this, TestSessionId, FilterParser.StringifyFilter(Filter), LogSinks));
 
         var hookExecutor = Register(new HookExecutor(HookDelegateBuilder, ContextProvider, EventReceiverOrchestrator));
         var lifecycleCoordinator = Register(new TestLifecycleCoordinator());
@@ -339,23 +340,28 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // CloseTestSession is a separate platform call. Its callbacks and any deferred
+        // continuations must inherit the same logging context as the original request.
+        TestContext.Current = null;
+        TestBuildContext.Current = null;
+        TestSessionContext.Current = ContextProvider.TestSessionContext;
+        LogSinks.EndRequest();
         if (TestExecutor.FixtureCleanup.HasPending)
         {
-            // Detach process-wide state now, before another request can install its own sinks.
-            var sinks = TUnitLoggerFactory.DetachSinks();
             TestExtensions.ClearCaches();
             CancellationToken.StopListening();
-            TestExecutor.FixtureCleanup.Defer(async () =>
-            {
-                try { await DisposeServicesAsync().ConfigureAwait(false); }
-                finally { await TUnitLoggerFactory.DisposeSinksAsync(sinks).ConfigureAwait(false); }
-            });
+            TestExecutor.FixtureCleanup.Defer(DisposeServicesAndSinksAsync);
             return;
         }
 
-        await DisposeServicesAsync().ConfigureAwait(false);
-        await TUnitLoggerFactory.DisposeAllAsync().ConfigureAwait(false);
+        await DisposeServicesAndSinksAsync().ConfigureAwait(false);
         TestExtensions.ClearCaches();
+    }
+
+    private async Task DisposeServicesAndSinksAsync()
+    {
+        try { await DisposeServicesAsync().ConfigureAwait(false); }
+        finally { await LogSinks.CloseAsync().ConfigureAwait(false); }
     }
 
     private async ValueTask DisposeServicesAsync()

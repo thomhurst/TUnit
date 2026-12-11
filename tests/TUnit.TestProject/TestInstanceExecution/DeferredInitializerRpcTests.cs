@@ -4,6 +4,7 @@ using TUnit.Assertions.Enums;
 using TUnit.Core.Executors;
 using TUnit.Core.Extensions;
 using TUnit.Core.Interfaces;
+using TUnit.Core.Logging;
 
 namespace TUnit.TestProject.TestInstanceExecution;
 
@@ -21,6 +22,35 @@ internal static class FixtureRpcProbe
     internal static void Record(string phase)
     {
         if (Mode is not null) Events.Enqueue(phase);
+    }
+}
+
+internal sealed class RpcLogSink(string path) : ILogSink, IDisposable
+{
+    private readonly ConcurrentQueue<string> _messages = new();
+
+    internal static void Register(string name) =>
+        TUnitLoggerFactory.AddSink(new RpcLogSink(Path.Combine(TestContext.ResultsDirectory, name + ".sink")));
+
+    public bool IsEnabled(LogLevel level) => true;
+
+    public void Log(LogLevel level, string message, Exception? exception, Context? context)
+    {
+        const string prefix = "rpc-sink:";
+        var index = message.IndexOf(prefix, StringComparison.Ordinal);
+        if (index >= 0) _messages.Enqueue(message.Substring(index + prefix.Length).TrimEnd());
+    }
+
+    public ValueTask LogAsync(LogLevel level, string message, Exception? exception, Context? context)
+    {
+        Log(level, message, exception, context);
+        return default;
+    }
+
+    public void Dispose()
+    {
+        File.WriteAllLines(path + ".tmp", _messages);
+        File.Move(path + ".tmp", path);
     }
 }
 
@@ -45,6 +75,8 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         FixtureRpcProbe.Entered.SetResult();
         if (FixtureRpcProbe.Mode == "individual")
         {
+            RpcLogSink.Register("original");
+            Console.WriteLine("rpc-sink:before-cancel");
             // Cancel during the child's registration. The second RPC releases it after the queue closes.
             try
             {
@@ -75,6 +107,7 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         {
             await FixtureRpcProbe.Release.Task;
         }
+        if (FixtureRpcProbe.Mode == "individual") await Console.Out.WriteLineAsync("rpc-sink:resumed");
         FixtureRpcProbe.State.CheckThread("resumed");
         if (Dependency is not { Disposed: false }) throw new InvalidOperationException("Dependency released during initialization.");
         FixtureRpcProbe.Events.Enqueue("resumed");
@@ -90,7 +123,11 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
     [After(Test)]
     public void AfterTest() => FixtureRpcProbe.Record("after-test");
 
-    public void Dispose() => FixtureRpcProbe.Record("dispose");
+    public void Dispose()
+    {
+        if (FixtureRpcProbe.Mode == "individual") Console.WriteLine("rpc-sink:fixture-dispose");
+        FixtureRpcProbe.Record("dispose");
+    }
 
     [After(Class)]
     public static void AfterClass()
@@ -107,6 +144,7 @@ public static class DeferredInitializerRpcSessionHooks
     public static void AttachDeferredArtifact(TestSessionContext session)
     {
         if (FixtureRpcProbe.Mode != "individual" || session != FixtureRpcProbe.State?.Context.ClassContext.AssemblyContext.TestSessionContext) return;
+        session.GetDefaultLogger().LogInformation("rpc-sink:after-session");
         var file = new FileInfo(Path.Combine(TestContext.ResultsDirectory, "late-fixture.txt"));
         File.WriteAllText(file.FullName, session.Id);
         session.AddArtifact(new Artifact { File = file, DisplayName = "Late fixture output", Description = "Created by the original session hook." });
@@ -172,13 +210,23 @@ public class DeferredInitializerRpcControl
     [Test, NotInParallel("deferred initializer RPC fixture")]
     public void ConflictingLaterRequest()
     {
-        if (FixtureRpcProbe.Mode == "individual" && !FixtureRpcProbe.Finished.Task.IsCompleted) throw new InvalidOperationException("The previous request still owns this key.");
+        if (FixtureRpcProbe.Mode != "individual") return;
+        if (!FixtureRpcProbe.Finished.Task.IsCompleted) throw new InvalidOperationException("The previous request still owns this key.");
+        RpcLogSink.Register("after");
+        FixtureRpcProbe.State!.Context.GetDefaultLogger().LogInformation("rpc-sink:stale");
+        Console.WriteLine("rpc-sink:after-request");
     }
 
     [Test]
     public async Task ReleaseAndVerify()
     {
         if (FixtureRpcProbe.Mode is not ("individual" or "synchronous" or "abort" or "fail-fast")) return;
+        if (FixtureRpcProbe.Mode == "individual")
+        {
+            RpcLogSink.Register("later");
+            Console.WriteLine("rpc-sink:later-request");
+            await FixtureRpcProbe.State!.Context.GetDefaultLogger().LogInformationAsync("rpc-sink:saved-logger");
+        }
         try
         {
             await Assert.That(FixtureRpcProbe.State!.Context.Execution.Result?.State).IsEqualTo(TestState.Cancelled);

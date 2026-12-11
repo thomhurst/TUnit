@@ -78,13 +78,20 @@ public class Tests
         await Assert.That(second.Any(update => update.Node.Uid == stuck.Uid)).IsFalse();
         if (mode == "individual")
         {
-            // The original request published its index before the later hook created its output.
+            // The locator is already published. Its index appears after the deferred hook creates its output.
             while (!File.Exists(index)) await Task.Delay(20, cancellationToken);
             var listing = await File.ReadAllTextAsync(index!, cancellationToken);
             var lateFile = Path.Combine(results, "late-fixture.txt");
             await Assert.That(listing).Contains($"Late fixture output: {lateFile}");
             await Assert.That(listing).Contains($"Session {await File.ReadAllTextAsync(lateFile, cancellationToken)}");
             await Assert.That(Directory.GetFiles(results, "tunit-deferred-artifacts-*.location.txt").Length).IsEqualTo(1);
+
+            var originalSink = Path.Combine(results, "original.sink");
+            var laterSink = Path.Combine(results, "later.sink");
+            while (!File.Exists(originalSink) || !File.Exists(laterSink)) await Task.Delay(20, cancellationToken);
+            await Assert.That(await File.ReadAllLinesAsync(originalSink, cancellationToken)).IsEquivalentTo(
+                new[] { "before-cancel", "saved-logger", "resumed", "fixture-dispose", "after-session" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            await Assert.That(await File.ReadAllLinesAsync(laterSink, cancellationToken)).IsEquivalentTo(new[] { "later-request" });
 
             // The final class hook can signal just before the coordinator releases the key.
             var sameKey = discovered.Single(node => node.Uid.Contains(".ConflictingLaterRequest.") && node.ExecutionState == "discovered");
@@ -95,6 +102,7 @@ public class Tests
                 await Assert.That(later.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
                 await Task.Delay(20, cancellationToken);
             }
+            await Assert.That(await File.ReadAllLinesAsync(Path.Combine(results, "after.sink"), cancellationToken)).IsEquivalentTo(new[] { "after-request" });
         }
     }
 
