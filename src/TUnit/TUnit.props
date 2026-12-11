@@ -3,7 +3,10 @@
 
     <PropertyGroup>
         <IsTestProject>true</IsTestProject>
-        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
+        <!-- Microsoft.Testing.Platform 3 no longer sets this; the test framework owns the default.
+             Respect an explicit value, e.g. false from Directory.Build.props for a helper executable
+             that references a test project. -->
+        <IsTestingPlatformApplication Condition="'$(IsTestingPlatformApplication)' == ''">true</IsTestingPlatformApplication>
         <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
         <TestingPlatformShowTestsFailure>true</TestingPlatformShowTestsFailure>
         <TestingPlatformCaptureOutput>false</TestingPlatformCaptureOutput>
