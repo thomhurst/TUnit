@@ -6,8 +6,11 @@ namespace TUnit.AspNetCore;
 // Minimal-hosting entry points dispose the host from app.Run() while the test factory
 // also disposes it. ServiceProvider marks itself disposed before releasing singletons,
 // so a second DisposeAsync alone does not wait for those releases to finish.
+// Both paths also share one stop so disposal cannot overtake ApplicationStopped callbacks.
 internal sealed class DisposalCoordinatingHost(IHost inner) : IHost, IAsyncDisposable
 {
+    private readonly object _stopLock = new();
+    private TaskCompletionSource? _stop;
     private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly AsyncLocal<bool> _disposing = new();
     private int _disposalStarted;
@@ -16,7 +19,44 @@ internal sealed class DisposalCoordinatingHost(IHost inner) : IHost, IAsyncDispo
 
     public Task StartAsync(CancellationToken cancellationToken = default) => inner.StartAsync(cancellationToken);
 
-    public Task StopAsync(CancellationToken cancellationToken = default) => inner.StopAsync(cancellationToken);
+    public Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        // The initiating caller's token governs the stop. Other callers join a stop in
+        // progress before they can dispose services, even if their tokens are canceled.
+        // A failed or canceled stop is not cached: a later caller (such as a retried
+        // factory disposal) must be able to stop the host again.
+        TaskCompletionSource stop;
+        lock (_stopLock)
+        {
+            if (_stop is { } current && (!current.Task.IsCompleted || current.Task.IsCompletedSuccessfully))
+            {
+                return current.Task;
+            }
+
+            stop = _stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        // Started outside the lock: stopping raises ApplicationStopping, which can re-enter this method.
+        _ = StopInnerAsync(stop, cancellationToken);
+        return stop.Task;
+    }
+
+    private async Task StopInnerAsync(TaskCompletionSource stop, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await inner.StopAsync(cancellationToken).ConfigureAwait(false);
+            stop.SetResult();
+        }
+        catch (OperationCanceledException exception)
+        {
+            stop.SetCanceled(exception.CancellationToken);
+        }
+        catch (Exception exception)
+        {
+            stop.SetException(exception);
+        }
+    }
 
     public void Dispose()
     {
@@ -100,7 +140,7 @@ internal sealed class DisposalAwaitingHost(IHost inner, DisposalCoordinatingHost
         Exception? stopException = null;
         try
         {
-            await inner.StopAsync(cancellationToken).ConfigureAwait(false);
+            await applicationHost.StopAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

@@ -268,6 +268,47 @@ internal class MethodAssertionGeneratorTests : TestsBase<MethodAssertionGenerato
             await CompileChecker.AssertNoErrors(generatedFiles);
         });
 
+#if NET
+    // RequiresUnreferencedCode/RequiresDynamicCode don't exist on .NET Framework
+    [Test]
+    public Task EscapedLiterals() => RunTest(
+        Path.Combine(Git.TestsDirectory.FullName,
+            "TUnit.Assertions.SourceGenerator.Tests",
+            "TestData",
+            "EscapedLiteralsAssertion.cs"),
+        new RunTestOptions { PreprocessorSymbols = ["NET"] },
+        async generatedFiles =>
+        {
+            var mainFile = string.Join("\n", generatedFiles);
+
+            // Values from the compilation are already unescaped, so they must be re-escaped
+            // when written back out as C# literals.
+            await Assert.That(mainFile).Contains("""return "be \"quoted\" \\t here";""");
+            await Assert.That(mainFile).Contains("""[System.Obsolete("Use \"IsQuotedV2\" \\ instead", DiagnosticId = "ID\\1", UrlFormat = "https://example.com/\"{0}\"")]""");
+            await Assert.That(mainFile).Contains("""[System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Needs \"reflection\" \\ here", Url = "https://example.com/\"ruc\"")]""");
+            await Assert.That(mainFile).Contains("""[System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Needs \"dynamic\" \\ code", Url = "https://example.com/\\dyn")]""");
+
+            // Interpolation holes still evaluate; only the literal text is escaped.
+            await Assert.That(mainFile).Contains("""return $"contain \"{_needle}\" \\ {_needle.Length} chars";""");
+
+            // Braces and quotes inside a hole's expression belong to the expression, not the text.
+            await Assert.That(mainFile).Contains("""return $"match \"{_needle.Replace("{", "(")}\" {{literal}}";""");
+
+            // Verbatim, interpolated, verbatim-interpolated and raw literals inside a hole follow their own
+            // escape rules: a backslash in @"\" does not escape the closing quote.
+            await Assert.That(mainFile).Contains("""return $"match {_needle.Replace(@"\", string.Empty)} \\";""");
+            await Assert.That(mainFile).Contains("""return $"wrap {$@"<{_needle}>\"} and {@$"[{_needle.Replace("}", "")}]"}";""");
+            await Assert.That(mainFile).Contains("""""return $"raw {_needle + """say "hi" \"""} and {$"""<{_needle}>"""}";""""");
+
+            // A format clause is literal text, so its quotes and backslashes are escaped; an alignment is not.
+            await Assert.That(mainFile).Contains("""return $"have {_needle.Length:0'\"x\\'} chars, {_needle,5} aligned";""");
+
+            await Assert.That(mainFile).Contains("""string needle = "a\"b\\c", char separator = '\\', char quote = '\''""");
+
+            await CompileChecker.AssertNoErrors(generatedFiles);
+        });
+#endif
+
 #if NET8_0_OR_GREATER
     [Test]
     public Task RefStructParameter() => RunTest(

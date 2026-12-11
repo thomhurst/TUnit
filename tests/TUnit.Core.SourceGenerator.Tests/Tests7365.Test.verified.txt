@@ -83,7 +83,7 @@ internal static class TUnit_TestProject_Bugs__7365_RowsChooseTheirOwnConstructor
         }
         if (args.Length >= 2 && args.Length <= 2)
         {
-            return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
+            return new global::TUnit.TestProject.Bugs._7365.RowsChooseTheirOwnConstructor<int>((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) }), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
         }
         throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of RowsChooseTheirOwnConstructor. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }

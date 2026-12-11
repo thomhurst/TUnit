@@ -7,8 +7,8 @@
     "Setup",
     "Verification"
   ],
-  "timestamp": "2026-11-30",
-  "environment": "Ubuntu Latest • .NET SDK 11.0.100",
+  "timestamp": "2026-12-11",
+  "environment": "Ubuntu Latest • .NET SDK 11.0.101",
   "libraries": [
     "TUnit.Mocks",
     "Imposter",

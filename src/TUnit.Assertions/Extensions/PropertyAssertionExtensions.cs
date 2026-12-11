@@ -46,8 +46,9 @@ public static class PropertyAssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".HasProperty(x => x.{memberPath})");
 
-        // Map to property context
-        var propertyContext = parentContext.Map<TProperty>(obj =>
+        // Map to property context. A pending link runs as pre-work: the property assertion itself runs as
+        // pre-work of the parent context, so combining with the link would run the previous assertion twice.
+        var propertyContext = parentContext.MapWithPendingLinkAsPreWork<TProperty>(obj =>
         {
             if (obj == null)
             {

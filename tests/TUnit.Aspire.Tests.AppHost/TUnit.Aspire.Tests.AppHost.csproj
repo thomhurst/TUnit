@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -10,11 +10,11 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <!-- Patched MessagePack (GHSA-qhrr-8q5h-9q3h); see src/TUnit.Aspire.Core/TUnit.Aspire.Core.csproj. -->
-    <PackageReference Include="MessagePack" VersionOverride="3.1.12" />
+    <PackageReference Include="MessagePack" VersionOverride="4.0.0" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TUnit.Aspire.Tests.ApiService\TUnit.Aspire.Tests.ApiService.csproj" />
+    <ProjectReference Include="..\TUnit.Aspire.Tests.ApiService\TUnit.Aspire.Tests.ApiService.csproj" IsAspireProjectResource="true" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

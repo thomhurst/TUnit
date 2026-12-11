@@ -27,6 +27,15 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
     public bool HasStaticAbstractMembers { get; init; }
 
     /// <summary>
+    /// <c>T.Mock(...)</c> overloads that an existing <c>TUnit.Mocks.*_MockStaticExtension</c> the
+    /// compilation can access already declares for this type, typically one generated in a
+    /// referenced assembly. The generated extension leaves these out: a second member with the
+    /// same signature makes every call to it ambiguous (CS0121). Keys come from
+    /// <see cref="Builders.MockStaticExtensionBuilder.GetOverloadKey"/>.
+    /// </summary>
+    public EquatableArray<string> ExistingStaticExtensionOverloads { get; init; } = EquatableArray<string>.Empty;
+
+    /// <summary>
     /// True for the per-(primary, additional-interface) PAIR model that generates the setup/verify
     /// extension surface for one additional interface of a multi-type mock. Pair models carry the
     /// PRIMARY type's identity (<see cref="FullyQualifiedName"/> = T1, so extensions target
@@ -120,6 +129,7 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
             && AdditionalInterfaceNames.Equals(other.AdditionalInterfaceNames)
             && Constructors.Equals(other.Constructors)
             && HasStaticAbstractMembers == other.HasStaticAbstractMembers
+            && ExistingStaticExtensionOverloads.Equals(other.ExistingStaticExtensionOverloads)
             && IsSecondaryMemberSurface == other.IsSecondaryMemberSurface
             && EmitsSharedMemberSurface == other.EmitsSharedMemberSurface
             && CollidesWith == other.CollidesWith

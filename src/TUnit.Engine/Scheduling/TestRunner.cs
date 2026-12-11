@@ -64,7 +64,8 @@ public sealed class TestRunner
     /// that is already running.
     /// </param>
     /// <param name="cancellationToken">Stops the run.</param>
-    internal ValueTask ExecuteTestAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
+    /// <param name="observeSlotWait">Records a queued reacquisition while this call still holds constraint keys.</param>
+    internal ValueTask ExecuteTestAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait = null)
     {
         if (test is DeferredEnumerationExecutableTest { ExpansionCompletedWithoutChildren: true })
         {
@@ -75,33 +76,33 @@ public sealed class TestRunner
         {
             if (test.ExecutionTask is { } executionTask)
             {
-                return AwaitRunningTestAsync(executionTask, slotOwner, cancellationToken);
+                return AwaitRunningTestAsync(executionTask, slotOwner, cancellationToken, observeSlotWait);
             }
 
-            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken);
+            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait);
         }
 
-        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken);
+        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken, observeSlotWait);
     }
 
     internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
         => ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: null, cancellationToken);
 
-    internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
+    internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait = null)
     {
         if (!test.RequiresExecutionDedup)
         {
-            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken);
+            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait);
         }
 
-        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken);
+        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken, observeSlotWait);
     }
 
-    private ValueTask ExecuteTestWithDependenciesAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
+    private ValueTask ExecuteTestWithDependenciesAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
     {
         if (_executingTests.TryGetValue(test.TestId, out var existingTcs))
         {
-            return AwaitRunningTestAsync(existingTcs.Task, slotOwner, cancellationToken);
+            return AwaitRunningTestAsync(existingTcs.Task, slotOwner, cancellationToken, observeSlotWait);
         }
         // Continuations may re-enter scheduling paths; keep them off the thread
         // that publishes ledger completion.
@@ -110,14 +111,14 @@ public sealed class TestRunner
 
         if (existingTcs != tcs)
         {
-            return AwaitRunningTestAsync(existingTcs.Task, slotOwner, cancellationToken);
+            return AwaitRunningTestAsync(existingTcs.Task, slotOwner, cancellationToken, observeSlotWait);
         }
 
         // Skip the extra async state machine that a wrapper method would create. Start the
         // inner ValueTask, fast-path synchronous completion into the TCS, and otherwise fall
         // back to a minimal async helper that mirrors the outcome onto the TCS without
         // allocating a Task via AsTask().
-        var innerTask = ExecuteTestInternalAsync(test, slotOwner, cancellationToken);
+        var innerTask = ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait);
 
         if (innerTask.IsCompletedSuccessfully)
         {
@@ -133,25 +134,31 @@ public sealed class TestRunner
     /// parallel slot, so the caller's slot is given back for the wait: holding it could leave
     /// every slot with a test that waits for one.
     /// </summary>
-    private ValueTask AwaitRunningTestAsync(Task execution, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
+    private ValueTask AwaitRunningTestAsync(Task execution, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
     {
         if (execution.IsCompleted || !TryGiveSlotBack(slotOwner))
         {
             return new ValueTask(execution);
         }
 
-        return AwaitWithoutSlotAsync(execution, slotOwner!, cancellationToken);
+        return AwaitWithoutSlotAsync(execution, slotOwner!, cancellationToken, observeSlotWait);
     }
 
-    private async ValueTask AwaitWithoutSlotAsync(Task execution, AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
+    private async ValueTask AwaitWithoutSlotAsync(Task execution, AbstractExecutableTest slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
     {
+        // This test's worker is busy without a slot from here. Its lane has as many workers
+        // as there are slots, so it is told to start another: the slot that was given back
+        // would otherwise stay free while the lane still has tests queued.
+        _maxParallelismLimiter.BeginDependencyWait();
+
         try
         {
             await execution.ConfigureAwait(false);
         }
         finally
         {
-            await TakeSlotAgainAsync(slotOwner, cancellationToken).ConfigureAwait(false);
+            _maxParallelismLimiter.EndDependencyWait();
+            await TakeSlotAgainAsync(slotOwner, cancellationToken, observeSlotWait).ConfigureAwait(false);
         }
     }
 
@@ -169,9 +176,21 @@ public sealed class TestRunner
 
     // A cancelled wait leaves HoldsParallelSlot false, so the worker that owns the slot does
     // not return one it no longer has.
-    private async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken)
+    private async ValueTask TakeSlotAgainAsync(AbstractExecutableTest slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
     {
-        await _maxParallelismLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, slotOwner);
+        using var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
+        var counted = _maxParallelismLimiter.BeginWait(wait);
+
+        try
+        {
+            await wait.ConfigureAwait(false);
+        }
+        finally
+        {
+            _maxParallelismLimiter.EndWait(counted);
+        }
+
         slotOwner.HoldsParallelSlot = true;
     }
 
@@ -189,7 +208,7 @@ public sealed class TestRunner
         }
     }
 
-    private async ValueTask ExecuteTestInternalAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken)
+    private async ValueTask ExecuteTestInternalAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
     {
         try
         {
@@ -197,7 +216,7 @@ public sealed class TestRunner
             // semaphore — avoids deadlocks in dependency chains sharing a limiter).
             foreach (var dependency in test.Dependencies)
             {
-                await ExecuteTestAsync(dependency.Test, slotOwner, cancellationToken).ConfigureAwait(false);
+                await ExecuteTestAsync(dependency.Test, slotOwner, cancellationToken, observeSlotWait).ConfigureAwait(false);
 
                 if (dependency.Test.State != TestState.Passed && !dependency.ProceedOnFailure)
                 {
@@ -230,17 +249,36 @@ public sealed class TestRunner
                         // below: tests queued behind that lock hold their slots, so a test
                         // must never wait for a slot while it is inside the lock.
                         var gaveSlotBack = TryGiveSlotBack(slotOwner);
-                        await limiter.EnterAsync(cancellationToken).ConfigureAwait(false);
+
+                        // Counted as waiting for the limiter, which is how adaptive
+                        // parallelism knows that this limit holds tests back.
+                        var entering = limiter.EnterAsync(cancellationToken);
+                        var constraintWait = entering.IsCompleted ? null
+                            : _maxParallelismLimiter.Report?.Wait(ConstraintReport.LimiterName(limiter), test.TestId);
+                        var counted = limiter.BeginWait(entering);
+
+                        try
+                        {
+                            await entering.ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            constraintWait?.Dispose();
+                            limiter.EndWait(counted);
+                        }
+
                         acquiredLimiter = limiter;
+                        _maxParallelismLimiter.Report?.LimiterChanged(limiter);
 
                         if (gaveSlotBack)
                         {
-                            await TakeSlotAgainAsync(slotOwner!, cancellationToken).ConfigureAwait(false);
+                            await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
                         }
                     }
                     else
                     {
                         acquiredLimiter = limiter;
+                        _maxParallelismLimiter.Report?.LimiterChanged(limiter);
                     }
                 }
 
@@ -251,7 +289,7 @@ public sealed class TestRunner
                     enteredLimiter = await admission.ConfigureAwait(false);
                     if (gaveSlotBack)
                     {
-                        await TakeSlotAgainAsync(slotOwner!, cancellationToken).ConfigureAwait(false);
+                        await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
                     }
                     if (!enteredLimiter) test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
                 }
@@ -270,6 +308,9 @@ public sealed class TestRunner
                     return;
                 }
 
+                using var exclusive = test.RequiresGlobalNotInParallelLock
+                    ? _maxParallelismLimiter.Report?.Wait("[NotInParallel]", test.TestId)
+                    : null;
                 test.State = TestState.Running;
                 test.StartTime = DateTimeOffset.UtcNow;
 
@@ -291,8 +332,12 @@ public sealed class TestRunner
             {
                 // An adaptive limiter counts failures: a raise of its limit that is followed by
                 // failing tests is put back.
-                if (enteredLimiter) DispatchedFixtureCleanup.ExitLimiter(acquiredLimiter!);
-                acquiredLimiter?.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
+                if (acquiredLimiter is not null)
+                {
+                    if (enteredLimiter) DispatchedFixtureCleanup.ExitLimiter(acquiredLimiter);
+                    acquiredLimiter.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
+                    _maxParallelismLimiter.Report?.LimiterChanged(acquiredLimiter);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

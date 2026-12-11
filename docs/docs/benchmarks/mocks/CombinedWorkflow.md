@@ -9,9 +9,9 @@ sidebar_position: 3
 > Full workflow: create → setup → invoke → verify — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-11-30** from the latest CI run.
+This benchmark was automatically generated on **2026-12-11** from the latest CI run.
 
-**Environment:** Ubuntu Latest • .NET SDK 11.0.100
+**Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
 
 ## 📊 Results
@@ -20,12 +20,12 @@ Full workflow: create → setup → invoke → verify:
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 1,198.7 ns | 9.17 ns | 8.13 ns | 3.7 KB |
-| Imposter | 840.4 ns | 6.51 ns | 6.09 ns | 3.45 KB |
-| Mockolate | 659.0 ns | 5.69 ns | 4.75 ns | 1.96 KB |
-| Moq | 429,568.9 ns | 2,610.30 ns | 2,313.96 ns | 36.33 KB |
-| NSubstitute | 18,376.5 ns | 65.87 ns | 61.62 ns | 26.51 KB |
-| FakeItEasy | 16,965.2 ns | 65.45 ns | 58.02 ns | 25.09 KB |
+| **TUnit.Mocks** | 752.6 ns | 12.90 ns | 11.43 ns | 3.7 KB |
+| Imposter | 550.4 ns | 10.76 ns | 11.51 ns | 3.45 KB |
+| Mockolate | 378.3 ns | 5.07 ns | 4.49 ns | 1.99 KB |
+| Moq | 56,223.1 ns | 1,096.80 ns | 1,464.20 ns | 36.46 KB |
+| NSubstitute | 9,877.9 ns | 169.79 ns | 141.78 ns | 26.51 KB |
+| FakeItEasy | 8,705.4 ns | 170.03 ns | 202.41 ns | 24.8 KB |
 
 ```mermaid
 %%{init: {
@@ -51,8 +51,8 @@ Full workflow: create → setup → invoke → verify:
 xychart-beta
   title "CombinedWorkflow Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 515483
-  bar [1198.7, 840.4, 659, 429568.9, 18376.5, 16965.2]
+  y-axis "Time (ns)" 0 --> 67468
+  bar [752.6, 550.4, 378.3, 56223.1, 9877.9, 8705.4]
 ```
 
 ## 🎯 Key Insights
@@ -65,4 +65,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against other source-
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-11-30T02:22:51.412Z*
+*Last generated: 2026-12-11T02:22:39.513Z*

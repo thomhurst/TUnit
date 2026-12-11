@@ -38,6 +38,7 @@ public sealed class ParallelismSettings
     /// <see cref="MaximumParallelTests"/>, when set, is where the limit starts and the highest it
     /// goes; otherwise it starts at 2× CPU cores and may reach 8×. <see cref="AdaptiveMinimumParallelTests"/>
     /// and <see cref="AdaptiveMaximumParallelTests"/> change the lowest and the highest. Default: <c>false</c>.
+    /// Ready tests holding keys needed by other tests can take a session slot earlier, even when the bounds are equal.
     /// Enabled by any of <c>--adaptive-parallelism</c>, <c>TUNIT_ADAPTIVE_PARALLELISM</c> or TUnitSettings.
     /// This setting is experimental: its behavior may change, or it may be removed, in a future release.
     /// </summary>

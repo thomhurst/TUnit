@@ -51,6 +51,21 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         }
         Array.Sort(sortKeys, sortedTests);
 
+        _maxParallelismLimiter.EnableKeyedAdmission();
+        var report = _maxParallelismLimiter.Report;
+        Dictionary<string, int>? remaining = _maxParallelismLimiter.Limits.PreferKeyedChains ? new(StringComparer.Ordinal) : null;
+        if (remaining is not null || report is not null)
+        {
+            foreach (var (_, keys, _) in sortedTests)
+            {
+                foreach (var key in keys)
+                {
+                    report?.Include(ConstraintReport.KeyName(key));
+                    if (remaining is not null) remaining[key] = remaining.GetValueOrDefault(key) + 1;
+                }
+            }
+        }
+
         // Track which constraint keys are currently in use
         var lockedKeys = new HashSet<string>();
         var lockObject = new Lock();
@@ -69,6 +84,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             // synchronous) test on that thread before the remaining waiters are signalled.
             var startSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+            string? blocker = null;
             bool canStart;
             lock (lockObject)
             {
@@ -80,6 +96,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                     if (lockedKeys.Contains(constraintKeys[i]))
                     {
                         canStart = false;
+                        blocker = constraintKeys[i];
                         break;
                     }
                 }
@@ -95,13 +112,18 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                 else
                 {
                     // Add to the indexed waiting structure while still under lock
-                    waitingTestIndex.Add(new WaitingTest
+                    var waiter = new WaitingTest
                     {
                         TestId = test.TestId,
                         ConstraintKeys = constraintKeys,
                         StartSignal = startSignal,
                         Priority = priority
-                    });
+                    };
+                    if (_maxParallelismLimiter.Activity.IsObserved || report is not null)
+                    {
+                        waiter.SetBlocker(blocker, _maxParallelismLimiter.Activity, report, waitingTestIndex);
+                    }
+                    waitingTestIndex.Add(waiter);
                 }
             }
 
@@ -117,7 +139,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                 // Pass CancellationToken.None so the delegate always runs: the keys are already
                 // taken, and only its finally block releases them and signals waiting tests.
                 var testTask = Task.Run(
-                    () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, lockedKeys, lockObject, waitingTestIndex, cancellationToken),
+                    () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, lockedKeys, lockObject, waitingTestIndex, remaining, cancellationToken),
                     CancellationToken.None);
                 test.ExecutionTask = testTask;
                 activeTasks.Add(testTask);
@@ -128,7 +150,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                 if (_logger.IsTraceEnabled)
                     await _logger.LogTraceAsync($"Queueing test {test.TestId} waiting for constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
 
-                var testTask = WaitAndExecuteTestAsync(test, constraintKeys, startSignal, lockedKeys, lockObject, waitingTestIndex, cancellationToken);
+                var testTask = WaitAndExecuteTestAsync(test, constraintKeys, startSignal, lockedKeys, lockObject, waitingTestIndex, remaining, cancellationToken);
                 test.ExecutionTask = testTask;
                 activeTasks.Add(testTask);
             }
@@ -146,6 +168,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         HashSet<string> lockedKeys,
         Lock lockObject,
         WaitingTestIndex waitingTestIndex,
+        Dictionary<string, int>? remaining,
         CancellationToken cancellationToken)
     {
         // Wait for signal to start, always yielding. The scheduling loop calls this method
@@ -161,7 +184,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         if (_logger.IsTraceEnabled)
             await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
 
-        await ExecuteTestAndReleaseKeysAsync(test, constraintKeys, lockedKeys, lockObject, waitingTestIndex, cancellationToken).ConfigureAwait(false);
+        await ExecuteTestAndReleaseKeysAsync(test, constraintKeys, lockedKeys, lockObject, waitingTestIndex, remaining, cancellationToken).ConfigureAwait(false);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
@@ -171,6 +194,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         HashSet<string> lockedKeys,
         Lock lockObject,
         WaitingTestIndex waitingTestIndex,
+        Dictionary<string, int>? remaining,
         CancellationToken cancellationToken)
     {
         try
@@ -179,11 +203,36 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             // are always running tests, never waiting on keys, so the two never deadlock.
             // Acquired before entering TestRunner so a dependency that reaches this test
             // first runs it inline instead of waiting behind a slot.
-            await _maxParallelismLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var backlog = 0;
+            if (remaining is not null)
+            {
+                lock (lockObject)
+                {
+                    foreach (var key in constraintKeys)
+                    {
+                        backlog = Math.Max(backlog, --remaining[key]);
+                    }
+                }
+            }
+            var observeSlotWait = _maxParallelismLimiter.Report?.SlotWaitObserver(constraintKeys, waitingTestIndex);
+            var wait = _maxParallelismLimiter.WaitAsync(cancellationToken, test, backlog);
+            var slotWait = wait.IsCompleted ? null : observeSlotWait?.Invoke();
+            var counted = _maxParallelismLimiter.BeginWait(wait);
+
+            try
+            {
+                await wait.ConfigureAwait(false);
+            }
+            finally
+            {
+                slotWait?.Dispose();
+                _maxParallelismLimiter.EndWait(counted);
+            }
+
             test.HoldsParallelSlot = true;
             try
             {
-                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: test, cancellationToken).ConfigureAwait(false);
+                await _testRunner.ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: test, cancellationToken, observeSlotWait).ConfigureAwait(false);
             }
             finally
             {
@@ -221,6 +270,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                     foreach (var candidate in sortedCandidates)
                     {
                         // Check if all constraint keys are available for this candidate
+                        string? blocker = null;
                         var canStart = true;
                         var waitingKeyCount = candidate.ConstraintKeys.Count;
                         for (var i = 0; i < waitingKeyCount; i++)
@@ -228,10 +278,15 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                             if (lockedKeys.Contains(candidate.ConstraintKeys[i]))
                             {
                                 canStart = false;
+                                blocker = candidate.ConstraintKeys[i];
                                 break;
                             }
                         }
 
+                        if (_maxParallelismLimiter.Activity.IsObserved || _maxParallelismLimiter.Report is not null)
+                        {
+                            candidate.SetBlocker(blocker, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, waitingTestIndex);
+                        }
                         if (canStart)
                         {
                             // Lock the keys for this test

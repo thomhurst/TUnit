@@ -33,7 +33,9 @@ CI runners are small, shared and often saturated: macOS runners have 3 cores and
 
 ## Git workflow
 
-- Use a feature branch and a ready-for-review PR by default; create drafts only when requested. Trivial documentation, agent-instruction, comment, and typo changes may go directly to `main`.
+- Use a feature branch and a ready-for-review PR by default; create drafts only when requested.
+- Changes that only edit documentation (including agent instructions and skills), code comments, or both can be pushed straight to `main` without a PR or review cycle, including when that bypasses the PR and status-check rules on `main`. Read the full diff first: every changed line must be documentation text or a comment. Comments that tools act on (such as `// @ts-ignore` or `// ReSharper disable`), docs-site code, configuration and dependencies, and workflow files are not included. Run the checks that cover the changed files first (for example the docs build, or a compile for XML doc comments), rebase on the latest `origin/main`, and never force-push. A change that also touches anything else goes through a PR.
+- Bundle open issues that overlap or touch similar functionality into one PR instead of opening one PR per issue, as long as the diff stays coherent and reviewable. Before starting an issue, search for such companions. Deliver each bundled issue in full, with its own tests and its own `Closes #<N>` line. Keep unrelated work in separate PRs. Details: [Related issues](.agents/skills/issue-pr-loop/SKILL.md#related-issues).
 - For continuous, unattended issue and PR work, use the [issue-pr-loop skill](.agents/skills/issue-pr-loop/SKILL.md) (`/issue-pr-loop`, or `pwsh scripts/Start-IssuePrLoop.ps1` for a fresh agent per unit). PRs it opens follow its draft review lifecycle.
 - Use `pwsh scripts/Remove-MergedWorktrees.ps1` for squash-safe merged-worktree cleanup; it also removes checkouts of closed `pr-<N>`/`issue-<N>` items, keeping their branch, and saves the uncommitted work of merged or closed checkouts under `retained-worktrees/` (unknown ignored files still keep a checkout). `-WhatIf` reports removal candidates and preserved files.
 - When asked to clean up worktrees, remove those for merged or `[gone]` branches without per-item confirmation. Preserve branches unless deletion is requested.
@@ -83,3 +85,5 @@ Every issue must be understood by a reader who has never seen TUnit, from its ti
 - **Cut what the maintainer does not need to act:** investigation narrative, hedging, our workarounds, local paths, worktree names, internal CI details. Mention TUnit once, at the end, with a link to the tracking issue.
 - **Check before filing:** search the project's open and closed issues, and its `main` branch and unreleased release notes, not only the version we use.
 - **Reread as the maintainer:** could they tell within 30 seconds what is wrong and what you are asking? If a maintainer says an issue is unclear, rewrite the body in place, then reply with a short plain summary.
+
+When a parked intermittent failure recurs, link the failing run on its issue and remove `on-hold` so the [issue/PR loop](.agents/skills/issue-pr-loop/SKILL.md) can pick it up again.

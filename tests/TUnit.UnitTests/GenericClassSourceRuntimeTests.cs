@@ -443,7 +443,7 @@ public class GenericClassSourceRuntimeTests
         {
             await Assert.That(ReferenceEquals(rows[i], original[i])).IsTrue();
             await Assert.That(TUnit.Core.Helpers.CastHelper.Cast<string>(rows[i]![0]))
-                .IsEqualTo(Convert.ChangeType(original[i][0], typeof(string)) as string);
+                .IsEqualTo(Convert.ChangeType(original[i][0], typeof(string), System.Globalization.CultureInfo.InvariantCulture) as string);
         }
         await Assert.That(GenericClassRowPartition.MatchesConstructorRow([new object()], parameters, [typeof(string), typeof(int)])).IsFalse();
 

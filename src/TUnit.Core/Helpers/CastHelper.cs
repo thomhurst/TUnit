@@ -227,7 +227,7 @@ public static class CastHelper
             targetType == typeof(int) || targetType == typeof(uint) ||
             targetType == typeof(long) || targetType == typeof(ulong)))
         {
-            result = Convert.ChangeType(value, targetType);
+            result = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
             return true;
         }
 
@@ -236,7 +236,7 @@ public static class CastHelper
         {
             try
             {
-                result = Convert.ChangeType(value, targetType);
+                result = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
                 return true;
             }
             catch
@@ -413,7 +413,7 @@ public static class CastHelper
         {
             try
             {
-                result = Convert.ChangeType(value, targetType);
+                result = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
                 return true;
             }
             catch
@@ -501,7 +501,7 @@ public static class CastHelper
             {
                 try
                 {
-                    var convertedValue = Convert.ChangeType(value, targetElementType);
+                    var convertedValue = Convert.ChangeType(value, targetElementType, System.Globalization.CultureInfo.InvariantCulture);
                     var array = Array.CreateInstance(targetElementType, 1);
                     array.SetValue(convertedValue, 0);
                     result = array;
@@ -529,17 +529,15 @@ public static class CastHelper
                 return true;
             }
 
-            // Convert each element
+            // Convert each element through Cast, as ToTrailingArray and generated row binders do,
+            // so registered element converters apply in both discovery modes.
             try
             {
+                var lowerBound = sourceArray.GetLowerBound(0);
                 var targetArray = Array.CreateInstance(targetElementType, sourceArray.Length);
                 for (var i = 0; i < sourceArray.Length; i++)
                 {
-                    var sourceElement = sourceArray.GetValue(i);
-                    var convertedElement = sourceElement is IConvertible
-                        ? Convert.ChangeType(sourceElement, targetElementType)
-                        : sourceElement;
-                    targetArray.SetValue(convertedElement, i);
+                    targetArray.SetValue(Cast(targetElementType, sourceArray.GetValue(lowerBound + i)), i);
                 }
                 result = targetArray;
                 return true;

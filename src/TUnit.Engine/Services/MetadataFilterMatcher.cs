@@ -75,18 +75,52 @@ internal readonly struct FilterHints
             // The filter ClassName may be "OuterClass+InnerClass" or just "InnerClass"
             // type.Name is just the innermost name
             var nestedName = TUnit.Core.Extensions.TestContextExtensions.GetNestedTypeName(type);
-            if (nestedName != ClassName
-                && !nestedName.StartsWith(ClassName + "`")
-                && !nestedName.EndsWith("+" + ClassName)
-                && !nestedName.StartsWith(ClassName + "+")
+            if (!CouldNestedNameMatch(nestedName)
                 && type.Name != ClassName
-                && !type.Name.StartsWith(ClassName + "`"))
+                && !type.Name.StartsWith(ClassName + "`")
+                // Filter paths name each class without its generic arity, e.g. "Outer+Inner" for a class
+                // nested in Outer<T>, whose reflected name is "Outer`1+Inner" (#7969).
+                && (nestedName.IndexOf('`') < 0 || !CouldNestedNameMatch(StripGenericArity(nestedName))))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    private bool CouldNestedNameMatch(string nestedName)
+    {
+        return nestedName == ClassName
+               || nestedName.StartsWith(ClassName + "`")
+               || nestedName.EndsWith("+" + ClassName)
+               || nestedName.StartsWith(ClassName + "+");
+    }
+
+    // Removes the "`N" arity suffix from each '+'-separated part of a nested type name.
+    private static string StripGenericArity(string nestedName)
+    {
+        var builder = new System.Text.StringBuilder(nestedName.Length);
+        var skipping = false;
+
+        foreach (var character in nestedName)
+        {
+            if (character == '`')
+            {
+                skipping = true;
+            }
+            else if (character == '+')
+            {
+                skipping = false;
+                builder.Append(character);
+            }
+            else if (!skipping)
+            {
+                builder.Append(character);
+            }
+        }
+
+        return builder.ToString();
     }
 
     public bool CouldMatch(string testClassName, string testMethodName)
