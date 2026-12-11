@@ -339,8 +339,16 @@ public sealed class TestRunner
                 if (acquiredLimiter is not null)
                 {
                     var limiterFailed = test.Result?.State is TestState.Failed or TestState.Timeout;
-                    var limiterContention = limiterFailed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
-                    acquiredLimiter.Exit(testFailed: limiterFailed, isContentionFailure: limiterContention);
+                    var limiterContention = false;
+                    try
+                    {
+                        limiterContention = limiterFailed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
+                    }
+                    finally
+                    {
+                        acquiredLimiter.Exit(testFailed: limiterFailed, isContentionFailure: limiterContention);
+                    }
+
                     _maxParallelismLimiter.Report?.LimiterChanged(acquiredLimiter);
                 }
             }

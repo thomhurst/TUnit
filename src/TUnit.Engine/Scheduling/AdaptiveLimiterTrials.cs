@@ -312,10 +312,17 @@ internal sealed class AdaptiveLimiterTrials
                 {
                     var (abandonedFinished, abandonedFailed, abandonedContention) = limiter.Lock.ReadCountsWithContention();
                     _telemetry?.DrainLimiterSample(limiter.Lock.LimitType);
-                    Apply(limiter, limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed));
+                    var abandonedDecision = limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed);
+                    Apply(limiter, abandonedDecision);
                     limiter.PreviousFinished = abandonedFinished;
                     limiter.PreviousFailed = abandonedFailed;
-                    limiter.PreviousContentionFailed = abandonedContention;
+
+                    // Only consume contention evidence if Abandon already acted on the failures
+                    // by reverting a raise trial; otherwise preserve it for the next normal sample.
+                    if (abandonedDecision.Change == AdaptiveLimitChange.ProbeRevertedForFailures)
+                    {
+                        limiter.PreviousContentionFailed = abandonedContention;
+                    }
 
                     // The measurement is dropped, the wait is not: tests that waited for the
                     // limiter in this sample waited whatever the session-wide limit did.

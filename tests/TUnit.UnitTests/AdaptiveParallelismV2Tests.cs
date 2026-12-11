@@ -1065,6 +1065,49 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(reader.TryReadReapedChildrenCpuTicks()).IsEqualTo(TimeSpan.FromMilliseconds(500).Ticks);
     }
 
+    [Test]
+    public async Task Abandoned_Session_Resize_Preserves_Limiter_Contention_Evidence()
+    {
+        var provider = new ParallelLimitLockProvider { FixedLimitsAreCeilings = true };
+        var limiter = provider.GetLock(new HealthyAdaptiveLimit()); // Initial = 4, Min = 1
+        var trials = new AdaptiveLimiterTrials(provider, new TUnit.Core.Logging.NullLogger(), processorCount: 4);
+
+        var machine = new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.30,
+            ProcessCpuUtilization: 0.25,
+            MemoryLoad: 0.30,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 0,
+            LimitReached: false,
+            OwnCores: 1.0);
+
+        // Baseline tick so the limiter is registered with trials.
+        trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: false);
+
+        // Limiter suffers a timeout failure in the same tick that the shared budget resizes.
+        await limiter.EnterAsync(CancellationToken.None);
+        limiter.Exit(testFailed: true, isContentionFailure: true);
+
+        trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: true);
+        // Next normal sample must still observe the preserved contention delta and back off.
+        trials.Update(machine, sessionLimitBusy: false, sessionLimitChanged: false);
+
+        await Assert.That(limiter.CurrentLimit).IsLessThan(limiter.Initial);
+    }
+
+    [Test]
+    public async Task IsContentionException_Tolerates_Throwing_Message_Getter()
+    {
+        var ex = new ThrowingMessageException();
+        await Assert.That(TestExecutionTelemetry.IsContentionException(ex)).IsFalse();
+    }
+
+    private sealed class ThrowingMessageException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("broken Message getter");
+    }
+
 #pragma warning disable TUNITEXP001
     private sealed class HealthyAdaptiveLimit : IAdaptiveParallelLimit
     {

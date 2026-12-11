@@ -367,7 +367,16 @@ internal sealed class TestExecutionTelemetry
                 return true;
             }
 
-            var message = current.Message;
+            string? message;
+            try
+            {
+                message = current.Message;
+            }
+            catch
+            {
+                message = null;
+            }
+
             if (!string.IsNullOrEmpty(message)
                 && (message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
                     || message.Contains("timeout", StringComparison.OrdinalIgnoreCase)
