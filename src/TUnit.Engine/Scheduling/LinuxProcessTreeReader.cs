@@ -84,9 +84,9 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
 
         foreach (var (processId, process) in _processes)
         {
-            if (processId != _processId && DescendsFromThisProcess(process.Parent))
+            if (processId != _processId && TryGetRootChildPid(processId, process.Parent, out var rootChildPid))
             {
-                processes[processId] = new ProcessCpuTime(process.StartTime, process.CpuClockTicks * _ticksPerClockTick);
+                processes[processId] = new ProcessCpuTime(process.StartTime, process.CpuClockTicks * _ticksPerClockTick, rootChildPid);
             }
         }
 
@@ -114,25 +114,31 @@ internal sealed class LinuxProcessTreeReader : IProcessTreeReader
             : 0;
     }
 
-    private bool DescendsFromThisProcess(int parent)
+    private bool TryGetRootChildPid(int processId, int parent, out int rootChildPid)
     {
+        var current = processId;
+
         // A chain of parents is no longer than the number of processes, unless a reused
         // process ID has closed a loop, which this bound ends.
         for (var depth = 0; depth <= _processes.Count; depth++)
         {
             if (parent == _processId)
             {
+                rootChildPid = current;
                 return true;
             }
 
             if (!_processes.TryGetValue(parent, out var process))
             {
+                rootChildPid = 0;
                 return false;
             }
 
+            current = parent;
             parent = process.Parent;
         }
 
+        rootChildPid = 0;
         return false;
     }
 

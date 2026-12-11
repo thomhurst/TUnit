@@ -31,7 +31,7 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
 
     private readonly int _processId = Environment.ProcessId;
     private readonly ulong[] _usage = new ulong[RusageInfoV0Length];
-    private readonly Queue<int> _parents = new();
+    private readonly Queue<(int Pid, int RootChildPid)> _parents = new();
     private int[] _children = new int[64];
 
     public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
@@ -41,10 +41,11 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
         now = (long) mach_absolute_time();
 
         _parents.Clear();
-        _parents.Enqueue(_processId);
+        _parents.Enqueue((_processId, 0));
 
-        while (_parents.TryDequeue(out var parent))
+        while (_parents.TryDequeue(out var entry))
         {
+            var (parent, rootChildPid) = entry;
             var count = ListChildren(parent);
 
             for (var index = 0; index < count; index++)
@@ -63,10 +64,12 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
                     continue;
                 }
 
+                var childRoot = parent == _processId ? child : rootChildPid;
                 processes[child] = new ProcessCpuTime(
                     (long) _usage[StartTimeIndex],
-                    (long) ((_usage[UserTimeIndex] + _usage[SystemTimeIndex]) * TicksPerTimeUnit));
-                _parents.Enqueue(child);
+                    (long) ((_usage[UserTimeIndex] + _usage[SystemTimeIndex]) * TicksPerTimeUnit),
+                    childRoot);
+                _parents.Enqueue((child, childRoot));
             }
         }
 

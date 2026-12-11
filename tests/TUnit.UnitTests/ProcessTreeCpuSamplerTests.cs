@@ -410,8 +410,8 @@ public class ProcessTreeCpuSamplerTests
         await Assert.That(now).IsEqualTo(1234);
         await Assert.That(processes).IsEquivalentTo(new Dictionary<int, ProcessCpuTime>
         {
-            [5000] = new(StartTime: 100, TimeSpan.FromMilliseconds(1500).Ticks),
-            [5001] = new(StartTime: 100, TimeSpan.FromMilliseconds(100).Ticks),
+            [5000] = new(StartTime: 100, TimeSpan.FromMilliseconds(1500).Ticks, RootChildPid: 5000),
+            [5001] = new(StartTime: 100, TimeSpan.FromMilliseconds(100).Ticks, RootChildPid: 5000),
         });
     }
 

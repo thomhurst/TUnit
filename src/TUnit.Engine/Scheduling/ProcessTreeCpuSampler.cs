@@ -8,7 +8,13 @@ namespace TUnit.Engine.Scheduling;
 /// </summary>
 /// <param name="StartTime">When the process started, on a clock of the reader's choosing. With the process ID it identifies the process.</param>
 /// <param name="CpuTicks">The CPU time the process has used since it started, in 100 ns ticks.</param>
-internal readonly record struct ProcessCpuTime(long StartTime, long CpuTicks);
+/// <param name="RootChildPid">
+/// The PID of this process's direct-child ancestor (the process whose parent is this test process,
+/// or this process's own PID when it is a direct child), or <c>0</c> if unknown. Used to hold
+/// exited grandchild CPU credits until their direct-child ancestor exits and rolls into this
+/// process's reaped-children counter.
+/// </param>
+internal readonly record struct ProcessCpuTime(long StartTime, long CpuTicks, int RootChildPid = 0);
 
 /// <summary>
 /// Reads the CPU time of the processes that descend from this one: the browsers, tools and
@@ -61,6 +67,9 @@ internal sealed class ProcessTreeCpuSampler
     private long _previousTimestamp;
     private long? _previousReapedTicks;
     private long _unreapedAccountedTicks;
+    // Exited grandchild CPU already counted live, held per live direct-child ancestor until
+    // that direct child exits and can roll its subtree into this process's reaped counter.
+    private readonly Dictionary<int, (long StartTime, long ExitedDescendantTicks)> _liveRootChildCredits = [];
     private long? _previousTotalDescendantTicks;
     private bool? _lastUsedAggregateSource;
     private bool _hasPrevious;
@@ -197,14 +206,38 @@ internal sealed class ProcessTreeCpuSampler
         }
 
         // Retain previously counted live CPU of any descendant that exited in this sample
-        // until it is absorbed into the OS reaped-children counter. Retaining this credit
-        // across samples prevents double-counting both delayed reaping and grandchildren
-        // reaped by an intermediate parent that exits later.
+        // until it can be absorbed into this process's OS reaped-children counter.
+        // Grandchildren whose direct-child ancestor is still alive are held on that root child
+        // rather than in _unreapedAccountedTicks, so unrelated short-lived children that get
+        // reaped in the meantime are never subtracted against a still-live subtree's credit.
         foreach (var (processId, before) in _previous)
         {
             if (!_current.TryGetValue(processId, out var after) || after.StartTime != before.StartTime)
             {
-                _unreapedAccountedTicks += before.CpuTicks;
+                var rootPid = before.RootChildPid;
+                if (rootPid != 0
+                    && rootPid != processId
+                    && _current.TryGetValue(rootPid, out var liveRoot)
+                    && (!_previous.TryGetValue(rootPid, out var prevRoot) || prevRoot.StartTime == liveRoot.StartTime))
+                {
+                    if (_liveRootChildCredits.TryGetValue(rootPid, out var existing) && existing.StartTime == liveRoot.StartTime)
+                    {
+                        _liveRootChildCredits[rootPid] = (liveRoot.StartTime, existing.ExitedDescendantTicks + before.CpuTicks);
+                    }
+                    else
+                    {
+                        _liveRootChildCredits[rootPid] = (liveRoot.StartTime, before.CpuTicks);
+                    }
+                }
+                else
+                {
+                    _unreapedAccountedTicks += before.CpuTicks;
+
+                    if (_liveRootChildCredits.Remove(processId, out var rootCredit) && rootCredit.StartTime == before.StartTime)
+                    {
+                        _unreapedAccountedTicks += rootCredit.ExitedDescendantTicks;
+                    }
+                }
             }
         }
 
@@ -245,6 +278,7 @@ internal sealed class ProcessTreeCpuSampler
         _hasPrevious = false;
         _previousReapedTicks = null;
         _unreapedAccountedTicks = 0;
+        _liveRootChildCredits.Clear();
         _previousTotalDescendantTicks = null;
         _lastUsedAggregateSource = null;
         _previous.Clear();

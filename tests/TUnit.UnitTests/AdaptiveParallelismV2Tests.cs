@@ -720,32 +720,34 @@ public class AdaptiveParallelismV2Tests
         var sampler = new ProcessTreeCpuSampler(reader);
         var freq = Stopwatch.Frequency;
 
-        // Sample 1 (t=0): parent (100, 300ms) and grandchild (101, 500ms) are both live.
+        // Sample 1 (t=0): parent (100, root=100, 300ms) and grandchild (101, root=100, 500ms) are both live.
         reader.Live = new Dictionary<int, ProcessCpuTime>
         {
-            [100] = new(StartTime: 10, CpuTicks: TimeSpan.FromMilliseconds(300).Ticks),
-            [101] = new(StartTime: 20, CpuTicks: TimeSpan.FromMilliseconds(500).Ticks),
+            [100] = new(StartTime: 10, CpuTicks: TimeSpan.FromMilliseconds(300).Ticks, RootChildPid: 100),
+            [101] = new(StartTime: 20, CpuTicks: TimeSpan.FromMilliseconds(500).Ticks, RootChildPid: 100),
         };
         reader.ReapedTicks = 0;
         reader.Now = 100;
         await Assert.That(sampler.Sample(0)).IsNull();
 
         // Sample 2 (t=1s): grandchild exited and was reaped by parent (not our process yet),
-        // so it disappears from Live while our reaped total is still 0. Parent stays at 300ms.
+        // while parent stays alive at 300ms. Simultaneously, an unrelated short-lived direct child
+        // burned 400ms and was reaped by our process. Because grandchild's 500ms credit is held on
+        // still-live root child 100, the unrelated child's 400ms MUST be counted (0.4 cores), not swallowed.
         reader.Live = new Dictionary<int, ProcessCpuTime>
         {
-            [100] = new(StartTime: 10, CpuTicks: TimeSpan.FromMilliseconds(300).Ticks),
+            [100] = new(StartTime: 10, CpuTicks: TimeSpan.FromMilliseconds(300).Ticks, RootChildPid: 100),
         };
-        reader.ReapedTicks = 0;
+        reader.ReapedTicks = TimeSpan.FromMilliseconds(400).Ticks;
         reader.Now = 200;
         var sample2 = sampler.Sample(freq);
         await Assert.That(sample2).IsNotNull();
-        await Assert.That(sample2!.Value).IsEqualTo(0);
+        await Assert.That(sample2!.Value).IsEqualTo(0.4).Within(0.01);
 
         // Sample 3 (t=2s): parent exits and is reaped by us; our reaped total jumps by 800ms
         // (300ms parent + 500ms grandchild), all of which was ALREADY counted in Sample 1!
         reader.Live = new Dictionary<int, ProcessCpuTime>();
-        reader.ReapedTicks = TimeSpan.FromMilliseconds(800).Ticks;
+        reader.ReapedTicks = TimeSpan.FromMilliseconds(1200).Ticks;
         reader.Now = 300;
         var sample3 = sampler.Sample(2 * freq);
         await Assert.That(sample3).IsNotNull();
