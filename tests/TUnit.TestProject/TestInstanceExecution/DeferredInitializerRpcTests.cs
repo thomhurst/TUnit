@@ -81,15 +81,6 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         if (FixtureRpcProbe.Mode == "fail-fast") throw new InvalidOperationException("Late initializer failure.");
     }
 
-    [After(TestSession)]
-    public static void AttachDeferredArtifact(TestSessionContext session)
-    {
-        if (FixtureRpcProbe.Mode != "individual" || session != FixtureRpcProbe.State?.Context.ClassContext.AssemblyContext.TestSessionContext) return;
-        var file = new FileInfo(Path.Combine(TestContext.ResultsDirectory, "late-fixture.txt"));
-        File.WriteAllText(file.FullName, session.Id);
-        session.AddArtifact(new Artifact { File = file, DisplayName = "Late fixture output", Description = "Created by the original session hook." });
-    }
-
     [Test, Retry(1)]
     public void Body()
     {
@@ -107,6 +98,18 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
         if (FixtureRpcProbe.Mode is null) return;
         FixtureRpcProbe.Events.Enqueue("after-class");
         FixtureRpcProbe.Finished.TrySetResult();
+    }
+}
+
+public static class DeferredInitializerRpcSessionHooks
+{
+    [After(TestSession)]
+    public static void AttachDeferredArtifact(TestSessionContext session)
+    {
+        if (FixtureRpcProbe.Mode != "individual" || session != FixtureRpcProbe.State?.Context.ClassContext.AssemblyContext.TestSessionContext) return;
+        var file = new FileInfo(Path.Combine(TestContext.ResultsDirectory, "late-fixture.txt"));
+        File.WriteAllText(file.FullName, session.Id);
+        session.AddArtifact(new Artifact { File = file, DisplayName = "Late fixture output", Description = "Created by the original session hook." });
     }
 }
 
