@@ -401,10 +401,38 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         return ObjectInitializer.InitializeAsync(obj, cancellationToken);
     }
 
-    private static ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
+    private static async ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
         TestContext context, CancellationToken cancellationToken)
     {
-        return executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken);
+        if (context.FixtureInitializationCancelled is { } cancelled)
+        {
+            // Let the coordinator observe cancellation even if user code blocks before its first await.
+            await Task.Yield();
+            var cleanup = ((AfterHookPairTracker)context.Services.GetService(typeof(AfterHookPairTracker))!).FixtureCleanup;
+            var test = context.InternalExecutableTest!;
+            cleanup.Begin(test);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using var registration = cancellationToken.Register(static state => ((TaskCompletionSource<bool>)state!).TrySetResult(true), cancelled);
+                await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (cancelled.Task.IsCompleted)
+                {
+                    await context.FixtureCancellationReported!.Task.ConfigureAwait(false);
+                }
+                else
+                {
+                    cleanup.End(test);
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return;
+        }
+
+        await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
 
         async ValueTask InitializeAsync()
         {

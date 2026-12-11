@@ -52,7 +52,54 @@ internal sealed class TestCoordinator : ITestCoordinator
     //
     // Note: the previous pure-forward ExecuteTestAsync → ExecuteTestInternalAsync wrapper
     // was collapsed to eliminate one async state machine per test (#5714).
-    public async ValueTask ExecuteTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+    public ValueTask ExecuteTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+    {
+        return test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor
+            ? ExecuteWithFixtureOwnershipAsync(test, cancellationToken)
+            : ExecuteTestCoreAsync(test, cancellationToken);
+    }
+
+    private async ValueTask ExecuteWithFixtureOwnershipAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
+    {
+        var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        test.Context.FixtureCancellationReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        test.Context.FixtureInitializationCancelled = cancelled;
+        var execution = RunToCompletionAsync();
+        await Task.WhenAny(execution, cancelled.Task).ConfigureAwait(false);
+        if (!cancelled.Task.IsCompleted)
+        {
+            await execution.ConfigureAwait(false);
+            return;
+        }
+
+        _testExecutor.FixtureCleanup.Retain(test, execution);
+        try
+        {
+            test.SetResult(TestState.Cancelled);
+            test.Context.ClassContext.AssemblyContext.TestSessionContext.MarkFailure();
+            await _messageBus.Cancelled(test.Context, test.StartTime.GetValueOrDefault()).ConfigureAwait(false);
+        }
+        finally
+        {
+            test.Context.FixtureCancellationReported.TrySetResult(true);
+        }
+
+        async Task RunToCompletionAsync()
+        {
+            try
+            {
+                await ExecuteTestCoreAsync(test, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _testExecutor.FixtureCleanup.End(test);
+                test.Context.FixtureInitializationCancelled = null;
+                test.Context.FixtureCancellationReported = null;
+            }
+        }
+    }
+
+    private async ValueTask ExecuteTestCoreAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
     {
         try
         {
@@ -70,6 +117,11 @@ internal sealed class TestCoordinator : ITestCoordinator
             if (!test.Context.EventObjectsRegistered)
             {
                 _eventReceiverOrchestrator.RegisterReceivers(test.Context);
+            }
+
+            if (DispatchedFixtureCleanup.ConflictsWithCancelledFixture(test))
+            {
+                test.Context.SkipReason ??= "A cancelled fixture is still using this test's parallel constraint.";
             }
 
             // Check if test was already marked as skipped during registration
@@ -195,7 +247,7 @@ internal sealed class TestCoordinator : ITestCoordinator
         }
         catch (Exception ex)
         {
-            _stateManager.MarkFailed(test, ex);
+            if (!test.Context.IsFixtureInitializationCancelled) _stateManager.MarkFailed(test, ex);
         }
         finally
         {
@@ -219,7 +271,15 @@ internal sealed class TestCoordinator : ITestCoordinator
                 }
             }
 
-            var cleanupExceptions = await TestOnDisposeRaiser.RaiseOnceAsync(test, _objectTracker, _logger).ConfigureAwait(false);
+            List<Exception>? cleanupExceptions;
+            try
+            {
+                cleanupExceptions = await TestOnDisposeRaiser.RaiseOnceAsync(test, _objectTracker, _logger).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (test.Context.FixtureInitializationCancelled is not null) _testExecutor.FixtureCleanup.ReleaseResources(test);
+            }
 
 #if NET
             // Per-test cleanup has completed. Keep the test activity open for final status
@@ -296,7 +356,14 @@ internal sealed class TestCoordinator : ITestCoordinator
                     ? cleanupExceptions[0]
                     : new AggregateException("One or more errors occurred during test cleanup", cleanupExceptions);
 
-                _stateManager.MarkFailed(test, aggregatedException);
+                if (test.Context.IsFixtureInitializationCancelled)
+                {
+                    System.Diagnostics.Trace.TraceError("Cancelled fixture cleanup failed: {0}", aggregatedException);
+                }
+                else
+                {
+                    _stateManager.MarkFailed(test, aggregatedException);
+                }
             }
 
 #if NET
@@ -307,6 +374,9 @@ internal sealed class TestCoordinator : ITestCoordinator
             {
                 switch (test.State)
                 {
+                    case var _ when test.Context.IsFixtureInitializationCancelled:
+                        // The scheduler already received the cancelled result while this initializer was running.
+                        break;
                     case TestState.NotStarted:
                     case TestState.WaitingForDependencies:
                     case TestState.Queued:

@@ -34,6 +34,7 @@ internal class TestExecutor
     private readonly TestLifecycleCoordinator _lifecycleCoordinator;
     private readonly BeforeHookTaskCache _beforeHookTaskCache;
     private readonly AfterHookPairTracker _afterHookPairTracker;
+    internal DispatchedFixtureCleanup FixtureCleanup => _afterHookPairTracker.FixtureCleanup;
     private readonly IContextProvider _contextProvider;
     private readonly EventReceiverOrchestrator _eventReceiverOrchestrator;
 
@@ -417,6 +418,11 @@ internal class TestExecutor
             executableTest.SetResult(executableTest.Context.IsTestCancellationRequested
                 ? TestState.Cancelled
                 : TestState.Passed);
+        }
+        catch (Exception ex) when (executableTest.Context.IsFixtureInitializationCancelled)
+        {
+            if (ex is not OperationCanceledException) System.Diagnostics.Trace.TraceError("Cancelled fixture initializer failed: {0}", ex);
+            executableTest.SetResult(TestState.Cancelled);
         }
         catch (SkipTestException ex)
         {

@@ -128,16 +128,21 @@ public static class TUnitLoggerFactory
     /// Disposes all sinks that implement IAsyncDisposable or IDisposable.
     /// Called at end of test session.
     /// </summary>
-    internal static async ValueTask DisposeAllAsync()
+    internal static ValueTask DisposeAllAsync() => DisposeSinksAsync(DetachSinks());
+
+    internal static ILogSink[] DetachSinks()
     {
-        ILogSink[] sinksToDispose;
         lock (_lock)
         {
-            sinksToDispose = _sinksCache;
+            var sinksToDispose = _sinksCache;
             _sinks.Clear();
             _sinksCache = [];
+            return sinksToDispose;
         }
+    }
 
+    internal static async ValueTask DisposeSinksAsync(ILogSink[] sinksToDispose)
+    {
         foreach (var sink in sinksToDispose)
         {
             try

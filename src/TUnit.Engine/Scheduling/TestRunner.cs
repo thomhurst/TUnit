@@ -5,6 +5,7 @@ using TUnit.Core.Settings;
 using TUnit.Core.Tracking;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Logging;
+using TUnit.Engine.Services;
 using TUnit.Engine.Services.TestExecution;
 
 namespace TUnit.Engine.Scheduling;
@@ -213,6 +214,7 @@ public sealed class TestRunner
             // Acquired here (not in the scheduler) so the limit is enforced
             // regardless of entry point — scheduler or dependency recursion.
             ParallelLimitLock? acquiredLimiter = null;
+            var enteredLimiter = false;
             try
             {
                 if (test.Context.ParallelLimiter is { } parallelLimiter)
@@ -240,6 +242,12 @@ public sealed class TestRunner
                     {
                         acquiredLimiter = limiter;
                     }
+                }
+
+                if (acquiredLimiter is not null)
+                {
+                    enteredLimiter = await DispatchedFixtureCleanup.EnterLimiterAsync(acquiredLimiter, cancellationToken).ConfigureAwait(false);
+                    if (!enteredLimiter) test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
                 }
 
                 // Global [NotInParallel] must run alone — phase ordering alone is not
@@ -277,6 +285,7 @@ public sealed class TestRunner
             {
                 // An adaptive limiter counts failures: a raise of its limit that is followed by
                 // failing tests is put back.
+                if (enteredLimiter) DispatchedFixtureCleanup.ExitLimiter(acquiredLimiter!);
                 acquiredLimiter?.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
             }
         }
@@ -316,21 +325,8 @@ public sealed class TestRunner
         }
     }
 
-    internal async ValueTask CleanupUnstartedTestAsync(AbstractExecutableTest test)
-    {
-        if (!test.TryClaimUnstartedCleanup())
-        {
-            return;
-        }
-
-        if (await TestOnDisposeRaiser.RaiseOnceAsync(test, _objectTracker, _logger).ConfigureAwait(false) is { } exceptions)
-        {
-            foreach (var exception in exceptions)
-            {
-                await _logger.LogErrorAsync($"Error during cleanup for unstarted test {test.TestId}: {exception}").ConfigureAwait(false);
-            }
-        }
-    }
+    internal ValueTask CleanupUnstartedTestAsync(AbstractExecutableTest test) =>
+        TestOnDisposeRaiser.CleanupUnstartedTestAsync(test, _objectTracker, _logger);
 
     /// <summary>
     /// Gets the first exception that triggered fail-fast cancellation.

@@ -47,6 +47,22 @@ internal static class TestOnDisposeRaiser
         }
     }
 
+    internal static async ValueTask CleanupUnstartedTestAsync(AbstractExecutableTest test, ObjectTracker objectTracker, TUnitFrameworkLogger logger)
+    {
+        if (!test.TryClaimUnstartedCleanup())
+        {
+            return;
+        }
+
+        if (await RaiseOnceAsync(test, objectTracker, logger).ConfigureAwait(false) is { } exceptions)
+        {
+            foreach (var exception in exceptions)
+            {
+                await logger.LogErrorAsync($"Error during cleanup for unstarted test {test.TestId}: {exception}").ConfigureAwait(false);
+            }
+        }
+    }
+
     internal static ValueTask CompleteRegistrationAsync(AbstractExecutableTest test, TUnitFrameworkLogger logger)
     {
         if (test.Context.TakeRegistrationCleanup() is not { } cleanup) return default;

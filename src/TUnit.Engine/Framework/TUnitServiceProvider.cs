@@ -338,6 +338,27 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (TestExecutor.FixtureCleanup.HasPending)
+        {
+            // Detach process-wide state now, before another request can install its own sinks.
+            var sinks = TUnitLoggerFactory.DetachSinks();
+            TestExtensions.ClearCaches();
+            CancellationToken.StopListening();
+            TestExecutor.FixtureCleanup.Defer(async () =>
+            {
+                try { await DisposeServicesAsync().ConfigureAwait(false); }
+                finally { await TUnitLoggerFactory.DisposeSinksAsync(sinks).ConfigureAwait(false); }
+            });
+            return;
+        }
+
+        await DisposeServicesAsync().ConfigureAwait(false);
+        await TUnitLoggerFactory.DisposeAllAsync().ConfigureAwait(false);
+        TestExtensions.ClearCaches();
+    }
+
+    private async ValueTask DisposeServicesAsync()
+    {
         await TestOnDisposeRaiser.RaiseDeferredForSessionAsync(ContextProvider.TestSessionContext, Logger).ConfigureAwait(false);
         // Generated/reflection static initializers can fail before the scheduler starts.
         if (_services.TryGetValue(typeof(StaticPropertyHandler), out var staticPropertyHandler))
@@ -358,10 +379,5 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         }
 
         _services.Clear();
-
-        // Dispose all log sinks (flushes any remaining logs)
-        await TUnitLoggerFactory.DisposeAllAsync().ConfigureAwait(false);
-
-        TestExtensions.ClearCaches();
     }
 }

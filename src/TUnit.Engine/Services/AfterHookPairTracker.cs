@@ -54,6 +54,8 @@ internal readonly struct AfterClassCleanup
 /// </summary>
 internal sealed class AfterHookPairTracker
 {
+    internal DispatchedFixtureCleanup FixtureCleanup { get; } = new();
+
     // Cached After hook tasks to ensure they run only once (prevent double execution)
     private readonly ThreadSafeDictionary<Type, Task<List<Exception>>> _afterClassTasks = new();
     private readonly ThreadSafeDictionary<Assembly, Task<List<Exception>>> _afterAssemblyTasks = new();
@@ -102,7 +104,7 @@ internal sealed class AfterHookPairTracker
             var (pairTracker, afterHookExecutor) = ((AfterHookPairTracker, Func<ValueTask<List<Exception>>>))state!;
             // Use sync-over-async here because CancellationToken.Register requires Action (not Func<Task>)
             // Fire-and-forget is acceptable here - exceptions will be collected when hooks run normally
-            _ = pairTracker.GetOrCreateAfterTestSessionTask(afterHookExecutor);
+            pairTracker.FixtureCleanup.AfterFixtureResources(() => pairTracker.GetOrCreateAfterTestSessionTask(afterHookExecutor));
         }, (this, afterHookExecutor));
 
         _registrations.Add(registration);
@@ -130,7 +132,7 @@ internal sealed class AfterHookPairTracker
         var registration = sessionCancellationToken.Register(static state =>
         {
             var (pairTracker, assembly, afterHookExecutor) = ((AfterHookPairTracker, Assembly, Func<Assembly, ValueTask<List<Exception>>>))state!;
-            _ = pairTracker.GetOrCreateAfterAssemblyTask(assembly, afterHookExecutor);
+            pairTracker.FixtureCleanup.AfterFixtureResources(() => pairTracker.GetOrCreateAfterAssemblyTask(assembly, afterHookExecutor), assembly);
         }, (this, assembly, afterHookExecutor));
 
         _registrations.Add(registration);
@@ -161,7 +163,7 @@ internal sealed class AfterHookPairTracker
         var registration = sessionCancellationToken.Register(static state =>
         {
             var (pairTracker, testClass, cleanup) = ((AfterHookPairTracker, Type, AfterClassCleanup))state!;
-            _ = pairTracker.GetOrCreateAfterClassTask(testClass, cleanup);
+            pairTracker.FixtureCleanup.AfterFixtureResources(() => pairTracker.GetOrCreateAfterClassTask(testClass, cleanup), testClass.Assembly, testClass);
         }, (this, testClass, cleanup));
 
         _registrations.Add(registration);

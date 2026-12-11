@@ -65,20 +65,34 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
     {
         var testList = tests;
 
-        // Expand any deferred-enumeration placeholders into their real cases before counting/scheduling,
-        // so the children flow through the normal pipeline (correct hooks + lifecycle counting).
-        var expandedPlaceholders = await ExpandDeferredPlaceholdersAsync(testList, cancellationToken);
-
-        InitializeEventReceivers(testList, cancellationToken);
-
         try
         {
+            // Expand placeholders before counting/scheduling so their children follow the normal lifecycle.
+            var expandedPlaceholders = await ExpandDeferredPlaceholdersAsync(testList, cancellationToken);
+            InitializeEventReceivers(testList, cancellationToken);
             await PrepareTestOrchestrator(testList, cancellationToken);
             await ExecuteTestsCore(testList, cancellationToken);
 
             // Children have now run: resolve each placeholder container to the aggregate of its cases so the
             // IDE node the user ran gets a result (rather than "not run") that reflects its children.
             await ReportDeferredPlaceholderResultsAsync(expandedPlaceholders);
+        }
+        catch
+        {
+            // Registration can acquire resources before static setup or the scheduler ever starts.
+            // The same claim as the scheduler keeps this safe after partial execution, too.
+            foreach (var test in testList)
+            {
+                try
+                {
+                    await TestOnDisposeRaiser.CleanupUnstartedTestAsync(test, _objectTracker, _logger).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    await _logger.LogErrorAsync($"Error releasing unstarted test {test.TestId}: {ex}").ConfigureAwait(false);
+                }
+            }
+            throw;
         }
         finally
         {
@@ -87,16 +101,13 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
             // process (IDE server mode) creates fresh fixtures instead of reusing disposed ones.
             // Runs after After(TestSession) hooks and static property disposal (both inside
             // ExecuteTestsCore via the scheduler), preserving existing disposal ordering.
-            await TestOnDisposeRaiser.RaiseDeferredForSessionAsync(_contextProvider.TestSessionContext, _logger).ConfigureAwait(false);
-
-            var sweepExceptions = await _objectTracker.DisposeAndClearStaticTrackingAsync();
-
-            if (sweepExceptions is { Count: > 0 })
+            if (_serviceProvider.TestExecutor.FixtureCleanup.HasPending)
             {
-                foreach (var exception in sweepExceptions)
-                {
-                    await _logger.LogErrorAsync($"Error disposing tracked object at session end: {exception}");
-                }
+                _serviceProvider.TestExecutor.FixtureCleanup.Defer(ReleaseSessionResourcesAsync);
+            }
+            else
+            {
+                await ReleaseSessionResourcesAsync().ConfigureAwait(false);
             }
 
             TestDataContainer.Reset();
@@ -106,6 +117,21 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
             foreach (var artifact in _contextProvider.TestSessionContext.Artifacts)
             {
                 await _messageBus.SessionArtifact(artifact);
+            }
+        }
+    }
+
+    private async Task ReleaseSessionResourcesAsync()
+    {
+        await TestOnDisposeRaiser.RaiseDeferredForSessionAsync(_contextProvider.TestSessionContext, _logger).ConfigureAwait(false);
+
+        var sweepExceptions = await _objectTracker.DisposeAndClearStaticTrackingAsync();
+
+        if (sweepExceptions is { Count: > 0 })
+        {
+            foreach (var exception in sweepExceptions)
+            {
+                await _logger.LogErrorAsync($"Error disposing tracked object at session end: {exception}");
             }
         }
     }

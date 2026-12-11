@@ -41,7 +41,7 @@ internal sealed class TestHostSession : IAsyncDisposable
         Client = client;
     }
 
-    public static async Task<TestHostSession> StartAsync(string framework, CancellationToken cancellationToken)
+    public static async Task<TestHostSession> StartAsync(string framework, CancellationToken cancellationToken, string? fixtureProbe = null, bool reflection = false, string? initializerPipe = null)
     {
         await TestProjectBuilds.EnsureBuiltAsync(framework, cancellationToken);
 
@@ -56,13 +56,17 @@ internal sealed class TestHostSession : IAsyncDisposable
             .WithArguments([
                 TestProjectBuilds.HostAssemblyPath(framework),
                 "--server",
-                "--client-port", port.ToString()
+                "--client-port", port.ToString(),
+                .. reflection ? new[] { "--reflection" } : Array.Empty<string>(),
+                .. fixtureProbe == "fail-fast" ? new[] { "--fail-fast" } : Array.Empty<string>()
             ])
             // The RPC host is an implementation detail of this suite. Keep the outer
             // TUnit.RpcTests report, but do not generate or upload one per RPC run.
             .WithEnvironmentVariables(new Dictionary<string, string?>
             {
-                ["TUNIT_DISABLE_HTML_REPORTER"] = "true"
+                ["TUNIT_DISABLE_HTML_REPORTER"] = "true",
+                ["TUNIT_RPC_FIXTURE_PROBE"] = fixtureProbe,
+                ["TUNIT_RPC_INITIALIZER_PIPE"] = initializerPipe
             })
             .WithStandardOutputPipe(PipeTarget.Null)
             .WithStandardErrorPipe(PipeTarget.Null)
@@ -130,14 +134,14 @@ internal sealed class TestHostSession : IAsyncDisposable
         return updates;
     }
 
-    public async Task<List<TestNodeUpdate>> RunAsync(TestNode[]? tests, CancellationToken cancellationToken)
+    public async Task<List<TestNodeUpdate>> RunAsync(TestNode[]? tests, CancellationToken cancellationToken, bool expectSessionFailure = false)
     {
         var updates = new List<TestNodeUpdate>();
         var response = await Client.RunTestsAsync(Guid.NewGuid(), batch =>
         {
             lock (updates) updates.AddRange(batch);
             return Task.CompletedTask;
-        }, tests, cancellationToken);
+        }, tests, cancellationToken, expectSessionFailure);
 
         await response.WaitCompletionAsync();
         return updates;

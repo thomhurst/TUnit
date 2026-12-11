@@ -10,6 +10,10 @@ namespace TUnit.Core;
 /// </summary>
 public partial class TestContext
 {
+    internal TaskCompletionSource<bool>? FixtureInitializationCancelled { get; set; }
+    internal TaskCompletionSource<bool>? FixtureCancellationReported { get; set; }
+    internal bool IsFixtureInitializationCancelled => FixtureInitializationCancelled?.Task.IsCompleted == true;
+
     internal CancellationToken SessionCancellationToken => ClassContext.AssemblyContext.TestSessionContext.SessionCancellationToken;
 
     internal ValueTask<object> CreateTestInstanceAsync(ITestInstanceExecutor executor, Func<ValueTask<object>> create)

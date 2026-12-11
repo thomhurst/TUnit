@@ -53,6 +53,8 @@ internal sealed class TestRegistry : ITestRegistry
         | DynamicallyAccessedMemberTypes.PublicFields
         | DynamicallyAccessedMemberTypes.NonPublicFields)] T>(TestContext context, DynamicTest<T> dynamicTest) where T : class
     {
+        if (context.IsFixtureInitializationCancelled) context.Execution.CancellationToken.ThrowIfCancellationRequested();
+
         // Create a dynamic test discovery result
         var discoveryResult = new DynamicDiscoveryResult
         {

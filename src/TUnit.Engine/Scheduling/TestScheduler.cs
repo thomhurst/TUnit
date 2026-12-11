@@ -182,7 +182,16 @@ internal sealed class TestScheduler : ITestScheduler
             // cancellation callback only starts the session hooks, so await them (and the
             // static property disposal that follows them) here, before the caller disposes
             // shared fixtures the hooks may still be using.
-            sessionHooksSucceeded = await RunAfterTestSessionAsync(cancellationToken).ConfigureAwait(false);
+            if (_afterHookPairTracker.FixtureCleanup.HasPending)
+            {
+                _afterHookPairTracker.FixtureCleanup.Defer(() => RunAfterTestSessionAsync(CancellationToken.None));
+                // The cancelled test has reported its result. Session hooks run once its resources are safe.
+                sessionHooksSucceeded = true;
+            }
+            else
+            {
+                sessionHooksSucceeded = await RunAfterTestSessionAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return sessionHooksSucceeded;
