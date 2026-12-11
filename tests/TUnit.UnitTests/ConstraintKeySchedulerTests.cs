@@ -2,6 +2,7 @@ using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.OutputDevice;
 using TUnit.Core;
+using TUnit.Core.Tracking;
 using TUnit.Engine.CommandLineProviders;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Logging;
@@ -130,6 +131,7 @@ public class ConstraintKeySchedulerTests
             isFailFastEnabled: false,
             new CancellationTokenSource(),
             logger,
+            new ObjectTracker(new(), GlobalContext.Current.Disposer),
             new ParallelLimitLockProvider(),
             new NotInParallelLock(),
             limiter);

@@ -65,20 +65,34 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
     {
         var testList = tests;
 
-        // Expand any deferred-enumeration placeholders into their real cases before counting/scheduling,
-        // so the children flow through the normal pipeline (correct hooks + lifecycle counting).
-        var expandedPlaceholders = await ExpandDeferredPlaceholdersAsync(testList, cancellationToken);
-
-        InitializeEventReceivers(testList, cancellationToken);
-
         try
         {
+            // Expand placeholders before counting/scheduling so their children follow the normal lifecycle.
+            var expandedPlaceholders = await ExpandDeferredPlaceholdersAsync(testList, cancellationToken);
+            InitializeEventReceivers(testList, cancellationToken);
             await PrepareTestOrchestrator(testList, cancellationToken);
             await ExecuteTestsCore(testList, cancellationToken);
 
             // Children have now run: resolve each placeholder container to the aggregate of its cases so the
             // IDE node the user ran gets a result (rather than "not run") that reflects its children.
             await ReportDeferredPlaceholderResultsAsync(expandedPlaceholders);
+        }
+        catch
+        {
+            // Registration can acquire resources before static setup or the scheduler ever starts.
+            // The same claim as the scheduler keeps this safe after partial execution, too.
+            foreach (var test in testList)
+            {
+                try
+                {
+                    await TestOnDisposeRaiser.CleanupUnstartedTestAsync(test, _objectTracker, _logger).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    await _logger.LogErrorAsync($"Error releasing unstarted test {test.TestId}: {ex}").ConfigureAwait(false);
+                }
+            }
+            throw;
         }
         finally
         {
@@ -87,25 +101,93 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
             // process (IDE server mode) creates fresh fixtures instead of reusing disposed ones.
             // Runs after After(TestSession) hooks and static property disposal (both inside
             // ExecuteTestsCore via the scheduler), preserving existing disposal ordering.
-            await TestOnDisposeRaiser.RaiseDeferredForSessionAsync(_contextProvider.TestSessionContext, _logger).ConfigureAwait(false);
-
-            var sweepExceptions = await _objectTracker.DisposeAndClearStaticTrackingAsync();
-
-            if (sweepExceptions is { Count: > 0 })
+            var session = _contextProvider.TestSessionContext;
+            List<Artifact> artifacts;
+            if (_serviceProvider.TestExecutor.FixtureCleanup.HasPending)
             {
-                foreach (var exception in sweepExceptions)
-                {
-                    await _logger.LogErrorAsync($"Error disposing tracked object at session end: {exception}");
-                }
+                artifacts = session.TakeArtifacts();
+                await DeferSessionCleanupAsync(session, artifacts).ConfigureAwait(false);
+            }
+            else
+            {
+                await ReleaseSessionResourcesAsync().ConfigureAwait(false);
+                artifacts = session.TakeArtifacts();
             }
 
             TestDataContainer.Reset();
 
             await ReportUnobservedTaskExceptionsAsync();
 
-            foreach (var artifact in _contextProvider.TestSessionContext.Artifacts)
+            foreach (var artifact in artifacts)
             {
                 await _messageBus.SessionArtifact(artifact);
+            }
+        }
+    }
+
+    private async Task DeferSessionCleanupAsync(TestSessionContext session, List<Artifact> artifacts)
+    {
+        // MTP closes the request bus at logical completion. The locator survives clients copying
+        // attachments immediately, and the final index is committed in the originating results directory.
+        var prefix = Path.Combine(_serviceProvider.ResultsDirectory, $"tunit-deferred-artifacts-{Guid.NewGuid():N}");
+        var locator = new FileInfo(prefix + ".location.txt");
+        var index = prefix + ".txt";
+        try
+        {
+            locator.Directory!.Create();
+            File.WriteAllText(locator.FullName, $"When session {session.Id} finishes cleanup, its artifact list will be available at:{Environment.NewLine}{index}{Environment.NewLine}");
+            artifacts.Add(new Artifact { File = locator, DisplayName = "Deferred session artifacts", Description = $"Live results path: {index}" });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await _logger.LogErrorAsync($"Could not create the deferred artifact locator for session {session.Id}: {ex.Message}").ConfigureAwait(false);
+        }
+        finally
+        {
+            _serviceProvider.TestExecutor.FixtureCleanup.Defer(async () =>
+            {
+                try
+                {
+                    await ReleaseSessionResourcesAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    var late = session.TakeArtifacts();
+                    try
+                    {
+                        using (var writer = File.CreateText(index + ".tmp"))
+                        {
+                            writer.WriteLine($"Session {session.Id}");
+                            foreach (var artifact in late)
+                            {
+                                writer.WriteLine($"{artifact.DisplayName}: {artifact.File.FullName}");
+                                if (artifact.Description is not null) writer.WriteLine(artifact.Description);
+                            }
+                        }
+                        File.Move(index + ".tmp", index);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        await _logger.LogErrorAsync($"Could not write deferred artifacts for session {session.Id}: {ex.Message}").ConfigureAwait(false);
+                        foreach (var artifact in late)
+                            await _logger.LogErrorAsync($"{artifact.DisplayName}: {artifact.File.FullName}").ConfigureAwait(false);
+                    }
+                }
+            });
+        }
+    }
+
+    private async Task ReleaseSessionResourcesAsync()
+    {
+        await TestOnDisposeRaiser.RaiseDeferredForSessionAsync(_contextProvider.TestSessionContext, _logger).ConfigureAwait(false);
+
+        var sweepExceptions = await _objectTracker.DisposeAndClearStaticTrackingAsync();
+
+        if (sweepExceptions is { Count: > 0 })
+        {
+            foreach (var exception in sweepExceptions)
+            {
+                await _logger.LogErrorAsync($"Error disposing tracked object at session end: {exception}");
             }
         }
     }

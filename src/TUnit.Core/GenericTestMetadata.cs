@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using TUnit.Core.Helpers;
+using TUnit.Core.Interfaces;
 
 namespace TUnit.Core;
 
@@ -64,7 +65,23 @@ public sealed class GenericTestMetadata : TestMetadata
                 }
 
                 // Fall back to runtime resolution (existing logic)
-                Func<TestContext, Task<object>> createInstance = async (testContext) =>
+                Task<object> CreateInstance(TestContext testContext)
+                {
+                    if (context.TestClassInstanceFactory is { } factory)
+                    {
+                        return factory();
+                    }
+
+                    return testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor
+                        ? CreateWithExecutor(executor, testContext)
+                        : CreateInstanceCore(testContext);
+                }
+
+                // Keep the capturing action off the path used by ordinary executors.
+                Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext) =>
+                    testContext.CreateTestInstanceAsync(executor, () => new(CreateInstanceCore(testContext))).AsTask();
+
+                async Task<object> CreateInstanceCore(TestContext testContext)
                 {
                     // Try to create instance with ClassConstructor attribute
                     var attributes = metadata.GetOrCreateAttributes();
@@ -135,7 +152,7 @@ public sealed class GenericTestMetadata : TestMetadata
 
                     // Property injection is handled by SingleTestExecutor after instance creation
                     return instance;
-                };
+                }
 
                 Func<object, object?[], TestContext, CancellationToken, Task> invokeTest = async (instance, args, testContext, cancellationToken) =>
                 {
@@ -185,7 +202,7 @@ public sealed class GenericTestMetadata : TestMetadata
                     }
                 };
 
-                return new ExecutableTest(createInstance, invokeTest)
+                return new ExecutableTest(CreateInstance, invokeTest)
                 {
                     TestId = context.TestId,
                     Metadata = metadata,

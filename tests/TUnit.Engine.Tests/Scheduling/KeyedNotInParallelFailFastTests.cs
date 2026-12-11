@@ -33,7 +33,7 @@ public class KeyedNotInParallelFailFastTests(TestMode testMode) : InvokableTestB
                 // Waits test that was still queued for it.
                 result => result.ResultSummary.Counters.Passed.ShouldBeLessThan(4),
                 _ => File.Exists(markerPath).ShouldBeTrue($"Marker file '{markerPath}' was not written: the After(TestSession) hook was not awaited"),
-                _ => File.ReadAllText(markerPath).ShouldBe("FixtureDisposedDuringHook=False"),
+                _ => File.ReadAllLines(markerPath).ShouldBe(new[] { "FixtureDisposedDuringHook=False", "FixtureDisposed" }),
             ],
             new RunOptions()
                 .WithArgument("--fail-fast")

@@ -139,7 +139,7 @@ internal static class TestExtensions
         }
     }
 
-    internal static TestNode ToTestNode(this TestContext testContext, TestNodeStateProperty stateProperty)
+    internal static TestNode ToTestNode(this TestContext testContext, TestNodeStateProperty stateProperty, IReadOnlyList<Artifact>? artifacts = null)
     {
         var testDetails = testContext.Metadata.TestDetails ?? throw new ArgumentNullException(nameof(testContext.Metadata.TestDetails));
 
@@ -170,7 +170,7 @@ internal static class TestExtensions
             }
         }
 
-        var artifacts = testContext.Artifacts;
+        artifacts ??= testContext.Artifacts;
         if (isFinalState && artifacts.Count > 0)
         {
             foreach (var artifact in artifacts)

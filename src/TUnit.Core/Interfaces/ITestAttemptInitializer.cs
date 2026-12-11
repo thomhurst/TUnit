@@ -8,5 +8,6 @@ namespace TUnit.Core.Interfaces;
 internal interface ITestAttemptInitializer : IAsyncInitializer
 {
     bool IsInitialized { get; }
+    // Return the entire operation, including cleanup on cancellation. ObjectInitializer handles cancellable waits for shared callers.
     ValueTask InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken);
 }

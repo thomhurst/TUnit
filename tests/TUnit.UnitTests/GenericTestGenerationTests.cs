@@ -1,7 +1,42 @@
+using NSubstitute;
+using TUnit.Core.Interfaces;
+
 namespace TUnit.UnitTests;
 
 public class GenericTestGenerationTests
 {
+    [Test]
+    public async Task SuppliedSkipFactoryBypassesGenericConstructionAndDispatch()
+    {
+        var test = TestRunnerTests.CreateTest("generic-skip");
+        var context = test.Context;
+        var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
+        context.InternalDiscoveredTest = new DiscoveredTest<object> { TestContext = context, TestExecutor = executor };
+        var metadata = new GenericTestMetadata
+        {
+            TestName = test.TestId, TestMethodName = test.TestId, TestClassType = typeof(List<>),
+            MethodMetadata = test.Metadata.MethodMetadata, FilePath = "", LineNumber = 0, AttributeFactory = () => [],
+            ClassDataSources = [], DataSources = [], PropertyDataSources = [],
+            InstanceFactory = (_, _) => throw new InvalidOperationException("The skip factory must take precedence.")
+        };
+        var calls = 0;
+        var creation = new ExecutableTestCreationContext
+        {
+            TestId = test.TestId, DisplayName = test.TestId, Context = context, Arguments = [], ClassArguments = [],
+            TestClassInstanceFactory = () => { calls++; return Task.FromResult<object>(SkippedTestInstance.Instance); }
+        };
+        try
+        {
+            var executable = metadata.CreateExecutableTestFactory(creation, metadata);
+            await Assert.That(await executable.CreateInstanceAsync()).IsSameReferenceAs(SkippedTestInstance.Instance);
+            await Assert.That(calls).IsEqualTo(1);
+            await Assert.That(executor.ReceivedCalls()).IsEmpty();
+        }
+        finally
+        {
+            context.RemoveFromRegistry();
+        }
+    }
 
     [Test]
     [Arguments(5)]

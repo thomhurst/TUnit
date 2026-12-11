@@ -113,10 +113,10 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
         return new ValueTask(context.MessageBus.PublishAsync(this, CreateUpdateMessage(testContext, testNode)));
     }
 
-    public ValueTask Cancelled(TestContext testContext, DateTimeOffset start)
+    public ValueTask Cancelled(TestContext testContext, DateTimeOffset start, IReadOnlyList<Artifact>? artifacts = null)
     {
 #pragma warning disable CS0618, MTP0001 // Retained for TUnit's own cancellation reporters
-        var testNode = testContext.ToTestNode(new CancelledTestNodeStateProperty());
+        var testNode = testContext.ToTestNode(new CancelledTestNodeStateProperty(), artifacts);
 #pragma warning restore CS0618, MTP0001
 
         return new ValueTask(context.MessageBus.PublishAsync(this, CreateUpdateMessage(testContext, testNode)));

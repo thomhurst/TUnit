@@ -45,11 +45,16 @@ public abstract class AbstractExecutableTest
     // TestRunner when adaptive telemetry is active.
     internal long BeforeHookTicks { get; set; }
 
-    // Set by TestRunner once the test has every lock and slot it needs and is handed to
-    // TestCoordinator, which always publishes its result. A cancelled run uses this to find
-    // tests that failed before execution (data source or registration errors) and were never
-    // published, because their State is already Failed (#7119).
-    internal bool HasStartedExecution { get; set; }
+    // The coordinator handoff and cleanup of an unstarted test compete for the same ownership.
+    // HasStartedExecution also distinguishes failures published by the coordinator from failures
+    // that the scheduler must report when a run is cancelled (#7119).
+    private const int ExecutionStarted = 1;
+    private const int UnstartedCleanupClaimed = 2;
+    private int _executionOwner;
+
+    internal bool HasStartedExecution => Volatile.Read(ref _executionOwner) == ExecutionStarted;
+    internal bool TryStartExecution() => Interlocked.CompareExchange(ref _executionOwner, ExecutionStarted, 0) == 0;
+    internal bool TryClaimUnstartedCleanup() => Interlocked.CompareExchange(ref _executionOwner, UnstartedCleanupClaimed, 0) == 0;
 
     // 0 until the test's OnDispose callbacks have been raised. They are raised once per test, by
     // TestCoordinator for a test that reached it and by the scheduler paths that skip or cancel a test
