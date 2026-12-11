@@ -4,7 +4,7 @@ TUnit provides several extension points that allow you to customize and extend t
 
 ## ITestExecutor[​](#itestexecutor "Direct link to ITestExecutor")
 
-The `ITestExecutor` interface allows you to customize how tests are executed. This is useful for scenarios like:
+The `ITestExecutor` interface allows you to customize how test method bodies are executed. This is useful for scenarios like:
 
 * Adding custom logging or telemetry
 * Implementing custom retry logic
@@ -160,6 +160,41 @@ public async Task Without_STA()
 
 }
 ```
+
+## ITestInstanceExecutor[​](#itestinstanceexecutor "Direct link to ITestInstanceExecutor")
+
+An executor selected through `[TestExecutor<T>]` or `TestRegisteredContext.SetTestExecutor` can also implement `ITestInstanceExecutor` to control where the test-class instance is constructed, receives injected properties, initializes, and disposes. This is useful for UI frameworks and other resources that require a particular thread or synchronization context for the instance's entire lifetime.
+
+`ITestInstanceExecutor` is an optional capability of the selected test executor. TUnit uses its existing executor selection and native class constructor. A fixture returned after its constructor marks the test skipped is disposed once with any executor, including the default executor.
+
+| Method                                                                        | Operation supplied by TUnit                                                                                            |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `CreateTestInstance(TestContext, Func<ValueTask<object>>, CancellationToken)` | Invoke the selected native class constructor or generated/reflection instance factory and return the created instance. |
+| `SetTestInstanceProperties(TestContext, Func<ValueTask>, CancellationToken)`  | Apply the already-resolved injected property values to this instance.                                                  |
+| `InitializeTestInstance(TestContext, Func<ValueTask>, CancellationToken)`     | Initialize this instance through TUnit's existing initializer and deduplication path.                                  |
+| `DisposeTestInstance(TestContext, Func<ValueTask>, CancellationToken)`        | Dispose this instance through TUnit's existing asynchronous-or-synchronous disposal path.                              |
+
+Each hook receives the session cancellation token, including construction before the test starts and disposal after the body completes. The test timeout applies to the body. An executor can observe session cancellation while waiting for its dispatcher. It must still dispose an owned fixture if the token is already canceled and await any action it has started. A fixture that waits for a resource in `IAsyncInitializer.InitializeAsync` should pass `TestContext.Current!.Execution.CancellationToken` to that wait. It observes session abort, fail-fast, and cancellation of the individual test. If cancellation arrives while the dispatcher is initializing the fixture, TUnit can report the test cancelled and complete the run while the initializer is still blocked. The test body and retries are skipped. The fixture, its dependencies, and the dispatcher stay alive until initialization exits. TUnit then runs their cleanup once. Tests with conflicting parallel constraints can be skipped while those resources are still in use. If the initializer never exits, the process retains those resources for its lifetime.
+
+When a run completes with fixture cleanup pending, its results include an artifact displayed as `Deferred session artifacts`. Its locator file, `tunit-deferred-artifacts-<guid>.location.txt`, points to an index that TUnit writes in the test host’s original results directory after deferred cleanup finishes. Clients that copy the locator still need access to that directory to read the index.
+
+Attachments already reported with a test stay with that result. If a cancelled fixture attaches more files during teardown, TUnit forwards them to the original session. Check both the run’s session artifacts and the deferred index. The run publishes the attachments collected at run completion. The index lists those collected afterward, including files attached by deferred session hooks.
+
+Each method must invoke its supplied action exactly once and await its completion. `CreateTestInstance` returns `ValueTask<object>`; the other methods return `ValueTask`. An executor may dispatch the action to its own thread or synchronization context, but TUnit continues to own the instance, retries, dependencies, and exception handling. The executor should preserve the caller's execution context when crossing threads and can use `context.MakeCurrent()` while invoking the action.
+
+This capability covers the **test-class instance**. It does not move discovery, data-source construction, shared dependency initialization/disposal, event receivers, or class/assembly/session hooks into that instance's execution context. Constructor-argument initialization retains its existing order and execution environment. In the standard builder path it runs before the instance-creation action. Nested and tracked dependencies retain their existing initialization scopes. Test hooks still use `IHookExecutor`, and the test body still uses `ITestExecutor`.
+
+Each retry re-enters construction and follows TUnit's normal instance lifecycle. Native class constructors retain responsibility for the instances they return. A test skipped before construction does not enter this lifecycle. Existing failure and cancellation semantics are preserved, including the existing handling of exceptions from instance disposal; implementing this interface does not change the final-result policy.
+
+Dependency graph traversal may read injected property getters outside these callbacks. A getter that itself accesses a thread-bound UI object is therefore outside this contract; the property-assignment callback controls setters. The interface does not marshal every access the engine makes to the instance or its object graph.
+
+### Resources spanning the complete test[​](#resources-spanning-the-complete-test "Direct link to Resources spanning the complete test")
+
+`TestRegisteredContext.Events` exposes the test's lifecycle events during registration. During an execution request, TUnit raises `OnDispose` after the final attempt, including when a selected test is skipped or construction fails. Discovery-only requests also invoke registration receivers and do not raise `OnDispose`.
+
+Use `TestRegisteredContext.RegisterCleanup(Func<ValueTask>)` to release a dispatcher after the native factory's cleanup. TUnit awaits all ordinary `OnDispose` handlers first, including handlers the factory registers later at maximum priority. It then releases tracked per-test objects and completes the data-row scopes before awaiting registration cleanup callbacks in registration order. Calling `RegisterCleanup` after registration cleanup has started throws `InvalidOperationException`. If execution setup fails before scheduling, TUnit also releases the registered tests and runs their cleanup callbacks. During discovery-only requests and for deferred-enumeration placeholders, TUnit invokes registration cleanup when registration finishes. Create execution resources lazily if discovery does not need them.
+
+Each attempt owns its fixture as soon as the native creation action returns. If the executor subsequently throws or cancels, TUnit invokes the instance disposal operation before propagating that failure or beginning a retry.
 
 ## IHookExecutor[​](#ihookexecutor "Direct link to IHookExecutor")
 
