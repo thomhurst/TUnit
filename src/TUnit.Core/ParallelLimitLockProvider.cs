@@ -77,11 +77,11 @@ internal sealed class ParallelLimitLock
 {
     private readonly ResizableSemaphore _semaphore;
 
-    // Tests that have left an adaptive lock in the low 32 bits, and how many of them failed
-    // in the high 32. One field, so a reader never sees a failure without the test it belongs to.
-    private long _counts;
-
-    // Subset of failed tests inside this limiter that look like timeouts or transient resource contention.
+    // Guarded together so readers always observe finished, failed, and contention counts
+    // as one coherent snapshot without a contention increment ever preceding its failure count.
+    private readonly Lock _countsLock = new();
+    private long _finished;
+    private long _failed;
     private long _contentionFailures;
 
     // Tests of this limiter that are queued behind its workers and have not started.
@@ -202,20 +202,22 @@ internal sealed class ParallelLimitLock
     /// </summary>
     public (long Finished, long Failed) ReadCounts()
     {
-        var counts = Volatile.Read(ref _counts);
-        return (counts & uint.MaxValue, counts >> 32);
+        lock (_countsLock)
+        {
+            return (_finished, _failed);
+        }
     }
 
     /// <summary>
-    /// Reads finished, failed, and contention/timeout failure counts for this limiter alone.
+    /// Reads finished, failed, and contention/timeout failure counts for this limiter alone
+    /// as one coherent snapshot.
     /// </summary>
     public (long Finished, long Failed, long ContentionFailed) ReadCountsWithContention()
     {
-        // Read _counts first (written after _contentionFailures in Exit) so a newly recorded
-        // failure is paired with its contention increment.
-        var counts = Volatile.Read(ref _counts);
-        var contentionFailed = Volatile.Read(ref _contentionFailures);
-        return (counts & uint.MaxValue, counts >> 32, contentionFailed);
+        lock (_countsLock)
+        {
+            return (_finished, _failed, _contentionFailures);
+        }
     }
 
     /// <summary>
@@ -232,12 +234,19 @@ internal sealed class ParallelLimitLock
     {
         if (IsObserved)
         {
-            if (isContentionFailure)
+            lock (_countsLock)
             {
-                Interlocked.Increment(ref _contentionFailures);
-            }
+                _finished++;
+                if (testFailed)
+                {
+                    _failed++;
+                }
 
-            Interlocked.Add(ref _counts, testFailed ? (1L << 32) + 1 : 1);
+                if (isContentionFailure)
+                {
+                    _contentionFailures++;
+                }
+            }
         }
 
         _semaphore.Release();
