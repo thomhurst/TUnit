@@ -48,6 +48,7 @@ internal sealed class ThreadPoolStarvationMonitor : IDisposable
     private readonly ManualResetEventSlim _stopSignal = new(false);
     private readonly Lock _lock = new();
     private readonly ILogger _logger;
+    private readonly MaxParallelismLimiter? _limiter;
     // First raise target: the parallel test limit plus headroom.
     private readonly int _maxWorkerThreads;
     // Escalation stops here. Keyed [NotInParallel] tests and dynamic tests can run alongside the
@@ -61,18 +62,19 @@ internal sealed class ThreadPoolStarvationMonitor : IDisposable
     // Timestamp of the queued probe work item, or 0 once a pool thread has run it.
     private long _probeQueuedAt;
 
-    private ThreadPoolStarvationMonitor(int maxWorkerThreads, int ceilingWorkerThreads, ILogger logger)
+    private ThreadPoolStarvationMonitor(int maxWorkerThreads, int ceilingWorkerThreads, ILogger logger, MaxParallelismLimiter? limiter)
     {
         _maxWorkerThreads = maxWorkerThreads;
         _ceilingWorkerThreads = ceilingWorkerThreads;
         _logger = logger;
+        _limiter = limiter;
     }
 #endif
 
     /// <summary>
     /// Starts monitoring, or returns <c>null</c> when monitoring cannot help or is disabled.
     /// </summary>
-    public static ThreadPoolStarvationMonitor? Start(int maxParallelism, ILogger logger)
+    public static ThreadPoolStarvationMonitor? Start(int maxParallelism, ILogger logger, MaxParallelismLimiter? limiter = null)
     {
 #if NET
         // Browser and WASI are single-threaded, and iOS/tvOS do not support reading process CPU
@@ -110,7 +112,7 @@ internal sealed class ThreadPoolStarvationMonitor : IDisposable
             return null;
         }
 
-        var monitor = new ThreadPoolStarvationMonitor(maxWorkerThreads, ceilingWorkerThreads, logger);
+        var monitor = new ThreadPoolStarvationMonitor(maxWorkerThreads, ceilingWorkerThreads, logger, limiter);
 
         // A dedicated thread: the monitor must keep sampling while every pool thread is blocked.
         var thread = new Thread(monitor.Run)
@@ -178,6 +180,10 @@ internal sealed class ThreadPoolStarvationMonitor : IDisposable
                 ? 1
                 : (cpuTime - previousCpuTime).TotalMilliseconds / (elapsedMs * processorCount);
 
+            var effectiveCpuUtilization = _limiter is not null
+                ? Math.Max(cpuUtilization, _limiter.CurrentMachineCpuUtilization)
+                : cpuUtilization;
+
             var probeQueuedAt = Volatile.Read(ref _probeQueuedAt);
 
             if (probeQueuedAt == 0)
@@ -187,7 +193,7 @@ internal sealed class ThreadPoolStarvationMonitor : IDisposable
                 Volatile.Write(ref _probeQueuedAt, timestamp);
                 ThreadPool.UnsafeQueueUserWorkItem(static monitor => Volatile.Write(ref monitor._probeQueuedAt, 0), this, preferLocal: false);
             }
-            else if (IsStarved(Stopwatch.GetElapsedTime(probeQueuedAt, timestamp), cpuUtilization)
+            else if (IsStarved(Stopwatch.GetElapsedTime(probeQueuedAt, timestamp), effectiveCpuUtilization)
                 && !TryRaise())
             {
                 // At the ceiling, or user code took over the minimum: nothing left to do.

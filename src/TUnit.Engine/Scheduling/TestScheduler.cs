@@ -115,7 +115,7 @@ internal sealed class TestScheduler : ITestScheduler
         // session hooks) so blocking tests do not delay timers in other tests.
         // Sized for the starting limit: the monitor doubles its raise while starvation continues,
         // which covers an adaptive limit that has grown since.
-        using var starvationMonitor = ThreadPoolStarvationMonitor.Start(_maxParallelismLimiter.Limits.Initial, _logger);
+        using var starvationMonitor = ThreadPoolStarvationMonitor.Start(_maxParallelismLimiter.Limits.Initial, _logger, _maxParallelismLimiter);
 
         // A [ParallelLimiter] with a fixed limit keeps it as a ceiling under adaptive
         // parallelism: the limit can come down while its tests overload the machine, and
@@ -125,13 +125,29 @@ internal sealed class TestScheduler : ITestScheduler
         // Joined only now, so a process that is still building or discovering tests takes
         // no part of a budget it shares with other test processes. Before adaptive
         // parallelism starts, which takes the limit over from this process's part.
-        using var sharedParallelBudget = SharedParallelBudget.Start(_maxParallelismLimiter, _logger);
+        using var sharedParallelBudget = SharedParallelBudget.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
+
+        // Load optional cross-run execution profile for warm-start concurrency and LPT scheduling.
+        AdaptiveExecutionProfile? executionProfile = null;
+        if (_maxParallelismLimiter.Limits.ProfilePath is { Length: > 0 } profilePath)
+        {
+            executionProfile = AdaptiveExecutionProfile.Load(profilePath, Environment.ProcessorCount);
+            _maxParallelismLimiter.Profile = executionProfile;
+            _maxParallelismLimiter.Telemetry.RecordPerTestDurations = true;
+        }
 
         // Disposed before the shared budget and the starvation monitor, and only after the
         // session hooks have run.
         using var report = _maxParallelismLimiter.Limits.ReportConstraints ? new ConstraintReport(_logger) : null;
         _maxParallelismLimiter.Report = report;
         using var adaptiveParallelism = AdaptiveParallelismController.Start(_maxParallelismLimiter, _logger, _parallelLimitLockProvider);
+
+        ConstraintAuditTracker? auditTracker = null;
+        if (_maxParallelismLimiter.Limits.AuditConstraints)
+        {
+            auditTracker = new ConstraintAuditTracker();
+            auditTracker.StripConstraints(executableTests);
+        }
 
         // Initialize static properties before tests run
         try
@@ -192,6 +208,14 @@ internal sealed class TestScheduler : ITestScheduler
             // static property disposal that follows them) here, before the caller disposes
             // shared fixtures the hooks may still be using.
             sessionHooksSucceeded = await RunAfterTestSessionAsync(cancellationToken).ConfigureAwait(false);
+
+            auditTracker?.LogReport(_logger);
+
+            if (executionProfile is not null && !cancellationToken.IsCancellationRequested)
+            {
+                int? convergedLimit = _maxParallelismLimiter.Limits.IsAdaptive ? _maxParallelismLimiter.CurrentLimit : null;
+                executionProfile.UpdateAndSave(convergedLimit, _maxParallelismLimiter.Telemetry.ObservedTestDurations, _logger);
+            }
         }
 
         return sessionHooksSucceeded;
@@ -449,14 +473,10 @@ internal sealed class TestScheduler : ITestScheduler
             _maxParallelismLimiter.EnableKeyedAdmission();
         }
 
-        Task? parallelPhase = null;
-        if (groupedTests.Parallel.Length > 0)
-        {
-            if (_logger.IsTraceEnabled)
-                await _logger.LogTraceAsync($"Starting {groupedTests.Parallel.Length} parallel tests").ConfigureAwait(false);
-            parallelPhase = ExecuteTestsAsync(groupedTests.Parallel, cancellationToken);
-        }
+        var profile = _maxParallelismLimiter.Profile;
 
+        // Start keyed [NotInParallel] chains before unconstrained parallel workers so
+        // critical-path serial chains claim initial slots at t=0 instead of queueing (#7915).
         Task? keyedPhase = null;
         if (groupedTests.KeyedNotInParallel.Length > 0)
         {
@@ -465,7 +485,16 @@ internal sealed class TestScheduler : ITestScheduler
             keyedPhase = _constraintKeyScheduler.ExecuteTestsWithConstraintsAsync(groupedTests.KeyedNotInParallel, cancellationToken).AsTask();
         }
 
-        await RunPhasesConcurrentlyAsync(parallelPhase, keyedPhase).ConfigureAwait(false);
+        Task? parallelPhase = null;
+        if (groupedTests.Parallel.Length > 0)
+        {
+            profile?.OrderLongestFirst(groupedTests.Parallel);
+            if (_logger.IsTraceEnabled)
+                await _logger.LogTraceAsync($"Starting {groupedTests.Parallel.Length} parallel tests").ConfigureAwait(false);
+            parallelPhase = ExecuteTestsAsync(groupedTests.Parallel, cancellationToken);
+        }
+
+        await RunPhasesConcurrentlyAsync(keyedPhase, parallelPhase).ConfigureAwait(false);
 
         // Each ParallelGroup runs to completion before the next — tests are bucketed
         // into a group precisely because they must not overlap with tests in another group.
@@ -494,13 +523,17 @@ internal sealed class TestScheduler : ITestScheduler
             if (_logger.IsTraceEnabled)
                 await _logger.LogTraceAsync($"Starting constrained parallel group '{kvp.Key}' with {constrainedTests.UnconstrainedTests.Length} unconstrained and {constrainedTests.KeyedTests.Length} keyed tests").ConfigureAwait(false);
 
-            var unconstrainedPhase = constrainedTests.UnconstrainedTests.Length > 0
-                ? ExecuteTestsAsync(constrainedTests.UnconstrainedTests, cancellationToken)
-                : null;
             var groupKeyedPhase = constrainedTests.KeyedTests.Length > 0
                 ? _constraintKeyScheduler.ExecuteTestsWithConstraintsAsync(constrainedTests.KeyedTests, cancellationToken).AsTask()
                 : null;
-            await RunPhasesConcurrentlyAsync(unconstrainedPhase, groupKeyedPhase).ConfigureAwait(false);
+            if (constrainedTests.UnconstrainedTests.Length > 0)
+            {
+                profile?.OrderLongestFirst(constrainedTests.UnconstrainedTests);
+            }
+            var unconstrainedPhase = constrainedTests.UnconstrainedTests.Length > 0
+                ? ExecuteTestsAsync(constrainedTests.UnconstrainedTests, cancellationToken)
+                : null;
+            await RunPhasesConcurrentlyAsync(groupKeyedPhase, unconstrainedPhase).ConfigureAwait(false);
         }
 
         if (groupedTests.NotInParallel.Length > 0)
@@ -737,14 +770,63 @@ internal sealed class TestScheduler : ITestScheduler
     /// </summary>
     internal static ParallelismLimits GetParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions)
     {
+        var profilePath = GetAdaptiveProfilePath(commandLineOptions);
+        var auditConstraints = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.AuditConstraints)
+            || EnvironmentFlags.IsSet(EnvironmentConstants.AuditParallelConstraints);
+
         var limits = GetOwnParallelismLimits(logger, commandLineOptions, out var maxParallelism) with
         {
-            ReportConstraints = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.ConstraintReport)
+            ReportConstraints = commandLineOptions.IsOptionSet(AdaptiveParallelismCommandProvider.ConstraintReport),
+            AuditConstraints = auditConstraints,
+            ProfilePath = profilePath,
         };
+
+        // Warm-start the initial limit from the saved execution profile when available so
+        // short suites and repeated runs start immediately at their converged concurrency (#7915).
+        if (limits.IsAdaptive && profilePath is { Length: > 0 })
+        {
+            var profile = AdaptiveExecutionProfile.Load(profilePath, Environment.ProcessorCount);
+            if (profile.Runs > 0 && profile.OptimalLimit > 0)
+            {
+                var warmStart = Math.Clamp(profile.OptimalLimit, limits.Minimum, limits.Maximum);
+                if (warmStart != limits.Initial)
+                {
+                    logger.LogDebug($"Adaptive parallelism warm-starting at limit {warmStart} from execution profile '{profilePath}' ({profile.Runs} prior run(s))");
+                    limits = limits with { Initial = warmStart };
+                }
+            }
+        }
 
         // The budget is the fixed limit, not the adaptive start: adaptive bounds can move the
         // start, and differ between processes that otherwise agree.
-        return SharedParallelBudget.GetConfiguredName() is null ? limits : limits with { SharedBudget = maxParallelism };
+        return SharedParallelBudget.GetConfiguredName(limits.IsAdaptive) is null ? limits : limits with { SharedBudget = maxParallelism };
+    }
+
+    private static string? GetAdaptiveProfilePath(ICommandLineOptions commandLineOptions)
+    {
+        string? configured = null;
+        if (commandLineOptions.TryGetOptionArgumentList(AdaptiveParallelismCommandProvider.AdaptiveProfile, out var args)
+            && args.Length > 0
+            && !string.IsNullOrWhiteSpace(args[0]))
+        {
+            configured = args[0].Trim();
+        }
+        else if (Environment.GetEnvironmentVariable(EnvironmentConstants.AdaptiveProfile) is { Length: > 0 } envPath
+            && !string.IsNullOrWhiteSpace(envPath))
+        {
+            configured = envPath.Trim();
+        }
+
+        if (configured is null
+            || configured.Equals("0", StringComparison.OrdinalIgnoreCase)
+            || configured.Equals("false", StringComparison.OrdinalIgnoreCase)
+            || configured.Equals("off", StringComparison.OrdinalIgnoreCase)
+            || configured.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return AdaptiveExecutionProfile.ResolvePath(configured, Environment.ProcessorCount);
     }
 
     private static ParallelismLimits GetOwnParallelismLimits(ILogger logger, ICommandLineOptions commandLineOptions, out int maxParallelism)

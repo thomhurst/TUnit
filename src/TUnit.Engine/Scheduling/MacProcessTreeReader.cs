@@ -103,6 +103,20 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
         return nanosecondsPerUnit / TimeSpan.NanosecondsPerTick;
     }
 
+    private const int RusageChildren = -1;
+
+    public long? TryReadReapedChildrenCpuTicks()
+    {
+        if (getrusage(RusageChildren, out var usage) != 0)
+        {
+            return null;
+        }
+
+        var userTicks = usage.UserSeconds * TimeSpan.TicksPerSecond + usage.UserMicroseconds * 10L;
+        var sysTicks = usage.SystemSeconds * TimeSpan.TicksPerSecond + usage.SystemMicroseconds * 10L;
+        return Math.Max(0, userTicks + sysTicks);
+    }
+
     [DllImport(SystemLibrary)]
     private static extern int proc_listpids(uint type, uint typeInfo, [Out] int[] buffer, int bufferSize);
 
@@ -115,11 +129,25 @@ internal sealed class MacProcessTreeReader : IProcessTreeReader
     [DllImport(SystemLibrary)]
     private static extern ulong mach_absolute_time();
 
+    [DllImport(SystemLibrary)]
+    private static extern int getrusage(int who, out Rusage usage);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Timebase
     {
         public uint Numerator;
         public uint Denominator;
+    }
+
+    // macOS struct rusage (64-bit): starts with two struct timeval (long tv_sec + int tv_usec + 4 bytes padding),
+    // followed by 14 long counters (total 144 bytes).
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct Rusage
+    {
+        [FieldOffset(0)] public long UserSeconds;
+        [FieldOffset(8)] public int UserMicroseconds;
+        [FieldOffset(16)] public long SystemSeconds;
+        [FieldOffset(24)] public int SystemMicroseconds;
     }
 }
 #endif

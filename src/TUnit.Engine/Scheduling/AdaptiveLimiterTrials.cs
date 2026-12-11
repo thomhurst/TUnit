@@ -343,6 +343,7 @@ internal sealed class AdaptiveLimiterTrials
                     TrialsBlocked = sessionLimitBusy || (anyBusy && !wasBusy),
                     PressureElsewhere = !ReferenceEquals(pressureOwner, limiter.Lock),
                     OverLimit = limiter.Lock.HeldPlaces > limiter.Lock.CurrentLimit,
+                    ActiveSlots = limiter.Lock.HeldPlaces,
                 });
 
                 limiter.PreviousFinished = finished;

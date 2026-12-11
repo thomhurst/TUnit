@@ -322,7 +322,13 @@ internal class TestExecutor
 
             if (hasTestHooks)
             {
+#if NET
+                var beforeHookStart = Stopwatch.GetTimestamp();
+#endif
                 await _hookExecutor.ExecuteBeforeTestHooksAsync(executableTest, cancellationToken).ConfigureAwait(false);
+#if NET
+                executableTest.BeforeHookTicks = Stopwatch.GetTimestamp() - beforeHookStart;
+#endif
             }
 
             // Late stage test start receivers run after instance-level hooks (default behavior)

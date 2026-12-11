@@ -15,7 +15,9 @@ namespace TUnit.Engine.Scheduling;
 internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum, int SharedBudget = 0)
 {
     public bool ReportConstraints { get; init; }
+    public bool AuditConstraints { get; init; }
     public bool PreferKeyedChains { get; init; }
+    public string? ProfilePath { get; init; }
 
     public static ParallelismLimits Fixed(int maxParallelism) => new(maxParallelism, maxParallelism, maxParallelism);
 
@@ -83,6 +85,9 @@ internal sealed class MaxParallelismLimiter
     private long _slotChanges;
     private int _backlog;
     private int _dependencyWaits;
+    private double _ownCpuCores;
+    private double _collectiveBudgetCpuShare;
+    private double _currentMachineCpuUtilization;
 
     /// <summary>
     /// Raised after the number of slots has changed, on the thread that changed it. Each
@@ -115,6 +120,7 @@ internal sealed class MaxParallelismLimiter
     }
 
     public ConstraintReport? Report { get; set; }
+    public AdaptiveExecutionProfile? Profile { get; set; }
     private KeyedSlotQueue? _slotQueue;
 
     public void EnableKeyedAdmission()
@@ -192,6 +198,55 @@ internal sealed class MaxParallelismLimiter
     /// parallelism summary.
     /// </summary>
     public ParallelismActivity Activity { get; } = new();
+
+    /// <summary>
+    /// Per-test execution telemetry (latency gradient, [Before(Test)] hook wait attribution,
+    /// contention failures, and optional execution profiling).
+    /// </summary>
+    public TestExecutionTelemetry Telemetry { get; } = new();
+
+    /// <summary>
+    /// Most recent observed CPU cores consumed by this test process and its child processes.
+    /// Published to <see cref="SharedParallelBudget"/> for collective CPU attribution.
+    /// </summary>
+    public double OwnCpuCores => Volatile.Read(ref _ownCpuCores);
+
+    /// <summary>
+    /// Most recent observed machine CPU utilization (0..1), shared with <see cref="ThreadPoolStarvationMonitor"/>
+    /// so it does not add threads while the machine is CPU-saturated.
+    /// </summary>
+    public double CurrentMachineCpuUtilization => Volatile.Read(ref _currentMachineCpuUtilization);
+
+    /// <summary>
+    /// Collective CPU share (0..1) of all sibling test processes sharing a parallel budget.
+    /// </summary>
+    public double CollectiveBudgetCpuShare => Volatile.Read(ref _collectiveBudgetCpuShare);
+
+    public void UpdateRuntimeMetrics(double ownCpuCores, double machineCpuUtilization)
+    {
+        Volatile.Write(ref _ownCpuCores, ownCpuCores);
+        Volatile.Write(ref _currentMachineCpuUtilization, machineCpuUtilization);
+    }
+
+    public void UpdateCollectiveBudgetCpuShare(double share)
+    {
+        Volatile.Write(ref _collectiveBudgetCpuShare, Math.Clamp(share, 0, 1));
+    }
+
+    /// <summary>
+    /// Estimated number of parallel slots this process can productively use right now,
+    /// respecting sequential phases and queued work, for demand-weighted shared budgets.
+    /// </summary>
+    public int EstimateDemandedSlots(int limiterQueuedAndHeld = 0)
+    {
+        if (Activity.InSequentialPhase)
+        {
+            return 1;
+        }
+
+        var demanded = HeldSlots + Backlog + Waiting + limiterQueuedAndHeld;
+        return Math.Clamp(demanded, 0, Limits.Maximum);
+    }
 
     /// <summary>
     /// The number of slots a resizable budget has had released since the session started: one

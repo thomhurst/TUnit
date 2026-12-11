@@ -32,4 +32,20 @@ public partial class TestContext
     {
         _parallelConstraints?.Clear();
     }
+
+    internal void RemoveNotInParallelConstraints()
+    {
+        if (_parallelConstraints is null)
+        {
+            return;
+        }
+
+        for (var i = _parallelConstraints.Count - 1; i >= 0; i--)
+        {
+            if (_parallelConstraints[i] is NotInParallelConstraint)
+            {
+                _parallelConstraints.RemoveAt(i);
+            }
+        }
+    }
 }

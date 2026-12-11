@@ -19,6 +19,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
     private readonly Func<Dictionary<int, int>, bool> _readParents;
     private readonly ReadProcessTimes _readTimes;
     private readonly Func<long> _getTime;
+    private readonly Func<long?>? _readJobDescendantCpuTicks;
     private readonly int _processId;
     private readonly Dictionary<int, int> _parents = [];
 
@@ -35,7 +36,7 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
 
     [SupportedOSPlatform("windows")]
     private WindowsProcessTreeReader(Native native)
-        : this(native.TryReadParents, Native.TryReadTimes, static () => DateTime.UtcNow.ToFileTimeUtc(), Environment.ProcessId)
+        : this(native.TryReadParents, Native.TryReadTimes, static () => DateTime.UtcNow.ToFileTimeUtc(), Environment.ProcessId, native.TryReadJobDescendantCpuTicks)
     {
     }
 
@@ -43,13 +44,22 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
     /// <param name="readTimes">Reads one process's creation and CPU time.</param>
     /// <param name="getTime">The current time on the clock of the creation times.</param>
     /// <param name="processId">This process.</param>
-    internal WindowsProcessTreeReader(Func<Dictionary<int, int>, bool> readParents, ReadProcessTimes readTimes, Func<long> getTime, int processId)
+    /// <param name="readJobDescendantCpuTicks">Optional OS Job Object reader for aggregate live + exited descendant CPU ticks.</param>
+    internal WindowsProcessTreeReader(
+        Func<Dictionary<int, int>, bool> readParents,
+        ReadProcessTimes readTimes,
+        Func<long> getTime,
+        int processId,
+        Func<long?>? readJobDescendantCpuTicks = null)
     {
         _readParents = readParents;
         _readTimes = readTimes;
         _getTime = getTime;
         _processId = processId;
+        _readJobDescendantCpuTicks = readJobDescendantCpuTicks;
     }
+
+    public long? TryReadTotalDescendantCpuTicks() => _readJobDescendantCpuTicks?.Invoke();
 
     public bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now)
     {
@@ -133,6 +143,84 @@ internal sealed class WindowsProcessTreeReader : IProcessTreeReader
         private const int ProcessIdOffset = 8;
 
         private readonly byte[] _entry = new byte[EntrySize];
+        private IntPtr _jobHandle;
+        private bool _jobInitialized;
+
+        // Lazily attaches this process to an anonymous Job Object (without KILL_ON_JOB_CLOSE)
+        // so Windows tracks live AND short-lived exited descendant CPU time in one kernel call.
+        // Falls back to null if the environment disallows nested job assignment.
+        public long? TryReadJobDescendantCpuTicks()
+        {
+            if (!_jobInitialized)
+            {
+                _jobInitialized = true;
+                var job = CreateJobObjectW(IntPtr.Zero, null);
+                if (job != IntPtr.Zero)
+                {
+                    if (AssignProcessToJobObject(job, GetCurrentProcess()))
+                    {
+                        _jobHandle = job;
+                    }
+                    else
+                    {
+                        CloseHandle(job);
+                    }
+                }
+            }
+
+            if (_jobHandle == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            if (!QueryInformationJobObject(_jobHandle, JobObjectBasicAccountingInformation, out var accounting, (uint) Marshal.SizeOf<JobObjectBasicAccounting>(), out _))
+            {
+                return null;
+            }
+
+            if (!GetProcessTimes(GetCurrentProcess(), out _, out _, out var selfKernel, out var selfUser))
+            {
+                return null;
+            }
+
+            var jobTotal = accounting.TotalUserTime + accounting.TotalKernelTime;
+            var selfTotal = selfKernel + selfUser;
+            return Math.Max(0, jobTotal - selfTotal);
+        }
+
+        private const int JobObjectBasicAccountingInformation = 1;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobObjectBasicAccounting
+        {
+            public long TotalUserTime;
+            public long TotalKernelTime;
+            public long ThisPeriodTotalUserTime;
+            public long ThisPeriodTotalKernelTime;
+            public uint TotalPageFaultCount;
+            public uint TotalProcesses;
+            public uint ActiveProcesses;
+            public uint TotalTerminatedProcesses;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateJobObjectW(IntPtr jobAttributes, string? name);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+        [DllImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool QueryInformationJobObject(
+            IntPtr job,
+            int infoClass,
+            out JobObjectBasicAccounting info,
+            uint infoLength,
+            out uint returnLength);
 
         public bool TryReadParents(Dictionary<int, int> parents)
         {

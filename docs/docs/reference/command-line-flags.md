@@ -65,6 +65,12 @@ Please note that for the coverage and trx report, you need to install [additiona
     --parallel-constraint-report
         Experimental. Report contention for each parallel constraint in this run
 
+    --audit-parallel-constraints
+        Experimental. Run with [NotInParallel] and [ParallelLimiter] disabled to identify load-only constraints vs real state conflicts
+
+    --adaptive-profile
+        Experimental. Path to a cross-run adaptive profile file (or 'auto') for warm-start concurrency and longest-first scheduling
+
     --adaptive-parallelism
         Experimental. Adjust parallelism using machine load and throughput, and favor tests holding keys needed by other tests
         Programmatic equivalent: context.Settings.Parallelism.Adaptive

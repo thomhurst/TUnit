@@ -53,15 +53,21 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
 
         _maxParallelismLimiter.EnableKeyedAdmission();
         var report = _maxParallelismLimiter.Report;
+        var profile = _maxParallelismLimiter.Profile;
         Dictionary<string, int>? remaining = _maxParallelismLimiter.Limits.PreferKeyedChains ? new(StringComparer.Ordinal) : null;
         if (remaining is not null || report is not null)
         {
-            foreach (var (_, keys, _) in sortedTests)
+            foreach (var (t, keys, _) in sortedTests)
             {
+                var weight = profile is not null ? Math.Max(1, profile.GetEstimatedDurationMs(t.TestId, defaultMs: 100)) : 1;
                 foreach (var key in keys)
                 {
                     report?.Include(ConstraintReport.KeyName(key));
-                    if (remaining is not null) remaining[key] = remaining.GetValueOrDefault(key) + 1;
+                    if (remaining is not null)
+                    {
+                        var current = remaining.GetValueOrDefault(key);
+                        remaining[key] = current > int.MaxValue - weight ? int.MaxValue : current + weight;
+                    }
                 }
             }
         }
@@ -206,11 +212,15 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
             var backlog = 0;
             if (remaining is not null)
             {
+                var profile = _maxParallelismLimiter.Profile;
+                var weight = profile is not null ? Math.Max(1, profile.GetEstimatedDurationMs(test.TestId, defaultMs: 100)) : 1;
                 lock (lockObject)
                 {
                     foreach (var key in constraintKeys)
                     {
-                        backlog = Math.Max(backlog, --remaining[key]);
+                        var updated = Math.Max(0, remaining[key] - weight);
+                        remaining[key] = updated;
+                        backlog = Math.Max(backlog, updated);
                     }
                 }
             }

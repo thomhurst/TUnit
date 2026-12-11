@@ -22,6 +22,20 @@ internal interface IProcessTreeReader
     /// <param name="processes">Receives the descendants.</param>
     /// <param name="now">The time of the read, on the clock of <see cref="ProcessCpuTime.StartTime"/>.</param>
     bool TryRead(Dictionary<int, ProcessCpuTime> processes, out long now);
+
+    /// <summary>
+    /// Cumulative CPU time (in 100 ns ticks) of already-reaped child processes when the OS
+    /// provides it (e.g., Linux /proc/self/stat cutime+cstime, macOS getrusage(RUSAGE_CHILDREN)),
+    /// or <c>null</c> when unavailable.
+    /// </summary>
+    long? TryReadReapedChildrenCpuTicks() => null;
+
+    /// <summary>
+    /// Total cumulative descendant CPU time (live + exited, in 100 ns ticks) when the OS
+    /// provides direct aggregate accounting (e.g., Windows Job Objects), or <c>null</c> to
+    /// use <see cref="TryRead"/> + <see cref="TryReadReapedChildrenCpuTicks"/>.
+    /// </summary>
+    long? TryReadTotalDescendantCpuTicks() => null;
 }
 
 /// <summary>
@@ -45,6 +59,8 @@ internal sealed class ProcessTreeCpuSampler
     // is new. One that did not was there before, and that sample missed it.
     private long _previousRead;
     private long _previousTimestamp;
+    private long? _previousReapedTicks;
+    private long? _previousTotalDescendantTicks;
     private bool _hasPrevious;
 
     public ProcessTreeCpuSampler(IProcessTreeReader reader)
@@ -102,6 +118,25 @@ internal sealed class ProcessTreeCpuSampler
 
         try
         {
+            // Fast path: OS-level aggregate descendant accounting (e.g., Windows Job Object)
+            // captures both live and short-lived exited children in a single kernel call.
+            if (_reader.TryReadTotalDescendantCpuTicks() is { } totalDescendantTicks)
+            {
+                var aggregateElapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
+                var prevTotal = _previousTotalDescendantTicks;
+                _previousTotalDescendantTicks = totalDescendantTicks;
+                _previousTimestamp = timestamp;
+                _hasPrevious = true;
+
+                if (prevTotal is { } beforeTotal && aggregateElapsed > TimeSpan.Zero)
+                {
+                    var deltaTicks = Math.Max(0, totalDescendantTicks - beforeTotal);
+                    return TimeSpan.FromTicks(deltaTicks) / aggregateElapsed;
+                }
+
+                return null;
+            }
+
             if (!_reader.TryRead(_current, out now))
             {
                 Reset();
@@ -144,6 +179,30 @@ internal sealed class ProcessTreeCpuSampler
             // measures from here. Counting all of it would charge minutes of CPU time to one sample.
         }
 
+        // Account for short-lived children that exited and were reaped between samples
+        // (e.g., 0.4s pwsh processes missed by the periodic tree walk). Subtract any CPU
+        // already counted while exited processes were still live in the previous sample so
+        // nothing is double-counted.
+        var reapedTicks = _reader.TryReadReapedChildrenCpuTicks();
+        if (reapedTicks is { } currentReaped && _previousReapedTicks is { } previousReaped && currentReaped > previousReaped)
+        {
+            long exitedPreviouslyCounted = 0;
+            foreach (var (processId, before) in _previous)
+            {
+                if (!_current.TryGetValue(processId, out var after) || after.StartTime != before.StartTime)
+                {
+                    exitedPreviouslyCounted += before.CpuTicks;
+                }
+            }
+
+            var reapedDelta = currentReaped - previousReaped;
+            if (reapedDelta > exitedPreviouslyCounted)
+            {
+                ticks += reapedDelta - exitedPreviouslyCounted;
+            }
+        }
+
+        _previousReapedTicks = reapedTicks;
         _previousRead = now;
 
         var elapsed = Stopwatch.GetElapsedTime(_previousTimestamp, timestamp);
@@ -166,6 +225,8 @@ internal sealed class ProcessTreeCpuSampler
     public void Reset()
     {
         _hasPrevious = false;
+        _previousReapedTicks = null;
+        _previousTotalDescendantTicks = null;
         _previous.Clear();
     }
 }
