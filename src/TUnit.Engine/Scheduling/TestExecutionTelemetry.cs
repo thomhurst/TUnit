@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Net.Sockets;
 using TUnit.Core;
@@ -32,10 +33,12 @@ internal sealed class TestExecutionTelemetry
     private long _windowSlotTicks;
     private long _windowHookTicks;
     private long _windowCompletions;
+    private long _windowCurrentEpochCompletions;
     private long _windowFailures;
     private long _windowContentionFailures;
     private long _windowLatencyRatioMilliSum;
     private long _windowLatencyRatioCount;
+    private long _currentSessionEpoch;
 
     // Session-wide hook wait attribution for end-of-run diagnostics.
     private long _totalSlotTicks;
@@ -65,8 +68,10 @@ internal sealed class TestExecutionTelemetry
         public readonly Lock Sync = new();
         public long SlotTicks;
         public long HookTicks;
+        public long CurrentEpochCompletions;
         public long LatencyRatioMilliSum;
         public long LatencyRatioCount;
+        public long CurrentEpoch;
     }
 
     public bool IsObserved
@@ -82,6 +87,25 @@ internal sealed class TestExecutionTelemetry
     }
 
     /// <summary>
+    /// Advances the session limit epoch so subsequent samples can separate tests admitted
+    /// under the current limit from tests that started before the latest resize.
+    /// </summary>
+    public void AdvanceSessionEpoch(long epoch)
+    {
+        Volatile.Write(ref _currentSessionEpoch, epoch);
+    }
+
+    /// <summary>
+    /// Advances a [ParallelLimiter]'s limit epoch so its trials only count tests admitted
+    /// after its latest resize.
+    /// </summary>
+    public void AdvanceLimiterEpoch(Type limiterType, long epoch)
+    {
+        var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
+        Volatile.Write(ref limiterWindow.CurrentEpoch, epoch);
+    }
+
+    /// <summary>
     /// Records a completed test's slot duration, before-hook duration, failure status,
     /// and optional owning [ParallelLimiter] type.
     /// </summary>
@@ -92,7 +116,9 @@ internal sealed class TestExecutionTelemetry
         long hookDurationTicks,
         bool failed,
         bool isContentionFailure,
-        Type? limiterType = null)
+        Type? limiterType = null,
+        long sessionEpoch = -1,
+        long limiterEpoch = -1)
     {
         if (!_isObserved && !_recordPerTestDurations)
         {
@@ -129,9 +155,16 @@ internal sealed class TestExecutionTelemetry
             ratio = RecordClassLatency(className, slotDurationTicks);
         }
 
+        var isCurrentSessionEpoch = sessionEpoch < 0 || sessionEpoch >= Volatile.Read(ref _currentSessionEpoch);
+
         lock (_windowLock)
         {
             _windowCompletions++;
+            if (isCurrentSessionEpoch)
+            {
+                _windowCurrentEpochCompletions++;
+            }
+
             _windowSlotTicks += slotDurationTicks;
             _windowHookTicks += hookDurationTicks;
 
@@ -145,7 +178,7 @@ internal sealed class TestExecutionTelemetry
                 _windowContentionFailures++;
             }
 
-            if (ratio > 0)
+            if (ratio > 0 && isCurrentSessionEpoch)
             {
                 _windowLatencyRatioMilliSum += (long)(ratio * 1000);
                 _windowLatencyRatioCount++;
@@ -155,12 +188,18 @@ internal sealed class TestExecutionTelemetry
         if (limiterType is not null)
         {
             var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
+            var isCurrentLimiterEpoch = limiterEpoch < 0 || limiterEpoch >= Volatile.Read(ref limiterWindow.CurrentEpoch);
             lock (limiterWindow.Sync)
             {
+                if (isCurrentLimiterEpoch)
+                {
+                    limiterWindow.CurrentEpochCompletions++;
+                }
+
                 limiterWindow.SlotTicks += slotDurationTicks;
                 limiterWindow.HookTicks += hookDurationTicks;
 
-                if (ratio > 0)
+                if (ratio > 0 && isCurrentLimiterEpoch)
                 {
                     limiterWindow.LatencyRatioMilliSum += (long)(ratio * 1000);
                     limiterWindow.LatencyRatioCount++;
@@ -233,6 +272,7 @@ internal sealed class TestExecutionTelemetry
     public TelemetryWindow DrainSample()
     {
         long completions;
+        long currentEpochCompletions;
         long slotTicks;
         long hookTicks;
         long failures;
@@ -243,6 +283,7 @@ internal sealed class TestExecutionTelemetry
         lock (_windowLock)
         {
             completions = _windowCompletions;
+            currentEpochCompletions = _windowCurrentEpochCompletions;
             slotTicks = _windowSlotTicks;
             hookTicks = _windowHookTicks;
             failures = _windowFailures;
@@ -251,6 +292,7 @@ internal sealed class TestExecutionTelemetry
             ratioCount = _windowLatencyRatioCount;
 
             _windowCompletions = 0;
+            _windowCurrentEpochCompletions = 0;
             _windowSlotTicks = 0;
             _windowHookTicks = 0;
             _windowFailures = 0;
@@ -269,22 +311,24 @@ internal sealed class TestExecutionTelemetry
             latencyRatio,
             hookWaitShare,
             slotTicks,
-            hookTicks);
+            hookTicks,
+            currentEpochCompletions);
     }
 
     /// <summary>
-    /// Drains the latency ratio and hook-wait timing accumulated specifically by tests inside
-    /// <paramref name="limiterType"/> since the previous sample.
+    /// Drains the latency ratio, hook-wait timing, and current-epoch completions accumulated
+    /// specifically by tests inside <paramref name="limiterType"/> since the previous sample.
     /// </summary>
-    public (double LatencyRatio, double HookWaitShare, long SlotTicks, long HookTicks) DrainLimiterSample(Type limiterType)
+    public (double LatencyRatio, double HookWaitShare, long SlotTicks, long HookTicks, long CurrentEpochCompletions) DrainLimiterSample(Type limiterType)
     {
         if (!_limiterWindows.TryGetValue(limiterType, out var state))
         {
-            return (0, 0, 0, 0);
+            return (0, 0, 0, 0, 0);
         }
 
         long slotTicks;
         long hookTicks;
+        long currentEpochCompletions;
         long ratioSum;
         long ratioCount;
 
@@ -292,18 +336,20 @@ internal sealed class TestExecutionTelemetry
         {
             slotTicks = state.SlotTicks;
             hookTicks = state.HookTicks;
+            currentEpochCompletions = state.CurrentEpochCompletions;
             ratioSum = state.LatencyRatioMilliSum;
             ratioCount = state.LatencyRatioCount;
 
             state.SlotTicks = 0;
             state.HookTicks = 0;
+            state.CurrentEpochCompletions = 0;
             state.LatencyRatioMilliSum = 0;
             state.LatencyRatioCount = 0;
         }
 
         var latencyRatio = ratioCount > 0 ? (double)ratioSum / (ratioCount * 1000.0) : 0;
         var hookWaitShare = slotTicks > 0 ? Math.Clamp((double)hookTicks / slotTicks, 0, 1) : 0;
-        return (latencyRatio, hookWaitShare, slotTicks, hookTicks);
+        return (latencyRatio, hookWaitShare, slotTicks, hookTicks, currentEpochCompletions);
     }
 
     /// <summary>
@@ -369,23 +415,57 @@ internal sealed class TestExecutionTelemetry
                 return true;
             }
 
-            string? message;
-            try
-            {
-                message = current.Message;
-            }
-            catch
-            {
-                message = null;
-            }
-
-            if (!string.IsNullOrEmpty(message)
-                && (message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("timeout", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("connection pool", StringComparison.OrdinalIgnoreCase)
-                    || message.Contains("too many connections", StringComparison.OrdinalIgnoreCase)))
+#if NET
+            // SQLSTATE class 53 = Insufficient Resources (e.g., Postgres 53300 too_many_connections,
+            // 53200 out_of_memory, 53400 configuration_limit_exceeded) and HYT00/HYT01 = timeout expired.
+            if (current is DbException dbException
+                && dbException.SqlState is { Length: >= 2 } sqlState
+                && (sqlState.StartsWith("53", StringComparison.Ordinal)
+                    || sqlState.Equals("HYT00", StringComparison.OrdinalIgnoreCase)
+                    || sqlState.Equals("HYT01", StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
+            }
+#endif
+
+            // Never misclassify a normal test assertion whose expected/actual text happens
+            // to contain words like "timeout" or "connection pool" as resource contention.
+            var typeName = current.GetType().Name;
+            var isAssertion = typeName.EndsWith("AssertionException", StringComparison.Ordinal)
+                || typeName.StartsWith("Assert", StringComparison.Ordinal);
+
+            if (!isAssertion)
+            {
+                string? message;
+                try
+                {
+                    message = current.Message;
+                }
+                catch
+                {
+                    message = null;
+                }
+
+                if (!string.IsNullOrEmpty(message)
+                    && (message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("connection pool", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("too many connections", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("too many clients", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("53300", StringComparison.Ordinal)
+                        || message.Contains("remaining connection slots", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("max pool size", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("pool exhausted", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("too many open files", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("database is locked", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("sqlite_busy", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("resource temporarily unavailable", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("cannot allocate memory", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("no buffer space available", StringComparison.OrdinalIgnoreCase)
+                        || message.Contains("address already in use", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
             }
 
             if (current is AggregateException aggregate)
@@ -414,4 +494,5 @@ internal readonly record struct TelemetryWindow(
     double LatencyRatio,
     double HookWaitShare,
     long SlotTicks = 0,
-    long HookTicks = 0);
+    long HookTicks = 0,
+    long CurrentEpochCompletions = 0);

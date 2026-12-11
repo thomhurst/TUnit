@@ -82,6 +82,10 @@ internal sealed class MaxParallelismLimiter
     // How many test processes share that budget, this one included.
     private int _shareMembers = 1;
 
+    // Pressure-activated soft ceiling published by CI auto-coordination when sibling
+    // processes collectively saturate the machine's CPUs (int.MaxValue when inactive).
+    private int _adaptiveSharedCeiling = int.MaxValue;
+
     private long _slotChanges;
     private int _backlog;
     private int _dependencyWaits;
@@ -554,6 +558,32 @@ internal sealed class MaxParallelismLimiter
     /// How many test processes share the budget this process has a part of, this one
     /// included. 1 when it shares none.
     /// </summary>
+    /// <summary>
+    /// Soft concurrency ceiling published by pressure-activated shared-budget coordination
+    /// when sibling processes collectively saturate the CPUs, or <see cref="int.MaxValue"/>
+    /// when no shared cap is active.
+    /// </summary>
+    public int AdaptiveSharedCeiling => Volatile.Read(ref _adaptiveSharedCeiling);
+
+    /// <summary>
+    /// Updates the pressure-activated shared-budget ceiling without mutating the semaphore
+    /// behind the adaptive controller's back. Passing <c>null</c> clears any shared cap.
+    /// </summary>
+    public void SetAdaptiveSharedCeiling(int? ceiling, int members)
+    {
+        var limits = _limits.Value;
+        var memberCount = Math.Max(1, members);
+        var resolved = ceiling is { } cap
+            ? Math.Clamp(cap, limits.Minimum, limits.Maximum)
+            : int.MaxValue;
+
+        lock (_resizeLock)
+        {
+            Volatile.Write(ref _shareMembers, memberCount);
+            Volatile.Write(ref _adaptiveSharedCeiling, resolved);
+        }
+    }
+
     public int ShareMembers => Volatile.Read(ref _shareMembers);
 
     public int FallbackLimit
@@ -607,6 +637,7 @@ internal sealed class MaxParallelismLimiter
         lock (_resizeLock)
         {
             Volatile.Write(ref _shareMembers, 1);
+            Volatile.Write(ref _adaptiveSharedCeiling, int.MaxValue);
             if (_share != int.MaxValue)
             {
                 _requestedLimit = Math.Max(_requestedLimit, limits.Initial);
@@ -636,7 +667,9 @@ internal sealed class MaxParallelismLimiter
             return slots;
         }
 
-        Volatile.Write(ref _slotChanges, _slotChanges + 1);
+        var nextChanges = _slotChanges + 1;
+        Volatile.Write(ref _slotChanges, nextChanges);
+        Telemetry.AdvanceSessionEpoch(nextChanges);
         return semaphore.SetLimit(slots);
     }
 }
