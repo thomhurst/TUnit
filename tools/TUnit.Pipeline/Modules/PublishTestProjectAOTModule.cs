@@ -14,9 +14,15 @@ namespace TUnit.Pipeline.Modules;
 // libraries in place (packing had to wait for it, issue #5622) and rewrote
 // TUnit.TestProject/obj/project.assets.json under the RPC tests (NETSDK1047). Isolated, neither
 // has to wait for this module.
+// Native AOT publishes run one at a time. On the 3-core, 7 GB macOS runner this publish took 21
+// minutes while PublishNugetTesterAOTModule's publishes ran beside it, against about 4 minutes on
+// the Linux and Windows runners, with the CPU at 100% throughout.
 [ModuleCategory(PipelineCategories.Aot)]
+[NotInParallel(AotPublishKey)]
 public class PublishTestProjectAOTModule : Module<CommandResult>
 {
+    public const string AotPublishKey = "AotPublish";
+
     // The publish once took 24-27 minutes on a 3-core macOS runner, past the default 30-minute
     // module timeout on healthy runs.
     protected override void Configure(ModuleConfigurationBuilder module) => module

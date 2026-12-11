@@ -9,7 +9,7 @@ sidebar_position: 3
 > Full workflow: create → setup → invoke → verify — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-12-10** from the latest CI run.
+This benchmark was automatically generated on **2026-12-11** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
@@ -20,12 +20,12 @@ Full workflow: create → setup → invoke → verify:
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 699.4 ns | 5.05 ns | 4.72 ns | 3.7 KB |
-| Imposter | 516.1 ns | 5.14 ns | 4.56 ns | 3.45 KB |
-| Mockolate | 376.7 ns | 5.13 ns | 4.55 ns | 1.99 KB |
-| Moq | 50,597.5 ns | 575.58 ns | 538.40 ns | 36.47 KB |
-| NSubstitute | 8,978.9 ns | 123.22 ns | 102.90 ns | 26.62 KB |
-| FakeItEasy | 7,820.3 ns | 37.92 ns | 31.67 ns | 24.94 KB |
+| **TUnit.Mocks** | 752.6 ns | 12.90 ns | 11.43 ns | 3.7 KB |
+| Imposter | 550.4 ns | 10.76 ns | 11.51 ns | 3.45 KB |
+| Mockolate | 378.3 ns | 5.07 ns | 4.49 ns | 1.99 KB |
+| Moq | 56,223.1 ns | 1,096.80 ns | 1,464.20 ns | 36.46 KB |
+| NSubstitute | 9,877.9 ns | 169.79 ns | 141.78 ns | 26.51 KB |
+| FakeItEasy | 8,705.4 ns | 170.03 ns | 202.41 ns | 24.8 KB |
 
 ```mermaid
 %%{init: {
@@ -51,8 +51,8 @@ Full workflow: create → setup → invoke → verify:
 xychart-beta
   title "CombinedWorkflow Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 60717
-  bar [699.4, 516.1, 376.7, 50597.5, 8978.9, 7820.3]
+  y-axis "Time (ns)" 0 --> 67468
+  bar [752.6, 550.4, 378.3, 56223.1, 9877.9, 8705.4]
 ```
 
 ## 🎯 Key Insights
@@ -65,4 +65,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against other source-
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-12-10T02:24:46.224Z*
+*Last generated: 2026-12-11T02:22:39.513Z*

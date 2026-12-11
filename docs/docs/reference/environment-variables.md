@@ -161,9 +161,29 @@ export TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS=64    # The limit may go as high as 64
 
 **Note:** Command-line arguments take precedence over environment variables.
 
+### TUNIT_ADAPTIVE_PROFILE
+
+**Experimental.** Path to a cross-run adaptive execution profile file (or `auto` for a per-process profile in the temp directory). Stores the converged parallel limit and EWMA durations of tests taking 50 ms or longer so repeated runs warm-start at the right limit and schedule slow tests and keyed chains first. Set to `off` or `0` to disable.
+
+```bash
+export TUNIT_ADAPTIVE_PROFILE=auto
+```
+
+**Equivalent to:** `--adaptive-profile`
+
+### TUNIT_AUDIT_PARALLEL_CONSTRAINTS
+
+**Experimental.** Set to `1` to run tests with `[NotInParallel]` and `[ParallelLimiter]` disabled and print an audit report showing which constraints saw failures versus which passed unconstrained.
+
+```bash
+export TUNIT_AUDIT_PARALLEL_CONSTRAINTS=1
+```
+
+**Equivalent to:** `--audit-parallel-constraints`
+
 ### TUNIT_SHARED_PARALLEL_BUDGET
 
-**Experimental.** Names a parallel test limit that this process splits with every other test process on the machine that sets the same name. Use it when a CI job runs several test projects at once, so that together they run one machine's worth of tests and not one each. See [Sharing the Limit Between Test Processes](../execution/parallelism.md#sharing-the-limit-between-test-processes).
+**Experimental.** Names a parallel test limit that this process shares dynamically by live demand with every other test process on the machine that sets the same name. Under adaptive parallelism on CI runners (`GITHUB_RUN_ID`, `CI_JOB_ID`, `SYSTEM_JOBID`), sibling processes in the same job auto-coordinate unless `TUNIT_SHARED_PARALLEL_BUDGET=off` is set. Set to `auto` to opt in locally. See [Sharing the Limit Between Test Processes](../execution/parallelism.md#sharing-the-limit-between-test-processes).
 
 ```bash
 export TUNIT_SHARED_PARALLEL_BUDGET=ci-tests
@@ -379,6 +399,8 @@ When the same setting is configured in multiple places, TUnit follows this prior
 | `TUNIT_ADAPTIVE_PARALLELISM` | `--adaptive-parallelism` | Adjusts the parallel test limit while running (`1` to enable). Experimental |
 | `TUNIT_ADAPTIVE_MIN_PARALLEL_TESTS` | `--adaptive-min-parallel-tests` | Lowest limit adaptive parallelism goes to. Experimental |
 | `TUNIT_ADAPTIVE_MAX_PARALLEL_TESTS` | `--adaptive-max-parallel-tests` | Highest limit adaptive parallelism goes to. Experimental |
+| `TUNIT_ADAPTIVE_PROFILE` | `--adaptive-profile` | Path to a cross-run adaptive profile file (or `auto`). Experimental |
+| `TUNIT_AUDIT_PARALLEL_CONSTRAINTS` | `--audit-parallel-constraints` | Runs with `[NotInParallel]` and `[ParallelLimiter]` disabled to audit load-only constraints (`1` to enable). Experimental |
 | `TUNIT_DISABLE_THREADPOOL_TUNING` | - | Disables the thread pool starvation monitor (`1` to disable) |
 | `TUNIT_DISABLE_JIT_WARMUP` | - | Disables background compilation of the engine's startup code (`1` to disable) |
 | `TUNIT_EXECUTION_MODE` | `--reflection` | Selects source-generation (`sourcegeneration`/`aot`) or `reflection` execution mode |

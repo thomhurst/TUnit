@@ -51,7 +51,8 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
     {
         if (message is not null && message.Length > 0)
         {
-            LogSinkRouter.RouteToSinks(SinkLogLevel, message, null, Context.Current);
+            // Outside an execution scope Context.Current is the process-wide global context.
+            LogSinkRouter.RouteToSinks(SinkLogLevel, message, null, Context.Current, fromConsole: true);
         }
     }
 
@@ -62,7 +63,7 @@ internal abstract class OptimizedConsoleInterceptor : TextWriter
     {
         if (message is not null && message.Length > 0)
         {
-            await LogSinkRouter.RouteToSinksAsync(SinkLogLevel, message, null, Context.Current).ConfigureAwait(false);
+            await LogSinkRouter.RouteToSinksAsync(SinkLogLevel, message, null, Context.Current, fromConsole: true).ConfigureAwait(false);
         }
     }
 

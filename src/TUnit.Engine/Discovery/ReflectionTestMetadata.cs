@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using TUnit.Core;
 using TUnit.Core.Helpers;
+using TUnit.Core.Interfaces;
 
 namespace TUnit.Engine.Discovery;
 
@@ -42,7 +43,9 @@ internal sealed class ReflectionTestMetadata : TestMetadata
     private AbstractExecutableTest CreateExecutableTest(ExecutableTestCreationContext context, TestMetadata metadata)
     {
         // Create instance factory that uses reflection
-        async Task<object> CreateInstance(TestContext testContext)
+        Task<object> CreateInstance(TestContext testContext) => CreateInstanceCore(testContext, dispatchConstruction: true);
+
+        async Task<object> CreateInstanceCore(TestContext testContext, bool dispatchConstruction)
         {
             // If we have a factory from discovery, use it (for lazy instance creation)
             if (context.TestClassInstanceFactory != null)
@@ -50,6 +53,10 @@ internal sealed class ReflectionTestMetadata : TestMetadata
                 return await context.TestClassInstanceFactory();
             }
 
+            if (dispatchConstruction && testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+            {
+                return await CreateWithExecutor(executor, testContext);
+            }
             // Otherwise fall back to creating instance normally
             // Try to create instance with ClassConstructor attribute
             var attributes = testContext.Metadata.TestDetails.GetAllAttributes();
@@ -78,6 +85,12 @@ internal sealed class ReflectionTestMetadata : TestMetadata
             // Property injection is handled by SingleTestExecutor after instance creation
             return instance;
         }
+
+        // Keep the capturing action off the path used by ordinary executors, while preserving
+        // the async boundary around caller-supplied factory delegates.
+        Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext) =>
+            testContext.CreateTestInstanceAsync(executor,
+                () => new(CreateInstanceCore(testContext, dispatchConstruction: false))).AsTask();
 
         // Create test invoker with CancellationToken support. The engine passes the test's token to
         // every CancellationToken parameter, wherever it is declared; row values bind to the others.

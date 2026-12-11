@@ -1731,6 +1731,7 @@ namespace
         public TestRegisteredContext(.TestContext testContext) { }
         public string? CustomDisplayName { get; }
         public .DiscoveredTest DiscoveredTest { get; set; }
+        public .TestContextEvents Events { get; }
         [("Use StateBag property instead.")]
         public .<string, object?> ObjectBag { get; }
         public .<string, object?> StateBag { get; }
@@ -1739,6 +1740,7 @@ namespace
         public string TestName { get; }
         public void ClearParallelConstraints() { }
         public void ClearParallelLimiter() { }
+        public void RegisterCleanup(<.> cleanup) { }
         public void SetHookExecutor(. executor) { }
         public void SetParallelLimiter(. parallelLimit) { }
         public void SetSkipped(string reason) { }
@@ -2758,6 +2760,13 @@ namespace .Interfaces
         string MethodName { get; }
         string TestId { get; }
         string TestName { get; }
+    }
+    public interface ITestInstanceExecutor
+    {
+        .<object> CreateTestInstance(.TestContext context, <.<object>> action, .CancellationToken cancellationToken);
+        . DisposeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
+        . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
+        . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken);
     }
     public interface ITestIsolation
     {

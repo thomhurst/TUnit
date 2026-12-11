@@ -1,9 +1,12 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using TUnit.Core;
 using TUnit.Core.Logging;
 using TUnit.Core.Settings;
+using TUnit.Core.Tracking;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Logging;
+using TUnit.Engine.Services;
 using TUnit.Engine.Services.TestExecution;
 
 namespace TUnit.Engine.Scheduling;
@@ -18,6 +21,7 @@ public sealed class TestRunner
     private readonly bool _isFailFastEnabled;
     private readonly CancellationTokenSource _failFastCancellationSource;
     private readonly TUnitFrameworkLogger _logger;
+    private readonly ObjectTracker _objectTracker;
     private readonly ParallelLimitLockProvider _parallelLimitLockProvider;
     private readonly NotInParallelLock _notInParallelLock;
     private readonly MaxParallelismLimiter _maxParallelismLimiter;
@@ -27,6 +31,7 @@ public sealed class TestRunner
         bool isFailFastEnabled,
         CancellationTokenSource failFastCancellationSource,
         TUnitFrameworkLogger logger,
+        ObjectTracker objectTracker,
         ParallelLimitLockProvider parallelLimitLockProvider,
         NotInParallelLock notInParallelLock,
         MaxParallelismLimiter maxParallelismLimiter)
@@ -35,6 +40,7 @@ public sealed class TestRunner
         _isFailFastEnabled = isFailFastEnabled;
         _failFastCancellationSource = failFastCancellationSource;
         _logger = logger;
+        _objectTracker = objectTracker;
         _parallelLimitLockProvider = parallelLimitLockProvider;
         _notInParallelLock = notInParallelLock;
         _maxParallelismLimiter = maxParallelismLimiter;
@@ -228,6 +234,7 @@ public sealed class TestRunner
             // Acquired here (not in the scheduler) so the limit is enforced
             // regardless of entry point — scheduler or dependency recursion.
             ParallelLimitLock? acquiredLimiter = null;
+            var enteredLimiter = false;
             try
             {
                 if (test.Context.ParallelLimiter is { } parallelLimiter)
@@ -276,6 +283,18 @@ public sealed class TestRunner
                     }
                 }
 
+                if (acquiredLimiter is not null)
+                {
+                    var admission = DispatchedFixtureCleanup.EnterLimiterAsync(acquiredLimiter, cancellationToken);
+                    var gaveSlotBack = !admission.IsCompleted && TryGiveSlotBack(slotOwner);
+                    enteredLimiter = await admission.ConfigureAwait(false);
+                    if (gaveSlotBack)
+                    {
+                        await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                    }
+                    if (!enteredLimiter) test.Context.SkipReason ??= "Cancelled fixtures still occupy every slot of this parallel limiter.";
+                }
+
                 // Global [NotInParallel] must run alone — phase ordering alone is not
                 // sufficient because a Parallel-bucket dependent's DependsOn recursion
                 // can surface the NIP test mid–parallel-phase. Acquired after dep
@@ -285,15 +304,48 @@ public sealed class TestRunner
                     .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken)
                     .ConfigureAwait(false);
 
+                if (!test.TryStartExecution())
+                {
+                    return;
+                }
+
                 using var exclusive = test.RequiresGlobalNotInParallelLock
                     ? _maxParallelismLimiter.Report?.Wait("[NotInParallel]", test.TestId)
                     : null;
-                test.HasStartedExecution = true;
                 test.State = TestState.Running;
                 test.StartTime = DateTimeOffset.UtcNow;
+                test.BeforeHookTicks = 0;
+
+                var recordTelemetry = _maxParallelismLimiter.Telemetry.IsObserved || _maxParallelismLimiter.Telemetry.RecordPerTestDurations;
+                var executionStartTicks = recordTelemetry ? Stopwatch.GetTimestamp() : 0;
+                var sessionEpoch = recordTelemetry ? _maxParallelismLimiter.SlotChanges : -1;
+                var limiterEpoch = recordTelemetry && acquiredLimiter is not null ? acquiredLimiter.LimitChanges : -1;
 
                 // TestCoordinator handles sending InProgress message
-                await _testCoordinator.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await _testCoordinator.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (recordTelemetry)
+                    {
+                        var elapsedTicks = Stopwatch.GetTimestamp() - executionStartTicks;
+                        var failed = test.Result?.State is TestState.Failed or TestState.Timeout;
+                        var isContention = failed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
+                        var className = test.Metadata.TestClassType.FullName ?? test.Metadata.TestClassType.Name;
+                        _maxParallelismLimiter.Telemetry.RecordCompletion(
+                            test.TestId,
+                            className,
+                            elapsedTicks,
+                            test.BeforeHookTicks,
+                            failed,
+                            isContention,
+                            acquiredLimiter?.LimitType,
+                            sessionEpoch,
+                            limiterEpoch);
+                    }
+                }
 
                 if ((_isFailFastEnabled || TUnitSettings.Default.Execution.FailFast) && test.Result?.State == TestState.Failed)
                 {
@@ -312,7 +364,18 @@ public sealed class TestRunner
                 // failing tests is put back.
                 if (acquiredLimiter is not null)
                 {
-                    acquiredLimiter.Exit(testFailed: test.Result?.State is TestState.Failed or TestState.Timeout);
+                    var limiterFailed = test.Result?.State is TestState.Failed or TestState.Timeout;
+                    var limiterContention = false;
+                    try
+                    {
+                        if (enteredLimiter) DispatchedFixtureCleanup.ExitLimiter(acquiredLimiter);
+                        limiterContention = limiterFailed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
+                    }
+                    finally
+                    {
+                        acquiredLimiter.Exit(testFailed: limiterFailed, isContentionFailure: limiterContention);
+                    }
+
                     _maxParallelismLimiter.Report?.LimiterChanged(acquiredLimiter);
                 }
             }
@@ -330,7 +393,7 @@ public sealed class TestRunner
             if (!test.HasStartedExecution)
             {
                 // TestCoordinator raises OnDispose for tests that reached it (#7205).
-                await TestOnDisposeRaiser.RaiseOnceAsync(test, _logger).ConfigureAwait(false);
+                await CleanupUnstartedTestAsync(test).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -352,6 +415,9 @@ public sealed class TestRunner
             test.EndTime ??= DateTimeOffset.UtcNow;
         }
     }
+
+    internal ValueTask CleanupUnstartedTestAsync(AbstractExecutableTest test) =>
+        TestOnDisposeRaiser.CleanupUnstartedTestAsync(test, _objectTracker, _logger);
 
     /// <summary>
     /// Gets the first exception that triggered fail-fast cancellation.

@@ -84,12 +84,23 @@ public sealed class TestingPlatformClient : IDisposable
             return (ResponseListener)discoveryListener;
         });
 
-    public async Task<ResponseListener> RunTestsAsync(Guid requestId, Func<TestNodeUpdate[], Task> action, TestNode[]? testNodes = null, CancellationToken cancellationToken = default)
+    public async Task<ResponseListener> RunTestsAsync(Guid requestId, Func<TestNodeUpdate[], Task> action, TestNode[]? testNodes = null, CancellationToken cancellationToken = default, bool expectSessionFailure = false)
         => await CheckedInvokeAsync(async () =>
         {
             var runListener = new TestNodeUpdatesResponseListener(requestId, action);
             _targetHandler.RegisterResponseListener(runListener);
-            await JsonRpcClient.InvokeWithParameterObjectAsync("testing/runTests", new RunTestsRequest(RunId: requestId, Tests: testNodes), cancellationToken: cancellationToken);
+            try
+            {
+                await JsonRpcClient.InvokeWithParameterObjectAsync("testing/runTests", new RunTestsRequest(RunId: requestId, Tests: testNodes), cancellationToken: cancellationToken);
+            }
+            catch (OperationCanceledException) when (expectSessionFailure && cancellationToken.IsCancellationRequested)
+            {
+                // The caller cancelled this RPC. Observe the server's end-of-updates independently.
+            }
+            catch (RemoteInvocationException ex) when (expectSessionFailure && ex.Message.Contains("TestAdapter testSession failure"))
+            {
+                // A failed session still sends terminal test updates and the end-of-updates notification.
+            }
             return (ResponseListener)runListener;
         });
 

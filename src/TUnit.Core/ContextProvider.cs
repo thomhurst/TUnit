@@ -8,7 +8,7 @@ namespace TUnit.Core;
 /// <summary>
 /// Builder for creating and managing the context hierarchy with proper parent-child relationships and singleton behavior
 /// </summary>
-internal class ContextProvider(IServiceProvider serviceProvider, string testSessionId, string? testFilter) : IContextProvider
+internal class ContextProvider(IServiceProvider serviceProvider, string testSessionId, string? testFilter, Logging.TUnitLoggerFactory.SinkCollection? logSinks = null) : IContextProvider
 {
     private readonly ConcurrentDictionary<Assembly, AssemblyHookContext> _assemblyContexts = new();
     private readonly ConcurrentDictionary<Type, ClassHookContext> _classContexts = new();
@@ -16,6 +16,7 @@ internal class ContextProvider(IServiceProvider serviceProvider, string testSess
 
     public GlobalContext GlobalContext { get; } = new()
     {
+        LogSinks = logSinks,
         TestFilter = testFilter,
     };
 
@@ -23,7 +24,7 @@ internal class ContextProvider(IServiceProvider serviceProvider, string testSess
     /// Gets or creates the discovery context
     /// </summary>
     [field: AllowNull, MaybeNull]
-    public BeforeTestDiscoveryContext BeforeTestDiscoveryContext => field ??= new BeforeTestDiscoveryContext
+    public BeforeTestDiscoveryContext BeforeTestDiscoveryContext => field ??= new BeforeTestDiscoveryContext(GlobalContext)
     {
         TestFilter = testFilter
     };

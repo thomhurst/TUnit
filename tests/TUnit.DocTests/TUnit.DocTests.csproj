@@ -45,6 +45,9 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <!-- bunit 2.15.2 transitively requires Microsoft.Extensions.Validation 10.0.13 (GHSA-rqwp-67g9-2w53 / NU1903);
+         lift to the patched 10.0.16 release from Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.Extensions.Validation" />
     <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="Moq" />
     <PackageReference Include="MSTest.TestFramework" />

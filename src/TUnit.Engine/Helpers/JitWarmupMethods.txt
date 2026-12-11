@@ -892,7 +892,7 @@ TUnit.Engine.Scheduling.TestRunner::ExecuteTestInternalAsync
 TUnit.Core.AbstractExecutableTest::get_RequiresGlobalNotInParallelLock
 TUnit.Engine.Scheduling.NotInParallelLock::EnterAsync
 TUnit.Core.TestContext::get_ParallelLimiter
-TUnit.Core.AbstractExecutableTest::set_HasStartedExecution
+TUnit.Core.AbstractExecutableTest::TryStartExecution
 TUnit.Core.AbstractExecutableTest::set_State
 TUnit.Core.AbstractExecutableTest::set_StartTime
 TUnit.Core.TestContext::set_TestStart
@@ -971,9 +971,9 @@ TUnit.Core.TestMetadata::get_TestSessionId
 TUnit.Core.Helpers.ClassConstructorHelper::TryCreateInstanceWithClassConstructor
 TUnit.Core.Helpers.ClassConstructorHelper::GetClassConstructorAttribute
 TUnit.Core.TestMetadata::get_InstanceFactory
-TUnit.Engine.TestInitializer::PrepareTest
+TUnit.Engine.TestInitializer::PrepareTestAsync
 TUnit.Engine.Services.EventReceiverOrchestrator::RegisterClassInstanceReceiver
-TUnit.Engine.Services.ObjectLifecycleService::PrepareTest
+TUnit.Engine.Services.ObjectLifecycleService::PrepareTestAsync
 TUnit.Engine.Services.ObjectLifecycleService::SetCachedPropertiesOnInstance
 TUnit.Core.TestContext::SetAsyncLocalContext
 TUnit.Core.AmbientContexts::SetTestOnly

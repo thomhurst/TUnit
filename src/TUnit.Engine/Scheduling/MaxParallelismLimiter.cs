@@ -15,7 +15,9 @@ namespace TUnit.Engine.Scheduling;
 internal readonly record struct ParallelismLimits(int Initial, int Minimum, int Maximum, int SharedBudget = 0)
 {
     public bool ReportConstraints { get; init; }
+    public bool AuditConstraints { get; init; }
     public bool PreferKeyedChains { get; init; }
+    public string? ProfilePath { get; init; }
 
     public static ParallelismLimits Fixed(int maxParallelism) => new(maxParallelism, maxParallelism, maxParallelism);
 
@@ -80,9 +82,17 @@ internal sealed class MaxParallelismLimiter
     // How many test processes share that budget, this one included.
     private int _shareMembers = 1;
 
+    // Pressure-activated soft ceiling published by CI auto-coordination when sibling
+    // processes collectively saturate the machine's CPUs (int.MaxValue when inactive).
+    private int _adaptiveSharedCeiling = int.MaxValue;
+
     private long _slotChanges;
     private int _backlog;
     private int _dependencyWaits;
+    private double _ownCpuCores;
+    private double _collectiveBudgetCpuShare;
+    private double _currentMachineCpuUtilization;
+    private int _stableMeasuredLimit;
 
     /// <summary>
     /// Raised after the number of slots has changed, on the thread that changed it. Each
@@ -115,6 +125,7 @@ internal sealed class MaxParallelismLimiter
     }
 
     public ConstraintReport? Report { get; set; }
+    public AdaptiveExecutionProfile? Profile { get; set; }
     private KeyedSlotQueue? _slotQueue;
 
     public void EnableKeyedAdmission()
@@ -192,6 +203,108 @@ internal sealed class MaxParallelismLimiter
     /// parallelism summary.
     /// </summary>
     public ParallelismActivity Activity { get; } = new();
+
+    /// <summary>
+    /// Per-test execution telemetry (latency gradient, [Before(Test)] hook wait attribution,
+    /// contention failures, and optional execution profiling).
+    /// </summary>
+    public TestExecutionTelemetry Telemetry { get; } = new();
+
+    /// <summary>
+    /// Most recent observed CPU cores consumed by this test process and its child processes.
+    /// Published to <see cref="SharedParallelBudget"/> for collective CPU attribution.
+    /// </summary>
+    public double OwnCpuCores => Volatile.Read(ref _ownCpuCores);
+
+    /// <summary>
+    /// Most recent observed machine CPU utilization (0..1), shared with <see cref="ThreadPoolStarvationMonitor"/>
+    /// so it does not add threads while the machine is CPU-saturated.
+    /// </summary>
+    public double CurrentMachineCpuUtilization => Volatile.Read(ref _currentMachineCpuUtilization);
+
+    /// <summary>
+    /// Collective CPU share (0..1) of all sibling test processes sharing a parallel budget.
+    /// </summary>
+    public double CollectiveBudgetCpuShare => Volatile.Read(ref _collectiveBudgetCpuShare);
+
+    /// <summary>
+    /// Last stable adaptive limit measured under parallel demand (excluding sequential phases,
+    /// externally imposed shared-budget share reductions, and unfinished trials), or <c>null</c>
+    /// if no such sample was observed.
+    /// </summary>
+    public int? StableMeasuredLimit
+    {
+        get
+        {
+            var value = Volatile.Read(ref _stableMeasuredLimit);
+            return value > 0 ? value : null;
+        }
+    }
+
+    public void RecordStableMeasuredLimit(int limit)
+    {
+        if (limit > 0)
+        {
+            Volatile.Write(ref _stableMeasuredLimit, limit);
+        }
+    }
+
+    /// <summary>
+    /// Caps <see cref="StableMeasuredLimit"/> at <paramref name="limit"/> when the controller
+    /// itself lowers the limit for memory pressure, GC contention, or failure backoff, so a
+    /// run that ends while settling does not save a higher pre-reduction limit.
+    /// </summary>
+    public void CapStableMeasuredLimit(int limit)
+    {
+        if (limit <= 0)
+        {
+            return;
+        }
+
+        while (true)
+        {
+            var current = Volatile.Read(ref _stableMeasuredLimit);
+            if (current > 0 && current <= limit)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _stableMeasuredLimit, limit, current) == current)
+            {
+                return;
+            }
+        }
+    }
+
+    public void UpdateRuntimeMetrics(double ownCpuCores, double machineCpuUtilization)
+    {
+        Volatile.Write(ref _ownCpuCores, ownCpuCores);
+        Volatile.Write(ref _currentMachineCpuUtilization, machineCpuUtilization);
+    }
+
+    public void UpdateCollectiveBudgetCpuShare(double share)
+    {
+        Volatile.Write(ref _collectiveBudgetCpuShare, Math.Clamp(share, 0, 1));
+    }
+
+    /// <summary>
+    /// Estimated number of parallel slots this process can productively use right now,
+    /// respecting sequential phases and queued work, for demand-weighted shared budgets.
+    /// </summary>
+    /// <param name="additionalLimiterDemand">
+    /// Queued tests behind [ParallelLimiter]s that still have free places beyond the tests
+    /// already counted in <see cref="HeldSlots"/>.
+    /// </param>
+    public int EstimateDemandedSlots(int additionalLimiterDemand = 0)
+    {
+        if (Activity.InSequentialPhase)
+        {
+            return 1;
+        }
+
+        var demanded = HeldSlots + Backlog + Waiting + Math.Max(0, additionalLimiterDemand);
+        return Math.Clamp(demanded, 0, Limits.Maximum);
+    }
 
     /// <summary>
     /// The number of slots a resizable budget has had released since the session started: one
@@ -323,6 +436,20 @@ internal sealed class MaxParallelismLimiter
     }
 
     /// <summary>
+    /// Reads the slot-change count, current slot limit, and shared-budget member count
+    /// together as one atomic snapshot under <see cref="_resizeLock"/>.
+    /// </summary>
+    public (long SlotChanges, int Slots, int ShareMembers) ReadSlotState()
+    {
+        var semaphore = _semaphore.Value;
+
+        lock (_resizeLock)
+        {
+            return (_slotChanges, semaphore.CurrentLimit, _shareMembers);
+        }
+    }
+
+    /// <summary>
     /// Sets the most slots this process may use of a budget it shares with other test
     /// processes, and returns the new number of slots. At least one slot always remains.
     /// </summary>
@@ -371,11 +498,12 @@ internal sealed class MaxParallelismLimiter
     /// <param name="members">How many test processes share the budget, this one included.</param>
     public int SetShare(int share, int members = 1)
     {
-        Volatile.Write(ref _shareMembers, Math.Max(1, members));
+        var memberCount = Math.Max(1, members);
         var limits = _limits.Value;
 
         if (!limits.IsAdaptive)
         {
+            Volatile.Write(ref _shareMembers, memberCount);
             return SetCeiling(share);
         }
 
@@ -385,6 +513,7 @@ internal sealed class MaxParallelismLimiter
 
         lock (_resizeLock)
         {
+            Volatile.Write(ref _shareMembers, memberCount);
             share = Math.Max(share, limits.Minimum);
 
             if (share < _share)
@@ -429,6 +558,32 @@ internal sealed class MaxParallelismLimiter
     /// How many test processes share the budget this process has a part of, this one
     /// included. 1 when it shares none.
     /// </summary>
+    /// <summary>
+    /// Soft concurrency ceiling published by pressure-activated shared-budget coordination
+    /// when sibling processes collectively saturate the CPUs, or <see cref="int.MaxValue"/>
+    /// when no shared cap is active.
+    /// </summary>
+    public int AdaptiveSharedCeiling => Volatile.Read(ref _adaptiveSharedCeiling);
+
+    /// <summary>
+    /// Updates the pressure-activated shared-budget ceiling without mutating the semaphore
+    /// behind the adaptive controller's back. Passing <c>null</c> clears any shared cap.
+    /// </summary>
+    public void SetAdaptiveSharedCeiling(int? ceiling, int members)
+    {
+        var limits = _limits.Value;
+        var memberCount = Math.Max(1, members);
+        var resolved = ceiling is { } cap
+            ? Math.Clamp(cap, limits.Minimum, limits.Maximum)
+            : int.MaxValue;
+
+        lock (_resizeLock)
+        {
+            Volatile.Write(ref _shareMembers, memberCount);
+            Volatile.Write(ref _adaptiveSharedCeiling, resolved);
+        }
+    }
+
     public int ShareMembers => Volatile.Read(ref _shareMembers);
 
     public int FallbackLimit
@@ -467,11 +622,11 @@ internal sealed class MaxParallelismLimiter
     /// </summary>
     public int ClearShare()
     {
-        Volatile.Write(ref _shareMembers, 1);
         var limits = _limits.Value;
 
         if (!limits.IsAdaptive)
         {
+            Volatile.Write(ref _shareMembers, 1);
             return SetCeiling(int.MaxValue);
         }
 
@@ -481,6 +636,8 @@ internal sealed class MaxParallelismLimiter
 
         lock (_resizeLock)
         {
+            Volatile.Write(ref _shareMembers, 1);
+            Volatile.Write(ref _adaptiveSharedCeiling, int.MaxValue);
             if (_share != int.MaxValue)
             {
                 _requestedLimit = Math.Max(_requestedLimit, limits.Initial);
@@ -510,7 +667,9 @@ internal sealed class MaxParallelismLimiter
             return slots;
         }
 
-        Volatile.Write(ref _slotChanges, _slotChanges + 1);
+        var nextChanges = _slotChanges + 1;
+        Volatile.Write(ref _slotChanges, nextChanges);
+        Telemetry.AdvanceSessionEpoch(nextChanges);
         return semaphore.SetLimit(slots);
     }
 }

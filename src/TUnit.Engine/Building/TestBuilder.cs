@@ -64,11 +64,20 @@ internal sealed class TestBuilder : ITestBuilder
         }
     }
 
-    private async Task<object> CreateInstance(TestMetadata metadata, Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext)
+    private async Task<object> CreateInstance(TestMetadata metadata, Type[] resolvedClassGenericArgs,
+        object?[] classData, TestBuilderContext builderContext, TestContext context, bool dispatchConstruction = true)
     {
-        foreach (var data in classData)
+        if (dispatchConstruction)
         {
-            await _objectLifecycleService.InitializeObjectForExecutionAsync(data);
+            foreach (var data in classData)
+            {
+                await _objectLifecycleService.InitializeObjectForExecutionAsync(data);
+            }
+
+            if (context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+            {
+                return await CreateInstanceWithExecutor(executor, context, metadata, resolvedClassGenericArgs, classData, builderContext);
+            }
         }
 
         // First try to create instance with ClassConstructor attribute
@@ -112,6 +121,26 @@ internal sealed class TestBuilder : ITestBuilder
             }
             throw new InvalidOperationException($"Failed to create instance of {metadata.TestClassType.FullName}. This may be due to a ClassConstructor attribute issue or AOT incompatibility.", ex);
         }
+    }
+
+    // The action captures state only for opted-in executors. Re-entry skips both argument
+    // initialization and executor selection, so shared arguments are never moved or initialized twice.
+    // Ordinary execution retains the original single async construction operation above.
+    private Task<object> CreateInstanceWithExecutor(ITestInstanceExecutor executor, TestContext context,
+        TestMetadata metadata, Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext)
+        => context.CreateTestInstanceAsync(executor,
+            () => new(CreateInstance(metadata, resolvedClassGenericArgs, classData, builderContext, context,
+                dispatchConstruction: false))).AsTask();
+
+    // Replaces the construction closure with explicit state so the execution context can be bound
+    // after building the test. This avoids depending on ambient TestContext during construction.
+    private sealed class TestInstanceFactory(TestBuilder builder, TestMetadata metadata,
+        Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext)
+    {
+        public TestContext? Context { get; set; }
+
+        public Task<object> Create() => builder.CreateInstance(metadata, resolvedClassGenericArgs, classData, builderContext,
+            Context ?? throw new InvalidOperationException("The test instance factory cannot run before its TestContext is bound."));
     }
 
     [RequiresUnreferencedCode("Test building in reflection mode uses generic type resolution which requires unreferenced code")]
@@ -448,6 +477,7 @@ internal sealed class TestBuilder : ITestBuilder
                                     var basicSkipReason = GetBasicSkipReason(metadata, attributes);
 
                                     Func<Task<object>> instanceFactory;
+                                    TestInstanceFactory? testInstanceFactory = null;
 
                                     if (basicSkipReason is { Length: > 0 })
                                     {
@@ -455,11 +485,9 @@ internal sealed class TestBuilder : ITestBuilder
                                     }
                                     else
                                     {
-                                        var capturedMetadata = metadata;
-                                        var capturedClassGenericArgs = resolvedClassGenericArgs;
-                                        var capturedClassData = classData;
-                                        var capturedContext = contextAccessor.Current;
-                                        instanceFactory = () => CreateInstance(capturedMetadata, capturedClassGenericArgs, capturedClassData, capturedContext);
+                                        testInstanceFactory = new TestInstanceFactory(this, metadata,
+                                            resolvedClassGenericArgs, classData, contextAccessor.Current);
+                                        instanceFactory = testInstanceFactory.Create;
                                     }
 
                                     var testData = new TestData
@@ -494,6 +522,10 @@ internal sealed class TestBuilder : ITestBuilder
                                     }
 
                                     var test = await BuildTestAsync(metadata, testData, testSpecificContext, cancellationToken);
+                                    if (testInstanceFactory is not null)
+                                    {
+                                        testInstanceFactory.Context = test.Context;
+                                    }
 
                                     // If we have a basic skip reason, set it immediately
                                     if (!string.IsNullOrEmpty(basicSkipReason))

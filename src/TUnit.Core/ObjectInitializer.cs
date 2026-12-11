@@ -58,7 +58,10 @@ internal static class ObjectInitializer
     {
         if (obj is ITestAttemptInitializer attemptInitializer && TestContext.Current is { } context)
         {
-            return attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
+            var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
+            return cancellationToken.CanBeCanceled && !initialization.IsCompletedSuccessfully
+                ? new ValueTask(initialization.AsTask().WaitAsync(cancellationToken))
+                : initialization;
         }
 
         if (obj is not IAsyncInitializer asyncInitializer)
@@ -67,6 +70,18 @@ internal static class ObjectInitializer
         }
 
         return InitializeCoreAsync(obj, asyncInitializer, cancellationToken);
+    }
+
+    // The test owns this fixture. Cancellation may stop its work, but disposal must wait for the
+    // operation itself, including any asynchronous unwind after it observes cancellation.
+    internal static ValueTask InitializeOwnedFixtureAsync(object fixture, TestContext context, CancellationToken cancellationToken)
+    {
+        if (fixture is ITestAttemptInitializer attemptInitializer)
+        {
+            return attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
+        }
+
+        return fixture is IAsyncInitializer initializer ? InitializeCoreAsync(fixture, initializer, CancellationToken.None) : default;
     }
 
     /// <summary>

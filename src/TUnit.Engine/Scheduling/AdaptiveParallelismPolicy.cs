@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace TUnit.Engine.Scheduling;
 
 /// <summary>
@@ -19,6 +21,12 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="OverLimit">Whether more tests are running than the limit admits: a lowered limit takes effect only as the tests that were already running finish.</param>
 /// <param name="BudgetMembers">How many test processes share the budget that this limit's start is a part of, this one included. 0 or 1 when it shares none.</param>
 /// <param name="ProcessShareCountsChildProcesses">Whether <paramref name="ProcessCpuUtilization"/> includes the child processes, or they cannot be read on this machine at all. False while they have not been read yet, when the figure may leave out most of this process's load.</param>
+/// <param name="ActiveSlots">How many tests currently hold a slot of this limit, or 0 when not reported.</param>
+/// <param name="GcPauseRatio">Share of elapsed time spent paused in garbage collection, 0 to 1.</param>
+/// <param name="LatencyRatio">Normalized per-class slot latency relative to baseline (1.0 = steady, >1.35 = queueing), or 0 when unmeasured.</param>
+/// <param name="HookWaitShare">Share of completed test slot time spent waiting inside [Before(Test)] hooks, 0 to 1.</param>
+/// <param name="ContentionFailedTests">How many of <paramref name="FailedTests"/> look like timeouts or transient resource-contention failures.</param>
+/// <param name="CollectiveBudgetCpuShare">Share of CPU capacity used collectively by all sibling test processes sharing a parallel budget, 0 to 1.</param>
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
     double CpuUtilization,
@@ -35,7 +43,17 @@ internal readonly record struct AdaptiveSample(
     bool OverLimit = false,
     bool OwnCoresChangedBasis = false,
     int BudgetMembers = 0,
-    bool ProcessShareCountsChildProcesses = true);
+    bool ProcessShareCountsChildProcesses = true,
+    int ActiveSlots = 0,
+    double GcPauseRatio = 0,
+    double LatencyRatio = 0,
+    double HookWaitShare = 0,
+    long ContentionFailedTests = 0,
+    double CollectiveBudgetCpuShare = 0,
+    long SlotTicks = 0,
+    long HookTicks = 0,
+    long CurrentEpochCompletions = -1,
+    int SharedCeiling = int.MaxValue);
 
 // Values count up from 0 with no gaps: they index arrays that count changes by kind.
 internal enum AdaptiveLimitChange
@@ -95,6 +113,21 @@ internal enum AdaptiveLimitChange
     /// waited for the limit, and the busy CPUs were not the doing of the budget's members.
     /// </summary>
     PartOutgrown,
+
+    /// <summary>Raised from observed CPU/memory headroom and low per-slot CPU utilization without waiting for steady throughput windows.</summary>
+    PhysicsProbe,
+
+    /// <summary>Lowered because GC pause overhead indicated allocation/heap contention while CPUs were busy.</summary>
+    GcContention,
+
+    /// <summary>Lowered after timeout or transient resource-contention failures.</summary>
+    ContentionFailureBackoff,
+
+    /// <summary>Raised back promptly from a kept CPU lowering because CPUs went idle while tests waited for slots.</summary>
+    IdleRecovery,
+
+    /// <summary>Capped smoothly to this process's share of a collectively CPU-saturated runner.</summary>
+    SharedBudgetCap,
 }
 
 internal readonly record struct AdaptiveDecision(int Limit, AdaptiveLimitChange Change);
@@ -167,6 +200,15 @@ internal enum AdaptiveRaiseBlocker
 
     /// <summary>Trials that were put back, raises or lowerings of any limit, have used up their share of the run so far.</summary>
     ExplorationBudget,
+
+    /// <summary>Tests spent a large share of slot time waiting inside [Before(Test)] hooks.</summary>
+    HookWait,
+
+    /// <summary>Raising the limit inflated per-test latency, indicating queueing on a downstream resource.</summary>
+    LatencyInflation,
+
+    /// <summary>Garbage collection pause overhead was high.</summary>
+    GcPressure,
 }
 
 /// <summary>
@@ -274,7 +316,23 @@ internal sealed class AdaptiveParallelismPolicy
 
     // A delayed sample can span the whole window. Require a second reading as well.
     private const int MinimumPressureSamples = 2;
+    private const int PhysicsProbeAbortSamples = 4;
+    private const int MinimumBaselineCompletions = 4;
     private static readonly TimeSpan MinimumCpuSaturationDuration = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MinimumGcContentionDuration = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PhysicsProbeHold = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan PhysicsProbeVerifyWindow = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan MaximumPhysicsProbeWait = TimeSpan.FromSeconds(180);
+    private static readonly TimeSpan IdleEscapeDuration = TimeSpan.FromMilliseconds(1500);
+
+    // Physics guardrails: GC pause overhead, hook wait domination, and latency inflation.
+    internal const double GcContentionPauseRatio = 0.12;
+    internal const double GcHeadroomPauseRatio = 0.08;
+    internal const double HookWaitBlockerShare = 0.45;
+    internal const double PhysicsHeadroomCpuUtilization = 0.65;
+    internal const double PhysicsProbeStepFactor = 0.25;
+    internal const double PhysicsProbeStrongStepFactor = 0.50;
+    internal const double ContentionFailureBackoffFactor = 0.7;
 
     // Memory pressure risks swapping or an out-of-memory kill, so it halves the limit at once.
     // CPU saturation only slows tests down, so it takes a quarter, on trial.
@@ -364,6 +422,7 @@ internal sealed class AdaptiveParallelismPolicy
     internal static readonly TimeSpan MaximumSettle = TimeSpan.FromSeconds(15);
 
     private readonly ParallelismLimits _limits;
+    private readonly int _processorCount;
     private readonly bool _relievesMemoryPressure;
     private readonly bool _judgesLoweringByCpuTime;
 
@@ -499,6 +558,28 @@ internal sealed class AdaptiveParallelismPolicy
     private TimeSpan _noisyTrialWindow;
     private bool _triedNoisyRaise;
 
+    // Physics-based sizing & guardrails state.
+    private bool _physicsTrial;
+    private long _totalCompletions;
+    private long _trialEpochCompletions;
+    private int _physicsProbeRequiredCompletions;
+    private TimeSpan _observedTestDuration;
+    private double _coresPerSlotEwma;
+    private double _workBeforeTrial;
+    private TimeSpan _physicsHeadroomTime;
+    private TimeSpan _idleEscapeTime;
+    private TimeSpan _gcContentionDuration;
+    private double _windowOwnCoreSeconds;
+    private double _windowGcPauseSeconds;
+    private double _windowLatencyRatioSum;
+    private int _windowLatencyRatioSamples;
+    private double _windowHookWaitSum;
+    private int _windowHookWaitSamples;
+    private long _windowSlotTicks;
+    private long _windowHookTicks;
+    private int _windowActiveSlotSamples;
+    private double _windowCollectiveCpuSeconds;
+
     private TimeSpan _windowElapsed;
     private long _windowCompleted;
     private double _windowCpuSeconds;
@@ -555,6 +636,7 @@ internal sealed class AdaptiveParallelismPolicy
         _explorationBudget = explorationBudget ?? new AdaptiveExplorationBudget();
         _ownsExplorationBudget = explorationBudget is null;
         _limits = limits;
+        _processorCount = Math.Max(1, processorCount);
         _relievesMemoryPressure = relievesMemoryPressure;
         _lowerHoldUntil = startupLowerHold ?? StartupLowerHold;
         _limit = limits.Initial;
@@ -584,7 +666,7 @@ internal sealed class AdaptiveParallelismPolicy
             && _trial == AdaptiveLimitChange.None
             && !_settling
             && _limit > _retryFloor
-            && (_pooledThroughput > 0 || CanJudgeSparseWork)
+            && (_pooledThroughput > 0 || CanJudgeSparseWork || (_judgesLoweringByCpuTime && _coresPerSlotEwma > 0))
             && _clock >= _lowerHoldUntil;
 
     /// <summary>
@@ -611,10 +693,44 @@ internal sealed class AdaptiveParallelismPolicy
     private bool CanJudgeSparseWork => _judgesLoweringByCpuTime && _workLimit == _limit && _workCores > 0
         && _sparseWorkWindow && _windowCompleted < MinimumWindowCompletions && _lastLimit != _limit;
 
+    private bool HasBaselineCompletions => _totalCompletions >= Math.Min(MinimumBaselineCompletions, Math.Max(1, _limit));
+
     public AdaptiveDecision OnSample(AdaptiveSample sample)
     {
         Advance(sample.Elapsed);
         ObserveCpuSaturation(sample);
+
+        var epochCompletions = sample.CurrentEpochCompletions >= 0 ? sample.CurrentEpochCompletions : sample.CompletedTests;
+        var observedCompletions = Math.Max(sample.CompletedTests, epochCompletions);
+        if (observedCompletions > 0)
+        {
+            _totalCompletions += observedCompletions;
+
+            // Track observed per-test duration right from the first completion so the first
+            // physics probe of a slow suite (e.g. 60s E2E tests) sizes its deadline properly
+            // before an 8-completion measurable window has ever updated _averageSlotTime.
+            if (sample.SlotTicks > 0)
+            {
+                var meanSeconds = (double) sample.SlotTicks / Stopwatch.Frequency / observedCompletions;
+                var observed = TimeSpan.FromSeconds(Math.Clamp(meanSeconds, 0.001, MaximumPhysicsProbeWait.TotalSeconds));
+                _observedTestDuration = _observedTestDuration <= TimeSpan.Zero
+                    ? observed
+                    : TimeSpan.FromTicks((long) (_observedTestDuration.Ticks * 0.7 + observed.Ticks * 0.3));
+            }
+        }
+
+        if (_physicsTrial && _trial == AdaptiveLimitChange.Probe && epochCompletions > 0)
+        {
+            _trialEpochCompletions += epochCompletions;
+        }
+
+        if (sample.ActiveSlots > 0 && sample.OwnCores > 0)
+        {
+            var instantCoresPerSlot = sample.OwnCores / sample.ActiveSlots;
+            _coresPerSlotEwma = _coresPerSlotEwma <= 0
+                ? instantCoresPerSlot
+                : _coresPerSlotEwma * 0.75 + instantCoresPerSlot * 0.25;
+        }
 
         // Child processes are read only from the moment the CPUs are nearly saturated, which
         // is also when a lowering can start. CPU time from before is this process alone,
@@ -646,7 +762,7 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         // Not held until the verdict: every test that fails meanwhile is a test the raise broke.
-        if (TryRevertForFailures(sample.FailedTests) is { } failedRaise)
+        if (TryRevertForFailures(sample.FailedTests, sample.ContentionFailedTests) is { } failedRaise)
         {
             return failedRaise;
         }
@@ -656,11 +772,36 @@ internal sealed class AdaptiveParallelismPolicy
             return relieved;
         }
 
+        // Pressure-activated shared-budget soft ceiling (engaged only when multiple sibling
+        // processes collectively saturate the machine's CPUs). Applied cleanly inside the
+        // policy instead of mutating the semaphore behind its back via Rebase().
+        if (sample.SharedCeiling < _limit)
+        {
+            var capped = Math.Max(_limits.Minimum, sample.SharedCeiling);
+            if (capped < _limit)
+            {
+                _trial = AdaptiveLimitChange.None;
+                _physicsTrial = false;
+                _trialEpochCompletions = 0;
+                EndLoweringRun();
+                var capDecision = ChangeLimit(capped, AdaptiveLimitChange.SharedBudgetCap);
+                _belowStartForPart = _limit < _limits.Initial;
+                return capDecision;
+            }
+        }
+
         // Before the settling check on purpose: the samples right after a raise, while the
         // extra tests start, are the ones that show what it does to the CPUs.
         if (TryAbortProbe(sample) is { } aborted)
         {
             return aborted;
+        }
+
+        // Immediate idle escape when a kept CPU lowering meets slow/sleeping tests (#7915):
+        // do not wait 15-30s or 8 completions while tests queue on idle CPUs.
+        if (TryIdleEscape(sample) is { } idleEscaped)
+        {
+            return idleEscaped;
         }
 
         if (_settling)
@@ -707,7 +848,27 @@ internal sealed class AdaptiveParallelismPolicy
             return workWindowClosed ? JudgeLoweringByWork() : NoChange();
         }
 
-        if (!IsWindowComplete())
+        // Track physics headroom across samples so heterogeneous I/O suites and small
+        // adaptive limiters can scale cleanly once baseline completions exist.
+        if (TryPhysicsProbe(sample) is { } physicsRaised)
+        {
+            return physicsRaised;
+        }
+
+        if (_physicsTrial && _trial == AdaptiveLimitChange.Probe)
+        {
+            var estimatedDurationTicks = Math.Max(_averageSlotTime.Ticks, _observedTestDuration.Ticks);
+            var scaledWaitTicks = estimatedDurationTicks * 5 / 2;
+            var maxWait = TimeSpan.FromTicks(Math.Clamp(scaledWaitTicks, MaximumWindow.Ticks, MaximumPhysicsProbeWait.Ticks));
+            var hasEnoughCompletions = _trialEpochCompletions >= _physicsProbeRequiredCompletions && _windowElapsed >= PhysicsProbeVerifyWindow;
+            var timedOut = _windowElapsed >= maxWait;
+
+            if (!hasEnoughCompletions && !timedOut)
+            {
+                return NoChange();
+            }
+        }
+        else if (!IsWindowComplete())
         {
             return NoChange();
         }
@@ -744,12 +905,21 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         var cpuUtilization = _windowCpuSeconds / _windowElapsed.TotalSeconds;
+        var windowOwnCores = _windowOwnCoreSeconds / _windowElapsed.TotalSeconds;
+        var windowGcPause = _windowGcPauseSeconds / _windowElapsed.TotalSeconds;
+        var windowLatencyRatio = _windowLatencyRatioSamples > 0 ? _windowLatencyRatioSum / _windowLatencyRatioSamples : 0;
+        var windowHookWait = _windowSlotTicks > 0
+            ? Math.Clamp((double)_windowHookTicks / _windowSlotTicks, 0, 1)
+            : (_windowHookWaitSamples > 0 ? _windowHookWaitSum / _windowHookWaitSamples : 0);
+        var windowHadActiveSlots = _windowActiveSlotSamples > 0;
+        var windowCollectiveCpu = _windowCollectiveCpuSeconds / _windowElapsed.TotalSeconds;
 
         // With nothing measured on the current basis, the share counts as all of the CPUs:
         // nothing is done on the strength of a figure that is not there.
         var processCpuUtilization = _windowProcessElapsed > TimeSpan.Zero
             ? _windowProcessCpuSeconds / _windowProcessElapsed.TotalSeconds
             : 1;
+        var effectiveOwnShare = Math.Max(processCpuUtilization, windowCollectiveCpu);
 
         // Tests that drive browsers use their CPU time in child processes. Until those have
         // been read, a small share says nothing about whose load keeps the CPUs busy.
@@ -757,13 +927,15 @@ internal sealed class AdaptiveParallelismPolicy
         var cpuStalled = _windowCpuStalledSamples * 4 >= _windowSamples;
 
         var hasMemoryHeadroom = _windowMaxMemoryLoad < MemoryHeadroomLoad;
+        var hasGcHeadroom = windowGcPause < GcHeadroomPauseRatio;
         // A quarter of the samples, as for stalls: one slow thread-pool hand-over in a window
         // is a hiccup, and does not make an idle machine busy.
         var queueDelayed = _windowQueueDelayedSamples * 4 >= _windowSamples;
 
         var hasCpuHeadroom = cpuUtilization < CpuHeadroomUtilization
             && !queueDelayed
-            && !cpuStalled;
+            && !cpuStalled
+            && hasGcHeadroom;
 
         // A noisy suite still gives a usable pooled baseline when successive complete
         // windows all show queued demand and ample headroom. Discard partial evidence
@@ -794,17 +966,35 @@ internal sealed class AdaptiveParallelismPolicy
 
         if (_trial == AdaptiveLimitChange.CpuSaturation)
         {
+            // Physics-verified CPU retention (fixes ModularPipelines 1.90.6 thrashing):
+            // when the lower limit is still fully saturating our CPUs (>= 92% own-core retention
+            // and >= 92% CPU busy by our own process), fewer slots left zero CPU idle while
+            // cutting context switches and GC overhead. Only applies when this policy judges
+            // lowering by process CPU (never for per-limiter policies, where unrelated tests
+            // can absorb released CPU), and still enforces the severe-drop guard once pooled.
+            var cpuRetained = _judgesLoweringByCpuTime
+                && windowHadActiveSlots
+                && _workBeforeLowering > 0
+                && windowOwnCores >= _workBeforeLowering * 0.92
+                && cpuUtilization >= 0.92
+                && effectiveOwnShare >= OwnSaturationShare;
+
             if (!measurable)
             {
-                return GiveUpLowering(AdaptiveLimitChange.LowerLostMeasurement);
+                if (cpuRetained)
+                {
+                    AcceptLowering(_pooledThroughput > 0 ? _pooledThroughput : throughput);
+                }
+                else
+                {
+                    return GiveUpLowering(AdaptiveLimitChange.LowerLostMeasurement);
+                }
             }
-
-            // Both rates cover two queued windows at one limit. A burst of quick tests
-            // in one window can compensate for slower completions in the other.
-            if (_pooledThroughput > 0)
+            else if (_pooledThroughput > 0)
             {
                 var required = _throughputBeforeLowering * (1 - (1 - CpuDecreaseFactor) * MinimumGainShare);
-                if (_pooledThroughput < required)
+                var severeDrop = _pooledThroughput < _throughputBeforeLowering * 0.70;
+                if (_pooledThroughput < required && !(cpuRetained && !severeDrop))
                 {
                     return RejectLowering(_throughputBeforeLowering, _pooledThroughput, _pooledDuration);
                 }
@@ -814,31 +1004,81 @@ internal sealed class AdaptiveParallelismPolicy
         }
         else if (_trial == AdaptiveLimitChange.Probe)
         {
+            var wasPhysicsTrial = _physicsTrial;
             _trial = AdaptiveLimitChange.None;
+            _physicsTrial = false;
             _noisyTrialWindow = TimeSpan.Zero;
             var change = (double) _limit / _limitBeforeTrial - 1;
-            var required = _baselineBeforeTrial * (1 + change * MinimumGainShare);
-            var overloaded = _limit > _limits.Initial && (cpuUtilization >= ProbeCpuCeiling || cpuStalled);
-            if (!measurable || throughput < required || overloaded)
-            {
-                HoldRaises();
-                CountRevertedRaise();
+            var overloaded = _limit > _limits.Initial && (cpuUtilization >= ProbeCpuCeiling || cpuStalled || windowGcPause >= GcContentionPauseRatio);
 
-                if (_keepingLowering && _limitBeforeTrial < _limits.Initial)
+            if (wasPhysicsTrial)
+            {
+                var enoughCompletions = _trialEpochCompletions >= _physicsProbeRequiredCompletions;
+                _trialEpochCompletions = 0;
+
+                var hookDominated = windowHookWait >= HookWaitBlockerShare;
+                var latencyInflated = windowLatencyRatio > 0 && windowLatencyRatio > 1.0 + change * 0.65;
+                var latencyConfirmed = enoughCompletions && windowLatencyRatio > 0 && !latencyInflated;
+                var throughputConfirmed = enoughCompletions && measurable && _baselineBeforeTrial > 0
+                    && throughput >= _baselineBeforeTrial * (1 + change * MinimumGainShare);
+                var cpuScalingConfirmed = enoughCompletions && _judgesLoweringByCpuTime
+                    && _workBeforeTrial > 0
+                    && windowOwnCores >= _workBeforeTrial * (1 + change * 0.35)
+                    && cpuUtilization < CpuHeadroomUtilization;
+
+                var accepted = !hadFailures
+                    && !overloaded
+                    && !hookDominated
+                    && !latencyInflated
+                    && (latencyConfirmed || throughputConfirmed || cpuScalingConfirmed);
+
+                if (!accepted)
                 {
-                    _recoveryHold = Double(_recoveryHold);
-                    _recoveryHoldUntil = _clock + _recoveryHold;
+                    HoldRaises();
+                    CountRevertedRaise();
+
+                    var blocker = hookDominated ? AdaptiveRaiseBlocker.HookWait
+                        : latencyInflated ? AdaptiveRaiseBlocker.LatencyInflation
+                        : windowGcPause >= GcContentionPauseRatio ? AdaptiveRaiseBlocker.GcPressure
+                        : !enoughCompletions ? AdaptiveRaiseBlocker.TooFewTests
+                        : AdaptiveRaiseBlocker.WaitingAfterFailedRaise;
+                    var reverted = ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeReverted);
+                    RaiseBlocker = blocker;
+                    return reverted;
                 }
 
-                return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeReverted);
+                _raiseHold = InitialRaiseHold;
+                _memoryHold = MemoryPressureHold;
+                _recoveryHold = InitialRecoveryHold;
+                _strongGain = (latencyConfirmed && windowLatencyRatio <= 1.10 && cpuUtilization < IdleCpuUtilization)
+                    || (_baselineBeforeTrial > 0 && measurable && throughput >= _baselineBeforeTrial * (1 + change * StrongGainShare));
+                _belowStartForPart &= _limit < _limits.Initial;
+                EndLoweringRunAt(_limit);
             }
+            else
+            {
+                var required = _baselineBeforeTrial * (1 + change * MinimumGainShare);
+                if (!measurable || throughput < required || overloaded)
+                {
+                    HoldRaises();
+                    CountRevertedRaise();
 
-            _raiseHold = InitialRaiseHold;
-            _memoryHold = MemoryPressureHold;
-            _recoveryHold = InitialRecoveryHold;
-            _strongGain = throughput >= _baselineBeforeTrial * (1 + change * StrongGainShare);
-            _belowStartForPart &= _limit < _limits.Initial;
-            EndLoweringRunAt(_limit);
+                    if (_keepingLowering && _limitBeforeTrial < _limits.Initial)
+                    {
+                        _recoveryHold = Double(_recoveryHold);
+                        _recoveryHoldUntil = _clock + _recoveryHold;
+                    }
+
+                    return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeReverted);
+                }
+
+                _raiseHold = InitialRaiseHold;
+                _memoryHold = MemoryPressureHold;
+                _recoveryHold = InitialRecoveryHold;
+                _strongGain = throughput >= _baselineBeforeTrial * (1 + change * StrongGainShare);
+                _belowStartForPart &= _limit < _limits.Initial;
+                EndLoweringRunAt(_limit);
+            }
         }
 
         var steady = measurable
@@ -879,7 +1119,17 @@ internal sealed class AdaptiveParallelismPolicy
             return NoRaise(limitReached ? AdaptiveRaiseBlocker.MemoryBusy : AdaptiveRaiseBlocker.LimitNotReached);
         }
 
-        var highest = Math.Min(_limits.Maximum, _failureCeiling);
+        if (limitReached && windowHookWait >= HookWaitBlockerShare && cpuUtilization < IdleCpuUtilization)
+        {
+            return NoRaise(AdaptiveRaiseBlocker.HookWait);
+        }
+
+        if (limitReached && !hasGcHeadroom)
+        {
+            return NoRaise(AdaptiveRaiseBlocker.GcPressure);
+        }
+
+        var highest = Math.Min(Math.Min(_limits.Maximum, _failureCeiling), sample.SharedCeiling);
         var ceiling = _clock < _pressureCapUntil
             ? Math.Min(highest, _pressureCap)
             : highest;
@@ -889,6 +1139,7 @@ internal sealed class AdaptiveParallelismPolicy
             return NoRaise(
                 _limit >= _limits.Maximum ? AdaptiveRaiseBlocker.AtMaximum
                 : _limit >= _failureCeiling ? AdaptiveRaiseBlocker.PinnedAfterFailures
+                : _limit >= sample.SharedCeiling ? AdaptiveRaiseBlocker.CpuBusy
                 : AdaptiveRaiseBlocker.WaitingAfterFailedRaise);
         }
 
@@ -995,36 +1246,186 @@ internal sealed class AdaptiveParallelismPolicy
     /// measurements before it: what the limit protects (a database's connections, for
     /// example) cannot be observed, so failing tests are the evidence that it was overloaded.
     /// The limit is not raised past that point again in the run.
+    /// Outside an active raise trial, timeout or transient contention failures back off
+    /// an adaptive limiter or an above-initial session limit so overloaded services recover.
     /// </summary>
-    private AdaptiveDecision? TryRevertForFailures(long failedTests)
+    private AdaptiveDecision? TryRevertForFailures(long failedTests, long contentionFailedTests)
     {
         _windowFailed += failedTests;
 
-        if (_trial != AdaptiveLimitChange.Probe)
+        if (_trial == AdaptiveLimitChange.Probe)
         {
+            _failuresDuringTrial += failedTests;
+
+            if (_failuresDuringTrial > 0 && (!_failuresBeforeTrial || contentionFailedTests > 0))
+            {
+                return RevertRaiseForFailures();
+            }
+
             return null;
         }
 
-        _failuresDuringTrial += failedTests;
-
-        if (_failuresDuringTrial == 0 || _failuresBeforeTrial)
+        // Contention/timeout failures outside an active raise trial: back off adaptive
+        // limiters (even down toward MinimumLimit) or session limits above Initial.
+        if (contentionFailedTests > 0
+            && _limit > _limits.Minimum
+            && _clock >= _pressureCooldownUntil
+            && (!_relievesMemoryPressure || _limit > _limits.Initial))
         {
-            return null;
+            var floor = _relievesMemoryPressure ? Math.Max(_limits.Minimum, _limits.Initial) : _limits.Minimum;
+            var lowered = Math.Max(floor, LowerBy(ContentionFailureBackoffFactor));
+            if (lowered < _limit)
+            {
+                _trial = AdaptiveLimitChange.None;
+                _physicsTrial = false;
+                _failureCeiling = Math.Min(_failureCeiling, lowered);
+                _pressureCooldownUntil = _clock + PressureCooldown;
+                HoldRaises();
+                EndLoweringRun();
+                return ChangeLimit(lowered, AdaptiveLimitChange.ContentionFailureBackoff);
+            }
         }
 
-        return RevertRaiseForFailures();
+        return null;
     }
 
     private AdaptiveDecision RevertRaiseForFailures()
     {
         _trial = AdaptiveLimitChange.None;
-
+        _physicsTrial = false;
+        _trialEpochCompletions = 0;
         // Never below the starting limit: that one is the user's own choice, and tests that
         // fail at it fail without adaptive parallelism too.
         _failureCeiling = Math.Max(_limitBeforeTrial, _limits.Initial);
         HoldRaises();
         CountRevertedRaise();
         return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeRevertedForFailures);
+    }
+
+    /// <summary>
+    /// Recovers promptly when a kept CPU lowering enters a phase of slow/sleeping tests so
+    /// queued work does not sit behind idle CPUs for 15-30s waiting for completions (#7915).
+    /// </summary>
+    private AdaptiveDecision? TryIdleEscape(AdaptiveSample sample)
+    {
+        if (!_keepingLowering
+            || _trial != AdaptiveLimitChange.None
+            || _settling
+            || _limit >= _limits.Initial
+            || sample.ActiveSlots <= 0
+            || sample.TrialsBlocked)
+        {
+            _idleEscapeTime = TimeSpan.Zero;
+            return null;
+        }
+
+        var effectiveOwnShare = Math.Max(sample.ProcessCpuUtilization, sample.CollectiveBudgetCpuShare);
+        var idleWithDemand = sample.LimitReached
+            && sample.CpuUtilization < IdleCpuUtilization
+            && effectiveOwnShare < 0.35
+            && !sample.CpuStalled
+            && sample.QueueDelay < QueueDelayLimit
+            && sample.MemoryLoad < MemoryHeadroomLoad
+            && sample.GcPauseRatio < GcHeadroomPauseRatio;
+
+        if (!idleWithDemand)
+        {
+            _idleEscapeTime = TimeSpan.Zero;
+            return null;
+        }
+
+        _idleEscapeTime += sample.Elapsed;
+        if (_idleEscapeTime < IdleEscapeDuration)
+        {
+            return null;
+        }
+
+        var highest = Math.Min(Math.Min(_limits.Maximum, _failureCeiling), sample.SharedCeiling);
+        var ceiling = _clock < _pressureCapUntil ? Math.Min(highest, _pressureCap) : highest;
+        var target = Math.Min(ceiling, Math.Min(_limits.Initial, Math.Max(_limit + 1, (int) Math.Ceiling(_limit * IncreaseFactor))));
+        if (target <= _limit)
+        {
+            return null;
+        }
+
+        _idleEscapeTime = TimeSpan.Zero;
+        _recoveredFromKeptLowering = true;
+        _keepingLowering = false;
+        EndLoweringRunAt(target);
+        return ChangeLimit(target, AdaptiveLimitChange.IdleRecovery);
+    }
+
+    /// <summary>
+    /// Starts a completion-gated, additive upward probe when tests are queued with clear CPU,
+    /// memory, GC, hook, and latency headroom. Requires baseline completions before probing
+    /// so startup warm-up never multiplies concurrency into a hidden downstream limit (#7915).
+    /// </summary>
+    private AdaptiveDecision? TryPhysicsProbe(AdaptiveSample sample)
+    {
+        if (sample.ActiveSlots <= 0
+            || _trial != AdaptiveLimitChange.None
+            || _settling
+            || sample.TrialsBlocked
+            || _keepingLowering)
+        {
+            _physicsHeadroomTime = TimeSpan.Zero;
+            return null;
+        }
+
+        var headroom = sample.LimitReached
+            && sample.CpuUtilization < PhysicsHeadroomCpuUtilization
+            && !sample.CpuStalled
+            && sample.QueueDelay < QueueDelayLimit
+            && sample.MemoryLoad < MemoryHeadroomLoad
+            && sample.GcPauseRatio < GcHeadroomPauseRatio
+            && sample.HookWaitShare < HookWaitBlockerShare
+            && (sample.LatencyRatio <= 0 || sample.LatencyRatio <= 1.25)
+            && sample.FailedTests == 0;
+
+        if (!headroom)
+        {
+            _physicsHeadroomTime = TimeSpan.Zero;
+            return null;
+        }
+
+        _physicsHeadroomTime += sample.Elapsed;
+        if (_physicsHeadroomTime < PhysicsProbeHold || !HasBaselineCompletions)
+        {
+            return null;
+        }
+
+        var highest = Math.Min(Math.Min(_limits.Maximum, _failureCeiling), sample.SharedCeiling);
+        var ceiling = _clock < _pressureCapUntil ? Math.Min(highest, _pressureCap) : highest;
+        if (_limit >= ceiling || _clock < _raiseHoldUntil || IsOverExplorationBudget)
+        {
+            return null;
+        }
+
+        // Step gently in bounded increments (+25%, capped at processorCount; up to +50% after a
+        // verified strong gain) instead of blindly multiplying concurrency across slow tests.
+        var stepFactor = _strongGain ? PhysicsProbeStrongStepFactor : PhysicsProbeStepFactor;
+        var maxStep = Math.Max(2, _strongGain ? _processorCount * 2 : _processorCount);
+        var step = Math.Clamp((int) Math.Ceiling(_limit * stepFactor), 1, maxStep);
+        var higher = Math.Min(ceiling, _limit + step);
+        if (_limit < _limits.Initial)
+        {
+            higher = Math.Min(higher, _limits.Initial);
+        }
+        else if (!_strongGain && _limit >= _limits.Initial * 2)
+        {
+            // Beyond 2x start, require a verified strong gain or steady-throughput probe.
+            return null;
+        }
+
+        if (higher <= _limit)
+        {
+            return null;
+        }
+
+        _physicsHeadroomTime = TimeSpan.Zero;
+        _workBeforeTrial = _coresPerSlotEwma > 0 ? _coresPerSlotEwma * sample.ActiveSlots : sample.OwnCores;
+        var baseline = _pooledThroughput > 0 ? _pooledThroughput : _lastThroughput;
+        return StartTrial(higher, AdaptiveLimitChange.PhysicsProbe, baseline);
     }
 
     private void CountRevertedRaise()
@@ -1187,13 +1588,56 @@ internal sealed class AdaptiveParallelismPolicy
     /// </summary>
     /// <param name="elapsed">Time since the previous sample, which this call stands in for.</param>
     /// <param name="limit">The limit as it is now.</param>
-    public void Rebase(TimeSpan elapsed, int limit)
+    /// <param name="failedTests">Tests that failed since the previous sample. Failures during a raise still pin the failure ceiling.</param>
+    /// <param name="contentionFailedTests">Timeouts or transient resource-contention failures since the previous sample.</param>
+    public AdaptiveDecision Rebase(TimeSpan elapsed, int limit, long failedTests = 0, long contentionFailedTests = 0)
     {
+        var wasProbe = _trial == AdaptiveLimitChange.Probe;
+        var probeLimitBefore = _limitBeforeTrial;
+        var hadFailuresInProbe = wasProbe && _failuresDuringTrial + failedTests > 0 && !_failuresBeforeTrial;
+        var hadContentionInProbe = wasProbe && contentionFailedTests > 0;
+
         Advance(elapsed);
         ResetMeasurements();
         _trial = AdaptiveLimitChange.None;
-        ChangeLimit(Math.Min(Math.Max(limit, _limits.Minimum), _limits.Maximum), AdaptiveLimitChange.None);
+        _physicsTrial = false;
+
+        var clamped = Math.Min(Math.Max(limit, _limits.Minimum), _limits.Maximum);
+        ChangeLimit(clamped, AdaptiveLimitChange.None);
         _belowStartForPart = _limit < _limits.Initial;
+
+        if (hadFailuresInProbe || hadContentionInProbe)
+        {
+            var ceiling = Math.Max(probeLimitBefore, _limits.Initial);
+            _failureCeiling = Math.Min(_failureCeiling, ceiling);
+            HoldRaises();
+            CountRevertedRaise();
+
+            if (_limit > ceiling)
+            {
+                return ChangeLimit(ceiling, AdaptiveLimitChange.ProbeRevertedForFailures);
+            }
+
+            return NoChange();
+        }
+
+        if (contentionFailedTests > 0
+            && _limit > _limits.Minimum
+            && _clock >= _pressureCooldownUntil
+            && (!_relievesMemoryPressure || _limit > _limits.Initial))
+        {
+            var floor = _relievesMemoryPressure ? Math.Max(_limits.Minimum, _limits.Initial) : _limits.Minimum;
+            var lowered = Math.Max(floor, LowerBy(ContentionFailureBackoffFactor));
+            if (lowered < _limit)
+            {
+                _failureCeiling = Math.Min(_failureCeiling, lowered);
+                _pressureCooldownUntil = _clock + PressureCooldown;
+                HoldRaises();
+                return ChangeLimit(lowered, AdaptiveLimitChange.ContentionFailureBackoff);
+            }
+        }
+
+        return NoChange();
     }
 
     private void ResetMeasurements()
@@ -1202,6 +1646,11 @@ internal sealed class AdaptiveParallelismPolicy
         ResetIdleDemand();
         ResetWindow();
         ResetWork();
+        _physicsTrial = false;
+        _trialEpochCompletions = 0;
+        _physicsHeadroomTime = TimeSpan.Zero;
+        _idleEscapeTime = TimeSpan.Zero;
+        _gcContentionDuration = TimeSpan.Zero;
         _strongGain = false;
         _lastThroughput = 0;
         _lastLimit = 0;
@@ -1269,12 +1718,22 @@ internal sealed class AdaptiveParallelismPolicy
             }
         }
 
-        // Both raises use the same rollback rules. Keep their reasons distinct in the decision.
-        _trial = change == AdaptiveLimitChange.NoisyProbe ? AdaptiveLimitChange.Probe : change;
+        // Raises and GC/CPU lowerings share the core trial state machines while preserving
+        // distinct decision reasons for diagnostics and summaries.
+        _physicsTrial = change == AdaptiveLimitChange.PhysicsProbe;
+        _trialEpochCompletions = 0;
+        _physicsProbeRequiredCompletions = _physicsTrial
+            ? Math.Max(2, Math.Min(limit - _limit, 8))
+            : 0;
+        _trial = change is AdaptiveLimitChange.NoisyProbe or AdaptiveLimitChange.PhysicsProbe
+            ? AdaptiveLimitChange.Probe
+            : change == AdaptiveLimitChange.GcContention
+                ? AdaptiveLimitChange.CpuSaturation
+                : change;
         _probeBusySamples = 0;
         _cpuWindowsPassed = 0;
         _limitBeforeTrial = _limit;
-        _baselineBeforeTrial = change == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork ? _workCores : throughput;
+        _baselineBeforeTrial = _trial == AdaptiveLimitChange.CpuSaturation && _trialJudgedByWork ? _workCores : throughput;
         _failuresBeforeTrial = _steadyHadFailures;
         _failuresDuringTrial = 0;
         _trialStartedAt = _clock;
@@ -1302,11 +1761,14 @@ internal sealed class AdaptiveParallelismPolicy
             }
         }
 
+        var effectiveOwnShare = Math.Max(sample.ProcessCpuUtilization, sample.CollectiveBudgetCpuShare);
+
         // Other processes' load is no reason to go below the starting limit. Above it the
         // limit has to prove itself, so saturation from any source still sends it back.
+        // Collective load from sibling TUnit processes sharing a budget DOES count as our own.
         HeldForOutsideLoad = saturated
             && _limit <= _limits.Initial
-            && sample.ProcessCpuUtilization < OwnSaturationShare;
+            && effectiveOwnShare < OwnSaturationShare;
 
         // And when most of the running tests are inside another limit, that limit is the
         // one that admits the load: lowering this one would change nothing. At the starting
@@ -1316,10 +1778,16 @@ internal sealed class AdaptiveParallelismPolicy
         var pressureElsewhere = sample.PressureElsewhere && _limit <= _limits.Initial;
         saturated &= !HeldForOutsideLoad && !pressureElsewhere;
 
+        var gcContended = sample.GcPauseRatio >= GcContentionPauseRatio
+            && sample.CpuUtilization >= CpuHeadroomUtilization
+            && effectiveOwnShare >= OwnSaturationShare
+            && !pressureElsewhere;
+        _gcContentionDuration = gcContended ? _gcContentionDuration + sample.Elapsed : TimeSpan.Zero;
+
         SaturationDuration = saturated ? SaturationDuration + sample.Elapsed : TimeSpan.Zero;
         _saturatedSamples = saturated ? _saturatedSamples + 1 : 0;
 
-        if (saturated)
+        if (saturated || gcContended)
         {
             _lastSaturatedAt = _clock;
         }
@@ -1371,43 +1839,56 @@ internal sealed class AdaptiveParallelismPolicy
             return LowerForMemoryPressure();
         }
 
-        // A lowering for CPU saturation is a trial, so it needs a measurement at this limit
-        // to be judged against, and no other trial in progress. Pooled throughput when
-        // enough tests finish, and otherwise the CPU time this process and its child
-        // processes used.
-        if (SaturationDuration >= MinimumCpuSaturationDuration
-            && _saturatedSamples >= MinimumPressureSamples
+        // A lowering for CPU saturation or GC contention is a trial, so it needs a baseline
+        // at this limit to be judged against, and no other trial in progress.
+        var cpuTriggered = SaturationDuration >= MinimumCpuSaturationDuration
+            && _saturatedSamples >= MinimumPressureSamples;
+        var gcTriggered = _gcContentionDuration >= MinimumGcContentionDuration;
+
+        if ((cpuTriggered || gcTriggered)
             && !sample.TrialsBlocked
             && IsReadyToLowerForCpu)
         {
-            var judgedByWork = _pooledThroughput <= 0;
+            var judgedByWork = _pooledThroughput <= 0 && _judgesLoweringByCpuTime;
             _saturatedSamples = 0;
+            _gcContentionDuration = TimeSpan.Zero;
             _trialJudgedByWork = judgedByWork;
 
-            if (judgedByWork && _workBeforeLowering <= 0)
+            var currentWork = _workCores > 0 ? _workCores : (sample.OwnCores > 0 ? sample.OwnCores : _coresPerSlotEwma * sample.ActiveSlots);
+            if (_workBeforeLowering <= 0 && currentWork > 0)
             {
-                _workBeforeLowering = _workCores;
-                _workBaselineDuration = _lastWorkDuration;
+                _workBeforeLowering = currentWork;
+                _workBaselineDuration = _lastWorkDuration > TimeSpan.Zero ? _lastWorkDuration : WorkWindow;
             }
 
             // From above the starting limit, one step goes no further down than back to it.
             var floor = _limit > _limits.Initial ? Math.Max(_cpuSaturationFloor, _limits.Initial) : _cpuSaturationFloor;
-            // The allowance for trials that are put back does not hold this back: it bounds
-            // what raises cost, and a raise that was put back is no reason to leave the CPUs
-            // oversubscribed for minutes. A lowering that is put back still counts toward
-            // it, and waits for its own hold. Judged by CPU time, it has no throughput to
-            // be compared with: the last steady one can be from another limit.
-            var lower = Math.Max(_retryFloor, LowerBy(CpuDecreaseFactor));
-            return StartTrial(Math.Max(floor, lower), AdaptiveLimitChange.CpuSaturation, _pooledThroughput);
+            var lower = LowerBy(CpuDecreaseFactor);
+
+            // When physics tells us each active test burns > 1 core (e.g., multi-core child
+            // processes or Roslyn compilations) and no prior rejection floor applies, step
+            // directly toward core-equivalent concurrency (bounded to at most a 50% step).
+            if (_retryFloor == 0 && _coresPerSlotEwma >= 0.85 && sample.ActiveSlots > 0)
+            {
+                var physicsTarget = Math.Max(floor, (int) Math.Floor(_processorCount / Math.Max(_coresPerSlotEwma, 1.0)));
+                var minStep = LowerBy(0.5);
+                if (physicsTarget < lower)
+                {
+                    lower = Math.Max(minStep, physicsTarget);
+                }
+            }
+
+            lower = Math.Max(_retryFloor, lower);
+            var reason = gcTriggered && !cpuTriggered ? AdaptiveLimitChange.GcContention : AdaptiveLimitChange.CpuSaturation;
+            return StartTrial(Math.Max(floor, lower), reason, _pooledThroughput);
         }
 
         return null;
     }
 
     /// <summary>
-    /// Undoes a raise above the starting limit once the CPUs have been busy for two samples in
-    /// a row. Its verdict is a test duration and a window away, and until then every running
-    /// test pays for the extra ones.
+    /// Undoes a raise above the starting limit once the CPUs have been busy for consecutive
+    /// samples. Physics probes require 4 samples (1s) so brief 500ms spikes do not abort them.
     /// </summary>
     private AdaptiveDecision? TryAbortProbe(AdaptiveSample sample)
     {
@@ -1418,15 +1899,18 @@ internal sealed class AdaptiveParallelismPolicy
             return null;
         }
 
-        var busy = sample.CpuStalled || sample.CpuUtilization >= ProbeCpuCeiling;
+        var busy = sample.CpuStalled || sample.CpuUtilization >= ProbeCpuCeiling || sample.GcPauseRatio >= GcContentionPauseRatio;
         _probeBusySamples = busy ? _probeBusySamples + 1 : 0;
 
-        if (_probeBusySamples < MinimumPressureSamples)
+        var requiredSamples = _physicsTrial ? PhysicsProbeAbortSamples : MinimumPressureSamples;
+        if (_probeBusySamples < requiredSamples)
         {
             return null;
         }
 
         _trial = AdaptiveLimitChange.None;
+        _physicsTrial = false;
+        _trialEpochCompletions = 0;
         HoldRaises();
         CountRevertedRaise();
         return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeAborted);
@@ -1446,6 +1930,8 @@ internal sealed class AdaptiveParallelismPolicy
         _pressureCooldownUntil = _clock + PressureCooldown;
         _saturatedSamples = 0;
         _trial = AdaptiveLimitChange.None;
+        _physicsTrial = false;
+        _trialEpochCompletions = 0;
         _belowStartForPart = false;
 
         // Whatever run of lowerings was in progress is over: the next one is judged
@@ -1506,7 +1992,11 @@ internal sealed class AdaptiveParallelismPolicy
         // With the limit it was measured at: nothing may take it for this limit's.
         _steadyThroughput = 0;
         _settling = true;
-        _settleRemaining = TimeSpan.FromTicks(Math.Min(Math.Max(_averageSlotTime.Ticks, MinimumWindow.Ticks), MaximumSettle.Ticks));
+        // Physics probes track completions admitted under the new epoch directly, so they only
+        // need a short 1s ramp for newly added slots to start rather than discarding up to 15s.
+        _settleRemaining = change == AdaptiveLimitChange.PhysicsProbe
+            ? MinimumWindow
+            : TimeSpan.FromTicks(Math.Min(Math.Max(_averageSlotTime.Ticks, MinimumWindow.Ticks), MaximumSettle.Ticks));
         ResetWork();
         return new AdaptiveDecision(limit, change);
     }
@@ -1522,6 +2012,31 @@ internal sealed class AdaptiveParallelismPolicy
         _windowProcessElapsed += sample.Elapsed;
         _windowProcessShareIncomplete |= !sample.ProcessShareCountsChildProcesses;
         _windowMaxMemoryLoad = Math.Max(_windowMaxMemoryLoad, sample.MemoryLoad);
+        _windowOwnCoreSeconds += sample.OwnCores * sample.Elapsed.TotalSeconds;
+        _windowGcPauseSeconds += sample.GcPauseRatio * sample.Elapsed.TotalSeconds;
+        _windowCollectiveCpuSeconds += sample.CollectiveBudgetCpuShare * sample.Elapsed.TotalSeconds;
+        if (sample.LatencyRatio > 0)
+        {
+            _windowLatencyRatioSum += sample.LatencyRatio;
+            _windowLatencyRatioSamples++;
+        }
+
+        if (sample.SlotTicks > 0)
+        {
+            _windowSlotTicks += sample.SlotTicks;
+            _windowHookTicks += Math.Clamp(sample.HookTicks, 0, sample.SlotTicks);
+        }
+        else if (sample.HookWaitShare > 0 || sample.CompletedTests > 0)
+        {
+            _windowHookWaitSum += sample.HookWaitShare;
+            _windowHookWaitSamples++;
+        }
+
+        if (sample.ActiveSlots > 0)
+        {
+            _windowActiveSlotSamples++;
+        }
+
         _windowSamples++;
         _windowHadCompetingTrial |= sample.TrialsBlocked;
 
@@ -1611,6 +2126,16 @@ internal sealed class AdaptiveParallelismPolicy
         _windowProcessElapsed = TimeSpan.Zero;
         _windowProcessShareIncomplete = false;
         _windowMaxMemoryLoad = 0;
+        _windowOwnCoreSeconds = 0;
+        _windowGcPauseSeconds = 0;
+        _windowCollectiveCpuSeconds = 0;
+        _windowLatencyRatioSum = 0;
+        _windowLatencyRatioSamples = 0;
+        _windowHookWaitSum = 0;
+        _windowHookWaitSamples = 0;
+        _windowSlotTicks = 0;
+        _windowHookTicks = 0;
+        _windowActiveSlotSamples = 0;
         _windowSamples = 0;
         _windowLimitReachedSamples = 0;
         _windowCpuStalledSamples = 0;

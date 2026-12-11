@@ -289,6 +289,15 @@ internal readonly record struct AdaptiveRunStatistics(
 
     /// <summary>How many keys they waited for.</summary>
     public int KeysWaitedFor { get; init; }
+
+    /// <summary>Share of test slot time spent inside [Before(Test)] hooks, 0 to 1.</summary>
+    public double HookWaitShare { get; init; }
+
+    /// <summary>Total time tests spent inside [Before(Test)] hooks.</summary>
+    public TimeSpan HookWaitTime { get; init; }
+
+    /// <summary>Class whose [Before(Test)] hook accumulated the most wait time.</summary>
+    public string? TopHookClass { get; init; }
 }
 
 /// <summary>
@@ -334,10 +343,17 @@ internal static class AdaptiveParallelismSummary
         TestProcessName.AppendTo(summary, processName).Append(": the parallel test limit ");
         AppendLimit(summary, startLimit, currentLimit, lowestLimit, highestLimit, changes, changesPutBack);
 
-        if (currentLimit < startLimit && belowStartCause is AdaptiveLimitChange.MemoryPressure or AdaptiveLimitChange.CpuSaturation)
+        if (currentLimit < startLimit
+            && belowStartCause is AdaptiveLimitChange.MemoryPressure or AdaptiveLimitChange.CpuSaturation or AdaptiveLimitChange.GcContention or AdaptiveLimitChange.ContentionFailureBackoff or AdaptiveLimitChange.SharedBudgetCap)
         {
-            summary.Append(belowStartCause == AdaptiveLimitChange.MemoryPressure
-                ? " Memory pressure lowered the limit below its start." : " CPU saturation lowered the limit below its start.");
+            summary.Append(belowStartCause switch
+            {
+                AdaptiveLimitChange.MemoryPressure => " Memory pressure lowered the limit below its start.",
+                AdaptiveLimitChange.GcContention => " GC pause overhead lowered the limit below its start.",
+                AdaptiveLimitChange.ContentionFailureBackoff => " Contention failures lowered the limit below its start.",
+                AdaptiveLimitChange.SharedBudgetCap => " Collective CPU load across sibling test processes capped the limit below its start.",
+                _ => " CPU saturation lowered the limit below its start.",
+            });
         }
 
         if (statistics is { } run && run.Sampled > TimeSpan.Zero)
@@ -576,7 +592,14 @@ internal static class AdaptiveParallelismSummary
         var raisesBroughtNothing = blocker is AdaptiveRaiseBlocker.WaitingAfterFailedRaise or AdaptiveRaiseBlocker.ExplorationBudget;
         var nothingToMeasure = !raised && blocker is AdaptiveRaiseBlocker.ThroughputNotSteady or AdaptiveRaiseBlocker.TooFewTests;
 
-        if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && (raisesBroughtNothing || nothingToMeasure))
+        if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && run.HookWaitShare >= 0.35 && Math.Round(run.HookWaitTime.TotalSeconds) >= 1)
+        {
+            var hookSource = string.IsNullOrEmpty(run.TopHookClass) ? "[Before(Test)] hooks" : $"[Before(Test)] hooks ({run.TopHookClass} the most)";
+            summary.Append(" Tests spent ").Append(FormatDuration(run.HookWaitTime))
+                .Append(" waiting inside ").Append(hookSource)
+                .Append("; if a hook holds a lock or SemaphoreSlim, consider [ParallelLimiter<T>] instead.");
+        }
+        else if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && (raisesBroughtNothing || nothingToMeasure || blocker is AdaptiveRaiseBlocker.HookWait or AdaptiveRaiseBlocker.LatencyInflation))
         {
             summary.Append(" The tests are probably waiting on something other than the CPUs or this limit, such as a lock, a fixture or an external service.");
         }
@@ -675,11 +698,14 @@ internal static class AdaptiveParallelismSummary
     private static readonly AdaptiveLimitChange[] ChangeOrder =
     [
         AdaptiveLimitChange.Probe,
+        AdaptiveLimitChange.PhysicsProbe,
         AdaptiveLimitChange.NoisyProbe,
         AdaptiveLimitChange.ProbeReverted,
         AdaptiveLimitChange.ProbeAborted,
         AdaptiveLimitChange.ProbeRevertedForFailures,
         AdaptiveLimitChange.CpuSaturation,
+        AdaptiveLimitChange.GcContention,
+        AdaptiveLimitChange.ContentionFailureBackoff,
         AdaptiveLimitChange.LowerReverted,
         AdaptiveLimitChange.LowerRevertedForCpuTime,
         AdaptiveLimitChange.LowerLostMeasurement,
@@ -687,7 +713,9 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.LowerNotJudged,
         AdaptiveLimitChange.MemoryPressure,
         AdaptiveLimitChange.Recovery,
+        AdaptiveLimitChange.IdleRecovery,
         AdaptiveLimitChange.PartOutgrown,
+        AdaptiveLimitChange.SharedBudgetCap,
         AdaptiveLimitChange.TrialAbandoned,
     ];
 
@@ -720,6 +748,7 @@ internal static class AdaptiveParallelismSummary
     private static string DescribeCounted(AdaptiveLimitChange change) => change switch
     {
         AdaptiveLimitChange.Probe => "raised to try more tests",
+        AdaptiveLimitChange.PhysicsProbe => "raised from CPU/memory headroom to try more tests",
         AdaptiveLimitChange.NoisyProbe => "tried a higher limit despite variable throughput (tests were queued and CPU use was low)",
         AdaptiveLimitChange.ProbeReverted => "raise put back for no gain in throughput",
         AdaptiveLimitChange.ProbeAborted => "raise put back because it left the CPUs busy",
@@ -727,6 +756,8 @@ internal static class AdaptiveParallelismSummary
         // Not "that its own tests saturated": above the starting limit, saturated CPUs
         // send the limit back whoever uses them.
         AdaptiveLimitChange.CpuSaturation => "lowered for saturated CPUs",
+        AdaptiveLimitChange.GcContention => "lowered for high GC pause overhead",
+        AdaptiveLimitChange.ContentionFailureBackoff => "lowered after timeout or contention failures",
         AdaptiveLimitChange.LowerReverted => "lowering put back because fewer tests completed per second",
         AdaptiveLimitChange.LowerRevertedForCpuTime => "lowering put back because the tests used less CPU capacity",
         AdaptiveLimitChange.LowerCpuMeasurementChanged => "lowering put back because CPU time could no longer be compared",
@@ -734,7 +765,9 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.LowerNotJudged => "lowering put back because it could not be judged",
         AdaptiveLimitChange.MemoryPressure => "lowered for memory pressure",
         AdaptiveLimitChange.Recovery => "raised back after pressure eased",
+        AdaptiveLimitChange.IdleRecovery => "raised back promptly after CPUs went idle while tests waited",
         AdaptiveLimitChange.PartOutgrown => "raised from its part of the shared budget",
+        AdaptiveLimitChange.SharedBudgetCap => "capped for collective CPU load across sibling test processes",
         AdaptiveLimitChange.TrialAbandoned => "trial dropped when its part of the shared budget changed",
         _ => change.ToString(),
     };
@@ -800,19 +833,26 @@ internal static class AdaptiveParallelismSummary
         AdaptiveRaiseBlocker.LimiterTrial => "another limit was being tried",
         AdaptiveRaiseBlocker.PinnedAfterFailures => "tests failed after an earlier raise",
         AdaptiveRaiseBlocker.ExplorationBudget => "earlier changes were put back, and more trials would cost the run time",
+        AdaptiveRaiseBlocker.HookWait => "tests spent most of their slot time waiting inside [Before(Test)] hooks",
+        AdaptiveRaiseBlocker.LatencyInflation => "raising the limit inflated per-test latency on a downstream resource",
+        AdaptiveRaiseBlocker.GcPressure => "GC pause overhead was high",
         _ => blocker.ToString(),
     };
 
     internal static string Describe(AdaptiveLimitChange change) => change switch
     {
         AdaptiveLimitChange.Probe => "trying more tests at once",
+        AdaptiveLimitChange.PhysicsProbe => "CPU and memory headroom available; trying more tests at once",
         AdaptiveLimitChange.NoisyProbe => "trying a higher limit despite variable throughput (queued tests, low CPU use, comparing pooled throughput)",
         AdaptiveLimitChange.ProbeReverted => "the last raise did not improve throughput",
         AdaptiveLimitChange.ProbeAborted => "the last raise left the CPUs busy",
         AdaptiveLimitChange.ProbeRevertedForFailures => "tests failed after the last raise; the limit will not go higher again in this run",
         AdaptiveLimitChange.Recovery => "pressure eased",
+        AdaptiveLimitChange.IdleRecovery => "CPUs went idle while tests waited for a slot",
         AdaptiveLimitChange.MemoryPressure => "memory pressure",
         AdaptiveLimitChange.CpuSaturation => "CPUs saturated; checking that fewer tests cost nothing",
+        AdaptiveLimitChange.GcContention => "high GC pause overhead while CPUs were busy",
+        AdaptiveLimitChange.ContentionFailureBackoff => "timeout or resource-contention failure detected",
         AdaptiveLimitChange.LowerReverted => "the lower limit completed fewer tests per second",
         AdaptiveLimitChange.LowerRevertedForCpuTime => "the lower limit used less CPU capacity",
         AdaptiveLimitChange.LowerCpuMeasurementChanged => "the CPU-time measurement no longer covered comparable work",
@@ -820,6 +860,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.LowerNotJudged => "the tests that were running outlasted the measurement, so the lower limit could not be judged",
         AdaptiveLimitChange.TrialAbandoned => "the number of tests the session runs at once changed during the measurement",
         AdaptiveLimitChange.PartOutgrown => "tests wait for the limit, and the busy CPUs are not the doing of the test processes that share the budget",
+        AdaptiveLimitChange.SharedBudgetCap => "sibling test processes collectively saturated the CPUs",
         _ => change.ToString(),
     };
 }

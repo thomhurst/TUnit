@@ -164,7 +164,7 @@ public class AdaptiveLimiterTrialsTests
             trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
-        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(6);
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(5);
 
         trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: true);
 
@@ -177,7 +177,7 @@ public class AdaptiveLimiterTrialsTests
             trials.Update(Machine, sessionLimitBusy: false, sessionLimitChanged: false);
         }
 
-        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(6);
+        await Assert.That(limiter.Lock.CurrentLimit).IsEqualTo(5);
     }
 
     [Test]
@@ -209,7 +209,7 @@ public class AdaptiveLimiterTrialsTests
         trials.Stop();
         var summary = logger.Messages.Where(x => x.Level == LogLevel.Information).Select(x => WithoutProcessName(x.Message)).Single();
 
-        await Assert.That(summary).StartsWith("[ParallelLimiter] FourToSixteen: the limit moved and ended back at 4 (lowest 4, highest 6, 2 changes, 1 put back).");
+        await Assert.That(summary).StartsWith("[ParallelLimiter] FourToSixteen: the limit moved and ended back at 4 (lowest 4, highest 5, 2 changes, 1 put back).");
         await Assert.That(summary).Contains("it was not raised mostly because tests failed after an earlier raise");
     }
 
