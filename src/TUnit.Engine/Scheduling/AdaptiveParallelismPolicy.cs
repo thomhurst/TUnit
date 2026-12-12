@@ -595,6 +595,7 @@ internal sealed class AdaptiveParallelismPolicy
 
     private TimeSpan _windowElapsed;
     private long _windowCompleted;
+    private long _windowMaxSampleCompletions;
     private double _windowCpuSeconds;
     // Over the samples since the figure last started or stopped including child processes,
     // which can be fewer than the window's.
@@ -888,12 +889,15 @@ internal sealed class AdaptiveParallelismPolicy
             var scaledWaitTicks = estimatedDurationTicks * 5 / 2;
             var maxWait = TimeSpan.FromTicks(Math.Clamp(scaledWaitTicks, MaximumWindow.Ticks, MaximumPhysicsProbeWait.Ticks));
             var hasEnoughCompletions = _trialEpochCompletions >= _physicsProbeRequiredCompletions && _windowElapsed >= PhysicsProbeVerifyWindow;
-            // When tests have unique method names (no latency ratio signal), wait until a full
-            // throughput sample arrives (2*limit completions, as in IsWindowComplete) or
-            // PhysicsProbeThroughputWindow (10s) elapses so short 3s-5s burst aliasing cannot
-            // falsely accept a flat cadence (#7915).
+            // When tests have unique method names (no latency ratio signal), wait the full
+            // PhysicsProbeThroughputWindow (10s) rather than closing early on completion count
+            // so periodic bursts cannot align with a threshold and inflate throughput (#7915).
+            // If hook wait is already dominating the window, allow reverting at the 3s verify mark.
+            var windowHookDominated = _windowSlotTicks > 0
+                ? (double) _windowHookTicks / _windowSlotTicks >= HookWaitBlockerShare
+                : _windowHookWaitSamples > 0 && _windowHookWaitSum / _windowHookWaitSamples >= HookWaitBlockerShare;
             var hasActionableEvidence = _windowLatencyRatioSamples > 0
-                || _windowCompleted >= Math.Max(MinimumWindowCompletions, _limit * 2L)
+                || windowHookDominated
                 || _windowElapsed.Ticks >= Math.Min(maxWait.Ticks, PhysicsProbeThroughputWindow.Ticks);
             var timedOut = _windowElapsed >= maxWait;
 
@@ -1054,12 +1058,11 @@ internal sealed class AdaptiveParallelismPolicy
                 var hookDominated = windowHookWait >= HookWaitBlockerShare;
                 var latencyInflated = windowLatencyRatio > 0 && windowLatencyRatio > 1.0 + change * 0.65;
                 var latencyConfirmed = enoughCompletions && windowLatencyRatio > 0 && !latencyInflated;
-                // When a probe closes with fewer than MinimumWindowCompletions (8), apply a
-                // half-completion quantization guard so discrete integer rounding over a short
-                // window cannot falsely accept a flat-throughput bottleneck (#7915).
-                var effectiveThroughput = measurable
-                    ? throughput
-                    : Math.Max(0, completions - 0.5) / windowDuration.TotalSeconds;
+                // Guard against discrete completion quantization and periodic burst aliasing:
+                // subtract half of the largest single-sample burst (at least 0.5 completions) so
+                // an extra burst landing inside the window cannot falsely clear MinimumGainShare (#7915).
+                var burstGuard = 0.5 * Math.Max(1L, _windowMaxSampleCompletions);
+                var effectiveThroughput = Math.Max(0, completions - burstGuard) / windowDuration.TotalSeconds;
                 var throughputConfirmed = enoughCompletions && limitReached && _baselineBeforeTrial > 0
                     && effectiveThroughput >= _baselineBeforeTrial * (1 + change * MinimumGainShare);
                 var cpuScalingConfirmed = enoughCompletions && _judgesLoweringByCpuTime
@@ -1522,13 +1525,12 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         // When neither a steady throughput baseline nor a per-method latency signal exists,
-        // avoid starting a throughput-judged probe from a tiny 2s/4-completion sub-window whose
-        // quantization error exceeds the +7.5% gain threshold (#7915).
+        // require at least PhysicsProbeMinBaselineWindow (4s) before probing so a single
+        // early burst at 2s cannot produce an underestimated pre-trial baseline (#7915).
         var hasReliableBaseline = _pooledThroughput > 0
             || (_lastLimit == _limit && _lastThroughput > 0)
             || _windowLatencyRatioSamples > 0
             || sample.LatencyRatio > 0
-            || _windowCompleted >= MinimumWindowCompletions
             || _windowElapsed >= PhysicsProbeMinBaselineWindow;
         if (!hasReliableBaseline)
         {
@@ -2153,6 +2155,10 @@ internal sealed class AdaptiveParallelismPolicy
     {
         _windowElapsed += sample.Elapsed;
         _windowCompleted += sample.CompletedTests;
+        if (sample.CompletedTests > _windowMaxSampleCompletions)
+        {
+            _windowMaxSampleCompletions = sample.CompletedTests;
+        }
         _windowCpuSeconds += sample.CpuUtilization * sample.Elapsed.TotalSeconds;
         _windowProcessCpuSeconds += sample.ProcessCpuUtilization * sample.Elapsed.TotalSeconds;
         _windowProcessElapsed += sample.Elapsed;
@@ -2268,6 +2274,7 @@ internal sealed class AdaptiveParallelismPolicy
     {
         _windowElapsed = TimeSpan.Zero;
         _windowCompleted = 0;
+        _windowMaxSampleCompletions = 0;
         _windowCpuSeconds = 0;
         _windowProcessCpuSeconds = 0;
         _windowProcessElapsed = TimeSpan.Zero;

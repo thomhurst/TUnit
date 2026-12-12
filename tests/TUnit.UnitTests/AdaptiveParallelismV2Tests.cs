@@ -1862,9 +1862,9 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(raised.Limit).IsEqualTo(10);
 
         // At limit 10, throughput scales proportionally (2.4 -> 3.0/s) with unique methods (LatencyRatio == 0).
-        // Must wait for actionable throughput evidence and ACCEPT 10 instead of false-reverting at 3s.
+        // Must wait for the full 10s throughput window and ACCEPT 10 instead of false-reverting.
         frac = 0;
-        for (var i = 0; i < 32; i++)
+        for (var i = 0; i < 48; i++)
         {
             frac += 3.0 * Tick.TotalSeconds;
             var done = (long) frac;
@@ -1882,8 +1882,13 @@ public class AdaptiveParallelismV2Tests
                 ActiveSlots: scalingPolicy.Limit,
                 LatencyRatio: 0));
             await Assert.That(verdict.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+            if (!scalingPolicy.IsBusy)
+            {
+                break;
+            }
         }
 
+        await Assert.That(scalingPolicy.IsBusy).IsFalse();
         await Assert.That(scalingPolicy.Limit).IsGreaterThanOrEqualTo(10);
 
         // Now verify a downstream bottleneck: throughput stays flat at 2.4/s at limit 10 -> MUST revert to 8.
@@ -2430,6 +2435,84 @@ public class AdaptiveParallelismV2Tests
     }
 
     [Test]
+    public async Task Physics_Probe_Rejects_Unchanged_Eight_Per_Two_Second_Burst_Cadence_And_Accepts_Real_Burst_Scaling()
+    {
+        // Regression for CodeRabbit follow-up on PRRT_kwDOLJDcx87DKdB7:
+        // 8 completions every 2s (4.0/s) must NOT fire on a single 2s burst or close early at 5s
+        // (24 completions >= 2*limit) and falsely accept 4.8/s against 4.25/s baseline.
+        var flatPolicy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        var raised = default(AdaptiveDecision);
+        var tick = 0;
+        for (; tick < 24; tick++)
+        {
+            var done = tick % 8 == 7 ? 8 : 0; // 8 completions every 2s
+            raised = flatPolicy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: done, LimitReached: true, OwnCores: 0.6, ActiveSlots: 8, LatencyRatio: 0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+        // Must have waited at least the 4s baseline window (tick >= 15) rather than firing at 2s (tick 7).
+        await Assert.That(tick).IsGreaterThanOrEqualTo(15);
+
+        // Continue the exact same 8-per-2s burst cadence (flat 4.0/s): must wait full 10s and revert to 8!
+        var reverted = default(AdaptiveDecision);
+        for (var i = 0; i < 60; i++)
+        {
+            tick++;
+            var done = tick % 8 == 7 ? 8 : 0;
+            reverted = flatPolicy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: done, CurrentEpochCompletions: done,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: 10, LatencyRatio: 0));
+            if (reverted.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(reverted.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(reverted.Limit).IsEqualTo(8);
+
+        // Conversely, when bursts genuinely scale +25% (8 every 2s -> 10 every 2s), it must accept 10!
+        var scalingPolicy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+        tick = 0;
+        for (; tick < 24; tick++)
+        {
+            var done = tick % 8 == 7 ? 8 : 0;
+            var d = scalingPolicy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: done, LimitReached: true, OwnCores: 0.6, ActiveSlots: 8, LatencyRatio: 0));
+            if (d.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(scalingPolicy.Limit).IsEqualTo(10);
+
+        for (var i = 0; i < 48; i++)
+        {
+            tick++;
+            var done = tick % 8 == 7 ? 10 : 0; // +25% real burst scaling
+            var d = scalingPolicy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: done, CurrentEpochCompletions: done,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: 10, LatencyRatio: 0));
+            await Assert.That(d.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+            if (!scalingPolicy.IsBusy)
+            {
+                break;
+            }
+        }
+        await Assert.That(scalingPolicy.IsBusy).IsFalse();
+        await Assert.That(scalingPolicy.Limit).IsEqualTo(10);
+    }
+
+    [Test]
     public async Task Below_Start_Recovery_Still_Respects_Hook_Wait_Guard_When_Cpu_Is_Idle()
     {
         var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
@@ -2563,10 +2646,10 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
         await Assert.That(raised.Limit).IsEqualTo(10);
 
-        // At limit 10, workload shifts to 8/s (2 completions/tick), accepting 10 quickly (20 completions).
-        // Next probe 10 -> 13 fires after 2s at limit 10 (16 completions, still before a full window at 10).
+        // At limit 10, workload shifts to 8/s (2 completions/tick), accepting 10 after the 10s window.
+        // Next probe 10 -> 13 fires after 4s at limit 10 (before a 30s steady window closes at 10).
         var secondProbe = default(AdaptiveDecision);
-        for (var i = 0; i < 60; i++)
+        for (var i = 0; i < 80; i++)
         {
             var d = policy.OnSample(new AdaptiveSample(
                 Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
