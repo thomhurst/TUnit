@@ -25,6 +25,10 @@ internal sealed class TestExecutionTelemetry
     // not look like 3x queueing inflation.
     private static readonly long MinLatencyBaselineTicks = Stopwatch.Frequency / 1000;
 
+    // Require >= 5ms for per-class [Before(Test)] hook latency baselines to ignore timer jitter
+    // while catching downstream queueing in shared setup hooks across unique test methods (#8003).
+    private static readonly long MinHookLatencyBaselineTicks = Stopwatch.Frequency / 200;
+
     private volatile bool _isObserved;
     private volatile bool _recordPerTestDurations;
     private volatile bool _sessionLatencyBaselineFrozen;
@@ -40,7 +44,22 @@ internal sealed class TestExecutionTelemetry
     private long _windowContentionFailures;
     private long _windowLatencyRatioMilliSum;
     private long _windowLatencyRatioCount;
+    private long _windowRejectOnlyLatencyRatioMilliSum;
+    private long _windowRejectOnlyLatencyRatioCount;
     private long _currentSessionEpoch;
+
+    // Run-level scale between saved profile durations and this run's durations, learned only
+    // from rows outside any raise probe, so saved timings from another machine or an older
+    // version of the tests are compared like for like before they judge a probe.
+    private readonly ProfileCalibration _profileCalibration = new();
+    private const int MinProfileCalibrationSamples = 8;
+
+    private sealed class ProfileCalibration
+    {
+        public readonly Lock Sync = new();
+        public double Scale;
+        public int Samples;
+    }
 
     // Session-wide hook wait attribution for end-of-run diagnostics.
     private long _totalSlotTicks;
@@ -51,6 +70,14 @@ internal sealed class TestExecutionTelemetry
     // Keyed by test method (not just class) so unrelated fast and slow methods in the same
     // class never fabricate latency inflation (#7915).
     private readonly ConcurrentDictionary<string, MethodLatencyState> _methodLatency = new(StringComparer.Ordinal);
+
+    // Per-class [Before(Test)] hook latency baselines: gives suites of unique [Test] methods
+    // sharing a setup hook (e.g. DB reset, connection/browser page acquisition) a clean
+    // queueing signal when method-level baselines have not yet been seen (#8003).
+    private readonly ConcurrentDictionary<string, MethodLatencyState> _hookLatency = new(StringComparer.Ordinal);
+
+    // Optional read-only per-test duration baselines (ms) seeded from --adaptive-profile (#8003).
+    private IReadOnlyDictionary<string, int>? _profileBaselinesMs;
 
     // Per-test observed durations (ticks) when execution profiling is enabled.
     private readonly ConcurrentDictionary<string, long> _testDurations = new(StringComparer.Ordinal);
@@ -71,11 +98,17 @@ internal sealed class TestExecutionTelemetry
     {
         public readonly Lock Sync = new();
         public readonly ConcurrentDictionary<string, MethodLatencyState> MethodLatency = new(StringComparer.Ordinal);
+        public readonly ConcurrentDictionary<string, MethodLatencyState> HookLatency = new(StringComparer.Ordinal);
+        // Each limiter keeps its own saved-profile scale so a probing limiter's rows train
+        // neither its own reference nor anyone else's, and siblings keep training theirs (#8003).
+        public readonly ProfileCalibration ProfileCalibration = new();
         public long SlotTicks;
         public long HookTicks;
         public long CurrentEpochCompletions;
         public long LatencyRatioMilliSum;
         public long LatencyRatioCount;
+        public long RejectOnlyLatencyRatioMilliSum;
+        public long RejectOnlyLatencyRatioCount;
         public long CurrentEpoch;
         public volatile bool BaselineFrozen;
     }
@@ -90,6 +123,26 @@ internal sealed class TestExecutionTelemetry
     {
         get => _recordPerTestDurations;
         set => _recordPerTestDurations = value;
+    }
+
+    /// <summary>
+    /// Seeds read-only per-test duration baselines (in milliseconds) from a saved execution
+    /// profile so unique test methods have exact Little's Law queueing detection on first run.
+    /// </summary>
+    public void SeedProfileBaselines(IReadOnlyDictionary<string, int>? testDurationsMs)
+    {
+        if (testDurationsMs is { Count: > 0 })
+        {
+            // Snapshot into an immutable private dictionary so subsequent profile saves
+            // can never race with concurrent test completion lookups (#8003).
+            var snapshot = new Dictionary<string, int>(testDurationsMs.Count, StringComparer.Ordinal);
+            foreach (var entry in testDurationsMs)
+            {
+                snapshot[entry.Key] = entry.Value;
+            }
+
+            Volatile.Write(ref _profileBaselinesMs, snapshot);
+        }
     }
 
     /// <summary>
@@ -127,6 +180,8 @@ internal sealed class TestExecutionTelemetry
             _windowCurrentEpochCompletions = 0;
             _windowLatencyRatioMilliSum = 0;
             _windowLatencyRatioCount = 0;
+            _windowRejectOnlyLatencyRatioMilliSum = 0;
+            _windowRejectOnlyLatencyRatioCount = 0;
         }
     }
 
@@ -143,6 +198,8 @@ internal sealed class TestExecutionTelemetry
             limiterWindow.CurrentEpochCompletions = 0;
             limiterWindow.LatencyRatioMilliSum = 0;
             limiterWindow.LatencyRatioCount = 0;
+            limiterWindow.RejectOnlyLatencyRatioMilliSum = 0;
+            limiterWindow.RejectOnlyLatencyRatioCount = 0;
         }
     }
 
@@ -191,18 +248,27 @@ internal sealed class TestExecutionTelemetry
             return;
         }
 
-        double sessionRatio = 0;
         var latencyKey = !string.IsNullOrEmpty(methodKey) ? methodKey : className;
         var hasLatencySignal = slotDurationTicks >= MinLatencyBaselineTicks && latencyKey is { Length: > 0 };
-        // Ignore stale completions from prior/reverted epochs so rows admitted during a
-        // rolled-back raise probe cannot train the restored session baseline (#7915).
-        if (hasLatencySignal && (sessionEpoch < 0 || sessionEpoch >= Volatile.Read(ref _currentSessionEpoch)))
-        {
-            sessionRatio = RecordMethodLatency(_methodLatency, latencyKey!, slotDurationTicks, _sessionLatencyBaselineFrozen);
-        }
+        var hasHookLatencySignal = hookDurationTicks >= MinHookLatencyBaselineTicks && !string.IsNullOrEmpty(className);
+        var limiterWindow = limiterType is not null
+            ? _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState())
+            : null;
+
+        // Hook baselines and saved-profile calibrations are shared by every test in their scope,
+        // so a row trains one only when it is clean in both scopes: outside any session raise
+        // probe under the current session epoch (read under _windowLock below) and outside any
+        // probe of its [ParallelLimiter] under that limiter's current epoch (#8003).
+        var outsideSessionProbe = false;
+        var outsideLimiterProbe = limiterWindow is null
+            || (!limiterWindow.BaselineFrozen
+                && (limiterEpoch < 0 || limiterEpoch >= Volatile.Read(ref limiterWindow.CurrentEpoch)));
 
         lock (_windowLock)
         {
+            // Check the epoch and train baselines under the lock that advances the epoch, so a
+            // stale completion from a reverted raise cannot pass the check and then train the
+            // restored session baseline after the epoch moves on (#7915, #8003).
             var isCurrentSessionEpoch = sessionEpoch < 0 || sessionEpoch >= _currentSessionEpoch;
             _windowCompletions++;
             if (isCurrentSessionEpoch)
@@ -223,39 +289,79 @@ internal sealed class TestExecutionTelemetry
                 _windowContentionFailures++;
             }
 
-            if (sessionRatio > 0 && isCurrentSessionEpoch)
+            if (isCurrentSessionEpoch)
             {
-                _windowLatencyRatioMilliSum += (long)(sessionRatio * 1000);
-                _windowLatencyRatioCount++;
+                var frozen = _sessionLatencyBaselineFrozen;
+                outsideSessionProbe = !frozen;
+                var sessionRatio = hasLatencySignal
+                    ? RecordMethodLatency(_methodLatency, latencyKey!, slotDurationTicks, frozen, MaxTrackedMethods)
+                    : 0;
+                var hookRatio = hasHookLatencySignal
+                    ? RecordMethodLatency(_hookLatency, className, hookDurationTicks, frozen || !outsideLimiterProbe, MaxTrackedClasses)
+                    : 0;
+
+                if (sessionRatio > 0)
+                {
+                    _windowLatencyRatioMilliSum += (long)(sessionRatio * 1000);
+                    _windowLatencyRatioCount++;
+                }
+
+                // Saved-profile and hook-only ratios measure part of the evidence: they may
+                // reject a raise that inflated latency, but never confirm one on their own. Hook
+                // inflation counts even when whole-test latency is also measured (#8003).
+                var profileRatio = sessionRatio <= 0 && slotDurationTicks >= MinLatencyBaselineTicks
+                    ? TryComputeProfileLatencyRatio(_profileCalibration, testKey, slotDurationTicks,
+                        trainCalibration: !frozen && outsideLimiterProbe)
+                    : 0;
+                var rejectOnlyRatio = Math.Max(profileRatio, hookRatio);
+
+                if (rejectOnlyRatio > 0)
+                {
+                    _windowRejectOnlyLatencyRatioMilliSum += (long)(rejectOnlyRatio * 1000);
+                    _windowRejectOnlyLatencyRatioCount++;
+                }
             }
         }
 
-        if (limiterType is not null)
+        if (limiterWindow is not null)
         {
-            var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
             // Keep each [ParallelLimiter]'s method baselines isolated so sibling limiters
             // sharing a test method cannot train or shift an active probe's baseline (#7915).
-            double limiterRatio = 0;
-            if (hasLatencySignal && (limiterEpoch < 0 || limiterEpoch >= Volatile.Read(ref limiterWindow.CurrentEpoch)))
-            {
-                limiterRatio = RecordMethodLatency(limiterWindow.MethodLatency, latencyKey!, slotDurationTicks, limiterWindow.BaselineFrozen);
-            }
-
             lock (limiterWindow.Sync)
             {
                 var isCurrentLimiterEpoch = limiterEpoch < 0 || limiterEpoch >= limiterWindow.CurrentEpoch;
-                if (isCurrentLimiterEpoch)
-                {
-                    limiterWindow.CurrentEpochCompletions++;
-                }
-
                 limiterWindow.SlotTicks += slotDurationTicks;
                 limiterWindow.HookTicks += hookDurationTicks;
 
-                if (limiterRatio > 0 && isCurrentLimiterEpoch)
+                if (isCurrentLimiterEpoch)
                 {
-                    limiterWindow.LatencyRatioMilliSum += (long)(limiterRatio * 1000);
-                    limiterWindow.LatencyRatioCount++;
+                    limiterWindow.CurrentEpochCompletions++;
+
+                    var frozen = limiterWindow.BaselineFrozen;
+                    var limiterRatio = hasLatencySignal
+                        ? RecordMethodLatency(limiterWindow.MethodLatency, latencyKey!, slotDurationTicks, frozen, MaxTrackedMethods)
+                        : 0;
+                    var hookRatio = hasHookLatencySignal
+                        ? RecordMethodLatency(limiterWindow.HookLatency, className, hookDurationTicks, frozen || !outsideSessionProbe, MaxTrackedClasses)
+                        : 0;
+
+                    if (limiterRatio > 0)
+                    {
+                        limiterWindow.LatencyRatioMilliSum += (long)(limiterRatio * 1000);
+                        limiterWindow.LatencyRatioCount++;
+                    }
+
+                    var profileRatio = limiterRatio <= 0 && slotDurationTicks >= MinLatencyBaselineTicks
+                        ? TryComputeProfileLatencyRatio(limiterWindow.ProfileCalibration, testKey, slotDurationTicks,
+                            trainCalibration: !frozen && outsideSessionProbe)
+                        : 0;
+                    var rejectOnlyRatio = Math.Max(profileRatio, hookRatio);
+
+                    if (rejectOnlyRatio > 0)
+                    {
+                        limiterWindow.RejectOnlyLatencyRatioMilliSum += (long)(rejectOnlyRatio * 1000);
+                        limiterWindow.RejectOnlyLatencyRatioCount++;
+                    }
                 }
             }
         }
@@ -273,17 +379,58 @@ internal sealed class TestExecutionTelemetry
         }
     }
 
+    private double TryComputeProfileLatencyRatio(ProfileCalibration calibration, string testKey, long durationTicks, bool trainCalibration)
+    {
+        var baselines = Volatile.Read(ref _profileBaselinesMs);
+        if (baselines is null || string.IsNullOrEmpty(testKey) || !baselines.TryGetValue(testKey, out var baselineMs) || baselineMs < 50)
+        {
+            return 0;
+        }
+
+        var baselineTicks = (double) baselineMs * Stopwatch.Frequency / 1000.0;
+        if (baselineTicks < MinLatencyBaselineTicks)
+        {
+            return 0;
+        }
+
+        // Calibrate on the unclamped ratio and clamp only the result, so a machine much slower
+        // or faster than the saved run still shows a probe's further slowdown (#8003).
+        var rawRatio = durationTicks / baselineTicks;
+        double scale;
+        lock (calibration.Sync)
+        {
+            // Saved durations come from an earlier run, possibly on another machine or before
+            // the tests changed. Scale them by this run's own unprobed durations first, and
+            // report nothing until enough of those have been seen (#8003).
+            if (trainCalibration)
+            {
+                calibration.Scale = calibration.Samples == 0 ? rawRatio : calibration.Scale * 0.88 + rawRatio * 0.12;
+                calibration.Samples++;
+            }
+
+            if (calibration.Samples < MinProfileCalibrationSamples || calibration.Scale <= 0)
+            {
+                return 0;
+            }
+
+            scale = calibration.Scale;
+        }
+
+        return Math.Clamp(rawRatio / scale, 0.25, 4.0);
+    }
+
     private static double RecordMethodLatency(
         ConcurrentDictionary<string, MethodLatencyState> table,
         string latencyKey,
         long durationTicks,
-        bool freezeBaseline)
+        bool freezeBaseline,
+        int maxTrackedEntries)
     {
         if (!table.TryGetValue(latencyKey, out var state))
         {
             // Do not reserve a baseline entry for a cold method while baselines are frozen:
-            // otherwise frozen probe completions could exhaust MaxTrackedMethods without seeding (#7915).
-            if (freezeBaseline || table.Count >= MaxTrackedMethods)
+            // otherwise frozen probe completions could exhaust the table without seeding (#7915).
+            if (freezeBaseline || table.Count >= maxTrackedEntries)
             {
                 return 0;
             }
@@ -353,6 +500,8 @@ internal sealed class TestExecutionTelemetry
         long contentionFailures;
         long ratioSum;
         long ratioCount;
+        long rejectOnlySum;
+        long rejectOnlyCount;
 
         lock (_windowLock)
         {
@@ -364,6 +513,8 @@ internal sealed class TestExecutionTelemetry
             contentionFailures = _windowContentionFailures;
             ratioSum = _windowLatencyRatioMilliSum;
             ratioCount = _windowLatencyRatioCount;
+            rejectOnlySum = _windowRejectOnlyLatencyRatioMilliSum;
+            rejectOnlyCount = _windowRejectOnlyLatencyRatioCount;
 
             _windowCompletions = 0;
             _windowCurrentEpochCompletions = 0;
@@ -373,9 +524,12 @@ internal sealed class TestExecutionTelemetry
             _windowContentionFailures = 0;
             _windowLatencyRatioMilliSum = 0;
             _windowLatencyRatioCount = 0;
+            _windowRejectOnlyLatencyRatioMilliSum = 0;
+            _windowRejectOnlyLatencyRatioCount = 0;
         }
 
         var latencyRatio = ratioCount > 0 ? (double)ratioSum / (ratioCount * 1000.0) : 0;
+        var rejectOnlyRatio = rejectOnlyCount > 0 ? (double)rejectOnlySum / (rejectOnlyCount * 1000.0) : 0;
         var hookWaitShare = slotTicks > 0 ? Math.Clamp((double)hookTicks / slotTicks, 0, 1) : 0;
 
         return new TelemetryWindow(
@@ -387,18 +541,20 @@ internal sealed class TestExecutionTelemetry
             slotTicks,
             hookTicks,
             currentEpochCompletions,
-            (int) Math.Min(int.MaxValue, ratioCount));
+            (int) Math.Min(int.MaxValue, ratioCount),
+            rejectOnlyRatio,
+            (int) Math.Min(int.MaxValue, rejectOnlyCount));
     }
 
     /// <summary>
     /// Drains the latency ratio, hook-wait timing, and current-epoch completions accumulated
     /// specifically by tests inside <paramref name="limiterType"/> since the previous sample.
     /// </summary>
-    public (double LatencyRatio, double HookWaitShare, long SlotTicks, long HookTicks, long CurrentEpochCompletions, int LatencyRatioSamples) DrainLimiterSample(Type limiterType)
+    public TelemetryWindow DrainLimiterSample(Type limiterType)
     {
         if (!_limiterWindows.TryGetValue(limiterType, out var state))
         {
-            return (0, 0, 0, 0, 0, 0);
+            return default;
         }
 
         long slotTicks;
@@ -406,6 +562,8 @@ internal sealed class TestExecutionTelemetry
         long currentEpochCompletions;
         long ratioSum;
         long ratioCount;
+        long rejectOnlySum;
+        long rejectOnlyCount;
 
         lock (state.Sync)
         {
@@ -414,17 +572,33 @@ internal sealed class TestExecutionTelemetry
             currentEpochCompletions = state.CurrentEpochCompletions;
             ratioSum = state.LatencyRatioMilliSum;
             ratioCount = state.LatencyRatioCount;
+            rejectOnlySum = state.RejectOnlyLatencyRatioMilliSum;
+            rejectOnlyCount = state.RejectOnlyLatencyRatioCount;
 
             state.SlotTicks = 0;
             state.HookTicks = 0;
             state.CurrentEpochCompletions = 0;
             state.LatencyRatioMilliSum = 0;
             state.LatencyRatioCount = 0;
+            state.RejectOnlyLatencyRatioMilliSum = 0;
+            state.RejectOnlyLatencyRatioCount = 0;
         }
 
         var latencyRatio = ratioCount > 0 ? (double)ratioSum / (ratioCount * 1000.0) : 0;
+        var rejectOnlyRatio = rejectOnlyCount > 0 ? (double)rejectOnlySum / (rejectOnlyCount * 1000.0) : 0;
         var hookWaitShare = slotTicks > 0 ? Math.Clamp((double)hookTicks / slotTicks, 0, 1) : 0;
-        return (latencyRatio, hookWaitShare, slotTicks, hookTicks, currentEpochCompletions, (int) Math.Min(int.MaxValue, ratioCount));
+        return new TelemetryWindow(
+            Completions: 0,
+            Failures: 0,
+            ContentionFailures: 0,
+            latencyRatio,
+            hookWaitShare,
+            slotTicks,
+            hookTicks,
+            currentEpochCompletions,
+            (int) Math.Min(int.MaxValue, ratioCount),
+            rejectOnlyRatio,
+            (int) Math.Min(int.MaxValue, rejectOnlyCount));
     }
 
     /// <summary>
@@ -573,4 +747,6 @@ internal readonly record struct TelemetryWindow(
     long SlotTicks = 0,
     long HookTicks = 0,
     long CurrentEpochCompletions = 0,
-    int LatencyRatioSamples = 0);
+    int LatencyRatioSamples = 0,
+    double RejectOnlyLatencyRatio = 0,
+    int RejectOnlyLatencyRatioSamples = 0);

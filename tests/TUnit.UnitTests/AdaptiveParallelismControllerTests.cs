@@ -269,7 +269,7 @@ public class AdaptiveParallelismControllerTests
 
         await Assert.That(summary).IsEqualTo(
             "Adaptive parallelism: the parallel test limit moved and ended back at 8 (lowest 8, highest 12, 2 changes, 1 put back). "
-            + "Tests waited for it for 2m 45s of 3m 2s, with the CPUs 34% busy; it was not raised mostly because an earlier raise did not help, or memory was short. "
+            + "Tests waited for it for 2m 45s of 3m 2s, with the CPUs 34% busy; it was not raised again mostly because an earlier raise did not help, or memory was short. "
             + "The tests are probably waiting on something other than the CPUs or this limit, such as a lock, a fixture or an external service.");
     }
 

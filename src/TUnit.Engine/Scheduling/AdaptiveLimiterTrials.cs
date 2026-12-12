@@ -351,21 +351,21 @@ internal sealed class AdaptiveLimiterTrials
                 var hasUnmetDemand = limiter.Lock.HasUnmetDemand;
 
                 var (finished, failed, contentionFailed) = limiter.Lock.ReadCountsWithContention();
-                var (limiterLatencyRatio, limiterHookWaitShare, limiterSlotTicks, limiterHookTicks, limiterEpochCompletions, limiterLatencySamples) = _telemetry is not null
-                    ? _telemetry.DrainLimiterSample(limiter.Lock.LimitType)
-                    : (machine.LatencyRatio, machine.HookWaitShare, machine.SlotTicks, machine.HookTicks, -1L, machine.LatencyRatioSamples);
+                var limiterTelemetry = _telemetry?.DrainLimiterSample(limiter.Lock.LimitType);
 
                 var decision = limiter.Policy.OnSample(machine with
                 {
                     CompletedTests = finished - limiter.PreviousFinished,
-                    CurrentEpochCompletions = _telemetry is not null ? limiterEpochCompletions : -1L,
+                    CurrentEpochCompletions = limiterTelemetry?.CurrentEpochCompletions ?? -1L,
                     FailedTests = failed - limiter.PreviousFailed,
                     ContentionFailedTests = contentionFailed - limiter.PreviousContentionFailed,
-                    LatencyRatio = limiterLatencyRatio,
-                    LatencyRatioSamples = limiterLatencySamples,
-                    HookWaitShare = limiterHookWaitShare,
-                    SlotTicks = limiterSlotTicks,
-                    HookTicks = limiterHookTicks,
+                    LatencyRatio = limiterTelemetry?.LatencyRatio ?? machine.LatencyRatio,
+                    LatencyRatioSamples = limiterTelemetry?.LatencyRatioSamples ?? machine.LatencyRatioSamples,
+                    RejectOnlyLatencyRatio = limiterTelemetry?.RejectOnlyLatencyRatio ?? machine.RejectOnlyLatencyRatio,
+                    RejectOnlyLatencyRatioSamples = limiterTelemetry?.RejectOnlyLatencyRatioSamples ?? machine.RejectOnlyLatencyRatioSamples,
+                    HookWaitShare = limiterTelemetry?.HookWaitShare ?? machine.HookWaitShare,
+                    SlotTicks = limiterTelemetry?.SlotTicks ?? machine.SlotTicks,
+                    HookTicks = limiterTelemetry?.HookTicks ?? machine.HookTicks,
                     LimitReached = hasUnmetDemand,
 
                     // Its own trial in progress is not blocked: only another limit's is.

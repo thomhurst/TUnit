@@ -312,6 +312,9 @@ internal readonly record struct AdaptiveRunStatistics(
     /// </summary>
     public int? ModalLimit { get; init; }
 
+    /// <summary>How many upward probes were put back because they did not improve throughput.</summary>
+    public int ProbeReverts { get; init; }
+
     /// <summary>How long tests waited for a [ParallelLimiter] while the session-wide limit had room.</summary>
     public TimeSpan WaitedForLimiter { get; init; }
 
@@ -401,7 +404,7 @@ internal static class AdaptiveParallelismSummary
 
         if (statistics is { } run && run.Sampled > TimeSpan.Zero)
         {
-            AppendBottleneck(summary, run, raised: currentLimit > startLimit, moved: changes > 0);
+            AppendBottleneck(summary, run, raised: currentLimit > startLimit, triedHigher: highestLimit > startLimit, moved: changes > 0);
         }
         else if (changes == 0)
         {
@@ -458,7 +461,7 @@ internal static class AdaptiveParallelismSummary
 
     // One sentence for whatever held tests back the longest, and a clause for the runner-up
     // when that is a fair share of the run too.
-    private static void AppendBottleneck(StringBuilder summary, AdaptiveRunStatistics run, bool raised, bool moved)
+    private static void AppendBottleneck(StringBuilder summary, AdaptiveRunStatistics run, bool raised, bool triedHigher, bool moved)
     {
         // In the order that decides a tie: what no limit changes comes first.
         ReadOnlySpan<(ParallelismBottleneck Kind, TimeSpan Time)> bottlenecks =
@@ -509,7 +512,7 @@ internal static class AdaptiveParallelismSummary
 
         if (kind == ParallelismBottleneck.SessionLimit)
         {
-            AppendWaitForLimit(summary, run, time, total, raised, moved);
+            AppendWaitForLimit(summary, run, time, total, raised, triedHigher, moved);
         }
         else
         {
@@ -572,12 +575,19 @@ internal static class AdaptiveParallelismSummary
         }
     }
 
-    private static void AppendWaitForLimit(StringBuilder summary, AdaptiveRunStatistics run, TimeSpan waited, string total, bool raised, bool moved)
+    private static void AppendWaitForLimit(StringBuilder summary, AdaptiveRunStatistics run, TimeSpan waited, string total, bool raised, bool triedHigher, bool moved)
     {
         var invariant = CultureInfo.InvariantCulture;
 
         summary.Append(" Tests waited for it for ").Append(FormatDuration(waited)).Append(" of ").Append(total)
             .Append(invariant, $", with the CPUs {run.CpuUtilizationWhileWaiting * 100:0}% busy");
+
+        // When the details line will also print a much higher whole-run average CPU
+        // (e.g. containers busy during setup vs idle during waits), clarify the scope (#8003).
+        if (moved && run.MachineCpuUtilization - run.CpuUtilizationWhileWaiting >= 0.25)
+        {
+            summary.Append(" during that wait");
+        }
 
         var blocker = run.MostCommonRaiseBlocker;
 
@@ -621,8 +631,13 @@ internal static class AdaptiveParallelismSummary
         }
         else
         {
-            // "Further" after a raise that was kept: "went from 8 to 12 ... it was not raised" reads as a contradiction.
-            summary.Append(raised ? "; it was not raised further mostly because " : "; it was not raised mostly because ")
+            // "Further" after a kept raise; "again" after a tried-and-reverted raise so
+            // "moved and ended back at 8 (highest 10) ... it was not raised" never contradicts (#8003).
+            summary.Append(raised
+                    ? "; it was not raised further mostly because "
+                    : triedHigher
+                        ? "; it was not raised again mostly because "
+                        : "; it was not raised mostly because ")
                 .Append(Describe(blocker));
 
             if (blocker == AdaptiveRaiseBlocker.CpuBusy)
@@ -668,6 +683,7 @@ internal static class AdaptiveParallelismSummary
         // wait for the limit.
         var raisesBroughtNothing = blocker is AdaptiveRaiseBlocker.WaitingAfterFailedRaise or AdaptiveRaiseBlocker.ExplorationBudget;
         var nothingToMeasure = !raised && blocker is AdaptiveRaiseBlocker.ThroughputNotSteady or AdaptiveRaiseBlocker.TooFewTests;
+        var repeatedFlatRaises = run.ProbeReverts >= 2;
 
         if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && run.HookWaitShare >= 0.35 && Math.Round(run.HookWaitTime.TotalSeconds) >= 1)
         {
@@ -676,7 +692,11 @@ internal static class AdaptiveParallelismSummary
                 .Append(" waiting inside ").Append(hookSource)
                 .Append("; if a hook holds a lock or SemaphoreSlim, consider [ParallelLimiter<T>] instead.");
         }
-        else if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && (raisesBroughtNothing || nothingToMeasure || blocker is AdaptiveRaiseBlocker.HookWait or AdaptiveRaiseBlocker.LatencyInflation))
+        else if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && repeatedFlatRaises && raised)
+        {
+            summary.Append(" Further raises were put back with idle CPUs; the tests are probably capped by a shared or external bottleneck.");
+        }
+        else if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && (raisesBroughtNothing || repeatedFlatRaises || nothingToMeasure || blocker is AdaptiveRaiseBlocker.HookWait or AdaptiveRaiseBlocker.LatencyInflation))
         {
             summary.Append(" The tests are probably waiting on something other than the CPUs or this limit, such as a lock, a fixture or an external service.");
         }
@@ -779,6 +799,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.NoisyProbe,
         AdaptiveLimitChange.ProbeReverted,
         AdaptiveLimitChange.ProbeAborted,
+        AdaptiveLimitChange.ProbeAbortedForExternalCpu,
         AdaptiveLimitChange.ProbeRevertedForFailures,
         AdaptiveLimitChange.CpuSaturation,
         AdaptiveLimitChange.GcContention,
@@ -829,6 +850,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.NoisyProbe => "tried a higher limit despite variable throughput (tests were queued and CPU use was low)",
         AdaptiveLimitChange.ProbeReverted => "raise put back for no gain in throughput",
         AdaptiveLimitChange.ProbeAborted => "raise put back because it left the CPUs busy",
+        AdaptiveLimitChange.ProbeAbortedForExternalCpu => "raise put back because adding tests pushed machine or container CPUs to saturation",
         AdaptiveLimitChange.ProbeRevertedForFailures => "raise put back after tests failed",
         // Not "that its own tests saturated": above the starting limit, saturated CPUs
         // send the limit back whoever uses them.
@@ -868,6 +890,7 @@ internal static class AdaptiveParallelismSummary
     internal static bool IsPutBack(AdaptiveLimitChange change)
         => change is AdaptiveLimitChange.ProbeReverted
             or AdaptiveLimitChange.ProbeAborted
+            or AdaptiveLimitChange.ProbeAbortedForExternalCpu
             or AdaptiveLimitChange.ProbeRevertedForFailures
             or AdaptiveLimitChange.LowerReverted
             or AdaptiveLimitChange.LowerRevertedForCpuTime
@@ -923,6 +946,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.NoisyProbe => "trying a higher limit despite variable throughput (queued tests, low CPU use, comparing pooled throughput)",
         AdaptiveLimitChange.ProbeReverted => "the last raise did not improve throughput",
         AdaptiveLimitChange.ProbeAborted => "the last raise left the CPUs busy",
+        AdaptiveLimitChange.ProbeAbortedForExternalCpu => "adding tests pushed machine or container CPUs to saturation",
         AdaptiveLimitChange.ProbeRevertedForFailures => "tests failed after the last raise; the limit will not go higher again in this run",
         AdaptiveLimitChange.Recovery => "pressure eased",
         AdaptiveLimitChange.IdleRecovery => "CPUs went idle while tests waited for a slot",

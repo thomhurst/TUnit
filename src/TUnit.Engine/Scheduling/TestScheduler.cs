@@ -137,6 +137,7 @@ internal sealed class TestScheduler : ITestScheduler
             executionProfile = AdaptiveExecutionProfile.Load(profilePath, Environment.ProcessorCount);
             _maxParallelismLimiter.Profile = executionProfile;
             _maxParallelismLimiter.Telemetry.RecordPerTestDurations = true;
+            _maxParallelismLimiter.Telemetry.SeedProfileBaselines(executionProfile.TestDurationsMs);
         }
 
         // Disposed before the shared budget and the starvation monitor, and only after the

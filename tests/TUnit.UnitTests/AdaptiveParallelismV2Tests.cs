@@ -3019,6 +3019,912 @@ public class AdaptiveParallelismV2Tests
         }
     }
 
+    [Test]
+    public async Task Physics_Probe_Does_Not_Fast_Abort_On_External_Container_Cpu_Spike_And_Keeps_When_Throughput_Gains()
+    {
+        // Reproduces Dekaf / Relayer container suites (#8003): test process uses 5% CPU while
+        // co-located containers hold host CPU at 78-85% and spike to 93% during an 8 -> 10 probe.
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        var raised = default(AdaptiveDecision);
+        for (var i = 0; i < 32; i++)
+        {
+            raised = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.80,
+                ProcessCpuUtilization: 0.05,
+                MemoryLoad: 0.35,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 1,
+                CurrentEpochCompletions: 1,
+                LimitReached: true,
+                OwnCores: 0.2,
+                ActiveSlots: 8,
+                LatencyRatio: 1.0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+
+        // Containers spike host CPU to 93% for 2s (8 ticks) while own process remains at 5%
+        // and throughput scales cleanly (+25%, steady latency). Must NOT fast-abort and must keep 10.
+        for (var i = 0; i < 24; i++)
+        {
+            var hostCpu = i < 8 ? 0.93 : 0.82;
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: hostCpu,
+                ProcessCpuUtilization: 0.06,
+                MemoryLoad: 0.35,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 2,
+                CurrentEpochCompletions: 2,
+                LimitReached: true,
+                OwnCores: 0.24,
+                ActiveSlots: 10,
+                LatencyRatio: 1.04));
+
+            await Assert.That(d.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeAborted);
+            await Assert.That(d.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeAbortedForExternalCpu);
+            await Assert.That(d.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+            if (!policy.IsBusy)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(policy.IsBusy).IsFalse();
+        await Assert.That(policy.Limit).IsGreaterThanOrEqualTo(10);
+    }
+
+    [Test]
+    public async Task Physics_Probe_Reverts_For_No_Gain_Rather_Than_Cpu_Abort_When_External_Container_Caps_Throughput()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        var raised = default(AdaptiveDecision);
+        for (var i = 0; i < 32; i++)
+        {
+            raised = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.82,
+                ProcessCpuUtilization: 0.05,
+                MemoryLoad: 0.35,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 1,
+                CurrentEpochCompletions: 1,
+                LimitReached: true,
+                OwnCores: 0.2,
+                ActiveSlots: 8,
+                LatencyRatio: 0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+
+        // Container stays noisy at 92% CPU while throughput stays flat at 1/tick (no gain).
+        // Must judge honestly via ProbeReverted rather than fast-aborting as own CPU overload.
+        var verdict = default(AdaptiveDecision);
+        for (var i = 0; i < 60; i++)
+        {
+            verdict = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.92,
+                ProcessCpuUtilization: 0.05,
+                MemoryLoad: 0.35,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 1,
+                CurrentEpochCompletions: 1,
+                LimitReached: true,
+                OwnCores: 0.2,
+                ActiveSlots: 10,
+                LatencyRatio: 0));
+            if (verdict.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(verdict.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(verdict.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task Physics_Probe_Aborts_For_External_Cpu_When_Raise_Pushes_Host_From_Idle_Into_Sustained_Saturation()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Pre-probe host CPU is 55% (plenty of headroom), own process 5%.
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.55,
+            ProcessCpuUtilization: 0.05,
+            MemoryLoad: 0.30,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.2,
+            ActiveSlots: 8,
+            LatencyRatio: 1.0), 20);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+
+        // After raising 8 -> 10, a co-located container jumps host CPU to 97% (+42% jump >= 15%)
+        // and sustains >= 95% for 2s (8 samples). Must abort with ProbeAbortedForExternalCpu.
+        var aborted = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.97,
+            ProcessCpuUtilization: 0.06,
+            MemoryLoad: 0.30,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 0,
+            CurrentEpochCompletions: 0,
+            LimitReached: true,
+            OwnCores: 0.24,
+            ActiveSlots: 10,
+            LatencyRatio: 0), 10);
+
+        await Assert.That(aborted.Change).IsEqualTo(AdaptiveLimitChange.ProbeAbortedForExternalCpu);
+        await Assert.That(aborted.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task Smooth_Idle_Io_Stream_Confirms_Moderate_Gain_Without_Burst_Guard_Penalty()
+    {
+        // Smooth stream of 1 completion/tick (4.0/s) at idle CPU with unique methods (LatencyRatio=0).
+        // Must start the first probe after the ordinary 4s baseline and confirm a smooth +25% gain
+        // (~5.0/s) in ~5s without artificial burst-guard rejection (#8003).
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        var startTicks = 0;
+        var raised = default(AdaptiveDecision);
+        for (; startTicks < 24; startTicks++)
+        {
+            raised = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.20,
+                ProcessCpuUtilization: 0.12,
+                MemoryLoad: 0.30,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 1,
+                CurrentEpochCompletions: 1,
+                LimitReached: true,
+                OwnCores: 0.48,
+                ActiveSlots: 8,
+                LatencyRatio: 0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+        // A shorter baseline could catch only the slow phase of a periodic stream, so a smooth
+        // stream waits for the ordinary 4s (16 tick) baseline.
+        await Assert.That(startTicks).IsLessThanOrEqualTo(17);
+
+        // At limit 10, throughput rises smoothly to 5.0/s (alternating 1 and 2 completions/tick,
+        // maxSampleCompletions < 3): settles 1s (4 ticks) and confirms in 5s (20 ticks) = 24 ticks.
+        var verifyTicks = 0;
+        var frac = 0.0;
+        for (; verifyTicks < 32; verifyTicks++)
+        {
+            frac += 5.0 * Tick.TotalSeconds;
+            var done = (long) frac;
+            frac -= done;
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.25,
+                ProcessCpuUtilization: 0.15,
+                MemoryLoad: 0.30,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: done,
+                CurrentEpochCompletions: done,
+                LimitReached: true,
+                OwnCores: 0.60,
+                ActiveSlots: 10,
+                LatencyRatio: 0));
+            await Assert.That(d.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+            if (!policy.IsBusy)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(policy.IsBusy).IsFalse();
+        await Assert.That(policy.Limit).IsEqualTo(10);
+        // Confirmed in ~6s (1s settle + 5s smooth window) rather than 11s.
+        await Assert.That(verifyTicks).IsLessThanOrEqualTo(28);
+    }
+
+    [Test]
+    public async Task Confirmed_Knee_Ignores_Single_Heterogeneous_Window_And_Lifts_After_Three_Shifted_Windows()
+    {
+        // Pre-advance the exploration budget so only knee hold (_raiseHoldUntil) gates raises.
+        var budget = new AdaptiveExplorationBudget();
+        budget.Advance(TimeSpan.FromMinutes(10));
+        var policy = new AdaptiveParallelismPolicy(
+            new ParallelismLimits(8, 2, 32),
+            processorCount: 4,
+            explorationBudget: budget);
+
+        // Scale 8 -> 10 with steady latency.
+        for (var i = 0; i < 60 && policy.Limit < 10; i++)
+        {
+            budget.Advance(Tick);
+            policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 1.0));
+        }
+
+        for (var i = 0; i < 20 && policy.IsBusy; i++)
+        {
+            budget.Advance(Tick);
+            policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 1.0));
+        }
+
+        var workingLimit = policy.Limit;
+        await Assert.That(workingLimit).IsEqualTo(10);
+
+        // Establish confirmed knee (4 reverts -> 40s knee hold at workingLimit = 10, baseline ~8/s).
+        var reverts = 0;
+        for (var i = 0; i < 600 && reverts < 4; i++)
+        {
+            budget.Advance(Tick);
+            var latency = policy.Limit <= workingLimit ? 1.0 : 1.8;
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: latency));
+            if (d.Change == AdaptiveLimitChange.ProbeReverted)
+            {
+                reverts++;
+            }
+        }
+        await Assert.That(reverts).IsEqualTo(4);
+
+        // Settle back at 10 (only ~1s of the 40s knee hold elapsed).
+        for (var i = 0; i < 20 && policy.IsBusy; i++)
+        {
+            budget.Advance(Tick);
+            policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: workingLimit, LatencyRatio: 1.0));
+        }
+
+        // Feed 1 noisy fast window (5/tick = 20/s for 1s = 4 ticks -> 1 window shifted >30%)
+        // followed by normal 2/tick windows: knee must NOT lift on a single noisy window!
+        for (var i = 0; i < 4; i++)
+        {
+            budget.Advance(Tick);
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 5, CurrentEpochCompletions: 5,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: workingLimit, LatencyRatio: 1.0));
+            await Assert.That(d.Change).IsEqualTo(AdaptiveLimitChange.None);
+        }
+
+        for (var i = 0; i < 20; i++)
+        {
+            budget.Advance(Tick);
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: workingLimit, LatencyRatio: 1.0));
+            await Assert.That(d.Change).IsEqualTo(AdaptiveLimitChange.None);
+        }
+
+        // Now feed 3 consecutive shifted windows (6/tick = 24/s): knee must lift well inside
+        // the remaining ~33s knee hold and raise above 10!
+        var raisedAfterThreeWindows = false;
+        for (var i = 0; i < 40; i++)
+        {
+            budget.Advance(Tick);
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 6, CurrentEpochCompletions: 6,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: workingLimit, LatencyRatio: 1.0));
+            if (d.Change is AdaptiveLimitChange.Probe or AdaptiveLimitChange.PhysicsProbe && d.Limit > workingLimit)
+            {
+                raisedAfterThreeWindows = true;
+                break;
+            }
+        }
+
+        await Assert.That(raisedAfterThreeWindows).IsTrue();
+    }
+
+    [Test]
+    public async Task Heavy_Gc_Contention_Steps_Directly_To_Processor_Count()
+    {
+        // Roslyn generator suite shape: 4 cores, Initial=8, heavy GC pause overhead (28%)
+        // while oversubscribed. Should step directly 8 -> 4 instead of crawling 8 -> 6 -> 4 (#8003).
+        var policy = new AdaptiveParallelismPolicy(
+            new ParallelismLimits(8, 2, 32),
+            processorCount: 4,
+            startupLowerHold: TimeSpan.Zero);
+
+        var lowered = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.90,
+            ProcessCpuUtilization: 0.85,
+            MemoryLoad: 0.60,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 4,
+            LimitReached: true,
+            OwnCores: 3.4,
+            ActiveSlots: 8,
+            GcPauseRatio: 0.28), 20);
+
+        await Assert.That(lowered.Change).IsEqualTo(AdaptiveLimitChange.GcContention);
+        await Assert.That(lowered.Limit).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Multi_Core_Tests_Can_Trial_Lower_Below_Processor_Count_While_Single_Threaded_Stay_Floored()
+    {
+        // Single-threaded tests at ProcessorCount (4 slots, 3.6 cores = 0.9/slot): stay floored at 4.
+        var singleThreaded = new AdaptiveParallelismPolicy(
+            new ParallelismLimits(4, 2, 16),
+            processorCount: 4,
+            startupLowerHold: TimeSpan.Zero);
+
+        var stDecision = Step(singleThreaded, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.98,
+            ProcessCpuUtilization: 0.95,
+            MemoryLoad: 0.40,
+            QueueDelay: TimeSpan.FromMilliseconds(150),
+            CompletedTests: 2,
+            LimitReached: true,
+            CpuStalled: true,
+            OwnCores: 3.6,
+            ActiveSlots: 4), 40);
+
+        await Assert.That(singleThreaded.CanLowerForCpu).IsFalse();
+        await Assert.That(stDecision.Change).IsEqualTo(AdaptiveLimitChange.None);
+        await Assert.That(singleThreaded.Limit).IsEqualTo(4);
+
+        // Multi-core child-process tests (e.g. Playwright browsers or dotnet build): 4 slots burning
+        // 6.0 cores across host (= 1.5 cores/slot >= 1.15) can trial below ProcessorCount (4 -> 2).
+        var multiCore = new AdaptiveParallelismPolicy(
+            new ParallelismLimits(4, 2, 16),
+            processorCount: 4,
+            startupLowerHold: TimeSpan.Zero);
+
+        var mcDecision = Step(multiCore, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.98,
+            ProcessCpuUtilization: 0.95,
+            MemoryLoad: 0.40,
+            QueueDelay: TimeSpan.FromMilliseconds(150),
+            CompletedTests: 2,
+            LimitReached: true,
+            CpuStalled: true,
+            OwnCores: 6.0,
+            ActiveSlots: 4), 40);
+
+        await Assert.That(mcDecision.Change).IsEqualTo(AdaptiveLimitChange.CpuSaturation);
+        await Assert.That(mcDecision.Limit).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Memory_Stall_Is_Gated_On_Memory_Utilization_To_Prevent_False_Halving()
+    {
+        // Relayer GooglePubSub scenario (#8003): 64% RAM with brief Linux PSI page-cache reclaim
+        // must NOT trigger memory pressure halving.
+        var at64 = new MachineLoad(0.5, MemoryUsed: 0.64, CpuStalled: false, MemoryStalled: true);
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(at64, consecutiveStalledSamples: 2)).IsFalse();
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(at64, consecutiveStalledSamples: 10)).IsFalse();
+
+        // At 74% RAM: ignore brief 2-sample reclaim, trigger only after 8 sustained samples (2s).
+        var at74 = new MachineLoad(0.5, MemoryUsed: 0.74, CpuStalled: false, MemoryStalled: true);
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(at74, consecutiveStalledSamples: 2)).IsFalse();
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(at74, consecutiveStalledSamples: 7)).IsFalse();
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(at74, consecutiveStalledSamples: 8)).IsTrue();
+
+        // At 82% RAM: fast 2-sample trigger protects against OOM/thrashing.
+        var at82 = new MachineLoad(0.5, MemoryUsed: 0.82, CpuStalled: false, MemoryStalled: true);
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(at82, consecutiveStalledSamples: 1)).IsFalse();
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(at82, consecutiveStalledSamples: 2)).IsTrue();
+
+        // When MemoryUsed is unavailable (null): fall back to 2-sample trigger.
+        var unknownMemory = new MachineLoad(0.5, MemoryUsed: null, CpuStalled: false, MemoryStalled: true);
+        await Assert.That(AdaptiveParallelismController.IsMemoryPressureStall(unknownMemory, consecutiveStalledSamples: 2)).IsTrue();
+    }
+
+    [Test]
+    public async Task Telemetry_Reports_Hook_Latency_For_Unique_Methods_As_Reject_Only_Evidence()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+
+        // Unique test methods sharing a [Before(Test)] hook in one class:
+        // the first 2 unique methods seed the class hook baseline (~20ms).
+        telemetry.RecordCompletion("t1", "DbFixtureClass", 80 * ms, 20 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest1");
+        telemetry.RecordCompletion("t2", "DbFixtureClass", 150 * ms, 20 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest2");
+        telemetry.DrainSample();
+
+        // During a frozen raise probe, a 3rd unique test method sees its hook wait inflate 2.5x (50ms).
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("t3", "DbFixtureClass", 120 * ms, 50 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest3");
+        var inflated = telemetry.DrainSample();
+
+        // A steady hook covers only part of the test, so it must not read as whole-test latency.
+        telemetry.RecordCompletion("t4", "DbFixtureClass", 300 * ms, 20 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest4");
+        var steadyHook = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(inflated.LatencyRatioSamples).IsEqualTo(0);
+        await Assert.That(inflated.RejectOnlyLatencyRatioSamples).IsEqualTo(1);
+        await Assert.That(inflated.RejectOnlyLatencyRatio).IsGreaterThanOrEqualTo(2.4);
+        await Assert.That(steadyHook.LatencyRatio).IsEqualTo(0);
+        await Assert.That(steadyHook.RejectOnlyLatencyRatio).IsBetween(0.9, 1.1);
+    }
+
+    [Test]
+    public async Task Telemetry_Calibrates_Saved_Profile_Durations_Against_The_Current_Run()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 12; i++)
+        {
+            profile[$"Profiled{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        // The saved run was twice as fast as this machine. Uncalibrated, these healthy rows would
+        // read as 2x inflation and block probing; until calibrated they report nothing.
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Profiled{i}", "ProfiledClass", 200 * ms, 0, false, false, methodKey: $"ProfiledClass.Profiled{i}");
+        }
+
+        var calibrating = telemetry.DrainSample();
+        await Assert.That(calibrating.LatencyRatioSamples).IsEqualTo(0);
+        await Assert.That(calibrating.RejectOnlyLatencyRatio).IsBetween(0.9, 1.1);
+
+        // During a probe, a healthy current-speed row reads ~1.0 and a doubled row ~2.0.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("Profiled8", "ProfiledClass", 200 * ms, 0, false, false, methodKey: "ProfiledClass.Profiled8");
+        var healthy = telemetry.DrainSample();
+        telemetry.RecordCompletion("Profiled9", "ProfiledClass", 400 * ms, 0, false, false, methodKey: "ProfiledClass.Profiled9");
+        var queued = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(healthy.LatencyRatioSamples).IsEqualTo(0);
+        await Assert.That(healthy.RejectOnlyLatencyRatio).IsBetween(0.9, 1.1);
+        await Assert.That(queued.RejectOnlyLatencyRatio).IsBetween(1.9, 2.1);
+    }
+
+    [Test]
+    public async Task Telemetry_Reports_Hook_Inflation_Even_When_Whole_Test_Latency_Is_Measured()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+
+        // An established method: 200ms slots with a 20ms shared setup hook.
+        for (var i = 0; i < 4; i++)
+        {
+            telemetry.RecordCompletion($"r{i}", "HookedClass", 200 * ms, 20 * ms, false, false, methodKey: "HookedClass.Rows");
+        }
+
+        telemetry.DrainSample();
+
+        // During a probe the slot grows only 10% but the hook doubles.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("r-probe", "HookedClass", 220 * ms, 40 * ms, false, false, methodKey: "HookedClass.Rows");
+        var sample = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(sample.LatencyRatio).IsBetween(1.05, 1.15);
+        await Assert.That(sample.RejectOnlyLatencyRatio).IsBetween(1.9, 2.1);
+    }
+
+    [Test]
+    public async Task Telemetry_Calibrates_Saved_Profile_On_Unclamped_Ratios()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 10; i++)
+        {
+            profile[$"Slow{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        // This machine is 4x slower than the saved run.
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Slow{i}", "SlowClass", 400 * ms, 0, false, false, methodKey: $"SlowClass.Slow{i}");
+        }
+
+        telemetry.DrainSample();
+
+        // A probe that doubles the test to 800ms must still read as 2x, not be capped to 1x.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("Slow8", "SlowClass", 800 * ms, 0, false, false, methodKey: "SlowClass.Slow8");
+        var queued = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(queued.RejectOnlyLatencyRatio).IsBetween(1.9, 2.1);
+    }
+
+    [Test]
+    public async Task Telemetry_Limiter_Probe_Rows_Do_Not_Train_Saved_Profile_Calibration()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 40; i++)
+        {
+            profile[$"Limited{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        // Calibrate at the saved speed outside any probe.
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Limited{i}", "LimitedClass", 100 * ms, 0, false, false, limiterType: limiter, methodKey: $"LimitedClass.Limited{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A limiter-only probe slows twenty distinct rows to 150ms. The session is not probing,
+        // but neither reference may drift toward the probe's rows.
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        for (var i = 8; i < 28; i++)
+        {
+            telemetry.RecordCompletion($"Limited{i}", "LimitedClass", 150 * ms, 0, false, false, limiterType: limiter, methodKey: $"LimitedClass.Limited{i}");
+        }
+
+        var limiterSample = telemetry.DrainLimiterSample(limiter);
+        var sessionSample = telemetry.DrainSample();
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        await Assert.That(limiterSample.RejectOnlyLatencyRatioSamples).IsEqualTo(20);
+        await Assert.That(limiterSample.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+        await Assert.That(sessionSample.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
+    public async Task Telemetry_Session_Probe_Rows_Do_Not_Train_Limiter_Profile_Calibration()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 40; i++)
+        {
+            profile[$"Shared{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Shared{i}", "SharedClass", 100 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 0, methodKey: $"SharedClass.Shared{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A session-wide probe slows twenty distinct limiter rows to 150ms, then is reverted.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        for (var i = 8; i < 28; i++)
+        {
+            telemetry.RecordCompletion($"Shared{i}", "SharedClass", 150 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 0, methodKey: $"SharedClass.Shared{i}");
+        }
+
+        telemetry.AdvanceSessionEpoch(1);
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        // Late rows from the reverted epoch must not train the limiter reference either.
+        for (var i = 28; i < 34; i++)
+        {
+            telemetry.RecordCompletion($"Shared{i}", "SharedClass", 150 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 0, methodKey: $"SharedClass.Shared{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A later limiter probe still sees a 150ms row as 1.5x.
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        telemetry.RecordCompletion("Shared34", "SharedClass", 150 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 1, methodKey: "SharedClass.Shared34");
+        var limiterSample = telemetry.DrainLimiterSample(limiter);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        await Assert.That(limiterSample.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
+    public async Task Telemetry_Probe_Rows_Do_Not_Train_The_Other_Scopes_Hook_Baseline()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+
+        // Establish a 20ms hook baseline in both scopes from unique methods.
+        for (var i = 0; i < 6; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 100 * ms, 20 * ms, false, false, limiterType: limiter, sessionEpoch: 0, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A session-only probe slows the hook to 30ms for twenty rows, then is reverted.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        for (var i = 6; i < 26; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 0, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.AdvanceSessionEpoch(1);
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        // A limiter-only probe slows the hook to 30ms for twenty rows, then is reverted.
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        for (var i = 26; i < 46; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 1, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.AdvanceLimiterEpoch(limiter, 1);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        // Late rows from the reverted limiter epoch must not train the session hook baseline.
+        for (var i = 46; i < 52; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 1, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // Later probes in either scope still see a 30ms hook as 1.5x.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        telemetry.RecordCompletion("h-final", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 1, limiterEpoch: 1, methodKey: "HookClass.HFinal");
+        var session = telemetry.DrainSample();
+        var limited = telemetry.DrainLimiterSample(limiter);
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        await Assert.That(session.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+        await Assert.That(limited.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
+    public async Task Telemetry_Reverted_Limiter_Epoch_Rows_Do_Not_Train_Session_Profile_Calibration()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 40; i++)
+        {
+            profile[$"Late{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Late{i}", "LateClass", 100 * ms, 0, false, false, limiterType: limiter, limiterEpoch: 0, methodKey: $"LateClass.Late{i}");
+        }
+
+        // A limiter probe is reverted; twenty slow rows from its epoch finish afterwards.
+        telemetry.AdvanceLimiterEpoch(limiter, 1);
+        for (var i = 8; i < 28; i++)
+        {
+            telemetry.RecordCompletion($"Late{i}", "LateClass", 150 * ms, 0, false, false, limiterType: limiter, limiterEpoch: 0, methodKey: $"LateClass.Late{i}");
+        }
+
+        telemetry.DrainSample();
+
+        // A later session probe still sees a 150ms row as 1.5x.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("Late28", "LateClass", 150 * ms, 0, false, false, limiterType: limiter, limiterEpoch: 1, methodKey: "LateClass.Late28");
+        var session = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(session.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
+    public async Task Physics_Probe_Is_Not_Confirmed_By_Steady_Reject_Only_Latency_With_Flat_Throughput()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Unique methods: no whole-test latency ratio, only a steady shared-hook ratio.
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 8,
+            RejectOnlyLatencyRatio: 1.0), 40);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+
+        // The test bodies queue on an external service: throughput stays flat while the hook
+        // ratio stays at 1.0. The raise must be put back.
+        var verdict = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 10,
+            RejectOnlyLatencyRatio: 1.0), 200);
+
+        await Assert.That(verdict.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(verdict.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task Physics_Probe_Reverts_On_Reject_Only_Latency_Inflation()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 8,
+            LatencyRatio: 1.0), 10);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+
+        // Whole-test latency looks steady but the shared setup hook inflates 1.6x.
+        var reverted = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 10,
+            LatencyRatio: 1.0,
+            RejectOnlyLatencyRatio: 1.6), 30);
+
+        await Assert.That(reverted.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.LatencyInflation);
+    }
+
+    [Test]
+    public async Task Summary_Clarifies_Tried_Higher_Wait_Cpu_Scope_Downstream_Cap_And_External_Abort()
+    {
+        // Relayer Conformance net10 shape (#8003): moved 8 -> 10 -> 8, wait CPU 28% vs run average 80%.
+        var relayerStats = new AdaptiveRunStatistics(0.80, 0.03, TimeSpan.FromSeconds(10), AdaptiveRaiseBlocker.ThroughputNotSteady)
+        {
+            Sampled = TimeSpan.FromSeconds(60),
+            WaitedForLimit = TimeSpan.FromSeconds(25),
+            CpuUtilizationWhileWaiting = 0.28,
+        };
+
+        var relayerHeadline = AdaptiveParallelismSummary.Format(8, 8, 8, 10, changes: 2, changesPutBack: 1, relayerStats);
+        await Assert.That(relayerHeadline).Contains("28% busy during that wait");
+        await Assert.That(relayerHeadline).Contains("it was not raised again mostly because throughput kept changing");
+
+        // Respire Networking shape (#8003): raised 8 -> 17 (highest 26), 7 probe reverts at 28% CPU.
+        var respireStats = new AdaptiveRunStatistics(0.28, 0.25, TimeSpan.Zero, AdaptiveRaiseBlocker.ThroughputNotSteady)
+        {
+            Sampled = TimeSpan.FromSeconds(671),
+            WaitedForLimit = TimeSpan.FromSeconds(521),
+            CpuUtilizationWhileWaiting = 0.28,
+            ProbeReverts = 7,
+        };
+
+        var respireHeadline = AdaptiveParallelismSummary.Format(8, 17, 8, 26, changes: 17, changesPutBack: 7, respireStats);
+        await Assert.That(respireHeadline).Contains("Further raises were put back with idle CPUs; the tests are probably capped by a shared or external bottleneck.");
+
+        // ProbeAbortedForExternalCpu details formatting.
+        var counts = new int[Enum.GetValues<AdaptiveLimitChange>().Length];
+        counts[(int) AdaptiveLimitChange.PhysicsProbe] = 1;
+        counts[(int) AdaptiveLimitChange.ProbeAbortedForExternalCpu] = 1;
+        var details = AdaptiveParallelismSummary.FormatDetails(
+            new Dictionary<int, TimeSpan> { [8] = TimeSpan.FromSeconds(40), [10] = TimeSpan.FromSeconds(3) },
+            relayerStats,
+            counts,
+            finalLimit: 8);
+        await Assert.That(details).Contains("1x raise put back because adding tests pushed machine or container CPUs to saturation");
+    }
+
+    [Test]
+    public async Task Benign_Flat_Physics_Probe_Charges_Half_Exploration_Budget_Before_Confirmed_Knee()
+    {
+        var budget = new AdaptiveExplorationBudget();
+        var policy = new AdaptiveParallelismPolicy(
+            new ParallelismLimits(8, 2, 32),
+            processorCount: 4,
+            explorationBudget: budget);
+
+        // Build baseline and trigger first PhysicsProbe 8 -> 10 on flat unique-method stream (4/s).
+        var raised = default(AdaptiveDecision);
+        for (var i = 0; i < 20; i++)
+        {
+            budget.Advance(Tick);
+            raised = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 1, CurrentEpochCompletions: 1,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: 8, LatencyRatio: 0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+
+        // Stay flat at 4/s for 11s (1s settle + 10s verdict) -> benign ProbeReverted (no overload, no latency blowup).
+        var reverted = default(AdaptiveDecision);
+        var trialTicks = 0;
+        for (; trialTicks < 60; trialTicks++)
+        {
+            budget.Advance(Tick);
+            reverted = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 1, CurrentEpochCompletions: 1,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: 10, LatencyRatio: 0));
+            if (reverted.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(reverted.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(budget.IsSpent).IsTrue();
+
+        // With 0.5x weighting on a ~11s flat probe, ~5.5s is charged so budget unlocks by ~60s
+        // elapsed (240 ticks) instead of requiring ~110s (440 ticks) at 1.0x.
+        for (var i = 0; i < 240; i++)
+        {
+            budget.Advance(Tick);
+        }
+        await Assert.That(budget.IsSpent).IsFalse();
+    }
+
     private sealed class ThrowingMessageException : Exception
     {
         public override string Message => throw new InvalidOperationException("broken Message getter");
