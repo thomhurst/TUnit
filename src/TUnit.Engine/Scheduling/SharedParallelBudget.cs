@@ -75,6 +75,7 @@ internal sealed class SharedParallelBudget : IDisposable
     private int _mostMembers = 1;
     private bool _everEngagedAutoCap;
     private int _engagedBudget;
+    private double _peakCollectiveCpuShare;
 
     private SharedParallelBudget(
         MaxParallelismLimiter limiter,
@@ -444,13 +445,13 @@ internal sealed class SharedParallelBudget : IDisposable
             var engaged = _pressureGate.Update(RefreshInterval, collectiveCpuShare, snapshot.Members);
             if (!engaged)
             {
-                SetAutoCap(cap: null, sharedCpuBudget: 0, snapshot.Members);
+                SetAutoCap(cap: null, sharedCpuBudget: 0, snapshot.Members, collectiveCpuShare);
                 return;
             }
 
             var sharedCpuBudget = Math.Max(snapshot.Members, Math.Min(_budget, (int) Math.Ceiling(processorCount * 1.5)));
             var cap = ComputeDemandWeightedPart(sharedCpuBudget, snapshot.Demands, snapshot.OwnPosition);
-            SetAutoCap(cap, sharedCpuBudget, snapshot.Members);
+            SetAutoCap(cap, sharedCpuBudget, snapshot.Members, collectiveCpuShare);
             return;
         }
 
@@ -490,7 +491,7 @@ internal sealed class SharedParallelBudget : IDisposable
         return estimated > 0 ? estimated : _budget;
     }
 
-    private void SetAutoCap(int? cap, int sharedCpuBudget, int members)
+    private void SetAutoCap(int? cap, int sharedCpuBudget, int members, double collectiveCpuShare)
     {
         lock (_stateLock)
         {
@@ -501,6 +502,10 @@ internal sealed class SharedParallelBudget : IDisposable
 
             var previous = _part;
             _mostMembers = Math.Max(_mostMembers, members);
+            if (members > 1 && collectiveCpuShare > _peakCollectiveCpuShare)
+            {
+                _peakCollectiveCpuShare = collectiveCpuShare;
+            }
             _limiter.SetAdaptiveSharedCeiling(cap, members);
 
             if (cap is { } value)
@@ -582,7 +587,8 @@ internal sealed class SharedParallelBudget : IDisposable
         int engagedBudget,
         int lowestCap,
         int highestCap,
-        string? processName = null)
+        string? processName = null,
+        double peakCollectiveCpuShare = 0)
     {
         var source = processName is null ? "" : $" ({processName})";
 
@@ -593,7 +599,23 @@ internal sealed class SharedParallelBudget : IDisposable
 
         if (!everEngagedCap)
         {
-            return $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; collective CPU stayed within capacity so no shared cap was applied";
+            var thresholdPercent = SharedBudgetPressureGate.EngageUtilization * 100;
+            if (peakCollectiveCpuShare > 0)
+            {
+                var peakPercent = Math.Min(1.0, peakCollectiveCpuShare) * 100;
+                if (peakCollectiveCpuShare < SharedBudgetPressureGate.EngageUtilization
+                    && Math.Round(peakPercent) < Math.Round(thresholdPercent))
+                {
+                    return FormattableString.Invariant(
+                        $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; measured test-process CPU peaked at {peakPercent:0}% of capacity (below the {thresholdPercent:0}% shared-cap threshold; only sampled test-process CPU counts toward this cap), so no shared cap was applied");
+                }
+
+                return FormattableString.Invariant(
+                    $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; test processes briefly peaked at {peakPercent:0}% of CPU capacity (did not sustain {thresholdPercent:0}% for {SharedBudgetPressureGate.EngageDuration.TotalSeconds:0}s), so no shared cap was applied");
+            }
+
+            return FormattableString.Invariant(
+                $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; test-process CPU stayed below the {thresholdPercent:0}% shared-cap threshold (excluding containers/external processes), so no shared cap was applied");
         }
 
         var range = lowestCap == highestCap ? $"{lowestCap}" : $"{lowestCap} to {highestCap}";
@@ -631,7 +653,8 @@ internal sealed class SharedParallelBudget : IDisposable
                     _engagedBudget,
                     _lowestPart,
                     _highestPart,
-                    TestProcessName.Current);
+                    TestProcessName.Current,
+                    _peakCollectiveCpuShare);
             }
             else
             {

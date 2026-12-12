@@ -76,6 +76,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     private string? _lastCpuLowering;
     private double? _peakMemoryUsed;
     private double _peakGcPauseRatio;
+    private TimeSpan _peakGcPauseWindowSpan;
     private string? _memoryAtLowering;
 
     // How many changes of each kind were made, for the summary's details.
@@ -491,6 +492,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 // limit allows, a higher limit would start nothing.
                 var hasUnmetDemand = _limiter.HasUnmetDemand(_limiterTrials?.HasQueuedTestsWithFreePlaces() ?? false);
 
+                var wasPolicyBusy = policy.IsBusy;
                 AdaptiveDecision decision;
 
                 if (slotsSetElsewhere)
@@ -518,6 +520,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         FailedTests = telemetry.Failures,
                         ContentionFailedTests = telemetry.ContentionFailures,
                         LatencyRatio = telemetry.LatencyRatio,
+                        LatencyRatioSamples = telemetry.LatencyRatioSamples,
                         HookWaitShare = telemetry.HookWaitShare,
                         SlotTicks = telemetry.SlotTicks,
                         HookTicks = telemetry.HookTicks,
@@ -532,6 +535,14 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     });
                 }
 
+                // Freeze method latency baselines BEFORE publishing a probe raise so newly admitted
+                // probe rows cannot train the pre-probe baseline, and keep frozen through rollback
+                // until TrySetLimit has applied the restored limit and advanced the epoch (#7915).
+                if (policy.IsProbing)
+                {
+                    _limiter.Telemetry.SetSessionLatencyBaselineFrozen(true);
+                }
+
                 if (decision.Change != AdaptiveLimitChange.None
                     && TrySetLimit(decision.Limit, decision.Change, previousSlotChanges, out var previousLimit, out var limit))
                 {
@@ -539,7 +550,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     // not read back, so a change from elsewhere in the meantime still shows
                     // as a difference to the next sample.
                     var pressureEvidence = RecordPressureDecision(decision.Change, policy.SaturationDuration, reading,
-                        machineLoad.MemoryUsed, measuredMemoryLoad, memoryStalledSamples >= 2);
+                        machineLoad.MemoryUsed, measuredMemoryLoad, memoryStalledSamples >= 2, previousLimit);
                     previousSlotChanges++;
                     slotsSetHere = true;
                     knownLimit = limit;
@@ -558,6 +569,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         // comes from elsewhere, such as other test processes.
                         _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%.{pressureEvidence}{AdaptiveParallelismSummary.DescribeMeasurement(decision.Change, policy)}");
                     }
+                }
+
+                if (!policy.IsProbing)
+                {
+                    _limiter.Telemetry.SetSessionLatencyBaselineFrozen(false);
                 }
 
                 // Record a stable measured limit for --adaptive-profile only under unshared
@@ -592,6 +608,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     if (gcPauseRatio > _peakGcPauseRatio)
                     {
                         _peakGcPauseRatio = gcPauseRatio;
+                        _peakGcPauseWindowSpan = gcPauseWindow.LastWindowSpan;
                     }
 
                     _totals.Add(
@@ -608,7 +625,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         decisionCpuUtilization: cpuUtilization,
                         cpuBusy: cpuStalled
                             || cpuUtilization >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
-                            || queueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit);
+                            || queueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit,
+                        policyBusy: wasPolicyBusy);
                 }
 
                 // Said once: the state can come and go with every sample, and the summary has the total.
@@ -795,7 +813,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     }
 
     private string? RecordPressureDecision(AdaptiveLimitChange change, TimeSpan saturationDuration, AdaptiveSample sample,
-        double? memoryUsed, double measuredMemoryLoad, bool memoryStalled)
+        double? memoryUsed, double measuredMemoryLoad, bool memoryStalled, int previousLimit)
     {
         lock (_stateLock)
         {
@@ -803,7 +821,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
             {
                 var signal = sample.CpuStalled ? "OS reported CPU stalls"
                     : sample.QueueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit ? "thread-pool work queued"
-                    : "above starting limit";
+                    : previousLimit > _startLimit ? "above starting limit"
+                    : "sustained own CPU oversubscription";
                 return _lastCpuLowering = FormattableString.Invariant(
                     $" Last CPU lowering: {saturationDuration.TotalSeconds:0.##}s of saturation, CPUs {sample.CpuUtilization:0%} busy, test process and children {sample.ProcessCpuUtilization:0%} of capacity ({signal}).");
             }
@@ -891,6 +910,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
         }
 
         _limiterTrials?.Stop();
+        _limiter.Telemetry.SetSessionLatencyBaselineFrozen(false);
 
         // A fixed session-wide limit has nothing to report.
         if (!_limiter.Limits.IsAdaptive)
@@ -926,6 +946,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // Against the whole run, warm-up included: that is the duration the reader
             // sees next to this line.
             var (hookWaitShare, hookWaitTime, topHookClass) = _limiter.Telemetry.GetHookWaitSummary();
+            var modalLimit = ComputeModalLimit(_timeAtLimit, finalLimit);
             var statistics = _totals.ToStatistics() is { } totals
                 ? totals with
                 {
@@ -935,6 +956,9 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     HookWaitShare = hookWaitShare,
                     HookWaitTime = hookWaitTime,
                     TopHookClass = topHookClass,
+                    PeakGcPauseRatio = _peakGcPauseRatio,
+                    PeakGcPauseWindow = _peakGcPauseWindowSpan,
+                    ModalLimit = modalLimit,
                 }
                 : (AdaptiveRunStatistics?) null;
 
@@ -975,6 +999,51 @@ internal sealed class AdaptiveParallelismController : IDisposable
         }
 #endif
     }
+
+#if NET
+    /// <summary>
+    /// Returns the limit where the run spent the most time when it strictly exceeds the
+    /// <paramref name="finalLimit"/> duration (no tie) and accounts for at least 40% of a run of 1s or more.
+    /// </summary>
+    internal static int? ComputeModalLimit(IReadOnlyDictionary<int, TimeSpan> timeAtLimit, int finalLimit)
+    {
+        var total = TimeSpan.Zero;
+        var bestLimit = finalLimit;
+        var bestDuration = timeAtLimit.TryGetValue(finalLimit, out var finalDuration) ? finalDuration : TimeSpan.Zero;
+        var tiedWithNonFinal = false;
+
+        foreach (var entry in timeAtLimit)
+        {
+            total += entry.Value;
+            if (entry.Key == finalLimit)
+            {
+                continue;
+            }
+
+            if (entry.Value > bestDuration)
+            {
+                bestDuration = entry.Value;
+                bestLimit = entry.Key;
+                tiedWithNonFinal = false;
+            }
+            else if (entry.Value == bestDuration && bestLimit != finalLimit)
+            {
+                tiedWithNonFinal = true;
+            }
+        }
+
+        if (bestLimit != finalLimit
+            && !tiedWithNonFinal
+            && bestDuration > finalDuration
+            && total >= TimeSpan.FromSeconds(1)
+            && bestDuration.Ticks * 10 >= total.Ticks * 4)
+        {
+            return bestLimit;
+        }
+
+        return null;
+    }
+#endif
 }
 
 #if NET
@@ -1000,6 +1069,8 @@ internal sealed class GcPauseWindow
         _head = 0;
         _count = 1;
     }
+
+    public TimeSpan LastWindowSpan { get; private set; }
 
     public double Record(TimeSpan elapsed, TimeSpan totalPause)
     {
@@ -1037,9 +1108,11 @@ internal sealed class GcPauseWindow
         var span = _clock - oldest.Clock;
         if (span < MinimumWindow)
         {
+            LastWindowSpan = TimeSpan.Zero;
             return 0;
         }
 
+        LastWindowSpan = span;
         var pauseDelta = totalPause - oldest.TotalPause;
         if (pauseDelta <= TimeSpan.Zero)
         {

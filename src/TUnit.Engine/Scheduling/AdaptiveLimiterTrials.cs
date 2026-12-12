@@ -313,7 +313,15 @@ internal sealed class AdaptiveLimiterTrials
                     var (abandonedFinished, abandonedFailed, abandonedContention) = limiter.Lock.ReadCountsWithContention();
                     _telemetry?.DrainLimiterSample(limiter.Lock.LimitType);
                     var abandonedDecision = limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed);
+                    if (limiter.Policy.IsProbing)
+                    {
+                        _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, true);
+                    }
                     Apply(limiter, abandonedDecision);
+                    if (!limiter.Policy.IsProbing)
+                    {
+                        _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, false);
+                    }
                     limiter.PreviousFinished = abandonedFinished;
                     limiter.PreviousFailed = abandonedFailed;
 
@@ -343,9 +351,9 @@ internal sealed class AdaptiveLimiterTrials
                 var hasUnmetDemand = limiter.Lock.HasUnmetDemand;
 
                 var (finished, failed, contentionFailed) = limiter.Lock.ReadCountsWithContention();
-                var (limiterLatencyRatio, limiterHookWaitShare, limiterSlotTicks, limiterHookTicks, limiterEpochCompletions) = _telemetry is not null
+                var (limiterLatencyRatio, limiterHookWaitShare, limiterSlotTicks, limiterHookTicks, limiterEpochCompletions, limiterLatencySamples) = _telemetry is not null
                     ? _telemetry.DrainLimiterSample(limiter.Lock.LimitType)
-                    : (machine.LatencyRatio, machine.HookWaitShare, machine.SlotTicks, machine.HookTicks, -1L);
+                    : (machine.LatencyRatio, machine.HookWaitShare, machine.SlotTicks, machine.HookTicks, -1L, machine.LatencyRatioSamples);
 
                 var decision = limiter.Policy.OnSample(machine with
                 {
@@ -354,6 +362,7 @@ internal sealed class AdaptiveLimiterTrials
                     FailedTests = failed - limiter.PreviousFailed,
                     ContentionFailedTests = contentionFailed - limiter.PreviousContentionFailed,
                     LatencyRatio = limiterLatencyRatio,
+                    LatencyRatioSamples = limiterLatencySamples,
                     HookWaitShare = limiterHookWaitShare,
                     SlotTicks = limiterSlotTicks,
                     HookTicks = limiterHookTicks,
@@ -371,7 +380,15 @@ internal sealed class AdaptiveLimiterTrials
                 limiter.PreviousContentionFailed = contentionFailed;
                 limiter.Add(machine.Elapsed, hasUnmetDemand, machine.CpuUtilization);
 
+                if (limiter.Policy.IsProbing)
+                {
+                    _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, true);
+                }
                 Apply(limiter, decision);
+                if (!limiter.Policy.IsProbing)
+                {
+                    _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, false);
+                }
 
                 if (!wasBusy && limiter.Policy.IsBusy)
                 {
