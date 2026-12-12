@@ -326,7 +326,15 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
         _memberAssertion = memberAssertion ?? throw new ArgumentNullException(nameof(memberAssertion));
     }
 
-    public override async Task<object?> AssertAsync()
+    public override Task<object?> AssertAsync()
+    {
+        // Inside Assert.Multiple, each side must still throw, or a failed side looks like a pass. Only the combined
+        // failure is collected.
+        var scope = AssertionScope.GetCurrentAssertionScope();
+        return scope is null ? AssertEitherSideAsync() : scope.RunAndCollectFailureAsync(AssertEitherSideAsync, null);
+    }
+
+    private async Task<object?> AssertEitherSideAsync()
     {
         Exception? firstException = null;
 

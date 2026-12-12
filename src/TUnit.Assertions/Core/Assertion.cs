@@ -164,8 +164,14 @@ public abstract class Assertion<TValue> : IAssertion
         var (startTime, endTime) = Context.GetTiming();
 
         var metadata = new EvaluationMetadata<TValue>(value, exception, startTime, endTime);
-        return CheckAsync(metadata);
+        var scope = AssertionScope.GetCurrentAssertionScope();
+        return scope is null ? CheckAsync(metadata) : CheckCollectingFailureAsync(scope, metadata);
     }
+
+    // Inside Assert.Multiple, assertions awaited by CheckAsync must still throw, or a check that catches their failure
+    // never sees it. A failure that escapes CheckAsync is collected as before, so this check adds no second failure.
+    private Task<AssertionResult> CheckCollectingFailureAsync(AssertionScope scope, EvaluationMetadata<TValue> metadata) =>
+        scope.RunAndCollectFailureAsync(() => CheckAsync(metadata), AssertionResult.Passed);
 
     private void ThrowOrAccumulateFailure(AssertionResult result)
     {
