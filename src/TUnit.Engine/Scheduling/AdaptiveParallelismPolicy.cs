@@ -888,12 +888,31 @@ internal sealed class AdaptiveParallelismPolicy
             // PhysicsProbeThroughputWindow (10s) rather than closing early on completion count
             // so periodic bursts cannot align with a threshold and inflate throughput (#7915).
             // If hook wait is already dominating the window, allow reverting at the 3s verify mark.
+            // If the burst guard alone makes a 10s verdict ambiguous (raw throughput clears the
+            // gain threshold while guarded throughput does not yet), extend up to MaximumWindow
+            // (30s) so genuine proportional burst scaling can clear the guard while flat burst
+            // aliasing drops back below the threshold.
             var windowHookDominated = _windowSlotTicks > 0
                 ? (double) _windowHookTicks / _windowSlotTicks >= HookWaitBlockerShare
                 : _windowHookWaitSamples > 0 && _windowHookWaitSum / _windowHookWaitSamples >= HookWaitBlockerShare;
+            var burstGuardAmbiguous = false;
+            if (_windowLatencyRatioSamples == 0
+                && !windowHookDominated
+                && _baselineBeforeTrial > 0
+                && _limitBeforeTrial > 0
+                && _windowElapsed >= PhysicsProbeThroughputWindow
+                && _windowElapsed.Ticks < Math.Min(maxWait.Ticks, MaximumWindow.Ticks))
+            {
+                var probeChange = (double) _limit / _limitBeforeTrial - 1;
+                var requiredRate = _baselineBeforeTrial * (1 + probeChange * MinimumGainShare);
+                var rawRate = _windowEpochCompleted / _windowElapsed.TotalSeconds;
+                var guardedRate = Math.Max(0, _windowEpochCompleted - 0.5 * Math.Max(1L, _windowMaxEpochSampleCompletions))
+                    / _windowElapsed.TotalSeconds;
+                burstGuardAmbiguous = rawRate >= requiredRate && guardedRate < requiredRate;
+            }
             var hasActionableEvidence = _windowLatencyRatioSamples > 0
                 || windowHookDominated
-                || _windowElapsed.Ticks >= Math.Min(maxWait.Ticks, PhysicsProbeThroughputWindow.Ticks);
+                || (_windowElapsed.Ticks >= Math.Min(maxWait.Ticks, PhysicsProbeThroughputWindow.Ticks) && !burstGuardAmbiguous);
             var timedOut = _windowElapsed >= maxWait;
 
             if (!(hasEnoughCompletions && hasActionableEvidence) && !timedOut)
@@ -1268,10 +1287,11 @@ internal sealed class AdaptiveParallelismPolicy
                 return ChangeLimit(higher, AdaptiveLimitChange.PartOutgrown);
             }
 
-            // Prefer reporting busy CPUs over GC pressure when CPUs themselves have no headroom.
-            if (hasCpuHeadroom && limitReached && !hasGcHeadroom)
+            if (limitReached && !hasGcHeadroom)
             {
-                return NoRaise(AdaptiveRaiseBlocker.GcPressure);
+                // Prefer reporting busy CPUs over GC pressure when CPUs themselves have no headroom,
+                // while still blocking busy-CPU recovery trials under GC pressure.
+                return NoRaise(hasCpuHeadroom ? AdaptiveRaiseBlocker.GcPressure : AdaptiveRaiseBlocker.CpuBusy);
             }
 
             // Busy CPUs are no reason to stay below the starting limit when the tests have
@@ -1522,11 +1542,11 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         // When neither a steady throughput baseline nor a per-method latency signal exists,
-        // require a comparable pre-trial window before probing: 4s for smooth streams (at least
-        // 4 distinct completion ticks), or the full 10s PhysicsProbeThroughputWindow when
-        // completions arrive in periodic bursts so a 1-burst partial baseline is never compared
-        // against a 10s multi-burst verdict window (#7915).
-        var isBurstySubWindow = _windowMaxSampleCompletions > 1 && _windowCompletionSamples < MinimumBaselineCompletions;
+        // require a comparable pre-trial window before probing: 4s for smooth streams, or the
+        // full 10s PhysicsProbeThroughputWindow when completions arrive in intermittent bursts
+        // so a partial burst baseline is never compared against a 10s verdict window (#7915).
+        var isBurstySubWindow = _windowMaxSampleCompletions > 1
+            && (_windowCompletionSamples < MinimumBaselineCompletions || _windowCompletionSamples * 2 < _windowSamples);
         var requiredBaselineWindow = isBurstySubWindow ? PhysicsProbeThroughputWindow : PhysicsProbeMinBaselineWindow;
         var hasReliableBaseline = _pooledThroughput > 0
             || (_lastLimit == _limit && _lastThroughput > 0)

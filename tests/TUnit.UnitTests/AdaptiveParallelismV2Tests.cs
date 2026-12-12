@@ -2581,38 +2581,43 @@ public class AdaptiveParallelismV2Tests
             await Assert.That(reverted.Limit).IsEqualTo(8);
         }
 
-        // Conversely, when bursts genuinely scale (8 every 2s -> 12 every 2s), it must accept 10!
-        var scalingPolicy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
-        var scaleTick = 0;
-        for (; scaleTick < 48; scaleTick++)
+        // Conversely, when bursts genuinely scale +25% (8 every 2s -> 10 every 2s), it must accept
+        // both at limit 8 -> 10 (steady baseline) AND at limit 16 -> 20 (sub-window baseline where
+        // extending past 10s resolves burst-guard ambiguity, Greptile P1).
+        foreach (var (initialLimit, expectedRaisedLimit) in new[] { (8, 10), (16, 20) })
         {
-            var done = scaleTick % 8 == 7 ? 8 : 0;
-            var d = scalingPolicy.OnSample(new AdaptiveSample(
-                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
-                CompletedTests: done, LimitReached: true, OwnCores: 0.6, ActiveSlots: 8, LatencyRatio: 0));
-            if (d.Change != AdaptiveLimitChange.None)
+            var scalingPolicy = new AdaptiveParallelismPolicy(new ParallelismLimits(initialLimit, 2, 32), processorCount: 4);
+            var scaleTick = 0;
+            for (; scaleTick < 48; scaleTick++)
             {
-                break;
+                var done = scaleTick % 8 == 7 ? 8 : 0;
+                var d = scalingPolicy.OnSample(new AdaptiveSample(
+                    Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                    CompletedTests: done, LimitReached: true, OwnCores: 0.6, ActiveSlots: initialLimit, LatencyRatio: 0));
+                if (d.Change != AdaptiveLimitChange.None)
+                {
+                    break;
+                }
             }
-        }
-        await Assert.That(scalingPolicy.Limit).IsEqualTo(10);
+            await Assert.That(scalingPolicy.Limit).IsEqualTo(expectedRaisedLimit);
 
-        for (var i = 0; i < 48; i++)
-        {
-            scaleTick++;
-            var done = scaleTick % 8 == 7 ? 12 : 0; // real burst scaling (+50%)
-            var d = scalingPolicy.OnSample(new AdaptiveSample(
-                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
-                CompletedTests: done, CurrentEpochCompletions: done,
-                LimitReached: true, OwnCores: 0.6, ActiveSlots: 10, LatencyRatio: 0));
-            await Assert.That(d.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
-            if (!scalingPolicy.IsBusy)
+            for (var i = 0; i < 120; i++)
             {
-                break;
+                scaleTick++;
+                var done = scaleTick % 8 == 7 ? 10 : 0; // +25% proportional burst scaling
+                var d = scalingPolicy.OnSample(new AdaptiveSample(
+                    Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                    CompletedTests: done, CurrentEpochCompletions: done,
+                    LimitReached: true, OwnCores: 0.6, ActiveSlots: expectedRaisedLimit, LatencyRatio: 0));
+                await Assert.That(d.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+                if (!scalingPolicy.IsBusy)
+                {
+                    break;
+                }
             }
+            await Assert.That(scalingPolicy.IsBusy).IsFalse();
+            await Assert.That(scalingPolicy.Limit).IsEqualTo(expectedRaisedLimit);
         }
-        await Assert.That(scalingPolicy.IsBusy).IsFalse();
-        await Assert.That(scalingPolicy.Limit).IsEqualTo(10);
     }
 
     [Test]
@@ -2641,6 +2646,31 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(decision.Change).IsEqualTo(AdaptiveLimitChange.None);
         await Assert.That(policy.Limit).IsEqualTo(4);
         await Assert.That(policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.GcPressure);
+
+        // Regression for CodeRabbit PRRT_kwDOLJDcx87DLHYg: when BOTH CPUs are busy (85%) AND GC
+        // pause overhead is high (28%), below-start busy-CPU recovery trials must ALSO be blocked
+        // (and report CpuBusy rather than starting a trial under GC pressure).
+        var busyGcPolicy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+        busyGcPolicy.Rebase(Tick, limit: 4);
+        await Assert.That(busyGcPolicy.Limit).IsEqualTo(4);
+
+        var busyGcDecision = Step(busyGcPolicy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.85,
+            ProcessCpuUtilization: 0.60,
+            MemoryLoad: 0.30,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            LimitReached: true,
+            OwnCores: 2.4,
+            ActiveSlots: 4,
+            GcPauseRatio: 0.28,
+            BudgetMembers: 2,
+            ProcessShareCountsChildProcesses: true), 40);
+
+        await Assert.That(busyGcDecision.Change).IsEqualTo(AdaptiveLimitChange.None);
+        await Assert.That(busyGcPolicy.Limit).IsEqualTo(4);
+        await Assert.That(busyGcPolicy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.CpuBusy);
     }
 
     [Test]
