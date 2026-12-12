@@ -603,8 +603,15 @@ internal sealed class SharedParallelBudget : IDisposable
             if (peakCollectiveCpuShare > 0)
             {
                 var peakPercent = Math.Min(1.0, peakCollectiveCpuShare) * 100;
+                if (peakCollectiveCpuShare < SharedBudgetPressureGate.EngageUtilization
+                    && Math.Round(peakPercent) < Math.Round(thresholdPercent))
+                {
+                    return FormattableString.Invariant(
+                        $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; test processes together peaked at {peakPercent:0}% of CPU capacity (below the {thresholdPercent:0}% shared-cap threshold; other load is containers/external processes), so no shared cap was applied");
+                }
+
                 return FormattableString.Invariant(
-                    $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; test processes together peaked at {peakPercent:0}% of CPU capacity (below the {thresholdPercent:0}% shared-cap threshold; other load is containers/external processes), so no shared cap was applied");
+                    $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; test processes briefly peaked at {peakPercent:0}% of CPU capacity (did not sustain {thresholdPercent:0}% for {SharedBudgetPressureGate.EngageDuration.TotalSeconds:0}s), so no shared cap was applied");
             }
 
             return FormattableString.Invariant(

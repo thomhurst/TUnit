@@ -1774,6 +1774,12 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(autoIoWithPeak).Contains("test processes together peaked at 38% of CPU capacity");
         await Assert.That(autoIoWithPeak).Contains("other load is containers/external processes");
 
+        // A brief burst above 85% that didn't last EngageDuration (3s) must NOT say "below the 85% threshold".
+        var autoBriefBurst = SharedParallelBudget.FormatAutoCoordinatedSummary("ci", mostMembers: 4, everEngagedCap: false, engagedBudget: 0, lowestCap: int.MaxValue, highestCap: 0, processName: "Burst.Tests, net10.0", peakCollectiveCpuShare: 0.92);
+        await Assert.That(autoBriefBurst).Contains("briefly peaked at 92% of CPU capacity");
+        await Assert.That(autoBriefBurst).Contains("did not sustain 85% for 3s");
+        await Assert.That(autoBriefBurst).DoesNotContain("below the 85%");
+
         var autoCpu = SharedParallelBudget.FormatAutoCoordinatedSummary("ci", mostMembers: 4, everEngagedCap: true, engagedBudget: 6, lowestCap: 1, highestCap: 3, processName: "Cpu.Tests, net10.0");
         await Assert.That(autoCpu).Contains("shared CPU budget 6");
         await Assert.That(autoCpu).Contains("1 to 3 tests in parallel");
@@ -2235,6 +2241,171 @@ public class AdaptiveParallelismV2Tests
         var headline = AdaptiveParallelismSummary.Format(8, 9, 8, 12, changes: 4, changesPutBack: 1, stats, "Dekaf.Tests.Unit");
         await Assert.That(headline).Contains("went from 8 to 9 (mostly at 12, lowest 8, highest 12, 4 changes, 1 put back).");
         await Assert.That(headline).Contains("the controller was settling or measuring a limit change during most of this wait.");
+    }
+
+    [Test]
+    public async Task Physics_Probe_Accepts_SubMeasurable_Unique_Method_Throughput_Gain_With_Flat_Cpu()
+    {
+        // Specifically covers the 4-7 completion window (below MinimumWindowCompletions = 8)
+        // with LatencyRatio == 0 and flat OwnCores: must accept when epoch completions met
+        // _physicsProbeRequiredCompletions and throughput grew over the pre-trial baseline.
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Pre-trial at limit 8: 4 completions over 4s = 1.0 test/s (1 completion every 4 ticks).
+        var raised = default(AdaptiveDecision);
+        for (var i = 0; i < 20; i++)
+        {
+            var done = i % 4 == 3 ? 1 : 0;
+            raised = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.25,
+                ProcessCpuUtilization: 0.15,
+                MemoryLoad: 0.30,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: done,
+                LimitReached: true,
+                OwnCores: 0.6,
+                ActiveSlots: 8,
+                LatencyRatio: 0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+
+        // Settle (1s = 4 ticks), then complete 4 epoch tests in 3s (1.33 tests/s > 1.05 tests/s required),
+        // with < 8 total completions, LatencyRatio == 0, and flat OwnCores == 0.6.
+        for (var i = 0; i < 4; i++)
+        {
+            policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.25,
+                ProcessCpuUtilization: 0.15,
+                MemoryLoad: 0.30,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: 0,
+                CurrentEpochCompletions: 0,
+                LimitReached: true,
+                OwnCores: 0.6,
+                ActiveSlots: 10,
+                LatencyRatio: 0));
+        }
+
+        for (var i = 0; i < 16; i++)
+        {
+            var done = i % 2 == 1 ? 1 : 0; // 6-7 completions in 3-3.5s (~2.0/s vs 1.0/s baseline), still < MinimumWindowCompletions (8)
+            var decision = policy.OnSample(new AdaptiveSample(
+                Tick,
+                CpuUtilization: 0.25,
+                ProcessCpuUtilization: 0.15,
+                MemoryLoad: 0.30,
+                QueueDelay: TimeSpan.Zero,
+                CompletedTests: done,
+                CurrentEpochCompletions: done,
+                LimitReached: true,
+                OwnCores: 0.6,
+                ActiveSlots: 10,
+                LatencyRatio: 0));
+            await Assert.That(decision.Change).IsNotEqualTo(AdaptiveLimitChange.ProbeReverted);
+            if (!policy.IsBusy)
+            {
+                break;
+            }
+        }
+
+        await Assert.That(policy.Limit).IsEqualTo(10);
+        await Assert.That(policy.IsBusy).IsFalse();
+    }
+
+    [Test]
+    public async Task Knee_Damping_Workload_Shift_Reset_Allows_Subsequent_Knee_And_Second_Shift_Reset()
+    {
+        // Verifies that clearing _kneeLimit alongside _kneeThroughput on a workload shift lets a
+        // subsequent knee at the same limit record a fresh baseline so a second shift can lift it too.
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Scale to 10 (initial 8 -> 10).
+        for (var i = 0; i < 60 && policy.Limit < 10; i++)
+        {
+            policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 1.0));
+        }
+
+        // Wait for settle at 10.
+        for (var i = 0; i < 20 && policy.IsBusy; i++)
+        {
+            policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 1.0));
+        }
+
+        var workingLimit = policy.Limit;
+        await Assert.That(workingLimit).IsGreaterThan(8);
+
+        // Trigger 2 reverts at workingLimit (establishing knee 1 at rate 2/tick = 8/s).
+        var reverts = 0;
+        for (var i = 0; i < 200 && reverts < 2; i++)
+        {
+            var latency = policy.Limit <= workingLimit ? 1.0 : 1.8;
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: latency));
+            if (d.Change == AdaptiveLimitChange.ProbeReverted)
+            {
+                reverts++;
+            }
+        }
+        await Assert.That(reverts).IsEqualTo(2);
+
+        // Shift 1 (rate 2 -> 5/tick): lifts knee 1, then hits knee 2 at the same limit (2 more reverts).
+        var reverts2 = 0;
+        for (var i = 0; i < 600 && reverts2 < 2; i++)
+        {
+            var latency = policy.Limit <= workingLimit ? 1.0 : 1.8;
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 5, CurrentEpochCompletions: 5,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: latency));
+            if (d.Change == AdaptiveLimitChange.ProbeReverted)
+            {
+                reverts2++;
+            }
+        }
+        await Assert.That(reverts2).IsEqualTo(2);
+
+        // Let exploration budget replenish without exceeding the 120s knee hold, then apply Shift 2.
+        for (var i = 0; i < 120; i++)
+        {
+            policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 5, CurrentEpochCompletions: 5,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 1.0));
+        }
+
+        // Shift 2 (rate 5 -> 12/tick, healthy latency 1.0): must lift knee 2 immediately and scale up
+        // well within 20s (instead of waiting out the remaining 120s knee hold).
+        var raisedOnSecondShift = false;
+        for (var i = 0; i < 80; i++)
+        {
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 12, CurrentEpochCompletions: 12,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 1.0));
+            if (d.Change is AdaptiveLimitChange.Probe or AdaptiveLimitChange.PhysicsProbe && d.Limit > workingLimit)
+            {
+                raisedOnSecondShift = true;
+                break;
+            }
+        }
+
+        await Assert.That(raisedOnSecondShift).IsTrue();
     }
 
     private sealed class FakeDbException(string sqlState, string message) : DbException(message)

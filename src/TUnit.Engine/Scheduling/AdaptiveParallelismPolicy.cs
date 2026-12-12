@@ -1045,9 +1045,14 @@ internal sealed class AdaptiveParallelismPolicy
                 var hookDominated = windowHookWait >= HookWaitBlockerShare;
                 var latencyInflated = windowLatencyRatio > 0 && windowLatencyRatio > 1.0 + change * 0.65;
                 var latencyConfirmed = enoughCompletions && windowLatencyRatio > 0 && !latencyInflated;
+                // When a probe closes with fewer than MinimumWindowCompletions (8), apply a
+                // half-completion quantization guard so discrete integer rounding over a short
+                // window cannot falsely accept a flat-throughput bottleneck (#7915).
+                var effectiveThroughput = measurable
+                    ? throughput
+                    : Math.Max(0, completions - 0.5) / windowDuration.TotalSeconds;
                 var throughputConfirmed = enoughCompletions && limitReached && _baselineBeforeTrial > 0
-                    && (measurable || _trialEpochCompletions >= _physicsProbeRequiredCompletions)
-                    && throughput >= _baselineBeforeTrial * (1 + change * MinimumGainShare);
+                    && effectiveThroughput >= _baselineBeforeTrial * (1 + change * MinimumGainShare);
                 var cpuScalingConfirmed = enoughCompletions && _judgesLoweringByCpuTime
                     && _workBeforeTrial > 0
                     && windowOwnCores >= _workBeforeTrial * (1 + change * 0.35)
@@ -1148,6 +1153,7 @@ internal sealed class AdaptiveParallelismPolicy
         if (_kneeReverts >= 2 && _limit == _kneeLimit && measurable && _kneeThroughput > 0
             && Math.Abs(throughput - _kneeThroughput) > Math.Max(throughput, _kneeThroughput) * 0.30)
         {
+            _kneeLimit = 0;
             _kneeReverts = 0;
             _kneeThroughput = 0;
             _raiseHold = InitialRaiseHold;
@@ -1503,9 +1509,10 @@ internal sealed class AdaptiveParallelismPolicy
         _workBeforeTrial = _coresPerSlotEwma > 0 ? _coresPerSlotEwma * sample.ActiveSlots : sample.OwnCores;
         // Capture a real pre-trial baseline even before the first 10s/16-completion window closes,
         // so short/medium heterogeneous I/O suites can confirm throughput gains on their first probe.
+        // Add a half-completion quantization cushion when estimating from an incomplete sub-window.
         var baseline = _pooledThroughput > 0 ? _pooledThroughput
             : _lastThroughput > 0 ? _lastThroughput
-            : (_windowElapsed >= MinimumWindow && _windowCompleted >= 2 ? _windowCompleted / _windowElapsed.TotalSeconds : 0);
+            : (_windowElapsed >= MinimumWindow && _windowCompleted >= 2 ? (_windowCompleted + 0.5) / _windowElapsed.TotalSeconds : 0);
         return StartTrial(higher, AdaptiveLimitChange.PhysicsProbe, baseline);
     }
 
