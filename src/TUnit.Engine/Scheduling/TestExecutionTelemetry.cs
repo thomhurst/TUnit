@@ -49,12 +49,17 @@ internal sealed class TestExecutionTelemetry
     private long _currentSessionEpoch;
 
     // Run-level scale between saved profile durations and this run's durations, learned only
-    // while session baselines are unfrozen, so saved timings from another machine or an older
+    // from rows outside any raise probe, so saved timings from another machine or an older
     // version of the tests are compared like for like before they judge a probe.
-    private readonly Lock _profileCalibrationLock = new();
-    private double _profileScale;
-    private int _profileScaleSamples;
+    private readonly ProfileCalibration _profileCalibration = new();
     private const int MinProfileCalibrationSamples = 8;
+
+    private sealed class ProfileCalibration
+    {
+        public readonly Lock Sync = new();
+        public double Scale;
+        public int Samples;
+    }
 
     // Session-wide hook wait attribution for end-of-run diagnostics.
     private long _totalSlotTicks;
@@ -94,6 +99,9 @@ internal sealed class TestExecutionTelemetry
         public readonly Lock Sync = new();
         public readonly ConcurrentDictionary<string, MethodLatencyState> MethodLatency = new(StringComparer.Ordinal);
         public readonly ConcurrentDictionary<string, MethodLatencyState> HookLatency = new(StringComparer.Ordinal);
+        // Each limiter keeps its own saved-profile scale so a probing limiter's rows train
+        // neither its own reference nor anyone else's, and siblings keep training theirs (#8003).
+        public readonly ProfileCalibration ProfileCalibration = new();
         public long SlotTicks;
         public long HookTicks;
         public long CurrentEpochCompletions;
@@ -243,6 +251,9 @@ internal sealed class TestExecutionTelemetry
         var latencyKey = !string.IsNullOrEmpty(methodKey) ? methodKey : className;
         var hasLatencySignal = slotDurationTicks >= MinLatencyBaselineTicks && latencyKey is { Length: > 0 };
         var hasHookLatencySignal = hookDurationTicks >= MinHookLatencyBaselineTicks && !string.IsNullOrEmpty(className);
+        var limiterWindow = limiterType is not null
+            ? _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState())
+            : null;
 
         lock (_windowLock)
         {
@@ -284,27 +295,26 @@ internal sealed class TestExecutionTelemetry
                     _windowLatencyRatioMilliSum += (long)(sessionRatio * 1000);
                     _windowLatencyRatioCount++;
                 }
-                else
-                {
-                    // Saved-profile and hook-only ratios measure part of the evidence: they may
-                    // reject a raise that inflated latency, but never confirm one on their own (#8003).
-                    var profileRatio = slotDurationTicks >= MinLatencyBaselineTicks
-                        ? TryComputeProfileLatencyRatio(testKey, slotDurationTicks, trainCalibration: !frozen)
-                        : 0;
-                    var rejectOnlyRatio = Math.Max(profileRatio, hookRatio);
 
-                    if (rejectOnlyRatio > 0)
-                    {
-                        _windowRejectOnlyLatencyRatioMilliSum += (long)(rejectOnlyRatio * 1000);
-                        _windowRejectOnlyLatencyRatioCount++;
-                    }
+                // Saved-profile and hook-only ratios measure part of the evidence: they may
+                // reject a raise that inflated latency, but never confirm one on their own. Hook
+                // inflation counts even when whole-test latency is also measured (#8003).
+                var profileRatio = sessionRatio <= 0 && slotDurationTicks >= MinLatencyBaselineTicks
+                    ? TryComputeProfileLatencyRatio(_profileCalibration, testKey, slotDurationTicks,
+                        trainCalibration: !frozen && limiterWindow?.BaselineFrozen != true)
+                    : 0;
+                var rejectOnlyRatio = Math.Max(profileRatio, hookRatio);
+
+                if (rejectOnlyRatio > 0)
+                {
+                    _windowRejectOnlyLatencyRatioMilliSum += (long)(rejectOnlyRatio * 1000);
+                    _windowRejectOnlyLatencyRatioCount++;
                 }
             }
         }
 
-        if (limiterType is not null)
+        if (limiterWindow is not null)
         {
-            var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
             // Keep each [ParallelLimiter]'s method baselines isolated so sibling limiters
             // sharing a test method cannot train or shift an active probe's baseline (#7915).
             lock (limiterWindow.Sync)
@@ -330,18 +340,16 @@ internal sealed class TestExecutionTelemetry
                         limiterWindow.LatencyRatioMilliSum += (long)(limiterRatio * 1000);
                         limiterWindow.LatencyRatioCount++;
                     }
-                    else
-                    {
-                        var profileRatio = slotDurationTicks >= MinLatencyBaselineTicks
-                            ? TryComputeProfileLatencyRatio(testKey, slotDurationTicks, trainCalibration: false)
-                            : 0;
-                        var rejectOnlyRatio = Math.Max(profileRatio, hookRatio);
 
-                        if (rejectOnlyRatio > 0)
-                        {
-                            limiterWindow.RejectOnlyLatencyRatioMilliSum += (long)(rejectOnlyRatio * 1000);
-                            limiterWindow.RejectOnlyLatencyRatioCount++;
-                        }
+                    var profileRatio = limiterRatio <= 0 && slotDurationTicks >= MinLatencyBaselineTicks
+                        ? TryComputeProfileLatencyRatio(limiterWindow.ProfileCalibration, testKey, slotDurationTicks, trainCalibration: !frozen)
+                        : 0;
+                    var rejectOnlyRatio = Math.Max(profileRatio, hookRatio);
+
+                    if (rejectOnlyRatio > 0)
+                    {
+                        limiterWindow.RejectOnlyLatencyRatioMilliSum += (long)(rejectOnlyRatio * 1000);
+                        limiterWindow.RejectOnlyLatencyRatioCount++;
                     }
                 }
             }
@@ -360,7 +368,7 @@ internal sealed class TestExecutionTelemetry
         }
     }
 
-    private double TryComputeProfileLatencyRatio(string testKey, long durationTicks, bool trainCalibration)
+    private double TryComputeProfileLatencyRatio(ProfileCalibration calibration, string testKey, long durationTicks, bool trainCalibration)
     {
         var baselines = Volatile.Read(ref _profileBaselinesMs);
         if (baselines is null || string.IsNullOrEmpty(testKey) || !baselines.TryGetValue(testKey, out var baselineMs) || baselineMs < 50)
@@ -374,25 +382,27 @@ internal sealed class TestExecutionTelemetry
             return 0;
         }
 
-        var rawRatio = Math.Clamp(durationTicks / baselineTicks, 0.25, 4.0);
+        // Calibrate on the unclamped ratio and clamp only the result, so a machine much slower
+        // or faster than the saved run still shows a probe's further slowdown (#8003).
+        var rawRatio = durationTicks / baselineTicks;
         double scale;
-        lock (_profileCalibrationLock)
+        lock (calibration.Sync)
         {
             // Saved durations come from an earlier run, possibly on another machine or before
             // the tests changed. Scale them by this run's own unprobed durations first, and
             // report nothing until enough of those have been seen (#8003).
             if (trainCalibration)
             {
-                _profileScale = _profileScaleSamples == 0 ? rawRatio : _profileScale * 0.88 + rawRatio * 0.12;
-                _profileScaleSamples++;
+                calibration.Scale = calibration.Samples == 0 ? rawRatio : calibration.Scale * 0.88 + rawRatio * 0.12;
+                calibration.Samples++;
             }
 
-            if (_profileScaleSamples < MinProfileCalibrationSamples)
+            if (calibration.Samples < MinProfileCalibrationSamples || calibration.Scale <= 0)
             {
                 return 0;
             }
 
-            scale = _profileScale;
+            scale = calibration.Scale;
         }
 
         return Math.Clamp(rawRatio / scale, 0.25, 4.0);

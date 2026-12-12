@@ -3516,6 +3516,100 @@ public class AdaptiveParallelismV2Tests
     }
 
     [Test]
+    public async Task Telemetry_Reports_Hook_Inflation_Even_When_Whole_Test_Latency_Is_Measured()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+
+        // An established method: 200ms slots with a 20ms shared setup hook.
+        for (var i = 0; i < 4; i++)
+        {
+            telemetry.RecordCompletion($"r{i}", "HookedClass", 200 * ms, 20 * ms, false, false, methodKey: "HookedClass.Rows");
+        }
+
+        telemetry.DrainSample();
+
+        // During a probe the slot grows only 10% but the hook doubles.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("r-probe", "HookedClass", 220 * ms, 40 * ms, false, false, methodKey: "HookedClass.Rows");
+        var sample = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(sample.LatencyRatio).IsBetween(1.05, 1.15);
+        await Assert.That(sample.RejectOnlyLatencyRatio).IsBetween(1.9, 2.1);
+    }
+
+    [Test]
+    public async Task Telemetry_Calibrates_Saved_Profile_On_Unclamped_Ratios()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 10; i++)
+        {
+            profile[$"Slow{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        // This machine is 4x slower than the saved run.
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Slow{i}", "SlowClass", 400 * ms, 0, false, false, methodKey: $"SlowClass.Slow{i}");
+        }
+
+        telemetry.DrainSample();
+
+        // A probe that doubles the test to 800ms must still read as 2x, not be capped to 1x.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("Slow8", "SlowClass", 800 * ms, 0, false, false, methodKey: "SlowClass.Slow8");
+        var queued = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(queued.RejectOnlyLatencyRatio).IsBetween(1.9, 2.1);
+    }
+
+    [Test]
+    public async Task Telemetry_Limiter_Probe_Rows_Do_Not_Train_Saved_Profile_Calibration()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 40; i++)
+        {
+            profile[$"Limited{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        // Calibrate at the saved speed outside any probe.
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Limited{i}", "LimitedClass", 100 * ms, 0, false, false, limiterType: limiter, methodKey: $"LimitedClass.Limited{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A limiter-only probe slows twenty distinct rows to 150ms. The session is not probing,
+        // but neither reference may drift toward the probe's rows.
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        for (var i = 8; i < 28; i++)
+        {
+            telemetry.RecordCompletion($"Limited{i}", "LimitedClass", 150 * ms, 0, false, false, limiterType: limiter, methodKey: $"LimitedClass.Limited{i}");
+        }
+
+        var limiterSample = telemetry.DrainLimiterSample(limiter);
+        var sessionSample = telemetry.DrainSample();
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        await Assert.That(limiterSample.RejectOnlyLatencyRatioSamples).IsEqualTo(20);
+        await Assert.That(limiterSample.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+        await Assert.That(sessionSample.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
     public async Task Physics_Probe_Is_Not_Confirmed_By_Steady_Reject_Only_Latency_With_Flat_Throughput()
     {
         var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);

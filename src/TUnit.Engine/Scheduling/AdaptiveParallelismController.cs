@@ -463,7 +463,10 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 LatencyRatio: 0,
                 HookWaitShare: 0,
                 ContentionFailedTests: 0,
-                CollectiveBudgetCpuShare: collectiveBudgetCpuShare);
+                CollectiveBudgetCpuShare: collectiveBudgetCpuShare,
+                // Both the session and [ParallelLimiter] policies need to know whether child
+                // process CPU has been read, so neither mistakes its own unread load for external.
+                ProcessShareCountsChildProcesses: childProcesses.HasReading || childProcesses.Unavailable);
 
             // Saturated CPUs lower the limit that admits the tests which cause them. While
             // most of the running tests are inside one [ParallelLimiter], that is its limit:
@@ -533,7 +536,6 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
                         BudgetMembers = shareMembers,
                         SharedCeiling = _limiter.AdaptiveSharedCeiling,
-                        ProcessShareCountsChildProcesses = childProcesses.HasReading || childProcesses.Unavailable,
                         ActiveSlots = _limiter.HeldSlots,
                     });
                 }
