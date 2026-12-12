@@ -429,11 +429,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 ? memoryUsed / HighMemoryUse
                 : ReadRuntimeMemoryLoad();
 
-            // One stalled sample can be a single burst of reclaim. Two in a row is the machine
-            // short of memory, whatever the share in use says.
+            // Gate Linux PSI memory stalls on actual memory utilization (#8003): routine
+            // page-cache reclaim from containers at 64% RAM should not halve concurrency.
             var memoryLoad = measuredMemoryLoad;
             memoryStalledSamples = machineLoad.MemoryStalled ? memoryStalledSamples + 1 : 0;
-            if (memoryStalledSamples >= 2)
+            var memoryPressureStall = IsMemoryPressureStall(machineLoad, memoryStalledSamples);
+            if (memoryPressureStall)
             {
                 memoryLoad = Math.Max(memoryLoad, 1);
             }
@@ -550,7 +551,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     // not read back, so a change from elsewhere in the meantime still shows
                     // as a difference to the next sample.
                     var pressureEvidence = RecordPressureDecision(decision.Change, policy.SaturationDuration, reading,
-                        machineLoad.MemoryUsed, measuredMemoryLoad, memoryStalledSamples >= 2, previousLimit);
+                        machineLoad.MemoryUsed, measuredMemoryLoad, memoryPressureStall, previousLimit);
                     previousSlotChanges++;
                     slotsSetHere = true;
                     knownLimit = limit;
@@ -700,6 +701,33 @@ internal sealed class AdaptiveParallelismController : IDisposable
     internal static bool IsCpuStalled(MachineLoad load, double cpuUtilization)
         => load.CpuThrottled
             || (load.CpuStalled && cpuUtilization >= AdaptiveParallelismPolicy.CpuHeadroomUtilization);
+
+    // Linux PSI memory stalls can fire during routine clean page-cache reclaim even with
+    // plenty of available RAM. Fast 2-sample halving requires >= 80% memory used; below 80%,
+    // require sustained multi-second stalls at >= 70% memory used (#8003).
+    internal const double MemoryStallFastTriggerUse = 0.80;
+    internal const double MemoryStallSustainedUse = 0.70;
+    internal const int SustainedMemoryStallSamples = 8;
+
+    internal static bool IsMemoryPressureStall(MachineLoad load, int consecutiveStalledSamples)
+    {
+        if (consecutiveStalledSamples < 2)
+        {
+            return false;
+        }
+
+        if (load.MemoryUsed is not { } used)
+        {
+            return true;
+        }
+
+        if (used >= MemoryStallFastTriggerUse)
+        {
+            return true;
+        }
+
+        return used >= MemoryStallSustainedUse && consecutiveStalledSamples >= SustainedMemoryStallSamples;
+    }
 
     /// <summary>
     /// Resizes the limiter unless the controller has stopped. Returns whether the limit changed.
@@ -959,6 +987,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     PeakGcPauseRatio = _peakGcPauseRatio,
                     PeakGcPauseWindow = _peakGcPauseWindowSpan,
                     ModalLimit = modalLimit,
+                    ProbeReverts = _changesByKind[(int) AdaptiveLimitChange.ProbeReverted],
                 }
                 : (AdaptiveRunStatistics?) null;
 

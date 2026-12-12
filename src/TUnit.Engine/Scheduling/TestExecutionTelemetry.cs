@@ -25,6 +25,10 @@ internal sealed class TestExecutionTelemetry
     // not look like 3x queueing inflation.
     private static readonly long MinLatencyBaselineTicks = Stopwatch.Frequency / 1000;
 
+    // Require >= 5ms for per-class [Before(Test)] hook latency baselines to ignore timer jitter
+    // while catching downstream queueing in shared setup hooks across unique test methods (#8003).
+    private static readonly long MinHookLatencyBaselineTicks = Stopwatch.Frequency / 200;
+
     private volatile bool _isObserved;
     private volatile bool _recordPerTestDurations;
     private volatile bool _sessionLatencyBaselineFrozen;
@@ -52,6 +56,14 @@ internal sealed class TestExecutionTelemetry
     // class never fabricate latency inflation (#7915).
     private readonly ConcurrentDictionary<string, MethodLatencyState> _methodLatency = new(StringComparer.Ordinal);
 
+    // Per-class [Before(Test)] hook latency baselines: gives suites of unique [Test] methods
+    // sharing a setup hook (e.g. DB reset, connection/browser page acquisition) a clean
+    // queueing signal when method-level baselines have not yet been seen (#8003).
+    private readonly ConcurrentDictionary<string, MethodLatencyState> _hookLatency = new(StringComparer.Ordinal);
+
+    // Optional read-only per-test duration baselines (ms) seeded from --adaptive-profile (#8003).
+    private IReadOnlyDictionary<string, int>? _profileBaselinesMs;
+
     // Per-test observed durations (ticks) when execution profiling is enabled.
     private readonly ConcurrentDictionary<string, long> _testDurations = new(StringComparer.Ordinal);
 
@@ -71,6 +83,7 @@ internal sealed class TestExecutionTelemetry
     {
         public readonly Lock Sync = new();
         public readonly ConcurrentDictionary<string, MethodLatencyState> MethodLatency = new(StringComparer.Ordinal);
+        public readonly ConcurrentDictionary<string, MethodLatencyState> HookLatency = new(StringComparer.Ordinal);
         public long SlotTicks;
         public long HookTicks;
         public long CurrentEpochCompletions;
@@ -90,6 +103,26 @@ internal sealed class TestExecutionTelemetry
     {
         get => _recordPerTestDurations;
         set => _recordPerTestDurations = value;
+    }
+
+    /// <summary>
+    /// Seeds read-only per-test duration baselines (in milliseconds) from a saved execution
+    /// profile so unique test methods have exact Little's Law queueing detection on first run.
+    /// </summary>
+    public void SeedProfileBaselines(IReadOnlyDictionary<string, int>? testDurationsMs)
+    {
+        if (testDurationsMs is { Count: > 0 })
+        {
+            // Snapshot into an immutable private dictionary so subsequent profile saves
+            // can never race with concurrent test completion lookups (#8003).
+            var snapshot = new Dictionary<string, int>(testDurationsMs.Count, StringComparer.Ordinal);
+            foreach (var entry in testDurationsMs)
+            {
+                snapshot[entry.Key] = entry.Value;
+            }
+
+            Volatile.Write(ref _profileBaselinesMs, snapshot);
+        }
     }
 
     /// <summary>
@@ -194,11 +227,30 @@ internal sealed class TestExecutionTelemetry
         double sessionRatio = 0;
         var latencyKey = !string.IsNullOrEmpty(methodKey) ? methodKey : className;
         var hasLatencySignal = slotDurationTicks >= MinLatencyBaselineTicks && latencyKey is { Length: > 0 };
+        var hasHookLatencySignal = hookDurationTicks >= MinHookLatencyBaselineTicks && !string.IsNullOrEmpty(className);
         // Ignore stale completions from prior/reverted epochs so rows admitted during a
         // rolled-back raise probe cannot train the restored session baseline (#7915).
-        if (hasLatencySignal && (sessionEpoch < 0 || sessionEpoch >= Volatile.Read(ref _currentSessionEpoch)))
+        var isCurrentSessionEpochUnchecked = sessionEpoch < 0 || sessionEpoch >= Volatile.Read(ref _currentSessionEpoch);
+        if (isCurrentSessionEpochUnchecked)
         {
-            sessionRatio = RecordMethodLatency(_methodLatency, latencyKey!, slotDurationTicks, _sessionLatencyBaselineFrozen);
+            if (hasLatencySignal)
+            {
+                sessionRatio = RecordMethodLatency(_methodLatency, latencyKey!, slotDurationTicks, _sessionLatencyBaselineFrozen, MaxTrackedMethods);
+            }
+
+            if (sessionRatio <= 0 && slotDurationTicks >= MinLatencyBaselineTicks)
+            {
+                sessionRatio = TryComputeProfileLatencyRatio(testKey, slotDurationTicks);
+            }
+
+            if (hasHookLatencySignal)
+            {
+                var hookRatio = RecordMethodLatency(_hookLatency, className, hookDurationTicks, _sessionLatencyBaselineFrozen, MaxTrackedClasses);
+                if (sessionRatio <= 0 && hookRatio > 0)
+                {
+                    sessionRatio = hookRatio;
+                }
+            }
         }
 
         lock (_windowLock)
@@ -236,9 +288,27 @@ internal sealed class TestExecutionTelemetry
             // Keep each [ParallelLimiter]'s method baselines isolated so sibling limiters
             // sharing a test method cannot train or shift an active probe's baseline (#7915).
             double limiterRatio = 0;
-            if (hasLatencySignal && (limiterEpoch < 0 || limiterEpoch >= Volatile.Read(ref limiterWindow.CurrentEpoch)))
+            var isCurrentLimiterEpochUnchecked = limiterEpoch < 0 || limiterEpoch >= Volatile.Read(ref limiterWindow.CurrentEpoch);
+            if (isCurrentLimiterEpochUnchecked)
             {
-                limiterRatio = RecordMethodLatency(limiterWindow.MethodLatency, latencyKey!, slotDurationTicks, limiterWindow.BaselineFrozen);
+                if (hasLatencySignal)
+                {
+                    limiterRatio = RecordMethodLatency(limiterWindow.MethodLatency, latencyKey!, slotDurationTicks, limiterWindow.BaselineFrozen, MaxTrackedMethods);
+                }
+
+                if (limiterRatio <= 0 && slotDurationTicks >= MinLatencyBaselineTicks)
+                {
+                    limiterRatio = TryComputeProfileLatencyRatio(testKey, slotDurationTicks);
+                }
+
+                if (hasHookLatencySignal)
+                {
+                    var limiterHookRatio = RecordMethodLatency(limiterWindow.HookLatency, className, hookDurationTicks, limiterWindow.BaselineFrozen, MaxTrackedClasses);
+                    if (limiterRatio <= 0 && limiterHookRatio > 0)
+                    {
+                        limiterRatio = limiterHookRatio;
+                    }
+                }
             }
 
             lock (limiterWindow.Sync)
@@ -273,17 +343,32 @@ internal sealed class TestExecutionTelemetry
         }
     }
 
+    private double TryComputeProfileLatencyRatio(string testKey, long durationTicks)
+    {
+        var baselines = Volatile.Read(ref _profileBaselinesMs);
+        if (baselines is null || string.IsNullOrEmpty(testKey) || !baselines.TryGetValue(testKey, out var baselineMs) || baselineMs < 50)
+        {
+            return 0;
+        }
+
+        var baselineTicks = (double) baselineMs * Stopwatch.Frequency / 1000.0;
+        return baselineTicks >= MinLatencyBaselineTicks
+            ? Math.Clamp(durationTicks / baselineTicks, 0.25, 4.0)
+            : 0;
+    }
+
     private static double RecordMethodLatency(
         ConcurrentDictionary<string, MethodLatencyState> table,
         string latencyKey,
         long durationTicks,
-        bool freezeBaseline)
+        bool freezeBaseline,
+        int maxTrackedEntries)
     {
         if (!table.TryGetValue(latencyKey, out var state))
         {
             // Do not reserve a baseline entry for a cold method while baselines are frozen:
-            // otherwise frozen probe completions could exhaust MaxTrackedMethods without seeding (#7915).
-            if (freezeBaseline || table.Count >= MaxTrackedMethods)
+            // otherwise frozen probe completions could exhaust the table without seeding (#7915).
+            if (freezeBaseline || table.Count >= maxTrackedEntries)
             {
                 return 0;
             }
