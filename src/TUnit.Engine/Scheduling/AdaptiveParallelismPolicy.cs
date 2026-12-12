@@ -568,7 +568,6 @@ internal sealed class AdaptiveParallelismPolicy
     // Physics-based sizing & guardrails state.
     private bool _physicsTrial;
     private long _totalCompletions;
-    private long _trialEpochCompletions;
     private int _physicsProbeRequiredCompletions;
     private TimeSpan _observedTestDuration;
     private double _coresPerSlotEwma;
@@ -595,7 +594,10 @@ internal sealed class AdaptiveParallelismPolicy
 
     private TimeSpan _windowElapsed;
     private long _windowCompleted;
+    private long _windowEpochCompleted;
     private long _windowMaxSampleCompletions;
+    private long _windowMaxEpochSampleCompletions;
+    private int _windowCompletionSamples;
     private double _windowCpuSeconds;
     // Over the samples since the figure last started or stopped including child processes,
     // which can be fewer than the window's.
@@ -746,11 +748,6 @@ internal sealed class AdaptiveParallelismPolicy
             }
         }
 
-        if (_physicsTrial && _trial == AdaptiveLimitChange.Probe && epochCompletions > 0)
-        {
-            _trialEpochCompletions += epochCompletions;
-        }
-
         if (sample.ActiveSlots > 0 && sample.OwnCores > 0)
         {
             var instantCoresPerSlot = sample.OwnCores / sample.ActiveSlots;
@@ -809,7 +806,6 @@ internal sealed class AdaptiveParallelismPolicy
             {
                 _trial = AdaptiveLimitChange.None;
                 _physicsTrial = false;
-                _trialEpochCompletions = 0;
                 EndLoweringRun();
                 var capDecision = ChangeLimit(capped, AdaptiveLimitChange.SharedBudgetCap);
                 _belowStartForPart = _limit < _limits.Initial;
@@ -860,7 +856,6 @@ internal sealed class AdaptiveParallelismPolicy
             }
 
             _settling = false;
-            _trialEpochCompletions = 0;
             ResetWindow();
             ResetWork();
             return NoChange();
@@ -888,7 +883,7 @@ internal sealed class AdaptiveParallelismPolicy
             var estimatedDurationTicks = Math.Max(_averageSlotTime.Ticks, _observedTestDuration.Ticks);
             var scaledWaitTicks = estimatedDurationTicks * 5 / 2;
             var maxWait = TimeSpan.FromTicks(Math.Clamp(scaledWaitTicks, MaximumWindow.Ticks, MaximumPhysicsProbeWait.Ticks));
-            var hasEnoughCompletions = _trialEpochCompletions >= _physicsProbeRequiredCompletions && _windowElapsed >= PhysicsProbeVerifyWindow;
+            var hasEnoughCompletions = _windowEpochCompleted >= _physicsProbeRequiredCompletions && _windowElapsed >= PhysicsProbeVerifyWindow;
             // When tests have unique method names (no latency ratio signal), wait the full
             // PhysicsProbeThroughputWindow (10s) rather than closing early on completion count
             // so periodic bursts cannot align with a threshold and inflate throughput (#7915).
@@ -913,6 +908,8 @@ internal sealed class AdaptiveParallelismPolicy
 
         var windowDuration = _windowElapsed;
         var completions = _windowCompleted;
+        var windowEpochCompletions = _windowEpochCompleted;
+        var maxEpochSampleCompletions = _windowMaxEpochSampleCompletions;
         var throughput = completions / windowDuration.TotalSeconds;
         var hadFailures = _windowFailed > 0;
 
@@ -1052,17 +1049,17 @@ internal sealed class AdaptiveParallelismPolicy
 
             if (wasPhysicsTrial)
             {
-                var enoughCompletions = _trialEpochCompletions >= _physicsProbeRequiredCompletions;
-                _trialEpochCompletions = 0;
+                var enoughCompletions = windowEpochCompletions >= _physicsProbeRequiredCompletions;
 
                 var hookDominated = windowHookWait >= HookWaitBlockerShare;
                 var latencyInflated = windowLatencyRatio > 0 && windowLatencyRatio > 1.0 + change * 0.65;
                 var latencyConfirmed = enoughCompletions && windowLatencyRatio > 0 && !latencyInflated;
-                // Guard against discrete completion quantization and periodic burst aliasing:
-                // subtract half of the largest single-sample burst (at least 0.5 completions) so
-                // an extra burst landing inside the window cannot falsely clear MinimumGainShare (#7915).
-                var burstGuard = 0.5 * Math.Max(1L, _windowMaxSampleCompletions);
-                var effectiveThroughput = Math.Max(0, completions - burstGuard) / windowDuration.TotalSeconds;
+                // Judge throughput from the same current-epoch completion population as the
+                // epoch gate (so tests admitted before the raise cannot satisfy throughput on
+                // their own) and subtract half the largest single-sample burst (captured before
+                // ResetWindow) to guard against discrete quantization and burst aliasing (#7915).
+                var burstGuard = 0.5 * Math.Max(1L, maxEpochSampleCompletions);
+                var effectiveThroughput = Math.Max(0, windowEpochCompletions - burstGuard) / windowDuration.TotalSeconds;
                 var throughputConfirmed = enoughCompletions && limitReached && _baselineBeforeTrial > 0
                     && effectiveThroughput >= _baselineBeforeTrial * (1 + change * MinimumGainShare);
                 var cpuScalingConfirmed = enoughCompletions && _judgesLoweringByCpuTime
@@ -1263,6 +1260,7 @@ internal sealed class AdaptiveParallelismPolicy
             // gain while that load moves throughput about (#7915). The other members are
             // taken to use what this one does, which is all it can know of them.
             if (_belowStartForPart
+                && hasGcHeadroom
                 && limitReached
                 && processShareKnown
                 && processCpuUtilization * Math.Max(1, sample.BudgetMembers) < OwnSaturationShare)
@@ -1377,7 +1375,6 @@ internal sealed class AdaptiveParallelismPolicy
     {
         _trial = AdaptiveLimitChange.None;
         _physicsTrial = false;
-        _trialEpochCompletions = 0;
         // Never below the starting limit: that one is the user's own choice, and tests that
         // fail at it fail without adaptive parallelism too.
         _failureCeiling = Math.Max(_limitBeforeTrial, _limits.Initial);
@@ -1525,13 +1522,17 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         // When neither a steady throughput baseline nor a per-method latency signal exists,
-        // require at least PhysicsProbeMinBaselineWindow (4s) before probing so a single
-        // early burst at 2s cannot produce an underestimated pre-trial baseline (#7915).
+        // require a comparable pre-trial window before probing: 4s for smooth streams (at least
+        // 4 distinct completion ticks), or the full 10s PhysicsProbeThroughputWindow when
+        // completions arrive in periodic bursts so a 1-burst partial baseline is never compared
+        // against a 10s multi-burst verdict window (#7915).
+        var isBurstySubWindow = _windowMaxSampleCompletions > 1 && _windowCompletionSamples < MinimumBaselineCompletions;
+        var requiredBaselineWindow = isBurstySubWindow ? PhysicsProbeThroughputWindow : PhysicsProbeMinBaselineWindow;
         var hasReliableBaseline = _pooledThroughput > 0
             || (_lastLimit == _limit && _lastThroughput > 0)
             || _windowLatencyRatioSamples > 0
             || sample.LatencyRatio > 0
-            || _windowElapsed >= PhysicsProbeMinBaselineWindow;
+            || _windowElapsed >= requiredBaselineWindow;
         if (!hasReliableBaseline)
         {
             return null;
@@ -1539,13 +1540,15 @@ internal sealed class AdaptiveParallelismPolicy
 
         _physicsHeadroomTime = TimeSpan.Zero;
         _workBeforeTrial = _coresPerSlotEwma > 0 ? _coresPerSlotEwma * sample.ActiveSlots : sample.OwnCores;
-        // Capture a real pre-trial baseline from the current limit even before the first 10s
+        // Capture a real pre-trial baseline from the current limit even before the first 30s
         // window closes, so short/medium heterogeneous I/O suites can confirm throughput gains.
         // Require _lastLimit == _limit before reusing _lastThroughput so stale throughput from a
-        // prior limit is never compared against the current limit (#7915).
+        // prior limit is never compared against the current limit, and include half the largest
+        // single-sample burst as the discrete clock-stopped upper bound (#7915).
+        var baselineBurstGuard = 0.5 * Math.Max(1L, _windowMaxSampleCompletions);
         var baseline = _pooledThroughput > 0 ? _pooledThroughput
             : _lastLimit == _limit && _lastThroughput > 0 ? _lastThroughput
-            : (_windowElapsed >= MinimumWindow && _windowCompleted >= 2 ? (_windowCompleted + 0.5) / _windowElapsed.TotalSeconds : 0);
+            : (_windowElapsed >= MinimumWindow && _windowCompleted >= 2 ? (_windowCompleted + baselineBurstGuard) / _windowElapsed.TotalSeconds : 0);
         return StartTrial(higher, AdaptiveLimitChange.PhysicsProbe, baseline);
     }
 
@@ -1768,7 +1771,6 @@ internal sealed class AdaptiveParallelismPolicy
         ResetWindow();
         ResetWork();
         _physicsTrial = false;
-        _trialEpochCompletions = 0;
         _physicsHeadroomTime = TimeSpan.Zero;
         _idleEscapeTime = TimeSpan.Zero;
         _gcContentionDuration = TimeSpan.Zero;
@@ -1861,7 +1863,6 @@ internal sealed class AdaptiveParallelismPolicy
         // Raises and GC/CPU lowerings share the core trial state machines while preserving
         // distinct decision reasons for diagnostics and summaries.
         _physicsTrial = change == AdaptiveLimitChange.PhysicsProbe;
-        _trialEpochCompletions = 0;
         _physicsProbeRequiredCompletions = _physicsTrial
             ? Math.Max(2, Math.Min(limit - _limit, 8))
             : 0;
@@ -2057,7 +2058,6 @@ internal sealed class AdaptiveParallelismPolicy
 
         _trial = AdaptiveLimitChange.None;
         _physicsTrial = false;
-        _trialEpochCompletions = 0;
         HoldRaises();
         CountRevertedRaise();
         return ChangeLimit(_limitBeforeTrial, AdaptiveLimitChange.ProbeAborted);
@@ -2078,7 +2078,6 @@ internal sealed class AdaptiveParallelismPolicy
         _saturatedSamples = 0;
         _trial = AdaptiveLimitChange.None;
         _physicsTrial = false;
-        _trialEpochCompletions = 0;
         _belowStartForPart = false;
 
         // Whatever run of lowerings was in progress is over: the next one is judged
@@ -2155,9 +2154,23 @@ internal sealed class AdaptiveParallelismPolicy
     {
         _windowElapsed += sample.Elapsed;
         _windowCompleted += sample.CompletedTests;
-        if (sample.CompletedTests > _windowMaxSampleCompletions)
+        if (sample.CompletedTests > 0)
         {
-            _windowMaxSampleCompletions = sample.CompletedTests;
+            _windowCompletionSamples++;
+            if (sample.CompletedTests > _windowMaxSampleCompletions)
+            {
+                _windowMaxSampleCompletions = sample.CompletedTests;
+            }
+        }
+
+        var sampleEpochCompletions = sample.CurrentEpochCompletions >= 0 ? sample.CurrentEpochCompletions : sample.CompletedTests;
+        if (sampleEpochCompletions > 0)
+        {
+            _windowEpochCompleted += sampleEpochCompletions;
+            if (sampleEpochCompletions > _windowMaxEpochSampleCompletions)
+            {
+                _windowMaxEpochSampleCompletions = sampleEpochCompletions;
+            }
         }
         _windowCpuSeconds += sample.CpuUtilization * sample.Elapsed.TotalSeconds;
         _windowProcessCpuSeconds += sample.ProcessCpuUtilization * sample.Elapsed.TotalSeconds;
@@ -2274,7 +2287,10 @@ internal sealed class AdaptiveParallelismPolicy
     {
         _windowElapsed = TimeSpan.Zero;
         _windowCompleted = 0;
+        _windowEpochCompleted = 0;
         _windowMaxSampleCompletions = 0;
+        _windowMaxEpochSampleCompletions = 0;
+        _windowCompletionSamples = 0;
         _windowCpuSeconds = 0;
         _windowProcessCpuSeconds = 0;
         _windowProcessElapsed = TimeSpan.Zero;

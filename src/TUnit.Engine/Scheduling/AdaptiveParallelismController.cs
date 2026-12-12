@@ -535,9 +535,13 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     });
                 }
 
-                // Keep method latency baselines frozen while a raise probe is settling/scoring
-                // so probe-induced latency inflation cannot erode the pre-probe reference (#7915).
-                _limiter.Telemetry.SetSessionLatencyBaselineFrozen(policy.IsProbing);
+                // Freeze method latency baselines BEFORE publishing a probe raise so newly admitted
+                // probe rows cannot train the pre-probe baseline, and keep frozen through rollback
+                // until TrySetLimit has applied the restored limit and advanced the epoch (#7915).
+                if (policy.IsProbing)
+                {
+                    _limiter.Telemetry.SetSessionLatencyBaselineFrozen(true);
+                }
 
                 if (decision.Change != AdaptiveLimitChange.None
                     && TrySetLimit(decision.Limit, decision.Change, previousSlotChanges, out var previousLimit, out var limit))
@@ -565,6 +569,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         // comes from elsewhere, such as other test processes.
                         _logger.LogDebug($"Adaptive parallelism: limit {previousLimit} -> {limit} ({AdaptiveParallelismSummary.Describe(decision.Change)}); CPU {cpuUtilization * 100:0}% in the latest sample ({processCpu * 100:0}% from this process, {childProcessCpu * 100:0}% from its child processes), memory load {memoryLoad * 100:0}%.{pressureEvidence}{AdaptiveParallelismSummary.DescribeMeasurement(decision.Change, policy)}");
                     }
+                }
+
+                if (!policy.IsProbing)
+                {
+                    _limiter.Telemetry.SetSessionLatencyBaselineFrozen(false);
                 }
 
                 // Record a stable measured limit for --adaptive-profile only under unshared

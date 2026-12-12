@@ -149,11 +149,16 @@ public abstract class TestMetadata
     /// </summary>
     internal string? CachedFilterPath { get; set; }
 
+    private string? _cachedMethodLatencyKey;
+
     /// <summary>
     /// Cached overload-aware method identity used by adaptive latency telemetry, shared across
-    /// every data row derived from this test method metadata. Benign race on first write.
+    /// every data row derived from this test method metadata.
     /// </summary>
-    internal string? CachedMethodLatencyKey { get; set; }
+    internal string? CachedMethodLatencyKey => Volatile.Read(ref _cachedMethodLatencyKey);
+
+    internal string GetOrAddMethodLatencyKey(string candidate)
+        => Interlocked.CompareExchange(ref _cachedMethodLatencyKey, candidate, null) ?? candidate;
 }
 
 public sealed class GenericTypeInfo

@@ -70,6 +70,7 @@ internal sealed class TestExecutionTelemetry
     private sealed class LimiterWindowState
     {
         public readonly Lock Sync = new();
+        public readonly ConcurrentDictionary<string, MethodLatencyState> MethodLatency = new(StringComparer.Ordinal);
         public long SlotTicks;
         public long HookTicks;
         public long CurrentEpochCompletions;
@@ -122,7 +123,7 @@ internal sealed class TestExecutionTelemetry
     {
         lock (_windowLock)
         {
-            _currentSessionEpoch = epoch;
+            Volatile.Write(ref _currentSessionEpoch, epoch);
             _windowCurrentEpochCompletions = 0;
             _windowLatencyRatioMilliSum = 0;
             _windowLatencyRatioCount = 0;
@@ -138,7 +139,7 @@ internal sealed class TestExecutionTelemetry
         var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
         lock (limiterWindow.Sync)
         {
-            limiterWindow.CurrentEpoch = epoch;
+            Volatile.Write(ref limiterWindow.CurrentEpoch, epoch);
             limiterWindow.CurrentEpochCompletions = 0;
             limiterWindow.LatencyRatioMilliSum = 0;
             limiterWindow.LatencyRatioCount = 0;
@@ -190,15 +191,14 @@ internal sealed class TestExecutionTelemetry
             return;
         }
 
-        double ratio = 0;
+        double sessionRatio = 0;
         var latencyKey = !string.IsNullOrEmpty(methodKey) ? methodKey : className;
-        if (slotDurationTicks >= MinLatencyBaselineTicks && latencyKey is { Length: > 0 })
+        var hasLatencySignal = slotDurationTicks >= MinLatencyBaselineTicks && latencyKey is { Length: > 0 };
+        // Ignore stale completions from prior/reverted epochs so rows admitted during a
+        // rolled-back raise probe cannot train the restored session baseline (#7915).
+        if (hasLatencySignal && (sessionEpoch < 0 || sessionEpoch >= Volatile.Read(ref _currentSessionEpoch)))
         {
-            var freezeBaseline = _sessionLatencyBaselineFrozen
-                || (limiterType is not null
-                    && _limiterWindows.TryGetValue(limiterType, out var limiterState)
-                    && limiterState.BaselineFrozen);
-            ratio = RecordMethodLatency(latencyKey, slotDurationTicks, freezeBaseline);
+            sessionRatio = RecordMethodLatency(_methodLatency, latencyKey!, slotDurationTicks, _sessionLatencyBaselineFrozen);
         }
 
         lock (_windowLock)
@@ -223,9 +223,9 @@ internal sealed class TestExecutionTelemetry
                 _windowContentionFailures++;
             }
 
-            if (ratio > 0 && isCurrentSessionEpoch)
+            if (sessionRatio > 0 && isCurrentSessionEpoch)
             {
-                _windowLatencyRatioMilliSum += (long)(ratio * 1000);
+                _windowLatencyRatioMilliSum += (long)(sessionRatio * 1000);
                 _windowLatencyRatioCount++;
             }
         }
@@ -233,6 +233,14 @@ internal sealed class TestExecutionTelemetry
         if (limiterType is not null)
         {
             var limiterWindow = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
+            // Keep each [ParallelLimiter]'s method baselines isolated so sibling limiters
+            // sharing a test method cannot train or shift an active probe's baseline (#7915).
+            double limiterRatio = 0;
+            if (hasLatencySignal && (limiterEpoch < 0 || limiterEpoch >= Volatile.Read(ref limiterWindow.CurrentEpoch)))
+            {
+                limiterRatio = RecordMethodLatency(limiterWindow.MethodLatency, latencyKey!, slotDurationTicks, limiterWindow.BaselineFrozen);
+            }
+
             lock (limiterWindow.Sync)
             {
                 var isCurrentLimiterEpoch = limiterEpoch < 0 || limiterEpoch >= limiterWindow.CurrentEpoch;
@@ -244,9 +252,9 @@ internal sealed class TestExecutionTelemetry
                 limiterWindow.SlotTicks += slotDurationTicks;
                 limiterWindow.HookTicks += hookDurationTicks;
 
-                if (ratio > 0 && isCurrentLimiterEpoch)
+                if (limiterRatio > 0 && isCurrentLimiterEpoch)
                 {
-                    limiterWindow.LatencyRatioMilliSum += (long)(ratio * 1000);
+                    limiterWindow.LatencyRatioMilliSum += (long)(limiterRatio * 1000);
                     limiterWindow.LatencyRatioCount++;
                 }
             }
@@ -265,16 +273,22 @@ internal sealed class TestExecutionTelemetry
         }
     }
 
-    private double RecordMethodLatency(string latencyKey, long durationTicks, bool freezeBaseline)
+    private static double RecordMethodLatency(
+        ConcurrentDictionary<string, MethodLatencyState> table,
+        string latencyKey,
+        long durationTicks,
+        bool freezeBaseline)
     {
-        if (!_methodLatency.TryGetValue(latencyKey, out var state))
+        if (!table.TryGetValue(latencyKey, out var state))
         {
-            if (_methodLatency.Count >= MaxTrackedMethods)
+            // Do not reserve a baseline entry for a cold method while baselines are frozen:
+            // otherwise frozen probe completions could exhaust MaxTrackedMethods without seeding (#7915).
+            if (freezeBaseline || table.Count >= MaxTrackedMethods)
             {
                 return 0;
             }
 
-            state = _methodLatency.GetOrAdd(latencyKey, static _ => new MethodLatencyState());
+            state = table.GetOrAdd(latencyKey, static _ => new MethodLatencyState());
         }
 
         double ratio = 0;

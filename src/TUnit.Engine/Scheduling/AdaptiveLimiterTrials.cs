@@ -313,8 +313,15 @@ internal sealed class AdaptiveLimiterTrials
                     var (abandonedFinished, abandonedFailed, abandonedContention) = limiter.Lock.ReadCountsWithContention();
                     _telemetry?.DrainLimiterSample(limiter.Lock.LimitType);
                     var abandonedDecision = limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed);
+                    if (limiter.Policy.IsProbing)
+                    {
+                        _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, true);
+                    }
                     Apply(limiter, abandonedDecision);
-                    _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, limiter.Policy.IsProbing);
+                    if (!limiter.Policy.IsProbing)
+                    {
+                        _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, false);
+                    }
                     limiter.PreviousFinished = abandonedFinished;
                     limiter.PreviousFailed = abandonedFailed;
 
@@ -373,8 +380,15 @@ internal sealed class AdaptiveLimiterTrials
                 limiter.PreviousContentionFailed = contentionFailed;
                 limiter.Add(machine.Elapsed, hasUnmetDemand, machine.CpuUtilization);
 
+                if (limiter.Policy.IsProbing)
+                {
+                    _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, true);
+                }
                 Apply(limiter, decision);
-                _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, limiter.Policy.IsProbing);
+                if (!limiter.Policy.IsProbing)
+                {
+                    _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, false);
+                }
 
                 if (!wasBusy && limiter.Policy.IsBusy)
                 {

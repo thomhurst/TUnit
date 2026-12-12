@@ -607,8 +607,8 @@ internal static class AdaptiveParallelismSummary
             else
             {
                 summary.Append(run.CpuUtilizationWhileWaiting >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
-                    ? "; CPUs had little headroom during the wait, and no full measurement window completed at the current limit."
-                    : "; no full measurement window completed at the current limit during this wait.");
+                    ? "; CPUs had little headroom during the wait, and the policy did not have enough comparable headroom across measurement windows to raise the limit."
+                    : "; the policy did not have enough comparable headroom across measurement windows to raise the limit.");
             }
         }
         else if (blocker == AdaptiveRaiseBlocker.None)

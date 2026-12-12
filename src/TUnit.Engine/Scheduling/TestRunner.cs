@@ -433,7 +433,8 @@ public sealed class TestRunner
 
     /// <summary>
     /// Returns a cached, overload-aware latency key shared by all data rows of a test method
-    /// metadata so distinct overloads keep separate baselines without per-test allocations.
+    /// metadata so distinct overloads (including erased generic parameter shapes and reflection-mode
+    /// closed generic instantiations) keep separate baselines without per-test allocations.
     /// </summary>
     internal static string GetOrCreateMethodLatencyKey(TestMetadata metadata, string className)
     {
@@ -445,13 +446,16 @@ public sealed class TestRunner
         var methodName = metadata.TestMethodName;
         if (string.IsNullOrEmpty(methodName))
         {
-            metadata.CachedMethodLatencyKey = className;
-            return className;
+            return metadata.GetOrAddMethodLatencyKey(className);
         }
 
         var method = metadata.MethodMetadata;
         var parameters = method?.Parameters;
-        var hasGenerics = method is { GenericTypeCount: > 0 } || !string.IsNullOrEmpty(metadata.MethodTypeArgumentsIdentity);
+        var hasGenericIdentity = !string.IsNullOrEmpty(metadata.MethodTypeArgumentsIdentity);
+        var closedGenericArgs = metadata.GenericMethodTypeArguments;
+        var hasGenerics = method is { GenericTypeCount: > 0 }
+            || hasGenericIdentity
+            || closedGenericArgs is { Length: > 0 };
         var hasParams = parameters is { Length: > 0 };
 
         string key;
@@ -467,9 +471,22 @@ public sealed class TestRunner
             {
                 sb.Append('`').Append(method.GenericTypeCount);
             }
-            if (!string.IsNullOrEmpty(metadata.MethodTypeArgumentsIdentity))
+            if (hasGenericIdentity)
             {
                 sb.Append(metadata.MethodTypeArgumentsIdentity);
+            }
+            else if (closedGenericArgs is { Length: > 0 })
+            {
+                sb.Append('<');
+                for (var i = 0; i < closedGenericArgs.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        sb.Append(',');
+                    }
+                    sb.Append(closedGenericArgs[i].FullName ?? closedGenericArgs[i].Name);
+                }
+                sb.Append('>');
             }
             if (parameters is { Length: > 0 })
             {
@@ -480,15 +497,69 @@ public sealed class TestRunner
                     {
                         sb.Append(',');
                     }
-                    var pType = parameters[i].Type;
-                    sb.Append(pType?.FullName ?? pType?.Name ?? "?");
+                    AppendParameterTypeIdentity(sb, parameters[i]);
                 }
                 sb.Append(')');
             }
             key = sb.ToString();
         }
 
-        metadata.CachedMethodLatencyKey = key;
-        return key;
+        return metadata.GetOrAddMethodLatencyKey(key);
+    }
+
+    private static void AppendParameterTypeIdentity(System.Text.StringBuilder sb, ParameterMetadata parameter)
+    {
+        if (parameter.TypeInfo is { } typeInfo)
+        {
+            AppendTypeInfoIdentity(sb, typeInfo);
+            return;
+        }
+
+        var pType = parameter.Type;
+        sb.Append(pType?.FullName ?? pType?.Name ?? "?");
+    }
+
+    private static void AppendTypeInfoIdentity(System.Text.StringBuilder sb, TypeInfo typeInfo)
+    {
+        switch (typeInfo)
+        {
+            case ConcreteType concrete:
+                sb.Append(concrete.Type.FullName ?? concrete.Type.Name);
+                break;
+            case GenericParameter gp:
+                sb.Append(gp.IsMethodParameter ? "!!" : "!").Append(gp.Position);
+                break;
+            case ConstructedGeneric constructed:
+                sb.Append(constructed.GenericDefinition.FullName ?? constructed.GenericDefinition.Name).Append('<');
+                for (var i = 0; i < constructed.TypeArguments.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        sb.Append(',');
+                    }
+                    AppendTypeInfoIdentity(sb, constructed.TypeArguments[i]);
+                }
+                sb.Append('>');
+                break;
+            case ArrayType array:
+                AppendTypeInfoIdentity(sb, array.ElementType);
+                sb.Append('[');
+                if (array.Rank == 1)
+                {
+                    if (!array.IsVector)
+                    {
+                        sb.Append('*');
+                    }
+                }
+                else
+                {
+                    sb.Append(',', array.Rank - 1);
+                }
+                sb.Append(']');
+                break;
+            default:
+                sb.Append(typeInfo.ToString());
+                break;
+        }
     }
 }
