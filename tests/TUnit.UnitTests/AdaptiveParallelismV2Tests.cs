@@ -3660,6 +3660,101 @@ public class AdaptiveParallelismV2Tests
     }
 
     [Test]
+    public async Task Telemetry_Probe_Rows_Do_Not_Train_The_Other_Scopes_Hook_Baseline()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+
+        // Establish a 20ms hook baseline in both scopes from unique methods.
+        for (var i = 0; i < 6; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 100 * ms, 20 * ms, false, false, limiterType: limiter, sessionEpoch: 0, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A session-only probe slows the hook to 30ms for twenty rows, then is reverted.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        for (var i = 6; i < 26; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 0, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.AdvanceSessionEpoch(1);
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        // A limiter-only probe slows the hook to 30ms for twenty rows, then is reverted.
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        for (var i = 26; i < 46; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 1, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.AdvanceLimiterEpoch(limiter, 1);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        // Late rows from the reverted limiter epoch must not train the session hook baseline.
+        for (var i = 46; i < 52; i++)
+        {
+            telemetry.RecordCompletion($"h{i}", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 1, limiterEpoch: 0, methodKey: $"HookClass.H{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // Later probes in either scope still see a 30ms hook as 1.5x.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        telemetry.RecordCompletion("h-final", "HookClass", 110 * ms, 30 * ms, false, false, limiterType: limiter, sessionEpoch: 1, limiterEpoch: 1, methodKey: "HookClass.HFinal");
+        var session = telemetry.DrainSample();
+        var limited = telemetry.DrainLimiterSample(limiter);
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        await Assert.That(session.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+        await Assert.That(limited.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
+    public async Task Telemetry_Reverted_Limiter_Epoch_Rows_Do_Not_Train_Session_Profile_Calibration()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 40; i++)
+        {
+            profile[$"Late{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Late{i}", "LateClass", 100 * ms, 0, false, false, limiterType: limiter, limiterEpoch: 0, methodKey: $"LateClass.Late{i}");
+        }
+
+        // A limiter probe is reverted; twenty slow rows from its epoch finish afterwards.
+        telemetry.AdvanceLimiterEpoch(limiter, 1);
+        for (var i = 8; i < 28; i++)
+        {
+            telemetry.RecordCompletion($"Late{i}", "LateClass", 150 * ms, 0, false, false, limiterType: limiter, limiterEpoch: 0, methodKey: $"LateClass.Late{i}");
+        }
+
+        telemetry.DrainSample();
+
+        // A later session probe still sees a 150ms row as 1.5x.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("Late28", "LateClass", 150 * ms, 0, false, false, limiterType: limiter, limiterEpoch: 1, methodKey: "LateClass.Late28");
+        var session = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(session.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
     public async Task Physics_Probe_Is_Not_Confirmed_By_Steady_Reject_Only_Latency_With_Flat_Throughput()
     {
         var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
