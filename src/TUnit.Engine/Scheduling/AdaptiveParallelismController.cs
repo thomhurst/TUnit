@@ -518,6 +518,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         FailedTests = telemetry.Failures,
                         ContentionFailedTests = telemetry.ContentionFailures,
                         LatencyRatio = telemetry.LatencyRatio,
+                        LatencyRatioSamples = telemetry.LatencyRatioSamples,
                         HookWaitShare = telemetry.HookWaitShare,
                         SlotTicks = telemetry.SlotTicks,
                         HookTicks = telemetry.HookTicks,
@@ -539,7 +540,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     // not read back, so a change from elsewhere in the meantime still shows
                     // as a difference to the next sample.
                     var pressureEvidence = RecordPressureDecision(decision.Change, policy.SaturationDuration, reading,
-                        machineLoad.MemoryUsed, measuredMemoryLoad, memoryStalledSamples >= 2);
+                        machineLoad.MemoryUsed, measuredMemoryLoad, memoryStalledSamples >= 2, previousLimit);
                     previousSlotChanges++;
                     slotsSetHere = true;
                     knownLimit = limit;
@@ -608,7 +609,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         decisionCpuUtilization: cpuUtilization,
                         cpuBusy: cpuStalled
                             || cpuUtilization >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
-                            || queueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit);
+                            || queueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit,
+                        policyBusy: policy.IsBusy);
                 }
 
                 // Said once: the state can come and go with every sample, and the summary has the total.
@@ -795,7 +797,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     }
 
     private string? RecordPressureDecision(AdaptiveLimitChange change, TimeSpan saturationDuration, AdaptiveSample sample,
-        double? memoryUsed, double measuredMemoryLoad, bool memoryStalled)
+        double? memoryUsed, double measuredMemoryLoad, bool memoryStalled, int previousLimit)
     {
         lock (_stateLock)
         {
@@ -803,7 +805,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
             {
                 var signal = sample.CpuStalled ? "OS reported CPU stalls"
                     : sample.QueueDelay >= AdaptiveParallelismPolicy.QueueDelayLimit ? "thread-pool work queued"
-                    : "above starting limit";
+                    : previousLimit > _startLimit ? "above starting limit"
+                    : "sustained own CPU oversubscription";
                 return _lastCpuLowering = FormattableString.Invariant(
                     $" Last CPU lowering: {saturationDuration.TotalSeconds:0.##}s of saturation, CPUs {sample.CpuUtilization:0%} busy, test process and children {sample.ProcessCpuUtilization:0%} of capacity ({signal}).");
             }
@@ -926,6 +929,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             // Against the whole run, warm-up included: that is the duration the reader
             // sees next to this line.
             var (hookWaitShare, hookWaitTime, topHookClass) = _limiter.Telemetry.GetHookWaitSummary();
+            var modalLimit = ComputeModalLimit(_timeAtLimit, finalLimit);
             var statistics = _totals.ToStatistics() is { } totals
                 ? totals with
                 {
@@ -935,6 +939,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     HookWaitShare = hookWaitShare,
                     HookWaitTime = hookWaitTime,
                     TopHookClass = topHookClass,
+                    PeakGcPauseRatio = _peakGcPauseRatio,
+                    ModalLimit = modalLimit,
                 }
                 : (AdaptiveRunStatistics?) null;
 
@@ -975,6 +981,38 @@ internal sealed class AdaptiveParallelismController : IDisposable
         }
 #endif
     }
+
+#if NET
+    /// <summary>
+    /// Returns the limit where the run spent the most time when it differs from
+    /// <paramref name="finalLimit"/> and accounts for at least 40% of a run of 1s or more.
+    /// </summary>
+    internal static int? ComputeModalLimit(IReadOnlyDictionary<int, TimeSpan> timeAtLimit, int finalLimit)
+    {
+        var total = TimeSpan.Zero;
+        var bestLimit = finalLimit;
+        var bestDuration = TimeSpan.Zero;
+
+        foreach (var entry in timeAtLimit)
+        {
+            total += entry.Value;
+            if (entry.Value > bestDuration)
+            {
+                bestDuration = entry.Value;
+                bestLimit = entry.Key;
+            }
+        }
+
+        if (bestLimit != finalLimit
+            && total >= TimeSpan.FromSeconds(1)
+            && bestDuration.Ticks * 10 >= total.Ticks * 4)
+        {
+            return bestLimit;
+        }
+
+        return null;
+    }
+#endif
 }
 
 #if NET

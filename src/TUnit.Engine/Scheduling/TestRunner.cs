@@ -334,6 +334,10 @@ public sealed class TestRunner
                         var failed = test.Result?.State is TestState.Failed or TestState.Timeout;
                         var isContention = failed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
                         var className = test.Metadata.TestClassType.FullName ?? test.Metadata.TestClassType.Name;
+                        var methodName = test.Metadata.TestMethodName;
+                        var methodKey = string.IsNullOrEmpty(methodName)
+                            ? className
+                            : string.Concat(className, ".", methodName);
                         _maxParallelismLimiter.Telemetry.RecordCompletion(
                             test.TestId,
                             className,
@@ -343,7 +347,8 @@ public sealed class TestRunner
                             isContention,
                             acquiredLimiter?.LimitType,
                             sessionEpoch,
-                            limiterEpoch);
+                            limiterEpoch,
+                            methodKey);
                     }
                 }
 
