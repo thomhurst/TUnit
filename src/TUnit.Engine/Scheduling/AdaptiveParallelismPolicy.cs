@@ -323,7 +323,9 @@ internal sealed class AdaptiveParallelismPolicy
     private static readonly TimeSpan MinimumCpuSaturationDuration = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MinimumGcContentionDuration = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PhysicsProbeHold = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan PhysicsProbeMinBaselineWindow = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan PhysicsProbeVerifyWindow = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan PhysicsProbeThroughputWindow = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan MaximumPhysicsProbeWait = TimeSpan.FromSeconds(180);
     private static readonly TimeSpan IdleEscapeDuration = TimeSpan.FromMilliseconds(1500);
 
@@ -691,6 +693,12 @@ internal sealed class AdaptiveParallelismPolicy
     public bool IsBusy => _trial != AdaptiveLimitChange.None || _settling;
 
     /// <summary>
+    /// Whether an upward raise probe (including its settling period) is currently active.
+    /// Used to freeze method latency baselines until the probe verdict completes (#7915).
+    /// </summary>
+    public bool IsProbing => _trial == AdaptiveLimitChange.Probe;
+
+    /// <summary>
     /// Why the latest measurement window did not end in a raise.
     /// </summary>
     public AdaptiveRaiseBlocker RaiseBlocker { get; private set; }
@@ -851,6 +859,7 @@ internal sealed class AdaptiveParallelismPolicy
             }
 
             _settling = false;
+            _trialEpochCompletions = 0;
             ResetWindow();
             ResetWork();
             return NoChange();
@@ -879,13 +888,13 @@ internal sealed class AdaptiveParallelismPolicy
             var scaledWaitTicks = estimatedDurationTicks * 5 / 2;
             var maxWait = TimeSpan.FromTicks(Math.Clamp(scaledWaitTicks, MaximumWindow.Ticks, MaximumPhysicsProbeWait.Ticks));
             var hasEnoughCompletions = _trialEpochCompletions >= _physicsProbeRequiredCompletions && _windowElapsed >= PhysicsProbeVerifyWindow;
-            // When tests have unique method names (no latency ratio signal), wait briefly up to
-            // MaximumWindow so enough completions arrive for a reliable throughput verdict instead
-            // of closing at 3s with 2-7 completions and falsely reverting a healthy I/O probe (#7915).
+            // When tests have unique method names (no latency ratio signal), wait until a full
+            // throughput sample arrives (2*limit completions, as in IsWindowComplete) or
+            // PhysicsProbeThroughputWindow (10s) elapses so short 3s-5s burst aliasing cannot
+            // falsely accept a flat cadence (#7915).
             var hasActionableEvidence = _windowLatencyRatioSamples > 0
-                || _windowCompleted >= MinimumWindowCompletions
-                || (_baselineBeforeTrial > 0 && _windowCompleted >= _physicsProbeRequiredCompletions * 2)
-                || _windowElapsed.Ticks >= Math.Min(maxWait.Ticks, MaximumWindow.Ticks);
+                || _windowCompleted >= Math.Max(MinimumWindowCompletions, _limit * 2L)
+                || _windowElapsed.Ticks >= Math.Min(maxWait.Ticks, PhysicsProbeThroughputWindow.Ticks);
             var timedOut = _windowElapsed >= maxWait;
 
             if (!(hasEnoughCompletions && hasActionableEvidence) && !timedOut)
@@ -1092,7 +1101,7 @@ internal sealed class AdaptiveParallelismPolicy
                 _memoryHold = MemoryPressureHold;
                 _recoveryHold = InitialRecoveryHold;
                 _strongGain = (latencyConfirmed && windowLatencyRatio <= 1.10 && cpuUtilization < IdleCpuUtilization)
-                    || (_baselineBeforeTrial > 0 && (measurable || enoughCompletions) && throughput >= _baselineBeforeTrial * (1 + change * StrongGainShare));
+                    || (_baselineBeforeTrial > 0 && limitReached && enoughCompletions && effectiveThroughput >= _baselineBeforeTrial * (1 + change * StrongGainShare));
                 _belowStartForPart &= _limit < _limits.Initial;
                 EndLoweringRunAt(_limit);
             }
@@ -1201,6 +1210,13 @@ internal sealed class AdaptiveParallelismPolicy
 
         if (_limit < _limits.Initial)
         {
+            // Keep the hook-wait guard ahead of below-start recovery (e.g. after memory pressure)
+            // when CPUs are idle, while preserving CpuBusy precedence when CPUs lack headroom.
+            if (limitReached && hasCpuHeadroom && windowHookWait >= HookWaitBlockerShare && cpuUtilization < IdleCpuUtilization)
+            {
+                return NoRaise(AdaptiveRaiseBlocker.HookWait);
+            }
+
             // The lowering has already shown what fewer tests cost. Headroom undoes it only
             // once the CPUs have stayed unsaturated for a while, and a trial only after as long.
             if (_keepingLowering
@@ -1505,13 +1521,28 @@ internal sealed class AdaptiveParallelismPolicy
             return null;
         }
 
+        // When neither a steady throughput baseline nor a per-method latency signal exists,
+        // avoid starting a throughput-judged probe from a tiny 2s/4-completion sub-window whose
+        // quantization error exceeds the +7.5% gain threshold (#7915).
+        var hasReliableBaseline = _pooledThroughput > 0
+            || (_lastLimit == _limit && _lastThroughput > 0)
+            || _windowLatencyRatioSamples > 0
+            || sample.LatencyRatio > 0
+            || _windowCompleted >= MinimumWindowCompletions
+            || _windowElapsed >= PhysicsProbeMinBaselineWindow;
+        if (!hasReliableBaseline)
+        {
+            return null;
+        }
+
         _physicsHeadroomTime = TimeSpan.Zero;
         _workBeforeTrial = _coresPerSlotEwma > 0 ? _coresPerSlotEwma * sample.ActiveSlots : sample.OwnCores;
-        // Capture a real pre-trial baseline even before the first 10s/16-completion window closes,
-        // so short/medium heterogeneous I/O suites can confirm throughput gains on their first probe.
-        // Add a half-completion quantization cushion when estimating from an incomplete sub-window.
+        // Capture a real pre-trial baseline from the current limit even before the first 10s
+        // window closes, so short/medium heterogeneous I/O suites can confirm throughput gains.
+        // Require _lastLimit == _limit before reusing _lastThroughput so stale throughput from a
+        // prior limit is never compared against the current limit (#7915).
         var baseline = _pooledThroughput > 0 ? _pooledThroughput
-            : _lastThroughput > 0 ? _lastThroughput
+            : _lastLimit == _limit && _lastThroughput > 0 ? _lastThroughput
             : (_windowElapsed >= MinimumWindow && _windowCompleted >= 2 ? (_windowCompleted + 0.5) / _windowElapsed.TotalSeconds : 0);
         return StartTrial(higher, AdaptiveLimitChange.PhysicsProbe, baseline);
     }
@@ -1781,6 +1812,10 @@ internal sealed class AdaptiveParallelismPolicy
         if (baseLimit == _kneeLimit)
         {
             _kneeReverts++;
+            if (_kneeThroughput <= 0 && baselineThroughput > 0)
+            {
+                _kneeThroughput = baselineThroughput;
+            }
         }
         else
         {

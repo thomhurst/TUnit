@@ -334,10 +334,7 @@ public sealed class TestRunner
                         var failed = test.Result?.State is TestState.Failed or TestState.Timeout;
                         var isContention = failed && TestExecutionTelemetry.IsContentionFailure(test.Result, cancellationToken.IsCancellationRequested);
                         var className = test.Metadata.TestClassType.FullName ?? test.Metadata.TestClassType.Name;
-                        var methodName = test.Metadata.TestMethodName;
-                        var methodKey = string.IsNullOrEmpty(methodName)
-                            ? className
-                            : string.Concat(className, ".", methodName);
+                        var methodKey = GetOrCreateMethodLatencyKey(test.Metadata, className);
                         _maxParallelismLimiter.Telemetry.RecordCompletion(
                             test.TestId,
                             className,
@@ -433,4 +430,65 @@ public sealed class TestRunner
     /// Whether a failure has triggered fail-fast cancellation in this session.
     /// </summary>
     internal bool IsFailFastTriggered => _failFastCancellationSource.IsCancellationRequested;
+
+    /// <summary>
+    /// Returns a cached, overload-aware latency key shared by all data rows of a test method
+    /// metadata so distinct overloads keep separate baselines without per-test allocations.
+    /// </summary>
+    internal static string GetOrCreateMethodLatencyKey(TestMetadata metadata, string className)
+    {
+        if (metadata.CachedMethodLatencyKey is { } cached)
+        {
+            return cached;
+        }
+
+        var methodName = metadata.TestMethodName;
+        if (string.IsNullOrEmpty(methodName))
+        {
+            metadata.CachedMethodLatencyKey = className;
+            return className;
+        }
+
+        var method = metadata.MethodMetadata;
+        var parameters = method?.Parameters;
+        var hasGenerics = method is { GenericTypeCount: > 0 } || !string.IsNullOrEmpty(metadata.MethodTypeArgumentsIdentity);
+        var hasParams = parameters is { Length: > 0 };
+
+        string key;
+        if (!hasGenerics && !hasParams)
+        {
+            key = string.Concat(className, ".", methodName);
+        }
+        else
+        {
+            var sb = new System.Text.StringBuilder(className.Length + methodName.Length + 32);
+            sb.Append(className).Append('.').Append(methodName);
+            if (method is { GenericTypeCount: > 0 })
+            {
+                sb.Append('`').Append(method.GenericTypeCount);
+            }
+            if (!string.IsNullOrEmpty(metadata.MethodTypeArgumentsIdentity))
+            {
+                sb.Append(metadata.MethodTypeArgumentsIdentity);
+            }
+            if (parameters is { Length: > 0 })
+            {
+                sb.Append('(');
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        sb.Append(',');
+                    }
+                    var pType = parameters[i].Type;
+                    sb.Append(pType?.FullName ?? pType?.Name ?? "?");
+                }
+                sb.Append(')');
+            }
+            key = sb.ToString();
+        }
+
+        metadata.CachedMethodLatencyKey = key;
+        return key;
+    }
 }

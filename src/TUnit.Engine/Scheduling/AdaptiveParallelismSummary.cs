@@ -51,6 +51,7 @@ internal sealed class AdaptiveRunTotals
 
     // Whether the policy ever gave a reason for not raising, in any sample.
     private bool _measurementsCompleted;
+    private bool _waitedWithLimitNotReached;
     private TimeSpan _busyWhileWaiting;
     private TimeSpan _heldForOutsideLoad;
     private TimeSpan _childProcessesMeasured;
@@ -122,7 +123,11 @@ internal sealed class AdaptiveRunTotals
             {
                 // Charged to nothing.
             }
-            else if (raiseBlocker != AdaptiveRaiseBlocker.LimitNotReached)
+            else if (raiseBlocker == AdaptiveRaiseBlocker.LimitNotReached)
+            {
+                _waitedWithLimitNotReached = true;
+            }
+            else
             {
                 _timeNotRaising[(int) raiseBlocker] += elapsed;
                 _cpuSecondsNotRaising[(int) raiseBlocker] += cpuForDecision * elapsed.TotalSeconds;
@@ -210,6 +215,7 @@ internal sealed class AdaptiveRunTotals
                 && _ownCpuSecondsWhileBusy < _machineCpuSecondsWhileBusy * AdaptiveParallelismPolicy.OwnSaturationShare,
             CpuBusyWhenLastMeasured = _cpuBusyReasonIsStale,
             MeasurementsCompleted = _measurementsCompleted,
+            WaitedWithLimitNotReached = _waitedWithLimitNotReached,
             BusyWhileWaiting = _busyWhileWaiting,
             WaitedForLimiter = _timeByBottleneck[(int) ParallelismBottleneck.Limiter],
             MostWaitedLimiter = limiter,
@@ -279,15 +285,26 @@ internal readonly record struct AdaptiveRunStatistics(
     public bool MeasurementsCompleted { get; init; }
 
     /// <summary>
+    /// Whether tests waited for the limit while the latest completed window reported
+    /// <see cref="AdaptiveRaiseBlocker.LimitNotReached"/> (intermittent demand).
+    /// </summary>
+    public bool WaitedWithLimitNotReached { get; init; }
+
+    /// <summary>
     /// How long tests waited for the limit while the controller was actively settling or
     /// measuring a trial.
     /// </summary>
     public TimeSpan BusyWhileWaiting { get; init; }
 
     /// <summary>
-    /// Peak rolling 10-second GC stop-the-world pause overhead observed during the run, 0 to 1.
+    /// Peak rolling GC stop-the-world pause overhead observed during the run, 0 to 1.
     /// </summary>
     public double PeakGcPauseRatio { get; init; }
+
+    /// <summary>
+    /// Window span that produced <see cref="PeakGcPauseRatio"/> (between 5s and 10s), or zero when unset.
+    /// </summary>
+    public TimeSpan PeakGcPauseWindow { get; init; }
 
     /// <summary>
     /// Limit where the run spent the most time when it differs from the final limit and
@@ -572,8 +589,8 @@ internal static class AdaptiveParallelismSummary
         }
         else if (blocker == AdaptiveRaiseBlocker.None && (moved || run.MeasurementsCompleted))
         {
-            // Distinguish active settling/trials from waiting for enough completions in a window
-            // at the current limit so the headline always explains why it held (#7915).
+            // Distinguish active settling/trials, intermittent demand, and incomplete windows
+            // without falsely blaming completion count when LimitNotReached excluded a window (#7915).
             var mostlyBusy = run.BusyWhileWaiting.Ticks * 2 >= waited.Ticks && run.BusyWhileWaiting > TimeSpan.Zero;
             if (mostlyBusy)
             {
@@ -581,11 +598,17 @@ internal static class AdaptiveParallelismSummary
                     ? "; CPUs had little headroom while the controller was measuring a limit change."
                     : "; the controller was settling or measuring a limit change during most of this wait.");
             }
+            else if (run.WaitedWithLimitNotReached)
+            {
+                summary.Append(run.CpuUtilizationWhileWaiting >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
+                    ? "; CPUs had little headroom during the wait, and demand was too intermittent across measurement windows to try a raise."
+                    : "; demand was too intermittent across measurement windows to try a raise.");
+            }
             else
             {
                 summary.Append(run.CpuUtilizationWhileWaiting >= AdaptiveParallelismPolicy.CpuHeadroomUtilization
-                    ? "; CPUs had little headroom during the wait, and too few completions finished at the current limit to try a raise."
-                    : "; too few completions finished at the current limit to try a raise.");
+                    ? "; CPUs had little headroom during the wait, and no full measurement window completed at the current limit."
+                    : "; no full measurement window completed at the current limit during this wait.");
             }
         }
         else if (blocker == AdaptiveRaiseBlocker.None)
@@ -623,7 +646,14 @@ internal static class AdaptiveParallelismSummary
             {
                 // Always carry the measured GC figure inline so "stayed at N" headlines (which
                 // omit the details line) back up GC claims with a number (#7915).
-                summary.Append(invariant, $" (peak {run.PeakGcPauseRatio * 100:0}% over 10s)");
+                if (run.PeakGcPauseWindow > TimeSpan.Zero)
+                {
+                    summary.Append(invariant, $" (peak {run.PeakGcPauseRatio * 100:0}% over {FormatDuration(run.PeakGcPauseWindow)})");
+                }
+                else
+                {
+                    summary.Append(invariant, $" (peak {run.PeakGcPauseRatio * 100:0}%)");
+                }
             }
 
             summary.Append('.');

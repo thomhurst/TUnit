@@ -168,8 +168,9 @@ public class AdaptiveParallelismV2Tests
 
         // At lower limit, test class changes so completions dip 15% (from 4 to 3/sample),
         // yet own cores remain pinned at 3.85 (98.7% retained) and CPU is 97% busy.
-        // Physics CPU-retention should ACCEPT the lowering (and may converge further toward
-        // ProcessorCount = 4 under sustained own oversubscription) rather than thrashing back up!
+        // Physics CPU-retention must ACCEPT the first lowering (leaving IsBusy == false at
+        // lowered.Limit) rather than thrashing back up or leaving the trial pending!
+        var firstVerdictAccepted = false;
         for (var i = 0; i < 24; i++)
         {
             var decision = policy.OnSample(new AdaptiveSample(
@@ -181,12 +182,19 @@ public class AdaptiveParallelismV2Tests
                 CompletedTests: 3,
                 LimitReached: true,
                 OwnCores: 3.85,
-                ActiveSlots: policy.Limit));
+                ActiveSlots: lowered.Limit));
             await Assert.That(decision.Change).IsNotEqualTo(AdaptiveLimitChange.LowerReverted);
             await Assert.That(decision.Change).IsNotEqualTo(AdaptiveLimitChange.LowerRevertedForCpuTime);
+            if (!policy.IsBusy)
+            {
+                firstVerdictAccepted = true;
+                break;
+            }
         }
 
-        await Assert.That(policy.Limit).IsLessThanOrEqualTo(lowered.Limit);
+        await Assert.That(firstVerdictAccepted).IsTrue();
+        await Assert.That(policy.IsBusy).IsFalse();
+        await Assert.That(policy.Limit).IsEqualTo(lowered.Limit);
     }
 
     [Test]
@@ -1771,8 +1779,8 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(autoIo).Contains("no shared cap was applied");
 
         var autoIoWithPeak = SharedParallelBudget.FormatAutoCoordinatedSummary("ci", mostMembers: 4, everEngagedCap: false, engagedBudget: 0, lowestCap: int.MaxValue, highestCap: 0, processName: "Search.Tests, net10.0", peakCollectiveCpuShare: 0.38);
-        await Assert.That(autoIoWithPeak).Contains("test processes together peaked at 38% of CPU capacity");
-        await Assert.That(autoIoWithPeak).Contains("other load is containers/external processes");
+        await Assert.That(autoIoWithPeak).Contains("measured test-process CPU peaked at 38% of capacity");
+        await Assert.That(autoIoWithPeak).Contains("only sampled test-process CPU counts toward this cap");
 
         // A brief burst above 85% that didn't last EngageDuration (3s) must NOT say "below the 85% threshold".
         var autoBriefBurst = SharedParallelBudget.FormatAutoCoordinatedSummary("ci", mostMembers: 4, everEngagedCap: false, engagedBudget: 0, lowestCap: int.MaxValue, highestCap: 0, processName: "Burst.Tests, net10.0", peakCollectiveCpuShare: 0.92);
@@ -2209,9 +2217,14 @@ public class AdaptiveParallelismV2Tests
             WaitedForLimit = TimeSpan.FromSeconds(30),
             CpuUtilizationWhileWaiting = 0.35,
             PeakGcPauseRatio = 0.28,
+            PeakGcPauseWindow = TimeSpan.FromSeconds(7),
         };
         var stayedHeadline = AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, gcStats, "Messaging.Tests");
-        await Assert.That(stayedHeadline).Contains("GC pause overhead was high (peak 28% over 10s).");
+        await Assert.That(stayedHeadline).Contains("GC pause overhead was high (peak 28% over 7s).");
+
+        // When window span is unset, omit the fixed duration rather than fabricating "over 10s".
+        var noSpanHeadline = AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, gcStats with { PeakGcPauseWindow = TimeSpan.Zero }, "Messaging.Tests");
+        await Assert.That(noSpanHeadline).Contains("GC pause overhead was high (peak 28%).");
     }
 
     [Test]
@@ -2227,8 +2240,21 @@ public class AdaptiveParallelismV2Tests
         var modal = AdaptiveParallelismController.ComputeModalLimit(timeAtLimit, finalLimit: 9);
         await Assert.That(modal).IsEqualTo(12);
 
-        // When final limit already matches modal limit, return null (avoid redundant text).
+        // When final limit already matches modal limit or ties the longest duration, return null.
         await Assert.That(AdaptiveParallelismController.ComputeModalLimit(timeAtLimit, finalLimit: 12)).IsNull();
+        var tied = new Dictionary<int, TimeSpan>
+        {
+            [8] = TimeSpan.FromSeconds(10),
+            [12] = TimeSpan.FromSeconds(10),
+        };
+        await Assert.That(AdaptiveParallelismController.ComputeModalLimit(tied, finalLimit: 12)).IsNull();
+
+        // Intermittent demand (LimitNotReached) must not falsely blame completion count.
+        var intermittentTotals = new AdaptiveRunTotals();
+        intermittentTotals.Add(TimeSpan.FromSeconds(20), 0.30, 0.20, AdaptiveRaiseBlocker.LimitNotReached, heldForOutsideLoad: false, cpuBusy: false, policyBusy: false);
+        var intermittentHeadline = AdaptiveParallelismSummary.Format(8, 8, 8, 8, changes: 0, changesPutBack: 0, intermittentTotals.ToStatistics());
+        await Assert.That(intermittentHeadline).Contains("demand was too intermittent across measurement windows to try a raise.");
+        await Assert.That(intermittentHeadline).DoesNotContain("too few completions");
 
         var totals = new AdaptiveRunTotals();
         totals.Add(TimeSpan.FromSeconds(20), 0.55, 0.40, AdaptiveRaiseBlocker.None, heldForOutsideLoad: false, cpuBusy: false, policyBusy: true);
@@ -2251,11 +2277,11 @@ public class AdaptiveParallelismV2Tests
         // _physicsProbeRequiredCompletions and throughput grew over the pre-trial baseline.
         var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
 
-        // Pre-trial at limit 8: 4 completions over 4s = 1.0 test/s (1 completion every 4 ticks).
+        // Pre-trial at limit 8: 4 completions over 8s = 0.5 test/s (1 completion every 8 ticks).
         var raised = default(AdaptiveDecision);
-        for (var i = 0; i < 20; i++)
+        for (var i = 0; i < 40; i++)
         {
-            var done = i % 4 == 3 ? 1 : 0;
+            var done = i % 8 == 7 ? 1 : 0;
             raised = policy.OnSample(new AdaptiveSample(
                 Tick,
                 CpuUtilization: 0.25,
@@ -2276,8 +2302,9 @@ public class AdaptiveParallelismV2Tests
         await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
         await Assert.That(raised.Limit).IsEqualTo(10);
 
-        // Settle (1s = 4 ticks), then complete 4 epoch tests in 3s (1.33 tests/s > 1.05 tests/s required),
-        // with < 8 total completions, LatencyRatio == 0, and flat OwnCores == 0.6.
+        // Settle (1s = 4 ticks), then complete 7 epoch tests evenly over the 10s WorkWindow
+        // (0.7 tests/s vs 0.5625 corrected baseline -> (7-0.5)/10 = 0.65 >= 0.6047), still
+        // below MinimumWindowCompletions (8), with LatencyRatio == 0 and flat OwnCores == 0.6.
         for (var i = 0; i < 4; i++)
         {
             policy.OnSample(new AdaptiveSample(
@@ -2294,9 +2321,9 @@ public class AdaptiveParallelismV2Tests
                 LatencyRatio: 0));
         }
 
-        for (var i = 0; i < 16; i++)
+        for (var i = 0; i < 44; i++)
         {
-            var done = i % 2 == 1 ? 1 : 0; // 6-7 completions in 3-3.5s (~2.0/s vs 1.0/s baseline), still < MinimumWindowCompletions (8)
+            var done = ((i + 1) * 7 / 40) - (i * 7 / 40); // 7 completions over 40 ticks (10s, < MinimumWindowCompletions = 8)
             var decision = policy.OnSample(new AdaptiveSample(
                 Tick,
                 CpuUtilization: 0.25,
@@ -2318,6 +2345,110 @@ public class AdaptiveParallelismV2Tests
 
         await Assert.That(policy.Limit).IsEqualTo(10);
         await Assert.That(policy.IsBusy).IsFalse();
+    }
+
+    [Test]
+    public async Task Telemetry_Freezes_Latency_Baseline_During_Active_Probe_So_Settling_Rows_Do_Not_Mask_Inflation()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+
+        // Warm method baseline at 100ms.
+        for (var i = 0; i < 6; i++)
+        {
+            telemetry.RecordCompletion($"warm-{i}", "ProbeClass", 100 * ms, 0, false, false, methodKey: "ProbeClass.SlowRow");
+        }
+        telemetry.DrainSample();
+
+        // Freeze baseline during raise probe (settling + scored window), then run 8 settling rows
+        // and 8 scored rows all inflated 1.5x (150ms). Baseline must stay pinned near 100ms so
+        // the scored window reports ~1.50x inflation (well above 1.1625 cutoff) instead of drifting.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"settle-{i}", "ProbeClass", 150 * ms, 0, false, false, methodKey: "ProbeClass.SlowRow");
+        }
+        telemetry.DrainSample();
+
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"score-{i}", "ProbeClass", 150 * ms, 0, false, false, methodKey: "ProbeClass.SlowRow");
+        }
+        var scored = telemetry.DrainSample();
+        await Assert.That(scored.LatencyRatio).IsGreaterThan(1.40);
+
+        // Once unfrozen, EWMA resumes adapting normally.
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+        for (var i = 0; i < 20; i++)
+        {
+            telemetry.RecordCompletion($"after-{i}", "ProbeClass", 150 * ms, 0, false, false, methodKey: "ProbeClass.SlowRow");
+        }
+        var adapted = telemetry.DrainSample();
+        await Assert.That(adapted.LatencyRatio).IsLessThan(1.30);
+    }
+
+    [Test]
+    public async Task Physics_Probe_Ignores_Settle_Completions_And_Rejects_Unchanged_Burst_Cadence()
+    {
+        // Verifies both #4 (settle completions do not satisfy the scored epoch gate) and #5
+        // (3 completions every 2s burst cadence does not falsely accept over a 3s window).
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // 3 completions every 2s (every 8 ticks) -> 1.5 tests/s cadence.
+        var raised = default(AdaptiveDecision);
+        var tick = 0;
+        for (; tick < 24; tick++)
+        {
+            var done = tick % 8 == 7 ? 3 : 0;
+            raised = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: done, LimitReached: true, OwnCores: 0.6, ActiveSlots: 8, LatencyRatio: 0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+
+        // Continue the exact same 3-per-2s burst cadence (zero throughput gain): must revert to 8!
+        var reverted = default(AdaptiveDecision);
+        for (var i = 0; i < 60; i++)
+        {
+            tick++;
+            var done = tick % 8 == 7 ? 3 : 0;
+            reverted = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: done, CurrentEpochCompletions: done,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: 10, LatencyRatio: 0));
+            if (reverted.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(reverted.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(reverted.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task Below_Start_Recovery_Still_Respects_Hook_Wait_Guard_When_Cpu_Is_Idle()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Trigger memory pressure lowering 8 -> 4.
+        var lowered = policy.OnSample(new AdaptiveSample(
+            Tick, 0.25, 0.15, MemoryLoad: 1.05, TimeSpan.Zero,
+            CompletedTests: 2, LimitReached: true, OwnCores: 0.6, ActiveSlots: 8));
+        await Assert.That(lowered.Change).IsEqualTo(AdaptiveLimitChange.MemoryPressure);
+        await Assert.That(lowered.Limit).IsEqualTo(4);
+
+        // Memory recovers, CPUs are idle (25%), but tests spend 75% of slot time in [Before(Test)] hooks.
+        // HookWait guard must block below-start recovery rather than raising without a trial.
+        var after = Step(policy, new AdaptiveSample(
+            Tick, 0.25, 0.15, MemoryLoad: 0.30, TimeSpan.Zero,
+            CompletedTests: 2, LimitReached: true, OwnCores: 0.6, ActiveSlots: 4, HookWaitShare: 0.75), 60);
+        await Assert.That(after.Change).IsEqualTo(AdaptiveLimitChange.None);
+        await Assert.That(policy.Limit).IsEqualTo(4);
+        await Assert.That(policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.HookWait);
     }
 
     [Test]
@@ -2406,6 +2537,136 @@ public class AdaptiveParallelismV2Tests
         }
 
         await Assert.That(raisedOnSecondShift).IsTrue();
+    }
+
+    [Test]
+    public async Task Physics_Probe_Does_Not_Reuse_Stale_LastThroughput_From_Prior_Limit()
+    {
+        // Regression for CodeRabbit #8: after raising from 8 (low throughput 2/s) to 10 (high
+        // throughput 8/s), a subsequent PhysicsProbe from 10 -> 13 before a full window closes at 10
+        // must NOT reuse the stale _lastThroughput from limit 8; a flat 8/s bottleneck at 13 must revert.
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Complete a full steady window at limit 8 (2/s -> 16 completions over 8s) so _lastThroughput = 2/s.
+        var raised = default(AdaptiveDecision);
+        for (var i = 0; i < 40; i++)
+        {
+            var done = i % 2 == 1 ? 1 : 0; // 2/s
+            raised = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: done, LimitReached: true, OwnCores: 0.6, ActiveSlots: 8, LatencyRatio: 0));
+            if (raised.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+
+        // At limit 10, workload shifts to 8/s (2 completions/tick), accepting 10 quickly (20 completions).
+        // Next probe 10 -> 13 fires after 2s at limit 10 (16 completions, still before a full window at 10).
+        var secondProbe = default(AdaptiveDecision);
+        for (var i = 0; i < 60; i++)
+        {
+            var d = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 0));
+            if (d.Change is AdaptiveLimitChange.PhysicsProbe or AdaptiveLimitChange.Probe && d.Limit > 10)
+            {
+                secondProbe = d;
+                break;
+            }
+        }
+        await Assert.That(secondProbe.Limit).IsGreaterThan(10);
+
+        // Now hold throughput FLAT at 8/s (2 completions/tick) at the higher limit: with stale
+        // _lastThroughput=2/s it would falsely accept 8/s as a 4x gain; with limit-10 baseline (8/s)
+        // it must revert back to 10!
+        var verdict = default(AdaptiveDecision);
+        for (var i = 0; i < 60; i++)
+        {
+            verdict = policy.OnSample(new AdaptiveSample(
+                Tick, 0.25, 0.15, 0.30, TimeSpan.Zero,
+                CompletedTests: 2, CurrentEpochCompletions: 2,
+                LimitReached: true, OwnCores: 0.6, ActiveSlots: policy.Limit, LatencyRatio: 0));
+            if (verdict.Change != AdaptiveLimitChange.None)
+            {
+                break;
+            }
+        }
+        await Assert.That(verdict.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(verdict.Limit).IsEqualTo(10);
+    }
+
+    [Test]
+    public async Task Method_Latency_Key_Distinguishes_Overloads_And_Caches_Per_Metadata()
+    {
+        static TestMetadata<AdaptiveParallelismV2Tests> MakeMetadata(Type[] paramTypes, int genericCount = 0, string? genericIdentity = null)
+        {
+            var classMetadata = new ClassMetadata
+            {
+                Type = typeof(AdaptiveParallelismV2Tests),
+                TypeInfo = new ConcreteType(typeof(AdaptiveParallelismV2Tests)),
+                Name = nameof(AdaptiveParallelismV2Tests),
+                Namespace = typeof(AdaptiveParallelismV2Tests).Namespace ?? string.Empty,
+                Assembly = new AssemblyMetadata { Name = typeof(AdaptiveParallelismV2Tests).Assembly.GetName().Name ?? string.Empty },
+                Parent = null,
+                Parameters = [],
+                Properties = []
+            };
+            var parameters = new ParameterMetadata[paramTypes.Length];
+            for (var i = 0; i < paramTypes.Length; i++)
+            {
+                parameters[i] = new ParameterMetadata(paramTypes[i])
+                {
+                    Name = $"p{i}",
+                    TypeInfo = new ConcreteType(paramTypes[i]),
+                    ReflectionInfo = null!,
+                };
+            }
+            return new TestMetadata<AdaptiveParallelismV2Tests>
+            {
+                TestClassType = typeof(AdaptiveParallelismV2Tests),
+                TestMethodName = "Overloaded",
+                TestName = "Overloaded",
+                FilePath = "Test.cs",
+                LineNumber = 1,
+                AttributeFactory = () => [],
+                MethodTypeArgumentsIdentity = genericIdentity,
+                MethodMetadata = new MethodMetadata
+                {
+                    Type = typeof(AdaptiveParallelismV2Tests),
+                    TypeInfo = new ConcreteType(typeof(AdaptiveParallelismV2Tests)),
+                    Name = "Overloaded",
+                    GenericTypeCount = genericCount,
+                    ReturnType = typeof(Task),
+                    ReturnTypeInfo = new ConcreteType(typeof(Task)),
+                    Parameters = parameters,
+                    Class = classMetadata,
+                },
+                DataSources = [],
+                ClassDataSources = [],
+                PropertyDataSources = []
+            };
+        }
+
+        var intOverload = MakeMetadata([typeof(int)]);
+        var stringOverload = MakeMetadata([typeof(string)]);
+        var genericInt = MakeMetadata([typeof(int)], genericCount: 1, genericIdentity: "<System.Int32>");
+        var genericString = MakeMetadata([typeof(string)], genericCount: 1, genericIdentity: "<System.String>");
+
+        var className = typeof(AdaptiveParallelismV2Tests).FullName!;
+        var keyInt1 = TestRunner.GetOrCreateMethodLatencyKey(intOverload, className);
+        var keyInt2 = TestRunner.GetOrCreateMethodLatencyKey(intOverload, className);
+        var keyString = TestRunner.GetOrCreateMethodLatencyKey(stringOverload, className);
+        var keyGenericInt = TestRunner.GetOrCreateMethodLatencyKey(genericInt, className);
+        var keyGenericString = TestRunner.GetOrCreateMethodLatencyKey(genericString, className);
+
+        await Assert.That(ReferenceEquals(keyInt1, keyInt2)).IsTrue();
+        await Assert.That(keyInt1).IsNotEqualTo(keyString);
+        await Assert.That(keyInt1).IsNotEqualTo(keyGenericInt);
+        await Assert.That(keyGenericInt).IsNotEqualTo(keyGenericString);
     }
 
     private sealed class FakeDbException(string sqlState, string message) : DbException(message)

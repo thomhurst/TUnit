@@ -607,7 +607,7 @@ internal sealed class SharedParallelBudget : IDisposable
                     && Math.Round(peakPercent) < Math.Round(thresholdPercent))
                 {
                     return FormattableString.Invariant(
-                        $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; test processes together peaked at {peakPercent:0}% of CPU capacity (below the {thresholdPercent:0}% shared-cap threshold; other load is containers/external processes), so no shared cap was applied");
+                        $"Shared parallel budget '{name}'{source}: up to {mostMembers} test processes coordinated on this runner; measured test-process CPU peaked at {peakPercent:0}% of capacity (below the {thresholdPercent:0}% shared-cap threshold; only sampled test-process CPU counts toward this cap), so no shared cap was applied");
                 }
 
                 return FormattableString.Invariant(

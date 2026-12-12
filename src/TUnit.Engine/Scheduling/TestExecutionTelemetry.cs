@@ -27,6 +27,7 @@ internal sealed class TestExecutionTelemetry
 
     private volatile bool _isObserved;
     private volatile bool _recordPerTestDurations;
+    private volatile bool _sessionLatencyBaselineFrozen;
 
     // Window accumulators guarded by _windowLock so related numerator/denominator pairs
     // (slotTicks/hookTicks and ratioSum/ratioCount) are drained as one coherent snapshot.
@@ -75,6 +76,7 @@ internal sealed class TestExecutionTelemetry
         public long LatencyRatioMilliSum;
         public long LatencyRatioCount;
         public long CurrentEpoch;
+        public volatile bool BaselineFrozen;
     }
 
     public bool IsObserved
@@ -87,6 +89,29 @@ internal sealed class TestExecutionTelemetry
     {
         get => _recordPerTestDurations;
         set => _recordPerTestDurations = value;
+    }
+
+    /// <summary>
+    /// Freezes or unfreezes EWMA updates to established method latency baselines while a
+    /// session-wide raise probe is active so settling rows do not erode the pre-probe reference.
+    /// </summary>
+    public void SetSessionLatencyBaselineFrozen(bool frozen) => _sessionLatencyBaselineFrozen = frozen;
+
+    /// <summary>
+    /// Freezes or unfreezes EWMA updates to method latency baselines for tests inside
+    /// <paramref name="limiterType"/> while that limiter has an active raise probe.
+    /// </summary>
+    public void SetLimiterLatencyBaselineFrozen(Type limiterType, bool frozen)
+    {
+        if (frozen)
+        {
+            var state = _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState());
+            state.BaselineFrozen = true;
+        }
+        else if (_limiterWindows.TryGetValue(limiterType, out var state))
+        {
+            state.BaselineFrozen = false;
+        }
     }
 
     /// <summary>
@@ -169,7 +194,11 @@ internal sealed class TestExecutionTelemetry
         var latencyKey = !string.IsNullOrEmpty(methodKey) ? methodKey : className;
         if (slotDurationTicks >= MinLatencyBaselineTicks && latencyKey is { Length: > 0 })
         {
-            ratio = RecordMethodLatency(latencyKey, slotDurationTicks);
+            var freezeBaseline = _sessionLatencyBaselineFrozen
+                || (limiterType is not null
+                    && _limiterWindows.TryGetValue(limiterType, out var limiterState)
+                    && limiterState.BaselineFrozen);
+            ratio = RecordMethodLatency(latencyKey, slotDurationTicks, freezeBaseline);
         }
 
         lock (_windowLock)
@@ -236,7 +265,7 @@ internal sealed class TestExecutionTelemetry
         }
     }
 
-    private double RecordMethodLatency(string latencyKey, long durationTicks)
+    private double RecordMethodLatency(string latencyKey, long durationTicks, bool freezeBaseline)
     {
         if (!_methodLatency.TryGetValue(latencyKey, out var state))
         {
@@ -251,15 +280,22 @@ internal sealed class TestExecutionTelemetry
         double ratio = 0;
         lock (state)
         {
-            if (state.Samples == 0)
+            if (state.Samples < 2)
             {
-                state.BaselineTicks = durationTicks;
-                state.Samples = 1;
-                return 0;
-            }
+                // Do not seed a brand-new method's baseline from probe-concurrency rows:
+                // only methods with a pre-probe baseline should judge a raise probe (#7915).
+                if (freezeBaseline)
+                {
+                    return 0;
+                }
 
-            if (state.Samples == 1)
-            {
+                if (state.Samples == 0)
+                {
+                    state.BaselineTicks = durationTicks;
+                    state.Samples = 1;
+                    return 0;
+                }
+
                 state.BaselineTicks = state.BaselineTicks * 0.5 + durationTicks * 0.5;
                 state.Samples = 2;
                 return 0;
@@ -271,12 +307,19 @@ internal sealed class TestExecutionTelemetry
                 ratio = Math.Clamp(durationTicks / state.BaselineTicks, 0.25, 4.0);
             }
 
-            // Symmetric EWMA baseline: adapts smoothly to normal data-row variance without
-            // sinking to the fastest outlier (as a lower envelope does), while damping
-            // extreme outliers so genuine queueing spikes stay visible during a probe (#7915).
-            var isOutlier = ratio is > 0 and (< 0.5 or > 2.0);
-            var alpha = isOutlier ? 0.04 : 0.12;
-            state.BaselineTicks = state.BaselineTicks * (1 - alpha) + durationTicks * alpha;
+            // Keep the pre-probe reference stable while a raise probe is settling/scoring so
+            // rows running under higher concurrency cannot drift the baseline upward and hide
+            // genuine queueing inflation (#7915).
+            if (!freezeBaseline)
+            {
+                // Symmetric EWMA baseline: adapts smoothly to normal data-row variance without
+                // sinking to the fastest outlier (as a lower envelope does), while damping
+                // extreme outliers so genuine queueing spikes stay visible (#7915).
+                var isOutlier = ratio is > 0 and (< 0.5 or > 2.0);
+                var alpha = isOutlier ? 0.04 : 0.12;
+                state.BaselineTicks = state.BaselineTicks * (1 - alpha) + durationTicks * alpha;
+            }
+
             state.Samples++;
         }
 

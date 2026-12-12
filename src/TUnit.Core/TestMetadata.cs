@@ -148,6 +148,12 @@ public abstract class TestMetadata
     /// on first write — string is deterministic so a torn winner is still correct.
     /// </summary>
     internal string? CachedFilterPath { get; set; }
+
+    /// <summary>
+    /// Cached overload-aware method identity used by adaptive latency telemetry, shared across
+    /// every data row derived from this test method metadata. Benign race on first write.
+    /// </summary>
+    internal string? CachedMethodLatencyKey { get; set; }
 }
 
 public sealed class GenericTypeInfo

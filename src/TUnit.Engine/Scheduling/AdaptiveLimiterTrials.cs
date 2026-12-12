@@ -314,6 +314,7 @@ internal sealed class AdaptiveLimiterTrials
                     _telemetry?.DrainLimiterSample(limiter.Lock.LimitType);
                     var abandonedDecision = limiter.Policy.Abandon(machine.Elapsed, abandonedFailed - limiter.PreviousFailed);
                     Apply(limiter, abandonedDecision);
+                    _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, limiter.Policy.IsProbing);
                     limiter.PreviousFinished = abandonedFinished;
                     limiter.PreviousFailed = abandonedFailed;
 
@@ -373,6 +374,7 @@ internal sealed class AdaptiveLimiterTrials
                 limiter.Add(machine.Elapsed, hasUnmetDemand, machine.CpuUtilization);
 
                 Apply(limiter, decision);
+                _telemetry?.SetLimiterLatencyBaselineFrozen(limiter.Lock.LimitType, limiter.Policy.IsProbing);
 
                 if (!wasBusy && limiter.Policy.IsBusy)
                 {
