@@ -3182,13 +3182,13 @@ public class AdaptiveParallelismV2Tests
     public async Task Smooth_Idle_Io_Stream_Confirms_Moderate_Gain_Without_Burst_Guard_Penalty()
     {
         // Smooth stream of 1 completion/tick (4.0/s) at idle CPU with unique methods (LatencyRatio=0).
-        // Must start the first probe quickly (~2s baseline) and confirm a smooth +25% gain (~5.0/s)
-        // in ~5s without artificial burst-guard rejection (#8003).
+        // Must start the first probe after the ordinary 4s baseline and confirm a smooth +25% gain
+        // (~5.0/s) in ~5s without artificial burst-guard rejection (#8003).
         var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
 
         var startTicks = 0;
         var raised = default(AdaptiveDecision);
-        for (; startTicks < 16; startTicks++)
+        for (; startTicks < 24; startTicks++)
         {
             raised = policy.OnSample(new AdaptiveSample(
                 Tick,
@@ -3210,8 +3210,9 @@ public class AdaptiveParallelismV2Tests
 
         await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
         await Assert.That(raised.Limit).IsEqualTo(10);
-        // Smooth idle stream starts around 2s (8 ticks), well before the 4s (16 tick) default.
-        await Assert.That(startTicks).IsLessThanOrEqualTo(10);
+        // A shorter baseline could catch only the slow phase of a periodic stream, so a smooth
+        // stream waits for the ordinary 4s (16 tick) baseline.
+        await Assert.That(startTicks).IsLessThanOrEqualTo(17);
 
         // At limit 10, throughput rises smoothly to 5.0/s (alternating 1 and 2 completions/tick,
         // maxSampleCompletions < 3): settles 1s (4 ticks) and confirms in 5s (20 ticks) = 24 ticks.
@@ -3449,13 +3450,13 @@ public class AdaptiveParallelismV2Tests
     }
 
     [Test]
-    public async Task Telemetry_Detects_Queueing_Via_Per_Class_Hook_Latency_And_Profile_Baselines_For_Unique_Methods()
+    public async Task Telemetry_Reports_Hook_Latency_For_Unique_Methods_As_Reject_Only_Evidence()
     {
         var telemetry = new TestExecutionTelemetry { IsObserved = true };
         var ms = Stopwatch.Frequency / 1000;
 
-        // 1) Unique test methods sharing a [Before(Test)] hook in one class:
-        // first 2 unique methods seed the class hook baseline (~20ms).
+        // Unique test methods sharing a [Before(Test)] hook in one class:
+        // the first 2 unique methods seed the class hook baseline (~20ms).
         telemetry.RecordCompletion("t1", "DbFixtureClass", 80 * ms, 20 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest1");
         telemetry.RecordCompletion("t2", "DbFixtureClass", 150 * ms, 20 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest2");
         telemetry.DrainSample();
@@ -3463,25 +3464,135 @@ public class AdaptiveParallelismV2Tests
         // During a frozen raise probe, a 3rd unique test method sees its hook wait inflate 2.5x (50ms).
         telemetry.SetSessionLatencyBaselineFrozen(true);
         telemetry.RecordCompletion("t3", "DbFixtureClass", 120 * ms, 50 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest3");
-        var hookSample = telemetry.DrainSample();
+        var inflated = telemetry.DrainSample();
+
+        // A steady hook covers only part of the test, so it must not read as whole-test latency.
+        telemetry.RecordCompletion("t4", "DbFixtureClass", 300 * ms, 20 * ms, false, false, methodKey: "DbFixtureClass.UniqueTest4");
+        var steadyHook = telemetry.DrainSample();
         telemetry.SetSessionLatencyBaselineFrozen(false);
 
-        await Assert.That(hookSample.LatencyRatioSamples).IsEqualTo(1);
-        await Assert.That(hookSample.LatencyRatio).IsGreaterThanOrEqualTo(2.4);
+        await Assert.That(inflated.LatencyRatioSamples).IsEqualTo(0);
+        await Assert.That(inflated.RejectOnlyLatencyRatioSamples).IsEqualTo(1);
+        await Assert.That(inflated.RejectOnlyLatencyRatio).IsGreaterThanOrEqualTo(2.4);
+        await Assert.That(steadyHook.LatencyRatio).IsEqualTo(0);
+        await Assert.That(steadyHook.RejectOnlyLatencyRatio).IsBetween(0.9, 1.1);
+    }
 
-        // 2) Profile-seeded per-test duration baseline gives an immediate latency ratio on the very
-        // first execution of a unique test method (even with no hook wait).
-        telemetry.SeedProfileBaselines(new Dictionary<string, int>(StringComparer.Ordinal)
+    [Test]
+    public async Task Telemetry_Calibrates_Saved_Profile_Durations_Against_The_Current_Run()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 12; i++)
         {
-            ["ProfiledUniqueTest"] = 100,
-        });
+            profile[$"Profiled{i}"] = 100;
+        }
 
-        telemetry.RecordCompletion("ProfiledUniqueTest", "OtherClass", 220 * ms, 0, false, false, methodKey: "OtherClass.ProfiledUniqueTest");
-        var profileSample = telemetry.DrainSample();
+        telemetry.SeedProfileBaselines(profile);
 
-        await Assert.That(profileSample.LatencyRatioSamples).IsEqualTo(1);
-        await Assert.That(profileSample.LatencyRatio).IsGreaterThanOrEqualTo(2.1);
-        await Assert.That(profileSample.LatencyRatio).IsLessThanOrEqualTo(2.3);
+        // The saved run was twice as fast as this machine. Uncalibrated, these healthy rows would
+        // read as 2x inflation and block probing; until calibrated they report nothing.
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Profiled{i}", "ProfiledClass", 200 * ms, 0, false, false, methodKey: $"ProfiledClass.Profiled{i}");
+        }
+
+        var calibrating = telemetry.DrainSample();
+        await Assert.That(calibrating.LatencyRatioSamples).IsEqualTo(0);
+        await Assert.That(calibrating.RejectOnlyLatencyRatio).IsBetween(0.9, 1.1);
+
+        // During a probe, a healthy current-speed row reads ~1.0 and a doubled row ~2.0.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        telemetry.RecordCompletion("Profiled8", "ProfiledClass", 200 * ms, 0, false, false, methodKey: "ProfiledClass.Profiled8");
+        var healthy = telemetry.DrainSample();
+        telemetry.RecordCompletion("Profiled9", "ProfiledClass", 400 * ms, 0, false, false, methodKey: "ProfiledClass.Profiled9");
+        var queued = telemetry.DrainSample();
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        await Assert.That(healthy.LatencyRatioSamples).IsEqualTo(0);
+        await Assert.That(healthy.RejectOnlyLatencyRatio).IsBetween(0.9, 1.1);
+        await Assert.That(queued.RejectOnlyLatencyRatio).IsBetween(1.9, 2.1);
+    }
+
+    [Test]
+    public async Task Physics_Probe_Is_Not_Confirmed_By_Steady_Reject_Only_Latency_With_Flat_Throughput()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        // Unique methods: no whole-test latency ratio, only a steady shared-hook ratio.
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 8,
+            RejectOnlyLatencyRatio: 1.0), 40);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+        await Assert.That(raised.Limit).IsEqualTo(10);
+
+        // The test bodies queue on an external service: throughput stays flat while the hook
+        // ratio stays at 1.0. The raise must be put back.
+        var verdict = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 10,
+            RejectOnlyLatencyRatio: 1.0), 200);
+
+        await Assert.That(verdict.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(verdict.Limit).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task Physics_Probe_Reverts_On_Reject_Only_Latency_Inflation()
+    {
+        var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
+
+        var raised = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 8,
+            LatencyRatio: 1.0), 10);
+
+        await Assert.That(raised.Change).IsEqualTo(AdaptiveLimitChange.PhysicsProbe);
+
+        // Whole-test latency looks steady but the shared setup hook inflates 1.6x.
+        var reverted = Step(policy, new AdaptiveSample(
+            Tick,
+            CpuUtilization: 0.15,
+            ProcessCpuUtilization: 0.10,
+            MemoryLoad: 0.25,
+            QueueDelay: TimeSpan.Zero,
+            CompletedTests: 1,
+            CurrentEpochCompletions: 1,
+            LimitReached: true,
+            OwnCores: 0.4,
+            ActiveSlots: 10,
+            LatencyRatio: 1.0,
+            RejectOnlyLatencyRatio: 1.6), 30);
+
+        await Assert.That(reverted.Change).IsEqualTo(AdaptiveLimitChange.ProbeReverted);
+        await Assert.That(policy.RaiseBlocker).IsEqualTo(AdaptiveRaiseBlocker.LatencyInflation);
     }
 
     [Test]
@@ -3509,7 +3620,7 @@ public class AdaptiveParallelismV2Tests
         };
 
         var respireHeadline = AdaptiveParallelismSummary.Format(8, 17, 8, 26, changes: 17, changesPutBack: 7, respireStats);
-        await Assert.That(respireHeadline).Contains("Further raises brought no throughput gain; the tests are probably capped by a shared or external bottleneck.");
+        await Assert.That(respireHeadline).Contains("Further raises were put back with idle CPUs; the tests are probably capped by a shared or external bottleneck.");
 
         // ProbeAbortedForExternalCpu details formatting.
         var counts = new int[Enum.GetValues<AdaptiveLimitChange>().Length];

@@ -694,7 +694,7 @@ internal static class AdaptiveParallelismSummary
         }
         else if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && repeatedFlatRaises && raised)
         {
-            summary.Append(" Further raises brought no throughput gain; the tests are probably capped by a shared or external bottleneck.");
+            summary.Append(" Further raises were put back with idle CPUs; the tests are probably capped by a shared or external bottleneck.");
         }
         else if (run.CpuUtilizationWhileWaiting < IdleCpuUtilization && (raisesBroughtNothing || repeatedFlatRaises || nothingToMeasure || blocker is AdaptiveRaiseBlocker.HookWait or AdaptiveRaiseBlocker.LatencyInflation))
         {

@@ -522,6 +522,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         ContentionFailedTests = telemetry.ContentionFailures,
                         LatencyRatio = telemetry.LatencyRatio,
                         LatencyRatioSamples = telemetry.LatencyRatioSamples,
+                        RejectOnlyLatencyRatio = telemetry.RejectOnlyLatencyRatio,
+                        RejectOnlyLatencyRatioSamples = telemetry.RejectOnlyLatencyRatioSamples,
                         HookWaitShare = telemetry.HookWaitShare,
                         SlotTicks = telemetry.SlotTicks,
                         HookTicks = telemetry.HookTicks,

@@ -28,6 +28,8 @@ namespace TUnit.Engine.Scheduling;
 /// <param name="ContentionFailedTests">How many of <paramref name="FailedTests"/> look like timeouts or transient resource-contention failures.</param>
 /// <param name="CollectiveBudgetCpuShare">Share of CPU capacity used collectively by all sibling test processes sharing a parallel budget, 0 to 1.</param>
 /// <param name="LatencyRatioSamples">Number of completed tests contributing to <paramref name="LatencyRatio"/>, or 0 to treat a non-zero ratio as weight 1.</param>
+/// <param name="RejectOnlyLatencyRatio">Latency relative to baseline measured only in part (a shared [Before(Test)] hook, or a calibrated saved-profile duration), or 0 when unmeasured. It can show that a raise inflated latency but never confirms that a raise scaled.</param>
+/// <param name="RejectOnlyLatencyRatioSamples">Number of completed tests contributing to <paramref name="RejectOnlyLatencyRatio"/>, or 0 to treat a non-zero ratio as weight 1.</param>
 internal readonly record struct AdaptiveSample(
     TimeSpan Elapsed,
     double CpuUtilization,
@@ -55,7 +57,9 @@ internal readonly record struct AdaptiveSample(
     long HookTicks = 0,
     long CurrentEpochCompletions = -1,
     int SharedCeiling = int.MaxValue,
-    int LatencyRatioSamples = 0);
+    int LatencyRatioSamples = 0,
+    double RejectOnlyLatencyRatio = 0,
+    int RejectOnlyLatencyRatioSamples = 0);
 
 // Values count up from 0 with no gaps: they index arrays that count changes by kind.
 internal enum AdaptiveLimitChange
@@ -330,10 +334,13 @@ internal sealed class AdaptiveParallelismPolicy
     private const int ExternalProbeAbortSamples = 8;
     private const int MinimumBaselineCompletions = 4;
     private const int WindowsBeforeLiftingKnee = 3;
+
+    // A reverted probe counts at half cost only when its throughput stayed this close to the
+    // pre-probe baseline (#8003).
+    private const double BenignRevertThroughputShare = 0.95;
     private static readonly TimeSpan MinimumCpuSaturationDuration = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MinimumGcContentionDuration = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PhysicsProbeHold = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan PhysicsProbeSmoothBaselineWindow = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan PhysicsProbeMinBaselineWindow = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan PhysicsProbeVerifyWindow = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan PhysicsProbeSmoothThroughputWindow = TimeSpan.FromSeconds(5);
@@ -604,6 +611,8 @@ internal sealed class AdaptiveParallelismPolicy
     private double _windowGcPauseSeconds;
     private double _windowLatencyRatioSum;
     private int _windowLatencyRatioSamples;
+    private double _windowRejectOnlyLatencyRatioSum;
+    private int _windowRejectOnlyLatencyRatioSamples;
     private double _windowHookWaitSum;
     private int _windowHookWaitSamples;
     private long _windowSlotTicks;
@@ -1013,6 +1022,9 @@ internal sealed class AdaptiveParallelismPolicy
         var windowOwnCores = _windowOwnCoreSeconds / _windowElapsed.TotalSeconds;
         var windowGcPause = _windowGcPauseSeconds / _windowElapsed.TotalSeconds;
         var windowLatencyRatio = _windowLatencyRatioSamples > 0 ? _windowLatencyRatioSum / _windowLatencyRatioSamples : 0;
+        var windowRejectOnlyLatencyRatio = _windowRejectOnlyLatencyRatioSamples > 0
+            ? _windowRejectOnlyLatencyRatioSum / _windowRejectOnlyLatencyRatioSamples
+            : 0;
         var windowHookWait = _windowSlotTicks > 0
             ? Math.Clamp((double)_windowHookTicks / _windowSlotTicks, 0, 1)
             : (_windowHookWaitSamples > 0 ? _windowHookWaitSum / _windowHookWaitSamples : 0);
@@ -1125,7 +1137,7 @@ internal sealed class AdaptiveParallelismPolicy
             var probeInducedExternalOverload = effectiveOwnShare < OwnSaturationShare
                 && processShareKnown
                 && cpuUtilization >= SaturatedCpuUtilization
-                && _preProbeCpu < CpuHeadroomUtilization
+                && _preProbeCpu < ExternalProbingMachineCpuCeiling
                 && cpuUtilization - _preProbeCpu >= ExternalProbeCpuJump;
             var overloaded = _limit > _limits.Initial && (ownOverloaded || probeInducedExternalOverload);
 
@@ -1134,7 +1146,9 @@ internal sealed class AdaptiveParallelismPolicy
                 var enoughCompletions = windowEpochCompletions >= _physicsProbeRequiredCompletions;
 
                 var hookDominated = windowHookWait >= HookWaitBlockerShare;
-                var latencyInflated = windowLatencyRatio > 0 && windowLatencyRatio > 1.0 + change * 0.65;
+                // Hook-only and saved-profile ratios can show inflation, but only whole-test
+                // latency measured against this run's own baselines confirms a raise (#8003).
+                var latencyInflated = Math.Max(windowLatencyRatio, windowRejectOnlyLatencyRatio) > 1.0 + change * 0.65;
                 var latencyConfirmed = enoughCompletions && windowLatencyRatio > 0 && !latencyInflated;
                 // Judge throughput from the same current-epoch completion population as the
                 // epoch gate. Apply the burst guard only when completions actually arrived in
@@ -1167,7 +1181,11 @@ internal sealed class AdaptiveParallelismPolicy
                     // A benign flat probe at low CPU lost negligible throughput; weight it at
                     // 0.5x before a knee is confirmed so one noisy probe does not lock raises
                     // out for 2+ minutes (#8003). Confirmed knees and costly reverts stay 1.0x.
-                    var revertWeight = !overloaded && !latencyInflated && !hookDominated && !hadFailures && _kneeReverts < 2
+                    // Only a probe that held throughput is cheap: one whose throughput fell cost
+                    // real work even when no other signal measured it (#8003).
+                    var throughputHeld = _baselineBeforeTrial > 0
+                        && effectiveThroughput >= _baselineBeforeTrial * BenignRevertThroughputShare;
+                    var revertWeight = !overloaded && !latencyInflated && !hookDominated && !hadFailures && _kneeReverts < 2 && throughputHeld
                         ? 0.5
                         : 1.0;
                     CountRevertedRaise(revertWeight);
@@ -1253,7 +1271,13 @@ internal sealed class AdaptiveParallelismPolicy
         // Lift knee damping only after 3 consecutive windows shifted in the same direction
         // (matching WindowsBeforeRetryingReduction) so single noisy windows in heterogeneous
         // suites do not forget a confirmed throughput ceiling (#8003).
-        if (_kneeReverts >= 2 && _limit == _kneeLimit && measurable && _kneeThroughput > 0)
+        if (_kneeReverts >= 2 && _limit == _kneeLimit && !measurable)
+        {
+            // A window that cannot be judged breaks the streak: three uninterrupted shifted
+            // windows are required to lift the knee (#8003).
+            _kneeShiftedWindows = 0;
+        }
+        else if (_kneeReverts >= 2 && _limit == _kneeLimit && measurable && _kneeThroughput > 0)
         {
             var kneeDiff = throughput - _kneeThroughput;
             if (Math.Abs(kneeDiff) > Math.Max(throughput, _kneeThroughput) * 0.30)
@@ -1638,20 +1662,15 @@ internal sealed class AdaptiveParallelismPolicy
         }
 
         // When neither a steady throughput baseline nor a per-method latency signal exists,
-        // require a comparable pre-trial window before probing: 2s for clearly idle smooth
-        // streams, 4s for ordinary streams, or the full 10s PhysicsProbeThroughputWindow when
-        // completions arrive in intermittent bursts (#7915, #8003).
+        // require a comparable pre-trial window before probing: 4s for ordinary streams, or the
+        // full 10s PhysicsProbeThroughputWindow when completions arrive in intermittent bursts.
+        // A shorter window can catch only the slow phase of a periodic stream and make an
+        // unchanged cadence look like a gain (#7915, #8003).
         var isBurstySubWindow = _windowMaxSampleCompletions > 1
             && (_windowCompletionSamples < MinimumBaselineCompletions || _windowCompletionSamples * 2 < _windowSamples);
-        var isSmoothIdleStream = !isBurstySubWindow
-            && _windowCompletionSamples >= MinimumBaselineCompletions
-            && _windowCompletionSamples * 2 >= _windowSamples
-            && _windowMaxSampleCompletions < 3
-            && _cpuEwma < IdleCpuUtilization
-            && _windowCompleted >= _limit;
         var requiredBaselineWindow = isBurstySubWindow
             ? PhysicsProbeThroughputWindow
-            : isSmoothIdleStream ? PhysicsProbeSmoothBaselineWindow : PhysicsProbeMinBaselineWindow;
+            : PhysicsProbeMinBaselineWindow;
         var hasReliableBaseline = _pooledThroughput > 0
             || (_lastLimit == _limit && _lastThroughput > 0)
             || _windowLatencyRatioSamples > 0
@@ -2218,8 +2237,9 @@ internal sealed class AdaptiveParallelismPolicy
 
         _probeBusySamples = 0;
 
+        // Cover every baseline the external-load headroom path may probe from (#8003).
         var probeInducedExternalSaturation = sample.CpuUtilization >= SaturatedCpuUtilization
-            && _preProbeCpu < CpuHeadroomUtilization
+            && _preProbeCpu < ExternalProbingMachineCpuCeiling
             && sample.CpuUtilization - _preProbeCpu >= ExternalProbeCpuJump;
         _probeExternalBusySamples = probeInducedExternalSaturation ? _probeExternalBusySamples + 1 : 0;
 
@@ -2360,6 +2380,13 @@ internal sealed class AdaptiveParallelismPolicy
             _windowLatencyRatioSamples += weight;
         }
 
+        if (sample.RejectOnlyLatencyRatio > 0)
+        {
+            var weight = sample.RejectOnlyLatencyRatioSamples > 0 ? sample.RejectOnlyLatencyRatioSamples : 1;
+            _windowRejectOnlyLatencyRatioSum += sample.RejectOnlyLatencyRatio * weight;
+            _windowRejectOnlyLatencyRatioSamples += weight;
+        }
+
         if (sample.SlotTicks > 0)
         {
             _windowSlotTicks += sample.SlotTicks;
@@ -2475,6 +2502,8 @@ internal sealed class AdaptiveParallelismPolicy
         _windowCollectiveCpuSeconds = 0;
         _windowLatencyRatioSum = 0;
         _windowLatencyRatioSamples = 0;
+        _windowRejectOnlyLatencyRatioSum = 0;
+        _windowRejectOnlyLatencyRatioSamples = 0;
         _windowHookWaitSum = 0;
         _windowHookWaitSamples = 0;
         _windowSlotTicks = 0;
