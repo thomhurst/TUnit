@@ -255,6 +255,10 @@ internal sealed class TestExecutionTelemetry
             ? _limiterWindows.GetOrAdd(limiterType, static _ => new LimiterWindowState())
             : null;
 
+        // Whether this completion ran outside any session raise probe, under the current
+        // session epoch. Read under the epoch lock and reused for the limiter's calibration.
+        var outsideSessionProbe = false;
+
         lock (_windowLock)
         {
             // Check the epoch and train baselines under the lock that advances the epoch, so a
@@ -283,6 +287,7 @@ internal sealed class TestExecutionTelemetry
             if (isCurrentSessionEpoch)
             {
                 var frozen = _sessionLatencyBaselineFrozen;
+                outsideSessionProbe = !frozen;
                 var sessionRatio = hasLatencySignal
                     ? RecordMethodLatency(_methodLatency, latencyKey!, slotDurationTicks, frozen, MaxTrackedMethods)
                     : 0;
@@ -342,7 +347,10 @@ internal sealed class TestExecutionTelemetry
                     }
 
                     var profileRatio = limiterRatio <= 0 && slotDurationTicks >= MinLatencyBaselineTicks
-                        ? TryComputeProfileLatencyRatio(limiterWindow.ProfileCalibration, testKey, slotDurationTicks, trainCalibration: !frozen)
+                        // A session-wide probe or a reverted session epoch slows these rows too:
+                        // they must not train this limiter's reference either (#8003).
+                        ? TryComputeProfileLatencyRatio(limiterWindow.ProfileCalibration, testKey, slotDurationTicks,
+                            trainCalibration: !frozen && outsideSessionProbe)
                         : 0;
                     var rejectOnlyRatio = Math.Max(profileRatio, hookRatio);
 

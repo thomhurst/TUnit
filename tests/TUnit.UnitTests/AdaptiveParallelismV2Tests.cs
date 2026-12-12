@@ -3610,6 +3610,56 @@ public class AdaptiveParallelismV2Tests
     }
 
     [Test]
+    public async Task Telemetry_Session_Probe_Rows_Do_Not_Train_Limiter_Profile_Calibration()
+    {
+        var telemetry = new TestExecutionTelemetry { IsObserved = true };
+        var ms = Stopwatch.Frequency / 1000;
+        var limiter = typeof(HealthyAdaptiveLimit);
+        var profile = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < 40; i++)
+        {
+            profile[$"Shared{i}"] = 100;
+        }
+
+        telemetry.SeedProfileBaselines(profile);
+
+        for (var i = 0; i < 8; i++)
+        {
+            telemetry.RecordCompletion($"Shared{i}", "SharedClass", 100 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 0, methodKey: $"SharedClass.Shared{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A session-wide probe slows twenty distinct limiter rows to 150ms, then is reverted.
+        telemetry.SetSessionLatencyBaselineFrozen(true);
+        for (var i = 8; i < 28; i++)
+        {
+            telemetry.RecordCompletion($"Shared{i}", "SharedClass", 150 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 0, methodKey: $"SharedClass.Shared{i}");
+        }
+
+        telemetry.AdvanceSessionEpoch(1);
+        telemetry.SetSessionLatencyBaselineFrozen(false);
+
+        // Late rows from the reverted epoch must not train the limiter reference either.
+        for (var i = 28; i < 34; i++)
+        {
+            telemetry.RecordCompletion($"Shared{i}", "SharedClass", 150 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 0, methodKey: $"SharedClass.Shared{i}");
+        }
+
+        telemetry.DrainSample();
+        telemetry.DrainLimiterSample(limiter);
+
+        // A later limiter probe still sees a 150ms row as 1.5x.
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, true);
+        telemetry.RecordCompletion("Shared34", "SharedClass", 150 * ms, 0, false, false, limiterType: limiter, sessionEpoch: 1, methodKey: "SharedClass.Shared34");
+        var limiterSample = telemetry.DrainLimiterSample(limiter);
+        telemetry.SetLimiterLatencyBaselineFrozen(limiter, false);
+
+        await Assert.That(limiterSample.RejectOnlyLatencyRatio).IsBetween(1.45, 1.55);
+    }
+
+    [Test]
     public async Task Physics_Probe_Is_Not_Confirmed_By_Steady_Reject_Only_Latency_With_Flat_Throughput()
     {
         var policy = new AdaptiveParallelismPolicy(new ParallelismLimits(8, 2, 32), processorCount: 4);
