@@ -10,7 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <!-- Patched MessagePack (GHSA-qhrr-8q5h-9q3h); see src/TUnit.Aspire.Core/TUnit.Aspire.Core.csproj. -->
-    <PackageReference Include="MessagePack" VersionOverride="4.0.0" />
+    <PackageReference Include="MessagePack" VersionOverride="4.1.1" />
   </ItemGroup>
 
   <ItemGroup>
