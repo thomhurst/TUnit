@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using TUnit.Assertions.Assertions.Regex;
@@ -577,24 +578,35 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
 {
     private readonly string _pattern;
     private readonly Regex? _regex;
-    private RegexOptions _options = RegexOptions.None;
+
+    // Shared with the instances the modifiers return: the mapped context builds the regex only when the value
+    // is evaluated, so it must see options set after it was created.
+    private readonly StrongBox<RegexOptions> _options;
 
     public StringMatchesAssertion(
         AssertionContext<string> context,
         string pattern)
-        : base(CreateMappedContext(context, pattern, null, RegexOptions.None))
+        : this(context, pattern, null, new StrongBox<RegexOptions>(RegexOptions.None))
     {
-        _pattern = pattern;
-        _regex = null;
     }
 
     public StringMatchesAssertion(
         AssertionContext<string> context,
         Regex regex)
-        : base(CreateMappedContext(context, regex.ToString(), regex, RegexOptions.None))
+        : this(context, regex.ToString(), regex, new StrongBox<RegexOptions>(RegexOptions.None))
     {
-        _pattern = regex.ToString();
+    }
+
+    private StringMatchesAssertion(
+        AssertionContext<string> context,
+        string pattern,
+        Regex? regex,
+        StrongBox<RegexOptions> options)
+        : base(CreateMappedContext(context, pattern, regex, options))
+    {
+        _pattern = pattern;
         _regex = regex;
+        _options = options;
     }
 
     // Private constructor for chaining methods like IgnoringCase
@@ -602,7 +614,7 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
         AssertionContext<RegexMatchCollection> mappedContext,
         string pattern,
         Regex? regex,
-        RegexOptions options)
+        StrongBox<RegexOptions> options)
         : base(mappedContext)
     {
         _pattern = pattern;
@@ -610,30 +622,61 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
         _options = options;
     }
 
+    /// <summary>
+    /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options, so it changes nothing for a regex
+    /// built with <see cref="RegexOptions.IgnoreCase"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The given <see cref="Regex"/> turns on case-insensitive matching only with an inline group such as <c>(?i)</c>,
+    /// under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>). Rebuilding it would
+    /// change its case equivalence, so create the <see cref="Regex"/> with <see cref="RegexOptions.IgnoreCase"/> instead.
+    /// Text that only looks like such a group, for example inside a character class, counts too.
+    /// </exception>
     public StringMatchesAssertion IgnoringCase()
     {
-        var newOptions = _options | RegexOptions.IgnoreCase;
+        SetOptions(_options.Value | RegexOptions.IgnoreCase);
         Context.ExpressionBuilder.Append(".IgnoringCase()");
-        return new StringMatchesAssertion(Context, _pattern, _regex, newOptions);
+        return new StringMatchesAssertion(Context, _pattern, _regex, _options);
     }
 
+    /// <summary>
+    /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The given <see cref="Regex"/> ignores case, through <see cref="RegexOptions.IgnoreCase"/> or an inline group
+    /// such as <c>(?i)</c>, under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>),
+    /// and <paramref name="options"/> would add options it lacks. Rebuilding it would change its case equivalence, so
+    /// create the <see cref="Regex"/> with those options instead. Text that only looks like such a group, for example
+    /// inside a character class, counts too.
+    /// </exception>
     public StringMatchesAssertion WithOptions(RegexOptions options)
     {
+        SetOptions(options);
         Context.ExpressionBuilder.Append($".WithOptions({options})");
-        return new StringMatchesAssertion(Context, _pattern, _regex, options);
+        return new StringMatchesAssertion(Context, _pattern, _regex, _options);
+    }
+
+    private void SetOptions(RegexOptions options)
+    {
+        RegexOptionsHelper.ThrowIfCannotAdd(_regex, options);
+        _options.Value = options;
     }
 
     private static AssertionContext<RegexMatchCollection> CreateMappedContext(
         AssertionContext<string> context,
         string pattern,
         Regex? regex,
-        RegexOptions options)
+        StrongBox<RegexOptions> options)
     {
         return context.Map<RegexMatchCollection>(stringValue =>
         {
             // Validate the regex pattern first (by creating a Regex object if we don't have one)
             // This ensures RegexParseException is thrown before ArgumentNullException for invalid patterns
-            var regexObj = regex ?? new Regex(pattern, options);
+            var regexObj = regex is null
+                ? new Regex(pattern, options.Value)
+                : RegexOptionsHelper.WithAddedOptions(regex, options.Value);
 
             // Now check if value is null and throw ArgumentNullException
             if (stringValue == null)
@@ -714,18 +757,46 @@ public class StringDoesNotMatchAssertion : Assertion<string>
         _regex = regex;
     }
 
+    /// <summary>
+    /// Matches the pattern case-insensitively by adding <see cref="RegexOptions.IgnoreCase"/>.
+    /// For a <see cref="Regex"/> instance, it is added to the regex's own options, so it changes nothing for a regex
+    /// built with <see cref="RegexOptions.IgnoreCase"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The given <see cref="Regex"/> turns on case-insensitive matching only with an inline group such as <c>(?i)</c>,
+    /// under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>). Rebuilding it would
+    /// change its case equivalence, so create the <see cref="Regex"/> with <see cref="RegexOptions.IgnoreCase"/> instead.
+    /// Text that only looks like such a group, for example inside a character class, counts too.
+    /// </exception>
     public StringDoesNotMatchAssertion IgnoringCase()
     {
-        _options |= RegexOptions.IgnoreCase;
+        SetOptions(_options | RegexOptions.IgnoreCase);
         Context.ExpressionBuilder.Append(".IgnoringCase()");
         return this;
     }
 
+    /// <summary>
+    /// Matches the pattern with the given options, replacing any set earlier (including by <see cref="IgnoringCase"/>).
+    /// For a <see cref="Regex"/> instance, they are added to the regex's own options.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The given <see cref="Regex"/> ignores case, through <see cref="RegexOptions.IgnoreCase"/> or an inline group
+    /// such as <c>(?i)</c>, under the culture it was built with (without <see cref="RegexOptions.CultureInvariant"/>),
+    /// and <paramref name="options"/> would add options it lacks. Rebuilding it would change its case equivalence, so
+    /// create the <see cref="Regex"/> with those options instead. Text that only looks like such a group, for example
+    /// inside a character class, counts too.
+    /// </exception>
     public StringDoesNotMatchAssertion WithOptions(RegexOptions options)
     {
-        _options = options;
+        SetOptions(options);
         Context.ExpressionBuilder.Append($".WithOptions({options})");
         return this;
+    }
+
+    private void SetOptions(RegexOptions options)
+    {
+        RegexOptionsHelper.ThrowIfCannotAdd(_regex, options);
+        _options = options;
     }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<string> metadata)
@@ -740,7 +811,9 @@ public class StringDoesNotMatchAssertion : Assertion<string>
 
         // Validate the regex pattern first (by creating a Regex object if we don't have one)
         // This ensures RegexParseException is thrown before ArgumentNullException for invalid patterns
-        var regex = _regex ?? new Regex(_pattern, _options);
+        var regex = _regex is null
+            ? new Regex(_pattern, _options)
+            : RegexOptionsHelper.WithAddedOptions(_regex, _options);
 
         // Now check if value is null and throw ArgumentNullException
         if (value == null)
@@ -768,5 +841,106 @@ public class StringDoesNotMatchAssertion : Assertion<string>
             return "to not match regex";
         }
         return "to not match pattern";
+    }
+}
+
+file static class RegexOptionsHelper
+{
+    /// <summary>
+    /// Throws when <paramref name="options"/> would add options to a given <paramref name="regex"/> that ignores case,
+    /// through <see cref="RegexOptions.IgnoreCase"/> or an inline group such as <c>(?i)</c>, under the culture it was
+    /// built with (without <see cref="RegexOptions.CultureInvariant"/>). That culture cannot be read back, so a rebuilt
+    /// regex would fold case under the current culture instead.
+    /// </summary>
+    public static void ThrowIfCannotAdd(Regex? regex, RegexOptions options)
+    {
+        if (regex is null)
+        {
+            return;
+        }
+
+        var added = options & ~regex.Options;
+        if (added == RegexOptions.None || (regex.Options & RegexOptions.CultureInvariant) != 0)
+        {
+            return;
+        }
+
+        if ((regex.Options & RegexOptions.IgnoreCase) != 0 || TurnsOnIgnoreCaseInline(regex.ToString()))
+        {
+            throw new InvalidOperationException(
+                $"Cannot add RegexOptions.{added.ToString().Replace(", ", " | RegexOptions.")} to a Regex that ignores case "
+                + "under its own culture; rebuilding it would change its case equivalence. Create the Regex with the "
+                + "options instead.");
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="pattern"/> has an inline option group that turns on case-insensitive matching, such as
+    /// <c>(?i)</c>, <c>(?Im:...)</c> or <c>(?-m+i)</c>. The pattern is read as plain text on purpose: a real option group
+    /// always appears as <c>(?</c> and its letters, so none is missed, while text that only looks like one (inside a
+    /// character class or a comment) also counts, which at worst makes a modifier throw.
+    /// </summary>
+    private static bool TurnsOnIgnoreCaseInline(string pattern)
+    {
+        for (var i = pattern.IndexOf("(?", StringComparison.Ordinal);
+             i >= 0;
+             i = pattern.IndexOf("(?", i + 2, StringComparison.Ordinal))
+        {
+            if (OptionGroupTurnsOnIgnoreCase(pattern, i + 2))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the text at <paramref name="start"/>, just after a <c>(?</c>, is an option group (<c>imnsx</c> letters in
+    /// either case, with <c>-</c> before the ones it turns off and <c>+</c> before the ones it turns on again, then
+    /// <c>)</c> or <c>:</c>) that leaves <c>i</c> on.
+    /// </summary>
+    private static bool OptionGroupTurnsOnIgnoreCase(string pattern, int start)
+    {
+        var turningOn = true;
+        var ignoreCase = false;
+
+        for (var i = start; i < pattern.Length; i++)
+        {
+            switch (char.ToLowerInvariant(pattern[i]))
+            {
+                case 'i':
+                    ignoreCase = turningOn;
+                    break;
+                case 'm' or 'n' or 's' or 'x':
+                    break;
+                case '-':
+                    turningOn = false;
+                    break;
+                case '+':
+                    turningOn = true;
+                    break;
+                case ')' or ':':
+                    return ignoreCase;
+                default:
+                    return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns <paramref name="regex"/> with <paramref name="options"/> added to its own options. The regex is rebuilt,
+    /// with the same pattern and match timeout, only when that changes its options, so a source-generated regex keeps
+    /// its generated code unless a modifier asks for something it lacks. <see cref="ThrowIfCannotAdd"/> keeps the
+    /// modifiers from asking this for a regex that ignores case under its own culture, by option or inline group.
+    /// </summary>
+    public static Regex WithAddedOptions(Regex regex, RegexOptions options)
+    {
+        var combined = regex.Options | options;
+        return combined == regex.Options
+            ? regex
+            : new Regex(regex.ToString(), combined, regex.MatchTimeout);
     }
 }
