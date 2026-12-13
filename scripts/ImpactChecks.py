@@ -23,8 +23,10 @@ def run(directory, *args, expected=0):
 
 def commit(repo):
     run(repo, "git", "init", "-q")
+    run(repo, "git", "config", "--local", "user.name", "Impact")
+    run(repo, "git", "config", "--local", "user.email", "test@example.invalid")
     run(repo, "git", "add", ".")
-    run(repo, "git", "-c", "user.name=Impact", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline")
+    run(repo, "git", "commit", "-qm", "baseline")
 
 
 def project(repo, index):
@@ -157,6 +159,17 @@ def branches(temp):
                     raise RuntimeError(f"Stale plan on {revision}: {plan}")
         run(repo, "git", "restore", "0/A.cs")
     print("Verified cold merge-base evaluation, branch changes and concurrent readers and writers.", flush=True)
+
+    reference.write_text(reference.read_text().replace(
+        "<ItemGroup>", """<ItemGroup Condition="'$(Configuration)'=='Release' And '$(RuntimeIdentifier)'=='linux-x64'">"""))
+    run(repo, "git", "commit", "-qam", "conditional reference")
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    for configuration, runtime, expected in [("Release", "linux-x64", 2), ("Debug", "linux-x64", 1),
+                                             ("Release", "win-x64", 1), ("Release", "linux-x64", 2)]:
+        plan = impact(repo, "list", "--configuration", configuration, "--runtime", runtime)
+        if len(plan.splitlines()) != expected:
+            raise RuntimeError(f"Wrong plan for {configuration} {runtime}: {plan}")
+    print("Verified configuration and runtime cache isolation.", flush=True)
 
 
 
