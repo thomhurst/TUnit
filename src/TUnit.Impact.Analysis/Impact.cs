@@ -19,6 +19,8 @@ internal sealed record ProjectInfo
     public bool TransitivePinning { get; set; }
     public bool IsTest { get; set; }
     public HashSet<string> Inputs { get; } = new(Repository.PathsComparer);
+    public Dictionary<string, string> OutputFrameworks { get; } = new(Repository.PathsComparer);
+    public Dictionary<string, HashSet<string>> FrameworkReferences { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> RuntimeReferences { get; } = new(Repository.PathsComparer);
     public HashSet<string> References { get; } = new(Repository.PathsComparer);
 }

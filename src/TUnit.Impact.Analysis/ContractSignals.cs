@@ -56,7 +56,7 @@ internal static class ContractSignals
         foreach (Match match in pattern.Matches(text))
         {
             var value = match.Groups[1].Value;
-            if (match.Value.StartsWith("package ", StringComparison.Ordinal))
+            if (match.Value.StartsWith("package", StringComparison.Ordinal))
             {
                 package = value;
                 continue;

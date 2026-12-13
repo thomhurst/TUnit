@@ -64,95 +64,103 @@ TestIndex.Token = token;
 Repository.Token = token;
 var semantic = false;
 var coverage = false;
-for (var i = 1; i < args.Length; i++)
+try
 {
-    switch (args[i])
+    for (var i = 1; i < args.Length; i++)
     {
-        case "benchmark" or "explore" or "watch" or "doctor" or "init" or "history" or "suggest" when i == 1:
-            command = args[i];
-            break;
-        case "why" when i == 1 && args.Length > 2:
-            command = "explain";
-            why = args[++i];
-            break;
-        case "cache" when i == 1 && args.Length > 2:
-            command = "cache";
-            cacheCommand = args[++i];
-            if (cacheCommand is "export" or "import" && i + 1 < args.Length)
-            {
-                exchange = Path.GetFullPath(args[++i]);
-            }
+        switch (args[i])
+        {
+            case "benchmark" or "explore" or "watch" or "doctor" or "init" or "history" or "suggest" when i == 1:
+                command = args[i];
+                break;
+            case "why" when i == 1 && args.Length > 2:
+                command = "explain";
+                why = args[++i];
+                break;
+            case "cache" when i == 1 && args.Length > 2:
+                command = "cache";
+                cacheCommand = args[++i];
+                if (cacheCommand is "export" or "import" && i + 1 < args.Length)
+                {
+                    exchange = Path.GetFullPath(args[++i]);
+                }
 
-            break;
-        case "list" or "explain" or "run" or "validate" or "graph" or "generate" or "index" or "deploy" or "record" or "select" when i == 1:
-            command = args[i];
-            break;
-        case "--base" when i + 1 < args.Length:
-            baseline = args[++i];
-            break;
-        case "--manifest" when command == "select" && i + 1 < args.Length:
-            manifest = Path.GetFullPath(args[++i]);
-            break;
-        case "--project" when i + 1 < args.Length:
-            project = args[++i];
-            break;
-        case "--solution" when command == "list" && i + 1 < args.Length:
-            solution = Path.GetFullPath(args[++i]);
-            break;
-        case "--json" when command is "list" or "explain" or "deploy":
-            format = "json";
-            break;
-        case "--html" when command == "graph":
-            format = "html";
-            break;
-        case "--format" when command == "list" && i + 1 < args.Length && args[i + 1] == "github-matrix":
-            format = args[++i];
-            break;
-        case "--shadow" when i == 1 || command == "run":
-            command = "run";
-            shadow = true;
-            break;
-        case "--mode" when i + 1 < args.Length && args[i + 1] is "conservative" or "balanced" or "aggressive":
-            mode = args[++i];
-            break;
-        case "--configuration" when i + 1 < args.Length:
-            configuration = args[++i];
-            break;
-        case "--runtime" when i + 1 < args.Length:
-            runtime = args[++i];
-            break;
-        case "--workers" when i + 1 < args.Length && int.TryParse(args[i + 1], out var count) && count is >= 1 and <= 32:
-            workers = count;
-            i++;
-            break;
-        case "--signing-key" when i + 1 < args.Length && command == "record":
-            signingKey = Path.GetFullPath(args[++i]);
-            break;
-        case "--incremental" when command == "record":
-            incremental = true;
-            break;
-        case "--upstream" when i + 1 < args.Length:
-            upstream.Add(args[++i]);
-            break;
-        case "--verbose":
-            verbose = true;
-            break;
-        case "--open" when command == "explore":
-            open = true;
-            break;
-        case "--report" when i + 1 < args.Length:
-            report = Path.GetFullPath(args[++i]);
-            break;
-        case "--semantic":
-            semantic = true;
-            break;
-        case "--coverage":
-            coverage = true;
-            break;
-        default:
-            Console.Error.WriteLine(usage);
-            return 2;
+                break;
+            case "list" or "explain" or "run" or "validate" or "graph" or "generate" or "index" or "deploy" or "record" or "select" when i == 1:
+                command = args[i];
+                break;
+            case "--base" when i + 1 < args.Length:
+                baseline = args[++i];
+                break;
+            case "--manifest" when command == "select" && i + 1 < args.Length:
+                manifest = Path.GetFullPath(args[++i]);
+                break;
+            case "--project" when i + 1 < args.Length:
+                project = args[++i];
+                break;
+            case "--solution" when command == "list" && i + 1 < args.Length:
+                solution = Path.GetFullPath(args[++i]);
+                break;
+            case "--json" when command is "list" or "explain" or "deploy":
+                format = "json";
+                break;
+            case "--html" when command == "graph":
+                format = "html";
+                break;
+            case "--format" when command == "list" && i + 1 < args.Length && args[i + 1] == "github-matrix":
+                format = args[++i];
+                break;
+            case "--shadow" when i == 1 || command == "run":
+                command = "run";
+                shadow = true;
+                break;
+            case "--mode" when i + 1 < args.Length && args[i + 1] is "conservative" or "balanced" or "aggressive":
+                mode = args[++i];
+                break;
+            case "--configuration" when i + 1 < args.Length:
+                configuration = args[++i];
+                break;
+            case "--runtime" when i + 1 < args.Length:
+                runtime = args[++i];
+                break;
+            case "--workers" when i + 1 < args.Length && int.TryParse(args[i + 1], out var count) && count is >= 1 and <= 32:
+                workers = count;
+                i++;
+                break;
+            case "--signing-key" when i + 1 < args.Length && command == "record":
+                signingKey = Path.GetFullPath(args[++i]);
+                break;
+            case "--incremental" when command == "record":
+                incremental = true;
+                break;
+            case "--upstream" when i + 1 < args.Length:
+                upstream.Add(args[++i]);
+                break;
+            case "--verbose":
+                verbose = true;
+                break;
+            case "--open" when command == "explore":
+                open = true;
+                break;
+            case "--report" when i + 1 < args.Length:
+                report = Path.GetFullPath(args[++i]);
+                break;
+            case "--semantic":
+                semantic = true;
+                break;
+            case "--coverage":
+                coverage = true;
+                break;
+            default:
+                Console.Error.WriteLine(usage);
+                return 2;
+        }
     }
+}
+catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
+{
+    Console.Error.WriteLine($"Invalid path argument. {error.Message}");
+    return 2;
 }
 
 Console.Error.WriteLine("TUnit Impact is experimental. Commands and configuration may change based on feedback.");
@@ -208,7 +216,7 @@ try
     var policy = semantic || coverage ? $"{mode}-explicit-{semantic}-{coverage}" : mode;
     var historyRoot = Environment.GetEnvironmentVariable("TUNIT_IMPACT_HISTORY") is { Length: > 0 } location
         ? Path.Combine(Path.GetFullPath(location), "v1", variant) : dataRoot;
-    var history = new ValidationHistory(historyRoot, policy, project);
+    using var history = new ValidationHistory(historyRoot, policy, project);
     var globalHistory = project == null ? history : new ValidationHistory(historyRoot, policy, null);
     if (command is "history" or "suggest")
     {
@@ -422,6 +430,23 @@ try
         return 0;
     }
 
+    if (why != null)
+    {
+        foreach (var (path, tests) in runner.Included)
+        {
+            if (!path.Contains(why, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var id in tests.Keys.Where(id => !id.Contains(why, StringComparison.OrdinalIgnoreCase)).ToArray())
+                {
+                    tests.Remove(id);
+                }
+            }
+        }
+
+        selected = selected.Where(item => item.Project.Contains(why, StringComparison.OrdinalIgnoreCase)
+            || runner.Included.GetValueOrDefault(item.Project) is { Count: > 0 }).ToArray();
+    }
+
     if (format == "json")
     {
         Console.WriteLine(JsonSerializer.Serialize(selected.Select(p => new
@@ -435,23 +460,11 @@ try
 
     foreach (var item in selected)
     {
-        if (why != null && !item.Project.Contains(why, StringComparison.OrdinalIgnoreCase) &&
-            !(runner.Included.GetValueOrDefault(item.Project)?.Keys.Any(id => id.Contains(why, StringComparison.OrdinalIgnoreCase)) ?? false))
-        {
-            continue;
-        }
-
         Console.WriteLine(command == "list" ? item.Project : $"{item.Project} <- {item.Reason}");
         if (command == "explain" && runner.Included.TryGetValue(item.Project, out var ids))
         {
             foreach (var (id, reason) in ids)
             {
-                if (why != null && !item.Project.Contains(why, StringComparison.OrdinalIgnoreCase) &&
-                    !id.Contains(why, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
                 Console.WriteLine($"  {id} <- {reason}");
             }
         }

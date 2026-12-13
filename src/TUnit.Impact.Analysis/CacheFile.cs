@@ -19,7 +19,10 @@ internal static class CacheFile
 
         try
         {
-            var data = await File.ReadAllBytesAsync(path, token);
+            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous);
+            var data = new byte[checked((int)file.Length)];
+            await file.ReadExactlyAsync(data, token);
             var offset = Header.Length + SHA256.HashSizeInBytes;
             if (data.Length <= offset || !data.AsSpan().StartsWith(Header) ||
                 !SHA256.HashData(data.AsSpan(offset)).AsSpan().SequenceEqual(data.AsSpan(Header.Length, SHA256.HashSizeInBytes)))
@@ -55,11 +58,41 @@ internal static class CacheFile
             var data = output.ToArray();
             SHA256.HashData(data.AsSpan(Header.Length + SHA256.HashSizeInBytes), data.AsSpan(Header.Length, SHA256.HashSizeInBytes));
             await File.WriteAllBytesAsync(temp, data, token);
-            File.Move(temp, path, true);
+            await PublishAsync(temp, path, token);
         }
         finally
         {
             File.Delete(temp);
+        }
+    }
+
+    private static readonly SemaphoreSlim Publication = new(1, 1);
+
+    internal static async Task PublishAsync(string temp, string path, CancellationToken token)
+    {
+        // Windows can transiently deny replacement during a concurrent rename,
+        // including from another CLI process. Keep serialization outside the gate.
+        await Publication.WaitAsync(token);
+        try
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    File.Move(temp, path, true);
+                    return;
+                }
+                catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 7 &&
+                    (error is UnauthorizedAccessException || error is IOException && (error.HResult & 0xffff) is 32 or 33))
+                {
+                    await Task.Delay(10 << attempt, token);
+                }
+            }
+        }
+        finally
+        {
+            Publication.Release();
         }
     }
 

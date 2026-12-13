@@ -114,7 +114,11 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
     }
 
     private bool MatchesType(string name) => !source.Precise || name.Contains('`') ||
-        source.Changed.Any(m => m == name || m.StartsWith(name + "::", StringComparison.Ordinal));
+        source.Changed.Any(m => m == name || m.StartsWith(name + "::", StringComparison.Ordinal) ||
+            // Links can name a derived type while the change names the declaring
+            // interface or base class. The manifest has no inheritance metadata.
+            name.IndexOf("::", StringComparison.Ordinal) is var separator && separator >= 0 &&
+            m.EndsWith(name[separator..], StringComparison.Ordinal));
 
     private bool MatchesFiles(string pattern)
     {

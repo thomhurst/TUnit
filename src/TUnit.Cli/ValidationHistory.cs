@@ -4,12 +4,14 @@ namespace TUnit.Cli;
 
 internal sealed record ValidationRun(int Version, DateTimeOffset Timestamp, string Baseline, string Mode,
     bool Complete, int Tests, int Selected, int Failures, string[] Missed, double TotalTestMs,
-    double AvoidableTestMs, string[] Changes, string[] Components)
+    double AvoidableTestMs, string[] Changes, string[] Components, int Skipped = 0)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Running { get; init; }
     public double? FailureRecall => Failures == 0 ? null : (double)(Failures - Missed.Length) / Failures;
 }
 
-internal sealed class ValidationHistory(string root, string mode, string? project)
+internal sealed class ValidationHistory(string root, string mode, string? project) : IDisposable
 {
     private readonly string _directory = Path.Combine(root, "history", CacheFile.Digest(mode + "/" + project));
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -18,11 +20,16 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
     private readonly string _id = Guid.NewGuid().ToString("N");
     private string Entry => Path.Combine(_directory, $"{_started.UtcTicks:D19}-{_id}.json");
 
+    private FileStream? _lease;
+    public void Dispose() => _lease?.Dispose();
+
     // Persist a pessimistic result before discovery. A killed process cannot
     // silently leave an older verification authoritative.
     public async Task BeginAsync(Repository repo)
     {
         Directory.CreateDirectory(_directory);
+        _lease = new FileStream(Entry + ".lock", FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            1, FileOptions.DeleteOnClose);
         var pending = new ValidationRun(1, _started, repo.MergeBase, mode, false, 0, 0, 0, [], 0, 0, repo.Changes, []);
         await TestIndex.SaveAsync(Entry, JsonSerializer.Serialize(pending, Json));
     }
@@ -34,13 +41,46 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
             yield break;
         }
 
-        foreach (var file in Directory.EnumerateFiles(_directory, "*.json").OrderDescending(StringComparer.Ordinal))
+        // A live shadow takes precedence over completed runs. An interrupted
+        // shadow loses its lease and can be superseded by a later verification.
+        var runs = new List<ValidationRun>();
+        foreach (var file in Directory.EnumerateFiles(_directory, "*.json"))
         {
-            var run = JsonSerializer.Deserialize<ValidationRun>(File.ReadAllText(file), Json);
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var run = JsonSerializer.Deserialize<ValidationRun>(stream, Json);
             if (run is { Version: 1 })
             {
-                yield return run;
+                if (!run.Complete && IsRunning(file + ".lock"))
+                {
+                    yield return run with { Running = true };
+                }
+                else
+                {
+                    runs.Add(run);
+                }
             }
+        }
+
+        foreach (var result in runs.OrderByDescending(r => r.Timestamp))
+        {
+            yield return result;
+        }
+    }
+
+    private static bool IsRunning(string path)
+    {
+        try
+        {
+            using var lease = File.OpenRead(path);
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
         }
     }
 
@@ -49,7 +89,7 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
 
     internal bool NeedsFullRun(int threshold, DateTimeOffset? verified = null)
     {
-        var recent = Read().Where(r => verified == null || r.Timestamp > verified).Take(Math.Max(1, threshold)).ToArray();
+        var recent = Read().Where(r => r.Running || verified == null || r.Timestamp > verified).Take(Math.Max(1, threshold)).ToArray();
         return recent.Length < threshold || recent.Any(r => !r.Complete || r.Missed.Length != 0);
     }
 
@@ -57,13 +97,14 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
     {
         var tests = runner.Outcomes;
         var missed = tests.Where(t => t.Failed && t.Excluded).Select(t => t.Id).ToArray();
-        var run = new ValidationRun(1, _started, repo.MergeBase, mode, runner.Complete && tests.Count > 0,
+        var run = new ValidationRun(1, DateTimeOffset.UtcNow, repo.MergeBase, mode, runner.Complete && tests.Count > 0,
             tests.Count, tests.Count(t => !t.Excluded), tests.Count(t => t.Failed), missed,
             tests.Sum(t => t.Milliseconds), tests.Where(t => t.Excluded).Sum(t => t.Milliseconds),
-            repo.Changes, active.ToArray());
+            repo.Changes, active.ToArray(), tests.Count(t => t.Skipped));
         Directory.CreateDirectory(_directory);
         var json = JsonSerializer.Serialize(run, Json);
         await TestIndex.SaveAsync(Entry, json);
+        Dispose();
         if (report != null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(report)!);

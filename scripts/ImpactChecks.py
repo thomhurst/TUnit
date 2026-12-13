@@ -112,6 +112,9 @@ public class IntegrationTests
     if not (result["complete"] and result["failures"] == 4 and result["selected"] == 4
             and len(result["missed"]) == 2 and all("IncorrectLink" in test for test in result["missed"])):
         raise RuntimeError(result)
+    why = json.loads(impact(repo, "why", "IncorrectLink", "--json"))
+    if len(why) != 1 or not why[0]["tests"] or any("IncorrectLink" not in name for name in why[0]["tests"]):
+        raise RuntimeError(why)
     plan = json.loads(impact(repo, "list", "--json"))
     if len(plan) != 2 or any("validation policy" not in p["reason"] for p in plan):
         raise RuntimeError(plan)
@@ -131,6 +134,39 @@ public class IntegrationTests
     if "validation policy" in impact(clone, "explain"):
         raise RuntimeError("A successful verification did not release the fallback")
     print("Verified fail-fast handling and history reuse across checkouts.", flush=True)
+
+    # The net11.0 host must not need a DLL referenced only on net10.0.
+    project_file = tests / "Integration.csproj"
+    project_file.write_text(project_file.read_text().replace("</Project>", """
+        <ItemGroup Condition="'$(TargetFramework)'=='net10.0'">
+          <ProjectReference Include="../0/P0.csproj" />
+        </ItemGroup></Project>"""))
+    (tests / "Tests.cs").write_text("""
+public class ConditionalTests
+{
+    [Test] public void Check()
+    {
+#if NET10_0
+        _ = A0.Value();
+#endif
+    }
+}
+""")
+    run(repo, "git", "commit", "-qam", "conditional runtime reference")
+    impact(repo, "record")
+    if "Reusing recording" not in impact(repo, "record", "--incremental"):
+        raise RuntimeError("Framework-specific dependencies prevented a complete recording")
+    (tests / "Tests.cs").write_text("""
+public class Skips
+{
+    [Test, Skip("By design")] public void Check() { }
+}
+""")
+    impact(repo, "run", "--shadow", "--report", str(report))
+    result = json.loads(report.read_text())
+    if not result["complete"] or result["skipped"] != 2 or result["tests"] != 2:
+        raise RuntimeError(result)
+    print("Verified conditional recording and all-skipped shadow suites.", flush=True)
 
 
 def branches(temp):
@@ -169,7 +205,18 @@ def branches(temp):
         plan = impact(repo, "list", "--configuration", configuration, "--runtime", runtime)
         if len(plan.splitlines()) != expected:
             raise RuntimeError(f"Wrong plan for {configuration} {runtime}: {plan}")
-    print("Verified configuration and runtime cache isolation.", flush=True)
+    run(repo, "git", "restore", "0/A.cs")
+    reference.write_text(reference.read_text().replace("$(Configuration)", "$(ImpactFlavor)"))
+    run(repo, "git", "commit", "-qam", "environment reference")
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    for flavor, expected in [("Debug", 1), ("Release", 2), ("Debug", 1)]:
+        os.environ["ImpactFlavor"] = flavor
+        plan = impact(repo, "list", "--runtime", "linux-x64")
+        if len(plan.splitlines()) != expected:
+            raise RuntimeError(f"Wrong plan for environment {flavor}: {plan}")
+    os.environ.pop("ImpactFlavor")
+    impact(repo, "explore", "--report", "", expected=2)
+    print("Verified configuration, runtime and environment cache isolation.", flush=True)
 
 
 

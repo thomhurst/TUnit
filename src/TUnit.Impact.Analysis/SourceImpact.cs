@@ -183,6 +183,7 @@ internal sealed class SourceImpact
             if (owner.GetMembers().OfType<IMethodSymbol>().Any(m => m.GetAttributes().Any(a =>
                     a.AttributeClass?.ToDisplayString() == "TUnit.Core.TestAttribute")) &&
                 (owner.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared) ||
+                 owner.StaticConstructors.Any(c => !c.IsImplicitlyDeclared) ||
                  owner.BaseType is { SpecialType: not SpecialType.System_Object } ||
                  owner.AllInterfaces.Length != 0 || owner.GetMembers().Any(m => m is IFieldSymbol { IsConst: false, IsImplicitlyDeclared: false } ||
                      m is IPropertySymbol { IsImplicitlyDeclared: false })))
@@ -232,6 +233,14 @@ internal sealed class SourceImpact
                         }
                     }
                 }
+            }
+
+            // Disposal, enumeration and awaiters can invoke user code without
+            // a corresponding explicit invocation in the syntax tree.
+            if (member.DescendantNodes().Any(n => n is UsingStatementSyntax or CommonForEachStatementSyntax
+                or AwaitExpressionSyntax or LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 }))
+            {
+                _uncertain.Add(key);
             }
 
             foreach (var expression in member.DescendantNodes(n => n is not AttributeListSyntax).OfType<ExpressionSyntax>())

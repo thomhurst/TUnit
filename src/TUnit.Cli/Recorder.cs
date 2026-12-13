@@ -15,23 +15,36 @@ internal static class Recorder
         var previous = await CacheFile.ReadAsync<Recording>(outputFile, TestIndex.Token);
         var complete = true;
         var instrumented = new HashSet<string>(Repository.PathsComparer);
-        var dependencies = new HashSet<string>(test.RuntimeReferences, Repository.PathsComparer);
-        var queue = new Queue<string>(dependencies);
         var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
-        while (queue.TryDequeue(out var path))
+        HashSet<string> Required(string output)
         {
-            if (!byPath.TryGetValue(path, out var dependency))
+            var framework = test.OutputFrameworks.GetValueOrDefault(output, "");
+            var required = new HashSet<string>(Repository.PathsComparer);
+            var queue = new Queue<ProjectInfo>();
+            queue.Enqueue(test);
+            while (queue.TryDequeue(out var node))
             {
-                complete = false;
-                continue;
+                // If the exact framework isn't available, overestimate the
+                // closure rather than guessing which compatible target won.
+                var references = node.FrameworkReferences.GetValueOrDefault(framework) ?? node.RuntimeReferences;
+                foreach (var reference in references.Where(required.Add))
+                {
+                    if (byPath.TryGetValue(reference, out var dependency))
+                    {
+                        queue.Enqueue(dependency);
+                    }
+                    else
+                    {
+                        complete = false;
+                    }
+                }
             }
 
-            foreach (var reference in dependency.RuntimeReferences.Where(dependencies.Add))
-            {
-                queue.Enqueue(reference);
-            }
+            return required;
         }
 
+        var requirements = test.Outputs.ToDictionary(output => output, Required);
+        var dependencies = requirements.Values.SelectMany(set => set).ToHashSet(Repository.PathsComparer);
         // Fingerprint the complete build closure, including source generators and
         // non-runtime references. A commit ID alone would invalidate every suite.
         var closure = new HashSet<string>(dependencies, Repository.PathsComparer) { test.Path };
@@ -114,15 +127,8 @@ internal static class Recorder
                     }
                 }
 
-                complete &= dependencies.IsSubsetOf(current);
-                if (output == test.Outputs.First())
-                {
-                    instrumented.UnionWith(current);
-                }
-                else
-                {
-                    instrumented.IntersectWith(current);
-                }
+                complete &= requirements[output].IsSubsetOf(current);
+                instrumented.UnionWith(requirements[output].Where(current.Contains));
                 var directory = copy.CreateSubdirectory(Guid.NewGuid().ToString("N"));
                 var start = TestIndex.Dotnet(Path.Combine(copy.FullName, Path.GetFileName(output)));
                 start.Environment["TUNIT_IMPACT_RECORD_DIRECTORY"] = directory.FullName;

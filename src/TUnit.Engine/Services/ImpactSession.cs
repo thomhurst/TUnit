@@ -18,7 +18,7 @@ internal sealed class ImpactSession : IDisposable
     private readonly ActivityListener? _listener;
     private readonly ImpactTraceMap? _traces;
     private readonly string? _shadow = Environment.GetEnvironmentVariable("TUNIT_IMPACT_SHADOW");
-    private readonly ConcurrentQueue<ImpactOutcome>? _outcomes;
+    private readonly ConcurrentQueue<(ImpactOutcome Outcome, bool Child)>? _outcomes;
     private HashSet<string>? _excluded;
     private HashSet<string>? _expected;
     private readonly ConcurrentDictionary<string, byte>? _finished;
@@ -207,7 +207,13 @@ internal sealed class ImpactSession : IDisposable
             _cancelled = true;
         }
 
-        _finished?.TryAdd(NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId), 0);
+        var id = NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId);
+        _finished?.TryAdd(id, 0);
+        if (!cancelled)
+        {
+            _outcomes?.Enqueue((new ImpactOutcome(id, false, _excluded?.Contains(id) == true, 0, Skipped: true),
+                context.ParentTestId != null));
+        }
     }
 
     internal void Completed(TestContext context, bool failed)
@@ -230,8 +236,21 @@ internal sealed class ImpactSession : IDisposable
         }
 
         var elapsed = context.Execution.TestEnd - context.Execution.TestStart;
-        _outcomes.Enqueue(new ImpactOutcome(id, failed, _excluded?.Contains(id) == true,
-            Math.Max(0, elapsed?.TotalMilliseconds ?? 0)));
+        _outcomes.Enqueue((new ImpactOutcome(id, failed, _excluded?.Contains(id) == true,
+            Math.Max(0, elapsed?.TotalMilliseconds ?? 0)), context.ParentTestId != null));
+    }
+
+    internal static ImpactOutcome[] Aggregate(IEnumerable<(ImpactOutcome Outcome, bool Child)> outcomes)
+    {
+        return outcomes.GroupBy(item => item.Outcome.Id).Select(group =>
+        {
+            // The coordinator also reports a placeholder covering the children.
+            var children = group.Any(item => item.Child);
+            var results = group.Where(item => item.Child == children).Select(item => item.Outcome);
+            return new ImpactOutcome(group.Key, group.Any(item => item.Outcome.Failed),
+                group.Any(item => item.Outcome.Excluded), results.Sum(item => item.Milliseconds),
+                results.All(item => item.Skipped) && !group.Any(item => item.Outcome.Failed));
+        }).ToArray();
     }
 
     public void Dispose()
@@ -240,7 +259,7 @@ internal sealed class ImpactSession : IDisposable
             && _expected.All(_finished!.ContainsKey);
         if (_outcomes != null)
         {
-            var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", _outcomes.ToArray(),
+            var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", Aggregate(_outcomes),
                 complete, AppContext.TargetFrameworkName);
             File.WriteAllText(Path.Combine(_shadow!, Guid.NewGuid().ToString("N") + ".receipt"),
                 JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));
@@ -258,6 +277,13 @@ internal sealed class ImpactSession : IDisposable
                 .ToDictionary(g => g.Key, g => g.SelectMany(p => p.Value.Keys).Distinct().Order(StringComparer.Ordinal).ToArray());
             if (Directory.Exists(_record))
             {
+                // A framework may legitimately have no instrumented calls for a
+                // completed test. Keep its identity for cross-target validation.
+                foreach (var id in _finished!.Keys)
+                {
+                    hits.TryAdd(id, []);
+                }
+
                 var recording = new ImpactRecording(1, Environment.ProcessId, Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits);
                 File.WriteAllText(Path.Combine(_record, $"{Environment.ProcessId}-{Guid.NewGuid():N}.json"),
                     JsonSerializer.Serialize(recording, ImpactJson.Default.ImpactRecording));

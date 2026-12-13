@@ -150,7 +150,7 @@ internal sealed class TestIndex(string root)
         try
         {
             await File.WriteAllTextAsync(temp, content);
-            File.Move(temp, path, true);
+            await CacheFile.PublishAsync(temp, path, Token);
         }
         finally
         {

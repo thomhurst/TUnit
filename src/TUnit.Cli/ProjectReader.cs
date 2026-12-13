@@ -32,7 +32,7 @@ internal static class ProjectReader
             }
 
             result[index] = info;
-            collection.UnloadProject(outer);
+            collection.UnloadAllProjects();
             return collection;
 
             void Collect(Project project)
@@ -46,6 +46,9 @@ internal static class ProjectReader
                 if (project.GetPropertyValue("TargetFramework").Length > 0 && project.GetPropertyValue("TargetPath") is { Length: > 0 } output)
                 {
                     info.Outputs.Add(output);
+                    var framework = project.GetPropertyValue("TargetFramework");
+                    info.OutputFrameworks[output] = framework;
+                    info.FrameworkReferences.TryAdd(framework, new(Repository.PathsComparer));
                 }
 
                 info.Packages.UnionWith(project.GetItems("PackageReference").Select(p => p.EvaluatedInclude));
@@ -69,6 +72,10 @@ internal static class ProjectReader
                             Path.GetFileNameWithoutExtension(reference) is not ("TUnit.Engine" or "TUnit.Core" or "TUnit.Assertions"))
                         {
                             info.RuntimeReferences.Add(reference);
+                            if (info.FrameworkReferences.TryGetValue(project.GetPropertyValue("TargetFramework"), out var references))
+                            {
+                                references.Add(reference);
+                            }
                         }
                     }
                     else if (InputItems.Contains(item.ItemType))

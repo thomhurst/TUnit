@@ -60,14 +60,14 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
 
     public ValueTask Passed(TestContext testContext, DateTimeOffset start)
     {
+#if NET
+        Impact?.Completed(testContext, failed: false);
+#endif
         if (!testContext.ReportResult)
         {
             return ValueTask.CompletedTask;
         }
 
-#if NET
-        Impact?.Completed(testContext, failed: false);
-#endif
         var testNode = testContext.ToTestNode(PassedTestNodeStateProperty.CachedInstance);
 
         return new ValueTask(context.MessageBus.PublishAsync(this, CreateUpdateMessage(testContext, testNode)));
@@ -75,14 +75,14 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
 
     public ValueTask Failed(TestContext testContext, Exception exception, DateTimeOffset start)
     {
+#if NET
+        Impact?.Completed(testContext, failed: true);
+#endif
         if (!testContext.ReportResult)
         {
             return ValueTask.CompletedTask;
         }
 
-#if NET
-        Impact?.Completed(testContext, failed: true);
-#endif
         exception = SimplifyStacktrace(exception);
 
         var duration = testContext.Execution.TestEnd - testContext.Execution.TestStart;

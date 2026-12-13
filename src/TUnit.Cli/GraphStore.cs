@@ -11,7 +11,14 @@ internal sealed class GraphStore(string root, Repository repository, string conf
 
     private readonly string _variant = CacheFile.Digest(string.Join("\n", repository.Root, configuration, runtime,
         Environment.OSVersion, Environment.Version, typeof(GraphStore).Assembly.ManifestModule.ModuleVersionId,
-        typeof(ProjectInfo).Assembly.ManifestModule.ModuleVersionId));
+        typeof(ProjectInfo).Assembly.ManifestModule.ModuleVersionId, EnvironmentFingerprint()));
+
+    // MSBuild imports environment variables as initial properties. Only the
+    // digest may reach disk, since the environment can contain credentials.
+    private static string EnvironmentFingerprint() => CacheFile.Digest(
+        System.Text.Json.JsonSerializer.Serialize(Environment.GetEnvironmentVariables()
+            .Cast<System.Collections.DictionaryEntry>().OrderBy(e => (string)e.Key, StringComparer.Ordinal)
+            .Select(e => new[] { (string)e.Key, (string?)e.Value })));
 
     private static string HashFile(string file)
     {

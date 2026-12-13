@@ -27,6 +27,25 @@ internal static class Tooling
         watcher.Renamed += Change;
         watcher.Error += (_, _) => signal.Writer.TryWrite(true);
         watcher.EnableRaisingEvents = true;
+        var git = (await Repository.GitAsync(root, "rev-parse", "--absolute-git-dir")).TrimEnd('\r', '\n');
+        var common = (await Repository.GitAsync(root, "rev-parse", "--path-format=absolute", "--git-common-dir")).TrimEnd('\r', '\n');
+        using var head = Observe(git, "HEAD");
+        using var packed = Observe(common, "packed-refs");
+        using var refs = Observe(Path.Combine(common, "refs"), "*", true);
+
+        FileSystemWatcher Observe(string directory, string filter, bool recursive = false)
+        {
+            var changes = new FileSystemWatcher(directory, filter) { IncludeSubdirectories = recursive };
+            void Refresh(object sender, FileSystemEventArgs change) => signal.Writer.TryWrite(true);
+            changes.Changed += Refresh;
+            changes.Created += Refresh;
+            changes.Deleted += Refresh;
+            changes.Renamed += Refresh;
+            changes.Error += (_, _) => signal.Writer.TryWrite(true);
+            changes.EnableRaisingEvents = true;
+            return changes;
+        }
+
         signal.Writer.TryWrite(true);
         await foreach (var _ in signal.Reader.ReadAllAsync(token))
         {
@@ -101,10 +120,20 @@ internal static class Tooling
                     }
                 }
 
-                await using (var stream = File.Create(file))
-                await using (var compressed = new BrotliStream(stream, CompressionLevel.Fastest))
+                var temp = file + "." + Guid.NewGuid().ToString("N");
+                try
                 {
-                    await JsonSerializer.SerializeAsync(compressed, new Exchange(1, records), cancellationToken: token);
+                    await using (var stream = File.Create(temp))
+                    await using (var compressed = new BrotliStream(stream, CompressionLevel.Fastest))
+                    {
+                        await JsonSerializer.SerializeAsync(compressed, new Exchange(1, records), cancellationToken: token);
+                    }
+
+                    await CacheFile.PublishAsync(temp, file, token);
+                }
+                finally
+                {
+                    File.Delete(temp);
                 }
 
                 break;

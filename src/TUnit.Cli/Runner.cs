@@ -151,7 +151,7 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
                         {
                             Complete &= receipt.Complete && receipt.Outcomes.Length > 0 &&
                                 matched.Add((receipt.Assembly, receipt.Framework));
-                            Outcomes.AddRange(receipt.Outcomes.Select(o => o with { Id = project.Path + " / " + o.Id }));
+                            Outcomes.AddRange(receipt.Outcomes.Select(o => o with { Id = project.Path + " / " + o.Id, Excluded = selection == null || o.Excluded }));
                         }
                     }
 

@@ -12,7 +12,7 @@ internal static class Compose
             var directory = Path.GetDirectoryName(path)!;
             var yaml = new YamlStream();
             using var reader = File.OpenText(path);
-            yaml.Load(reader);
+            yaml.Load(new YamlDotNet.Core.MergingParser(new YamlDotNet.Core.Parser(reader)));
             if (yaml.Documents.Count != 1 || yaml.Documents[0].RootNode is not YamlMappingNode document ||
                 Get(document, "services") is not YamlMappingNode services)
             {

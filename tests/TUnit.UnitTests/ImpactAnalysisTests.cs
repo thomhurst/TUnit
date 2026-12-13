@@ -8,6 +8,52 @@ namespace TUnit.UnitTests;
 public class ImpactAnalysisTests
 {
     [Test]
+    public async Task Deferred_Outcomes_Count_One_Selectable_Id_And_Keep_Child_Failure()
+    {
+        var results = Engine.Services.ImpactSession.Aggregate([
+            (new ImpactOutcome("rows", false, true, 12), false),
+            (new ImpactOutcome("rows", false, true, 3), true),
+            (new ImpactOutcome("rows", true, true, 5), true),
+            (new ImpactOutcome("skip", false, false, 0, Skipped: true), false)
+        ]);
+        await Assert.That(results.Length).IsEqualTo(2);
+        await Assert.That(results[0].Failed).IsTrue();
+        await Assert.That(results[0].Excluded).IsTrue();
+        await Assert.That(results[0].Milliseconds).IsEqualTo(8);
+        await Assert.That(results[1].Skipped).IsTrue();
+    }
+
+    [Test]
+    public async Task Static_Fixture_Constructor_Is_Shared_Setup()
+    {
+        var impact = new SourceImpact();
+        Index(impact, """
+            namespace TUnit.Core { class TestAttribute : System.Attribute { } }
+            class Tests { static Tests() { } [TUnit.Core.Test] public void Run() { } }
+            """);
+        await Assert.That(impact.HasSharedSetup(new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } })).IsTrue();
+    }
+
+    [Test]
+    public async Task Implicit_Disposal_Prevents_Pruning()
+    {
+        const string before = """
+            class Resource : System.IDisposable
+            {
+                public Resource() { }
+                public void Dispose() => Check();
+                int Check() => 1;
+            }
+            class Caller { void Run() { using var resource = new Resource(); } }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsNull();
+    }
+
+    [Test]
     public async Task Implicit_Construction_Can_Trigger_Static_Side_Effects()
     {
         const string before = """
@@ -143,7 +189,7 @@ public class ImpactAnalysisTests
     public async Task Contract_Changes_Match_Observed_Endpoints_And_Tables()
     {
         HashSet<string> signals = [];
-        ContractSignals.Add(signals, "contracts/store.proto", "package shop; service Orders { rpc Place(Order) returns (Ack); }");
+        ContractSignals.Add(signals, "contracts/store.proto", "package\tshop; service Orders { rpc Place(Order) returns (Ack); }");
         ContractSignals.Add(signals, "openapi.yaml", "paths:\n  /orders/{id}:");
         ContractSignals.Add(signals, "migration.sql", "ALTER TABLE Orders ADD Discount INT");
         await Assert.That(signals).Contains("shop.Orders");
@@ -207,9 +253,11 @@ public class ImpactAnalysisTests
         try
         {
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "compose.yaml"), """
+                x-template: &template
+                  build: ./src
                 services:
                   api:
-                    build: ./src
+                    <<: *template
                   worker:
                     depends_on:
                       api:
