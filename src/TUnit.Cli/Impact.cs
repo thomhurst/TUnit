@@ -4,9 +4,14 @@ namespace TUnit.Cli;
 
 internal sealed record ProjectInfo(string Path)
 {
+    public string Assembly { get; set; } = System.IO.Path.GetFileNameWithoutExtension(Path);
+    public HashSet<string> Outputs { get; } = [];
+    public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Sources { get; } = [];
+    public bool TransitivePinning { get; set; }
     public bool IsTest { get; set; }
-    public HashSet<string> Inputs { get; } = new(StringComparer.OrdinalIgnoreCase);
-    public HashSet<string> References { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Inputs { get; } = new(Repository.PathsComparer);
+    public HashSet<string> References { get; } = new(Repository.PathsComparer);
 }
 
 internal sealed record Component
@@ -19,21 +24,24 @@ internal sealed record Component
 
 internal sealed record ImpactConfig
 {
+    public string? AspireManifest { get; init; }
+    public Dictionary<string, string[]> Deployments { get; init; } = [];
     public const string FileName = "tunit.impact.json";
     public Dictionary<string, Component> Components { get; init; } = [];
 }
 
-internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents);
+internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents, bool ComponentOnly = false);
 
 internal static class Impact
 {
-    public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes)
+    public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,
+        string? deletedFile = null, HashSet<string>? declaredFiles = null)
     {
-        var byPath = projects.ToDictionary(p => p.Path, StringComparer.OrdinalIgnoreCase);
-        var dependents = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        var reasons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
+        var dependents = new Dictionary<string, List<string>>(Repository.PathsComparer);
+        var reasons = new Dictionary<string, string>(Repository.PathsComparer);
         var pending = new Queue<string>();
-        var links = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var links = new Dictionary<string, List<string>>(Repository.PathsComparer);
         var patterns = new Dictionary<string, Matcher>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var project in projects)
@@ -84,7 +92,7 @@ internal static class Impact
                 names.Add(name);
             }
 
-            var matcher = new Matcher();
+            var matcher = new Matcher(OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
             foreach (var pattern in component.Files)
             {
                 if (string.IsNullOrWhiteSpace(pattern) || Path.IsPathRooted(pattern) || pattern.Split('/').Contains(".."))
@@ -98,12 +106,17 @@ internal static class Impact
             patterns.Add(key, matcher);
         }
 
+        if (deletedFile != null)
+        {
+            return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run (deleted {deletedFile})", [])).ToArray();
+        }
+
         foreach (var file in changes)
         {
-            var matched = false;
+            var matched = declaredFiles?.Contains(file) == true;
             foreach (var project in projects)
             {
-                if (project.Inputs.Contains(file) || project.Path.Equals(file, StringComparison.OrdinalIgnoreCase))
+                if (project.Inputs.Contains(file) || Repository.PathsComparer.Equals(project.Path, file))
                 {
                     Select(project.Path, file);
                     matched = true;
@@ -139,6 +152,11 @@ internal static class Impact
             }
         }
 
+        foreach (var name in config.Components.Keys.Where(n => reasons.ContainsKey(ComponentKey(n))))
+        {
+            activeComponents?.Add(name);
+        }
+
         var result = new List<Selection>();
         foreach (var project in projects)
         {
@@ -153,7 +171,7 @@ internal static class Impact
                 if (active.Length > 0)
                 {
                     var explanation = string.Join(", ", active.Select(n => $"{reasons[ComponentKey(n)]} -> component {n}"));
-                    result.Add(new Selection(project.Path, true, explanation, names.Except(active, StringComparer.OrdinalIgnoreCase).ToArray()));
+                    result.Add(new Selection(project.Path, true, explanation, names.Except(active, StringComparer.OrdinalIgnoreCase).ToArray(), ComponentOnly: true));
                 }
             }
         }

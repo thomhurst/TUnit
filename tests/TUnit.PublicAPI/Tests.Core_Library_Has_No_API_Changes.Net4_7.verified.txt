@@ -54,6 +54,11 @@ namespace
     {
         public AfterEveryAttribute(.HookType hookType, [.] string file = "", [.] int line = 0) { }
     }
+    [(.Assembly | .Class | .Method)]
+    public sealed class AlwaysRunAttribute : .PropertyAttribute
+    {
+        public AlwaysRunAttribute() { }
+    }
     public abstract class ArgumentDisplayFormatter
     {
         protected ArgumentDisplayFormatter() { }
@@ -415,9 +420,34 @@ namespace
         public void RestoreExecutionContext() { }
     }
     [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversAttribute : .PropertyAttribute
+    {
+        public CoversAttribute( type, string? member = null) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversAttribute<T> : .PropertyAttribute
+    {
+        public CoversAttribute() { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
     public sealed class CoversComponentAttribute : .PropertyAttribute
     {
         public CoversComponentAttribute(string component) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversFilesAttribute : .PropertyAttribute
+    {
+        public CoversFilesAttribute(string pattern) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversProjectAttribute : .PropertyAttribute
+    {
+        public CoversProjectAttribute(string project) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    public sealed class CoversResourceAttribute : .PropertyAttribute
+    {
+        public CoversResourceAttribute(string resource) { }
     }
     public class CultureExecutor : .DedicatedThreadExecutor
     {

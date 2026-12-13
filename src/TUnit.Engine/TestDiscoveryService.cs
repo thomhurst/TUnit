@@ -33,6 +33,11 @@ internal sealed class TestDiscoveryService : IDataProducer
     private readonly ConcurrentQueue<AbstractExecutableTest> _cachedTests = new();
     private readonly TestDependencyResolver _dependencyResolver;
 
+#if NET
+    internal ImpactSession Impact { get; set; } = null!;
+    internal Microsoft.Testing.Platform.CommandLine.ICommandLineOptions Options { get; set; } = null!;
+#endif
+
     public string Uid => "TUnit";
     public string Version => "2.0.0";
     public string DisplayName => "TUnit Test Discovery";
@@ -82,6 +87,9 @@ internal sealed class TestDiscoveryService : IDataProducer
         // ITestRegisteredEventReceiver can access dependency information and any state set by After(TestDiscovery) hooks
         await InvokePostResolutionEventsInParallelAsync(allTests).ConfigureAwait(false);
 
+#if NET
+        await Impact.PrepareAsync(Options, allTests, cancellationToken).ConfigureAwait(false);
+#endif
         // Apply the filter during discovery too — not just execution — so `--list-tests
         // --treenode-filter X` lists exactly the tests a run with X would execute. Only filter
         // when a real filter is present: bare `--list-tests` and IDE Test Explorer discovery send
@@ -106,6 +114,18 @@ internal sealed class TestDiscoveryService : IDataProducer
                     ImpactFilter.Include(test.Context.Metadata.TestDetails.CustomPropertiesIfCreated, inactive)).ToArray();
             }
 
+#if NET
+            Impact.IncludePrerequisites(filteredTests);
+#endif
+        }
+#if NET
+        if (Impact.IsFiltering)
+        {
+            filteredTests = filteredTests.Where(Impact.Include).ToArray();
+        }
+#endif
+        if (isForExecution)
+        {
             var testsToInclude = new HashSet<AbstractExecutableTest>(filteredTests);
             var queue = new Queue<AbstractExecutableTest>(filteredTests);
 

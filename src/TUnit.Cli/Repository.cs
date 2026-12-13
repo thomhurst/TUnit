@@ -4,9 +4,18 @@ namespace TUnit.Cli;
 
 internal sealed record Repository(string Root, string[] Projects, string[] Changes)
 {
+    public static StringComparer PathsComparer { get; } = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    public string MergeBase { get; init; } = "";
+
     public static async Task<Repository> ReadAsync(string baseline, string directory = ".")
     {
-        var root = (await GitAsync(directory, "rev-parse", "--show-toplevel")).TrimEnd('\r', '\n');
+        var output = await GitAsync(directory, "rev-parse", "--show-toplevel");
+        var root = output.EndsWith('\n') ? output[..^1] : output;
+        if (OperatingSystem.IsWindows() && root.EndsWith('\r'))
+        {
+            root = root[..^1];
+        }
+
         var commit = (await GitAsync(root, "rev-parse", "--verify", "--end-of-options", baseline + "^{commit}")).Trim();
         var mergeBase = (await GitAsync(root, "merge-base", commit, "HEAD")).Trim();
 
@@ -23,7 +32,7 @@ internal sealed record Repository(string Root, string[] Projects, string[] Chang
             throw new InvalidOperationException("No .NET projects found in the working tree.");
         }
 
-        return new Repository(root, projects, Paths(diff + untracked).ToArray());
+        return new Repository(root, projects, Paths(diff + untracked).ToArray()) { MergeBase = mergeBase };
     }
 
     private static IEnumerable<string> Paths(string output) =>

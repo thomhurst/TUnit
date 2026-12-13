@@ -396,7 +396,7 @@ internal sealed class OtlpReceiver : IAsyncDisposable
     private static void ProcessTraces(byte[] body, OtlpReceiverDiagnostics diag)
     {
         var sink = ExternalSpanSink.Current;
-        if (sink is null)
+        if (sink is null && TraceRegistry.ImpactService is null)
         {
             Interlocked.Increment(ref diag.TracesNoSink);
             return;
@@ -430,7 +430,8 @@ internal sealed class OtlpReceiver : IAsyncDisposable
                 RegisterDerivedTrace(span, diag);
             }
 
-            sink(ToSpanData(span));
+            TraceRegistry.ImpactService?.Invoke(span.TraceId, span.ResourceName);
+            sink?.Invoke(ToSpanData(span));
         }
     }
 

@@ -54,6 +54,12 @@ namespace
     {
         public AfterEveryAttribute(.HookType hookType, [.] string file = "", [.] int line = 0) { }
     }
+    [(.Assembly | .Class | .Method)]
+    [.("TUNITEXP002")]
+    public sealed class AlwaysRunAttribute : .PropertyAttribute
+    {
+        public AlwaysRunAttribute() { }
+    }
     public abstract class ArgumentDisplayFormatter
     {
         protected ArgumentDisplayFormatter() { }
@@ -436,9 +442,46 @@ namespace
     }
     [(.Assembly | .Class | .Method, AllowMultiple=true)]
     [.("TUNITEXP002")]
+    public sealed class CoversAttribute : .PropertyAttribute
+    {
+        public CoversAttribute( type, string? member = null) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    [.("TUNITEXP002")]
+    public sealed class CoversAttribute<T> : .PropertyAttribute
+    {
+        public CoversAttribute() { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    [.("TUNITEXP002")]
     public sealed class CoversComponentAttribute : .PropertyAttribute
     {
         public CoversComponentAttribute(string component) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    [.("TUNITEXP002")]
+    public sealed class CoversFilesAttribute : .PropertyAttribute
+    {
+        public CoversFilesAttribute(string pattern) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    [.("TUNITEXP002")]
+    public sealed class CoversProjectAttribute : .PropertyAttribute
+    {
+        public CoversProjectAttribute(string project) { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    [.("TUNITEXP002")]
+    public sealed class CoversProjectAttribute<T> : .PropertyAttribute
+        where T : .IImpactProject
+    {
+        public CoversProjectAttribute() { }
+    }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    [.("TUNITEXP002")]
+    public sealed class CoversResourceAttribute : .PropertyAttribute
+    {
+        public CoversResourceAttribute(string resource) { }
     }
     public class CultureExecutor : .DedicatedThreadExecutor
     {
@@ -952,6 +995,11 @@ namespace
     public interface IDynamicTestSource
     {
         .<.AbstractDynamicTest> CollectDynamicTests(string sessionId);
+    }
+    [.("TUNITEXP002")]
+    public interface IImpactProject
+    {
+        string Path { get; }
     }
     public interface IMemberMetadata
     {

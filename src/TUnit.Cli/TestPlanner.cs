@@ -1,0 +1,118 @@
+using Microsoft.Extensions.FileSystemGlobbing;
+using TUnit.Engine.ImpactData;
+
+namespace TUnit.Cli;
+
+internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, Selection[] build,
+    HashSet<string> active, string[] changes, SourceImpact source, bool coverage)
+{
+    private readonly Dictionary<string, Selection> _affected = build.ToDictionary(p => p.Project, Repository.PathsComparer);
+    private readonly HashSet<string> _projects = projects.Select(p => p.Path).ToHashSet(Repository.PathsComparer);
+    private readonly bool _full = build.Any(p => p.Reason.StartsWith("Full run (", StringComparison.Ordinal));
+    private readonly Dictionary<string, bool> _globs = [];
+
+    internal bool OnlyTestBodiesChanged(ProjectInfo project, ImpactTest[] tests)
+    {
+        if (!source.Precise || !changes.All(project.Sources.Contains))
+        {
+            return false;
+        }
+
+        var methods = tests.Select(MethodKey).ToHashSet(StringComparer.Ordinal);
+        return source.Changed.All(methods.Contains);
+    }
+
+    private static string MethodKey(ImpactTest test) => test.Class.Replace('+', '.') + "::" + test.Method;
+
+    internal string? Reason(ProjectInfo project, ImpactTest test, Dictionary<string, string[]> history,
+        bool canPrune = false, bool testEdits = false)
+    {
+        if (test.Links.ContainsKey("Always"))
+        {
+            return "AlwaysRun";
+        }
+
+        if (testEdits)
+        {
+            return source.Changed.Contains(MethodKey(test)) || source.ReachesChange(MethodKey(test)) == true
+                ? "Changed test method" : null;
+        }
+
+        if (_full || changes.Any(project.Inputs.Contains))
+        {
+            return "Project input or build graph changed";
+        }
+
+        if (changes.Length == 0)
+        {
+            return null;
+        }
+
+        var reaches = source.ReachesChange(MethodKey(test));
+        if (reaches == true)
+        {
+            return "Call path to changed method";
+        }
+
+        var hits = history.GetValueOrDefault(test.Id) ?? [];
+        foreach (var key in hits)
+        {
+            if (source.Changed.Contains(key) || key.StartsWith("service:", StringComparison.Ordinal) && active.Contains(key[8..]))
+            {
+                return $"Observed {key}";
+            }
+        }
+
+        foreach (var (kind, values) in test.Links)
+        {
+            foreach (var value in values)
+            {
+                var match = kind switch
+                {
+                    "Project" => _affected.ContainsKey(value) || !_projects.Contains(value),
+                    "Files" => MatchesFiles(value),
+                    "Type" => MatchesType(value.Replace('+', '.')),
+                    "Component" or "Resource" => active.Contains(value) || !config.Components.ContainsKey(value),
+                    _ => true
+                };
+                if (match)
+                {
+                    return $"{kind} {value}";
+                }
+            }
+        }
+
+        if (!_affected.TryGetValue(project.Path, out var selected))
+        {
+            return null;
+        }
+
+        if (selected.ComponentOnly)
+        {
+            return test.Links.Count == 0 ? "Unmarked test in a linked suite" : null;
+        }
+
+        if (source.Precise && (test.Links.ContainsKey("Type") || reaches == false ||
+            coverage && canPrune && hits.Any(h => h.Contains("::", StringComparison.Ordinal))))
+        {
+            return null;
+        }
+
+        return selected.Reason;
+    }
+
+    private bool MatchesType(string name) => !source.Precise || name.Contains('`') ||
+        source.Changed.Any(m => m == name || m.StartsWith(name + "::", StringComparison.Ordinal));
+
+    private bool MatchesFiles(string pattern)
+    {
+        if (!_globs.TryGetValue(pattern, out var match))
+        {
+            var matcher = new Matcher(OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+            match = matcher.AddInclude(pattern).Match(changes).HasMatches;
+            _globs.Add(pattern, match);
+        }
+
+        return match;
+    }
+}

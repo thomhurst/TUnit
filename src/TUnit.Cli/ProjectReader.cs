@@ -4,6 +4,11 @@ namespace TUnit.Cli;
 
 internal static class ProjectReader
 {
+    private static readonly HashSet<string> InputItems = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles", "Analyzer", "Protobuf"
+    };
+
     // Called only after MSBuildLocator registers the SDK. Evaluate without executing build targets.
     public static ProjectInfo[] Read(Repository repository)
     {
@@ -25,6 +30,15 @@ internal static class ProjectReader
 
             void Collect(Project project)
             {
+                info.Assembly = project.GetPropertyValue("AssemblyName");
+                if (project.GetPropertyValue("TargetFramework").Length > 0 && project.GetPropertyValue("TargetPath") is { Length: > 0 } output)
+                {
+                    info.Outputs.Add(output);
+                }
+
+                info.Packages.UnionWith(project.GetItems("PackageReference").Select(p => p.EvaluatedInclude));
+                info.Sources.UnionWith(project.GetItems("Compile").Select(p => Relative(p.GetMetadataValue("FullPath"))));
+                info.TransitivePinning |= IsTrue("CentralPackageTransitivePinningEnabled");
                 info.IsTest |= IsTrue("IsTestProject") || IsTrue("IsTestingPlatformApplication") ||
                     project.GetItems("PackageReference").Any(item => item.EvaluatedInclude.Equals("TUnit", StringComparison.OrdinalIgnoreCase));
                 foreach (var import in project.Imports)
@@ -34,11 +48,11 @@ internal static class ProjectReader
 
                 foreach (var item in project.Items)
                 {
-                    if (item.ItemType == "ProjectReference")
+                    if (item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase))
                     {
                         info.References.Add(Relative(item.GetMetadataValue("FullPath")));
                     }
-                    else if (item.ItemType is "Compile" or "Content" or "None" or "EmbeddedResource" or "AdditionalFiles" or "Analyzer" or "Protobuf")
+                    else if (InputItems.Contains(item.ItemType))
                     {
                         info.Inputs.Add(Relative(item.GetMetadataValue("FullPath")));
                     }

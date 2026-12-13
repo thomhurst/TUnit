@@ -24,6 +24,9 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
 
     private readonly SessionUid _sessionSessionUid = context.Request.Session.SessionUid;
 
+#if NET
+    internal ImpactSession? Impact { get; set; }
+#endif
     private bool? _isConsole;
     private bool IsConsole => _isConsole ??= serviceProvider.IsConsoleClient();
 
@@ -74,6 +77,9 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
             return ValueTask.CompletedTask;
         }
 
+#if NET
+        Impact?.Failed(testContext.ParentTestId ?? testContext.Metadata.TestDetails.TestId);
+#endif
         exception = SimplifyStacktrace(exception);
 
         var duration = testContext.Execution.TestEnd - testContext.Execution.TestStart;

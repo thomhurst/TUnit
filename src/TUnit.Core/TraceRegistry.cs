@@ -11,6 +11,11 @@ namespace TUnit.Core;
 /// </summary>
 internal static class TraceRegistry
 {
+    internal static Action<string, string>? ImpactService { get; set; }
+
+    internal static string[] TestsForTrace(string traceId) =>
+        TraceToTests.TryGetValue(traceId, out var tests) ? ToArray(tests) : [];
+
     // traceId → testNodeUids and testNodeUid → traceIds. Each value is a duplicate-free set
     // stored as either an immutable string[] replaced copy-on-write (small sets) or a
     // ConcurrentDictionary<string, byte> (large sets). Every test registers its own trace, so
