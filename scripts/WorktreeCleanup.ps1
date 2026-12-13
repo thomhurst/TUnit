@@ -15,6 +15,8 @@
 #     system-wide; the `\\?\` extended-length Remove-Item is kept as a fallback for
 #     environments where that config is missing (Windows only; see Remove-DirectoryTree).
 
+. (Join-Path $PSScriptRoot 'FilesystemPath.ps1')
+
 function Remove-DirectoryTree {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path)
@@ -180,8 +182,8 @@ function Remove-MergedWorktree {
         return
     }
 
-    $repoPath = (Resolve-Path -LiteralPath $Repo).Path.TrimEnd('\', '/')
-    $worktreePath = (Resolve-Path -LiteralPath $Worktree).Path.TrimEnd('\', '/')
+    $repoPath = Get-NormalizedFilesystemPath -Path $Repo
+    $worktreePath = Get-NormalizedFilesystemPath -Path $Worktree
     $relativePath = [IO.Path]::GetRelativePath($repoPath, $worktreePath)
     if ($relativePath -eq '.' -or (-not [IO.Path]::IsPathRooted($relativePath) -and
         $relativePath -ne '..' -and -not $relativePath.StartsWith("..$([IO.Path]::DirectorySeparatorChar)"))) {
@@ -219,7 +221,8 @@ function Remove-MergedWorktree {
     $commonDirectory = git -C $Worktree rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0) { return }
     $repoCommonDirectory = git -C $Repo rev-parse --path-format=absolute --git-common-dir 2>$null
-    if ($LASTEXITCODE -ne 0 -or $commonDirectory -ne $repoCommonDirectory -or $gitDirectory -eq $commonDirectory) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-SameFilesystemPath -Left $commonDirectory -Right $repoCommonDirectory) -or
+        (Test-SameFilesystemPath -Left $gitDirectory -Right $commonDirectory)) {
         Write-Host "Preserving worktree from another repository or main checkout: $Worktree"
         return
     }
@@ -377,7 +380,7 @@ function Get-WorktreeLockName {
         $owner = git -C $Worktree config --worktree --get agent.lockWorktree 2>$null
         if ($LASTEXITCODE -notin 0, 1) { throw "Cannot inspect worktree lock marker owner: $Worktree" }
         if ($marker -and $owner -and
-            [IO.Path]::GetFullPath($owner.Trim()).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath($top.Trim()).TrimEnd('\', '/')) {
+            (Test-SameFilesystemPath -Left $owner.Trim() -Right $top.Trim())) {
             return $marker.Trim()
         }
     }

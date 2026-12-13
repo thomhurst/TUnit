@@ -105,8 +105,6 @@ $stateRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'tunit-agent-locks'
 
 function Die([int]$code, [string]$msg) { if ($msg) { [Console]::Error.WriteLine($msg) }; exit $code }
 
-function Get-MarkerPath([string]$Path) { return [IO.Path]::GetFullPath($Path.Trim()).TrimEnd('\', '/') }
-
 function Set-WorktreeLockMarker([string]$Path) {
     # The main checkout is shared, never a work item's worktree, and new worktrees
     # inherit its config.worktree, so it never receives a marker.
@@ -115,7 +113,7 @@ function Set-WorktreeLockMarker([string]$Path) {
     $commonDirectory = git -C $Path rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0) { return }
     $top = git -C $Path rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0 -or -not $top -or $gitDirectory -eq $commonDirectory) {
+    if ($LASTEXITCODE -ne 0 -or -not $top -or (Test-SameFilesystemPath -Left $gitDirectory -Right $commonDirectory)) {
         [Console]::Error.WriteLine("not writing lock marker: $Path is not a linked worktree")
         return
     }
@@ -124,7 +122,7 @@ function Set-WorktreeLockMarker([string]$Path) {
     git -C $Path config --local extensions.worktreeConfig true 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) { return }
     git -C $Path config --worktree agent.lockName $LockName 2>$null | Out-Null
-    git -C $Path config --worktree agent.lockWorktree (Get-MarkerPath $top) 2>$null | Out-Null
+    git -C $Path config --worktree agent.lockWorktree (Get-NormalizedFilesystemPath -Path $top.Trim()) 2>$null | Out-Null
 }
 
 function Resolve-OwnerIdentity([string]$Explicit) {
