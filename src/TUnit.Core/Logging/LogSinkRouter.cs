@@ -10,9 +10,9 @@ internal static class LogSinkRouter
     private static readonly TextWriter SafeStdErr = TextWriter.Synchronized(
         new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
 
-    public static void RouteToSinks(LogLevel level, string message, Exception? exception, Context? context)
+    public static void RouteToSinks(LogLevel level, string message, Exception? exception, Context? context, bool fromConsole = false)
     {
-        var sinks = TUnitLoggerFactory.GetSinks();
+        var sinks = TUnitLoggerFactory.GetSinks(fromConsole && context is GlobalContext ? null : context);
         if (sinks.Length == 0)
         {
             return;
@@ -38,9 +38,9 @@ internal static class LogSinkRouter
         }
     }
 
-    public static async ValueTask RouteToSinksAsync(LogLevel level, string message, Exception? exception, Context? context)
+    public static async ValueTask RouteToSinksAsync(LogLevel level, string message, Exception? exception, Context? context, bool fromConsole = false)
     {
-        var sinks = TUnitLoggerFactory.GetSinks();
+        var sinks = TUnitLoggerFactory.GetSinks(fromConsole && context is GlobalContext ? null : context);
         if (sinks.Length == 0)
         {
             return;

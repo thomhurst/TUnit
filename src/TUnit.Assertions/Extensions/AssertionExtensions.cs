@@ -154,11 +154,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IReadOnlyDictionary<TKey, TValue>>(obj =>
+        var memberContext = parentContext.MapBranch<IReadOnlyDictionary<TKey, TValue>>(obj =>
         {
             if (obj == null)
             {
@@ -197,11 +197,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IReadOnlyDictionary<TKey, TValue>>(obj =>
+        var memberContext = parentContext.MapBranch<IReadOnlyDictionary<TKey, TValue>>(obj =>
         {
             if (obj == null)
             {
@@ -242,11 +242,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IReadOnlyDictionary<TKey, TValue>>(obj =>
+        var memberContext = parentContext.MapBranch<IReadOnlyDictionary<TKey, TValue>>(obj =>
         {
             if (obj == null)
             {
@@ -325,11 +325,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IEnumerable<TItem>>(obj =>
+        var memberContext = parentContext.MapBranch<IEnumerable<TItem>>(obj =>
         {
             if (obj == null)
             {
@@ -367,11 +367,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IEnumerable<TItem>>(obj =>
+        var memberContext = parentContext.MapBranch<IEnumerable<TItem>>(obj =>
         {
             if (obj == null)
             {
@@ -411,11 +411,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<IEnumerable<TItem>>(obj =>
+        var memberContext = parentContext.MapBranch<IEnumerable<TItem>>(obj =>
         {
             if (obj == null)
             {
@@ -454,11 +454,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(obj =>
+        var memberContext = parentContext.MapBranch<TMember>(obj =>
         {
             if (obj == null)
             {
@@ -495,11 +495,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(obj =>
+        var memberContext = parentContext.MapBranch<TMember>(obj =>
         {
             if (obj == null)
             {
@@ -538,11 +538,11 @@ public static partial class AssertionExtensions
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
         // Check if there's a pending link (from .And or .Or) that needs to be consumed
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         // Map to member context
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(obj =>
+        var memberContext = parentContext.MapBranch<TMember>(obj =>
         {
             if (obj == null)
             {
@@ -580,10 +580,10 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -618,10 +618,10 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -657,10 +657,10 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -716,10 +716,10 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -754,10 +754,10 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -793,10 +793,10 @@ public static partial class AssertionExtensions
 
         parentContext.ExpressionBuilder.Append($".Member(x => x.{memberPath}, ...)");
 
-        var (pendingAssertion, combinerType) = parentContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = parentContext.TakeLink();
 
         var compiled = memberSelector.Compile();
-        var memberContext = parentContext.Map<TMember>(async obj =>
+        var memberContext = parentContext.MapBranch<TMember>(async obj =>
         {
             if (obj == null)
             {
@@ -830,7 +830,7 @@ public static partial class AssertionExtensions
 
         if (memberAssertion is ITypeErasedMemberAssertion typeErasedMemberAssertion)
         {
-            return typeErasedMemberAssertion.TypeErasedAssertion;
+            return typeErasedMemberAssertion.CreateTypeErasedAssertion();
         }
 
         var type = memberAssertion.GetType();
@@ -1679,7 +1679,8 @@ public static partial class AssertionExtensions
         var action = GetActionFromDelegate(source);
         var assertionSource = (IAssertionSource<object?>)source;
         assertionSource.Context.ExpressionBuilder.Append($".CompletesWithin({expression})");
-        return new CompletesWithinActionAssertion(action, timeout);
+        return new CompletesWithinActionAssertion(action, timeout,
+            new AssertionContext<object?>((object?)null, assertionSource.Context.ExpressionBuilder));
     }
 
     /// <summary>
@@ -1694,7 +1695,52 @@ public static partial class AssertionExtensions
         var asyncAction = GetFuncFromAsyncDelegate(source);
         var assertionSource = (IAssertionSource<object?>)source;
         assertionSource.Context.ExpressionBuilder.Append($".CompletesWithin({expression})");
-        return new CompletesWithinAsyncAssertion(asyncAction, timeout);
+        return new CompletesWithinAsyncAssertion(asyncAction, timeout,
+            new AssertionContext<object?>((object?)null, assertionSource.Context.ExpressionBuilder));
+    }
+
+    /// <summary>
+    /// Asserts that an asynchronous function completes execution within the specified timeout, and returns its result.
+    /// If the function takes longer than the timeout, the assertion fails.
+    /// Example: var reply = await Assert.That(() => GetReplyAsync()).CompletesWithin(TimeSpan.FromSeconds(5));
+    /// </summary>
+    public static CompletesWithinAsyncAssertion<TValue> CompletesWithin<TValue>(
+        this AsyncFuncAssertion<TValue> source,
+        TimeSpan timeout,
+        [CallerArgumentExpression(nameof(timeout))] string? expression = null)
+    {
+        source.Context.ExpressionBuilder.Append($".CompletesWithin({expression})");
+        return new CompletesWithinAsyncAssertion<TValue>(source.AsyncFunc, timeout, source.Context.ExpressionBuilder);
+    }
+
+    /// <summary>
+    /// Asserts that an asynchronous function returning a collection completes execution within the specified timeout,
+    /// and returns the collection.
+    /// If the function takes longer than the timeout, the assertion fails.
+    /// Example: var items = await Assert.That(async () => await GetItemsAsync()).CompletesWithin(TimeSpan.FromSeconds(5));
+    /// </summary>
+    public static CompletesWithinAsyncAssertion<IEnumerable<TItem>> CompletesWithin<TItem>(
+        this AsyncFuncCollectionAssertion<TItem> source,
+        TimeSpan timeout,
+        [CallerArgumentExpression(nameof(timeout))] string? expression = null)
+    {
+        source.Context.ExpressionBuilder.Append($".CompletesWithin({expression})");
+        return new CompletesWithinAsyncAssertion<IEnumerable<TItem>>(source.AsyncFunc, timeout, source.Context.ExpressionBuilder);
+    }
+
+    /// <summary>
+    /// Asserts that a task completes within the specified timeout, and returns its result.
+    /// If the task takes longer than the timeout, the assertion fails.
+    /// Example: var reply = await Assert.That(replyTask).CompletesWithin(TimeSpan.FromSeconds(5));
+    /// </summary>
+    public static CompletesWithinAsyncAssertion<TValue> CompletesWithin<TValue>(
+        this TaskAssertion<TValue> source,
+        TimeSpan timeout,
+        [CallerArgumentExpression(nameof(timeout))] string? expression = null)
+    {
+        source.Context.ExpressionBuilder.Append($".CompletesWithin({expression})");
+        var task = source.SourceTask;
+        return new CompletesWithinAsyncAssertion<TValue>(() => task, timeout, source.Context.ExpressionBuilder);
     }
 
     /// <summary>

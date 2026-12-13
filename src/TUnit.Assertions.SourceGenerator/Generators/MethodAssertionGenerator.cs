@@ -245,14 +245,14 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 {
                     if (namedArg.Key == "Justification" && namedArg.Value.Value is string j)
                     {
-                        justification = $", Justification = \"{j}\"";
+                        justification = $", Justification = {SymbolDisplay.FormatLiteral(j, quote: true)}";
                         break;
                     }
                 }
 
                 if (!string.IsNullOrEmpty(category) && !string.IsNullOrEmpty(checkId))
                 {
-                    suppressionAttributesForCheckAsync.Add($"[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"{category}\", \"{checkId}\"{justification})]");
+                    suppressionAttributesForCheckAsync.Add($"[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage({SymbolDisplay.FormatLiteral(category, quote: true)}, {SymbolDisplay.FormatLiteral(checkId, quote: true)}{justification})]");
                 }
             }
             // Handle RequiresUnreferencedCode - goes to extension method AND add suppression to CheckAsync
@@ -265,7 +265,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 {
                     if (namedArg.Key == "Url" && namedArg.Value.Value is string url)
                     {
-                        urlPart = $", Url = \"{url}\"";
+                        urlPart = $", Url = {SymbolDisplay.FormatLiteral(url, quote: true)}";
                         break;
                     }
                 }
@@ -273,7 +273,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 if (!string.IsNullOrEmpty(message))
                 {
                     // Add to extension method so users see the warning
-                    diagnosticAttributesForExtensionMethod.Add($"[System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"{message}\"{urlPart})]");
+                    diagnosticAttributesForExtensionMethod.Add($"[System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(message, quote: true)}{urlPart})]");
                     // Add suppression to CheckAsync to avoid IL2046 (can't override without matching attributes)
                     suppressionAttributesForCheckAsync.Add($"[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"Caller is already warned via RequiresUnreferencedCode on extension method\")]");
                 }
@@ -288,7 +288,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 {
                     if (namedArg.Key == "Url" && namedArg.Value.Value is string url)
                     {
-                        urlPart = $", Url = \"{url}\"";
+                        urlPart = $", Url = {SymbolDisplay.FormatLiteral(url, quote: true)}";
                         break;
                     }
                 }
@@ -296,7 +296,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                 if (!string.IsNullOrEmpty(message))
                 {
                     // Add to extension method so users see the warning
-                    diagnosticAttributesForExtensionMethod.Add($"[System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"{message}\"{urlPart})]");
+                    diagnosticAttributesForExtensionMethod.Add($"[System.Diagnostics.CodeAnalysis.RequiresDynamicCode({SymbolDisplay.FormatLiteral(message, quote: true)}{urlPart})]");
                     // Add suppression to CheckAsync
                     suppressionAttributesForCheckAsync.Add($"[System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"AOT\", \"IL3050\", Justification = \"Caller is already warned via RequiresDynamicCode on extension method\")]");
                 }
@@ -423,6 +423,99 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
         // The member name exactly as the XML documentation file writes it, which is what an IDE looks up.
         var documentationId = methodSymbol.GetDocumentationCommentId();
         return string.IsNullOrEmpty(documentationId) ? null : documentationId;
+    }
+
+    /// <summary>
+    /// Escapes the literal text of an interpolated-string body, leaving <c>{expression}</c> holes and
+    /// <c>{{</c>/<c>}}</c> brace escapes as written. A hole's format clause is literal text and is escaped too.
+    /// </summary>
+    private static string EscapeInterpolatedText(string text)
+    {
+        var result = new StringBuilder(text.Length);
+        var literalStart = 0;
+        var i = 0;
+
+        while (i < text.Length)
+        {
+            var c = text[i];
+            if (c is '{' or '}' && i + 1 < text.Length && text[i + 1] == c)
+            {
+                // {{ or }} is already an escaped brace.
+                result.Append(EscapeLiteralText(text.Substring(literalStart, i - literalStart)));
+                result.Append(c, 2);
+                i = literalStart = i + 2;
+                continue;
+            }
+
+            if (c != '{' || !TryFindHole(text, i + 1, out var formatStart, out var holeEnd))
+            {
+                i++;
+                continue;
+            }
+
+            result.Append(EscapeLiteralText(text.Substring(literalStart, i - literalStart)));
+            result.Append(text, i, formatStart - i);
+            result.Append(EscapeLiteralText(text.Substring(formatStart, holeEnd - formatStart)));
+            result.Append('}');
+            i = literalStart = holeEnd + 1;
+        }
+
+        result.Append(EscapeLiteralText(text.Substring(literalStart)));
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// Finds the hole whose expression starts at <paramref name="start"/>. Roslyn parses the expression, so
+    /// every literal form inside it (verbatim, interpolated, raw) ends where the compiler ends it.
+    /// <paramref name="formatStart"/> is the start of the format clause (after <c>:</c>), or the closing
+    /// <c>}</c> when there is none; <paramref name="holeEnd"/> is the index of that <c>}</c>.
+    /// </summary>
+    private static bool TryFindHole(string text, int start, out int formatStart, out int holeEnd)
+    {
+        formatStart = holeEnd = -1;
+
+        var i = SkipExpression(text, start);
+        if (i < 0)
+        {
+            return false;
+        }
+
+        if (i < text.Length && text[i] == ',')
+        {
+            i = SkipExpression(text, i + 1);
+            if (i < 0)
+            {
+                return false;
+            }
+        }
+
+        if (i < text.Length && text[i] == ':')
+        {
+            formatStart = i + 1;
+            holeEnd = text.IndexOf('}', formatStart);
+            return holeEnd >= 0;
+        }
+
+        if (i < text.Length && text[i] == '}')
+        {
+            formatStart = holeEnd = i;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The index just past the expression starting at <paramref name="start"/>, or -1 if there is none.</summary>
+    private static int SkipExpression(string text, int start)
+    {
+        var expression = SyntaxFactory.ParseExpression(text, start, consumeFullText: false);
+        return expression.IsMissing ? -1 : start + expression.FullSpan.Length;
+    }
+
+    private static string EscapeLiteralText(string text)
+    {
+        var literal = SymbolDisplay.FormatLiteral(text, quote: true);
+        return literal.Substring(1, literal.Length - 2);
     }
 
     private static string FormatObsoleteAttribute(AttributeData attr)
@@ -820,12 +913,12 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
                     }
                 }
                 // Use interpolated string for parameter substitution
-                sb.AppendLine($"        return $\"{expectation}\";");
+                sb.AppendLine($"        return $\"{EscapeInterpolatedText(expectation!)}\";");
             }
             else
             {
                 // No parameters, just return the literal string
-                sb.AppendLine($"        return \"{expectation}\";");
+                sb.AppendLine($"        return {SymbolDisplay.FormatLiteral(expectation!, quote: true)};");
             }
         }
         else

@@ -36,9 +36,28 @@ internal sealed class AotTestDataCollector : ITestDataCollector
         var filterHints = MetadataFilterMatcher.ExtractFilterHints(filter);
         var allResults = new List<TestMetadata>();
 
+        // Dynamic tests are never pruned, and a builder can give one a [DependsOn] at run time that no test
+        // entry's filter data shows. With a filter, collect them first so their dependency classes are kept (#7969).
+        List<TestMetadata>? dynamicTests = null;
+        if (filterHints.HasHints)
+        {
+            dynamicTests = [];
+            await foreach (var metadata in CollectDynamicTestsStreaming(testSessionId))
+            {
+                dynamicTests.Add(metadata);
+            }
+        }
+
         if (!Sources.TestEntries.IsEmpty)
         {
-            allResults.AddRange(CollectTestsFromTestEntries(testSessionId, filterHints));
+            var dynamicDependencyClasses = dynamicTests is null ? [] : DependencyClassMatcher.GetDependencyClasses(dynamicTests);
+            allResults.AddRange(CollectTestsFromTestEntries(testSessionId, filterHints, dynamicDependencyClasses));
+        }
+
+        if (dynamicTests is not null)
+        {
+            allResults.AddRange(dynamicTests);
+            return allResults;
         }
 
         await foreach (var metadata in CollectDynamicTestsStreaming(testSessionId))
@@ -56,7 +75,8 @@ internal sealed class AotTestDataCollector : ITestDataCollector
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Materialization uses source-generated metadata")]
     private IEnumerable<TestMetadata> CollectTestsFromTestEntries(
         string testSessionId,
-        FilterHints filterHints)
+        FilterHints filterHints,
+        List<Type> dynamicDependencyClasses)
     {
         // Phase 0: Resolve lazy sources in parallel for type-matched classes.
         // This turns sequential per-class JIT into parallel JIT, significantly
@@ -102,6 +122,42 @@ internal sealed class AotTestDataCollector : ITestDataCollector
                     if (filterData.DependsOn.Length > 0)
                     {
                         hasDependencies = true;
+                    }
+                }
+            }
+        }
+
+        // Phase 1b: Add the classes that dynamic tests depend on, which no entry's filter data names.
+        if (filterHints.HasHints && dynamicDependencyClasses.Count > 0)
+        {
+            var alreadyMatching = new HashSet<(ITestEntrySource, int)>(matching);
+
+            foreach (var kvp in Sources.TestEntries)
+            {
+                var satisfiesDependency = false;
+                foreach (var dependencyClass in dynamicDependencyClasses)
+                {
+                    if (DependencyClassMatcher.CouldSatisfy(kvp.Key, dependencyClass))
+                    {
+                        satisfiesDependency = true;
+                        break;
+                    }
+                }
+
+                if (!satisfiesDependency)
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < kvp.Value.Count; i++)
+                {
+                    if (alreadyMatching.Add((kvp.Value, i)))
+                    {
+                        matching.Add((kvp.Value, i));
+                        if (kvp.Value.GetFilterData(i).DependsOn.Length > 0)
+                        {
+                            hasDependencies = true;
+                        }
                     }
                 }
             }

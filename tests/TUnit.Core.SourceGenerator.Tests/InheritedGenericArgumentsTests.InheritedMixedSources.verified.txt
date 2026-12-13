@@ -28,6 +28,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 }));
     private static global::TUnit.TestProject.Bugs._7490.InheritedMixedSources<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"InheritedMixedSources needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7490.InheritedMixedSources<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7490.InheritedMixedSources<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -77,6 +81,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
     };
     private static global::TUnit.TestProject.Bugs._7490.InheritedMixedSources<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"InheritedMixedSources needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7490.InheritedMixedSources<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7490.InheritedMixedSources<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -168,6 +176,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
 }));
     private static global::TUnit.TestProject.Bugs._7490.InheritedSelectedConstructor<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"InheritedSelectedConstructor needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7490.InheritedSelectedConstructor<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7490.InheritedSelectedConstructor<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -217,6 +229,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "methodValue"
     };
     private static global::TUnit.TestProject.Bugs._7490.InheritedSelectedConstructor<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"InheritedSelectedConstructor needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7490.InheritedSelectedConstructor<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<object>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7490.InheritedSelectedConstructor<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)

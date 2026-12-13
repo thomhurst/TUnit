@@ -9,21 +9,21 @@ sidebar_position: 7
 > Large test suites (150+ tests) measuring scalability
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-11-15** from the latest CI run.
+This benchmark was automatically generated on **2026-12-13** from the latest CI run.
 
-**Environment:** Ubuntu Latest • .NET SDK 11.0.100
+**Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
 
 ## 📊 Results
 
 | Framework | Version | Mean | Median | StdDev |
 |-----------|---------|------|--------|--------|
-| **TUnit** | 1.85.0 | 312.49 ms | 310.30 ms | 14.415 ms |
-| NUnit | 5.0.0 | 431.81 ms | 426.72 ms | 31.062 ms |
-| MSTest | 4.5.3 | 320.07 ms | 317.70 ms | 25.129 ms |
-| xUnit3 | 4.0.3 | 455.93 ms | 450.62 ms | 28.756 ms |
-| **TUnit (AOT)** | 1.85.0 | 13.43 ms | 13.37 ms | 0.302 ms |
-| xUnit3_AOT | 4.0.3 | 20.26 ms | 20.34 ms | 0.492 ms |
+| **TUnit** | 1.92.1 | 296.96 ms | 298.41 ms | 13.609 ms |
+| NUnit | 5.0.0 | 425.84 ms | 416.10 ms | 42.122 ms |
+| MSTest | 4.5.3 | 302.64 ms | 301.57 ms | 19.864 ms |
+| xUnit3 | 4.0.4 | 441.40 ms | 433.83 ms | 25.421 ms |
+| **TUnit (AOT)** | 1.92.1 | 11.18 ms | 11.16 ms | 0.407 ms |
+| xUnit3_AOT | 4.0.4 | 17.56 ms | 17.62 ms | 0.373 ms |
 
 ## 📈 Visual Comparison
 
@@ -61,8 +61,8 @@ This benchmark was automatically generated on **2026-11-15** from the latest CI 
 xychart-beta
   title "ScaleTests Performance Comparison"
   x-axis ["TUnit", "NUnit", "MSTest", "xUnit3", "TUnit_AOT", "xUnit3_AOT"]
-  y-axis "Time (ms)" 0 --> 548
-  bar [312.49, 431.81, 320.07, 455.93, 13.43, 20.26]
+  y-axis "Time (ms)" 0 --> 530
+  bar [296.96, 425.84, 302.64, 441.4, 11.18, 17.56]
 ```
 
 ## 🎯 Key Insights
@@ -75,4 +75,4 @@ This benchmark compares TUnit's performance against NUnit, MSTest, xUnit3, xUnit
 View the [benchmarks overview](/docs/benchmarks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-11-15T00:25:34.724Z*
+*Last generated: 2026-12-13T00:26:23.033Z*

@@ -54,6 +54,7 @@ internal sealed class TUnitTestFramework : ITestFramework, IDataProducer
         try
         {
             var serviceProvider = GetOrCreateServiceProvider(context);
+            serviceProvider.LogSinks.BeginRequest();
 
             // Install contexts before init runs so anything reading GlobalContext.Current
             // sees the populated instance instead of the lazy fallback (null TestFilter).

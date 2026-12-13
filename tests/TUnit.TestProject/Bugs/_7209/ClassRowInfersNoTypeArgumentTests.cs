@@ -330,7 +330,8 @@ public class NullTrailingClassArray<T>(int number, T[]? values) where T : struct
     }
 }
 
-// The first expanded element fixes T, just as an explicitly supplied array fixes its element type.
+// Expanded elements infer T as C# params do: the type every value converts to, so (1, 2L) gives long in both modes
+// (#7366). An explicitly supplied array still fixes its element type exactly.
 [EngineTest(ExpectedResult.Pass)]
 [Arguments(1, 2L)]
 public class MixedTrailingClassValues<T>(params T[] values)
@@ -338,10 +339,10 @@ public class MixedTrailingClassValues<T>(params T[] values)
     [Test]
     public async Task Run()
     {
-        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
+        await Assert.That(typeof(T)).IsEqualTo(typeof(long));
         await Assert.That(values.Length).IsEqualTo(2);
-        await Assert.That((object?)values[0]).IsEqualTo(1);
-        await Assert.That((object?)values[1]).IsEqualTo(2);
+        await Assert.That((object?)values[0]).IsEqualTo(1L);
+        await Assert.That((object?)values[1]).IsEqualTo(2L);
     }
 }
 
@@ -354,10 +355,10 @@ public class PrefixedMixedTrailingClassValues<T>(string prefix, params T[] value
     public async Task Run()
     {
         await Assert.That(prefix).IsEqualTo("prefix");
-        await Assert.That(typeof(T)).IsEqualTo(typeof(int));
+        await Assert.That(typeof(T)).IsEqualTo(typeof(long));
         await Assert.That(values.Length).IsEqualTo(2);
-        await Assert.That((object?)values[0]).IsEqualTo(1);
-        await Assert.That((object?)values[1]).IsEqualTo(2);
+        await Assert.That((object?)values[0]).IsEqualTo(1L);
+        await Assert.That((object?)values[1]).IsEqualTo(2L);
     }
 }
 

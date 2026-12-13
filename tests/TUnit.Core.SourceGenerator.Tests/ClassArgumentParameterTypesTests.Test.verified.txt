@@ -28,6 +28,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "number", ne
 }));
     private static global::TUnit.TestProject.Bugs._7440.ClassArgumentParameterTypesTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClassArgumentParameterTypesTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.ClassArgumentParameterTypesTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.ClassArgumentParameterTypesTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -112,6 +116,10 @@ internal static class TUnit_TestProject_Bugs__7440_GenericDecimalConstructorArgu
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.GenericDecimalConstructorArgumentTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"GenericDecimalConstructorArgumentTests needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.GenericDecimalConstructorArgumentTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.GenericDecimalConstructorArgumentTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -222,6 +230,10 @@ internal static class TUnit_TestProject_Bugs__7440_RequiredConstructorArgumentTe
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.RequiredConstructorArgumentTests<string> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"RequiredConstructorArgumentTests needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.RequiredConstructorArgumentTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.RequiredConstructorArgumentTests<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -302,6 +314,10 @@ internal static class TUnit_TestProject_Bugs__7440_ParamsConstructorArgumentTest
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.ParamsConstructorArgumentTests<string> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ParamsConstructorArgumentTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.ParamsConstructorArgumentTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), (args.Length == 2 ? (args[1] is null ? null : args[1] is int[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(args[1])) : (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>())));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.ParamsConstructorArgumentTests<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -386,6 +402,10 @@ internal static class TUnit_TestProject_Bugs__7440_OptionalArrayConstructorArgum
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.OptionalArrayConstructorArgumentTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"OptionalArrayConstructorArgumentTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.OptionalArrayConstructorArgumentTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), (args.Length < 2 ? default(int[]) : (args.Length == 2 ? (args[1] is null ? null : args[1] is int[] arr ? arr : global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(args[1])) : (args.Length > 1 ? global::System.Linq.Enumerable.ToArray(global::System.Linq.Enumerable.Select(global::System.Linq.Enumerable.Range(1, args.Length - 1), i => global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[i]))) : global::System.Array.Empty<int>()))));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.OptionalArrayConstructorArgumentTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -466,6 +486,10 @@ internal static class TUnit_TestProject_Bugs__7440_SelectedConstructorArgumentTe
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.SelectedConstructorArgumentTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"SelectedConstructorArgumentTests needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.SelectedConstructorArgumentTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.SelectedConstructorArgumentTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -546,6 +570,10 @@ internal static class TUnit_TestProject_Bugs__7440_FloatingDecimalConstructorArg
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.FloatingDecimalConstructorArgumentTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"FloatingDecimalConstructorArgumentTests needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.FloatingDecimalConstructorArgumentTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.FloatingDecimalConstructorArgumentTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -630,7 +658,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
 }));
     private static global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        if (args.Length >= 1 && args.Length <= 1)
+        {
+            return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (args.Length >= 2 && args.Length <= 2)
+        {
+            return new global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
+        }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of RuntimeRowOverloadedConstructorTests. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.RuntimeRowOverloadedConstructorTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -718,7 +754,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
 }));
     private static global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        if (args.Length >= 1 && args.Length <= 1)
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
+        }
+        if (args.Length >= 2 && args.Length <= 2)
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
+        }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of InferredRowOverloadedConstructorTests. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -766,7 +810,15 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "argument", n
     };
     private static global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
-        return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
+        if (args.Length >= 1 && args.Length <= 1)
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
+        }
+        if (args.Length >= 2 && args.Length <= 2)
+        {
+            return new global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]));
+        }
+        throw new global::System.InvalidOperationException($"The class data row with {args.Length} value(s) fits no public constructor of InferredRowOverloadedConstructorTests. Mark the intended constructor with [TestConstructor] or change the row to match one.");
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7440.InferredRowOverloadedConstructorTests<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
     {
@@ -854,6 +906,10 @@ internal static class TUnit_TestProject_Bugs__7440_SingleGenericDecimalConstruct
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.SingleGenericDecimalConstructorTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"SingleGenericDecimalConstructorTests needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.SingleGenericDecimalConstructorTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.SingleGenericDecimalConstructorTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -945,6 +1001,10 @@ internal static class TUnit_TestProject_Bugs__7440_SingleGenericRequiredFieldTes
     private static readonly global::System.Reflection.ConstructorInfo __requiredConstructor_0 = typeof(global::TUnit.TestProject.Bugs._7440.SingleGenericRequiredFieldTests<int>).GetConstructors()[0];
     private static global::TUnit.TestProject.Bugs._7440.SingleGenericRequiredFieldTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"SingleGenericRequiredFieldTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return (global::TUnit.TestProject.Bugs._7440.SingleGenericRequiredFieldTests<int>)__requiredConstructor_0!.Invoke(new object?[] { global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]) });
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.SingleGenericRequiredFieldTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1022,6 +1082,10 @@ internal static class TUnit_TestProject_Bugs__7440_SingleGenericSetsRequiredFiel
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.SingleGenericSetsRequiredFieldTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"SingleGenericSetsRequiredFieldTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.SingleGenericSetsRequiredFieldTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.SingleGenericSetsRequiredFieldTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1101,6 +1165,10 @@ internal static class TUnit_TestProject_Bugs__7440_GenericRequiredConstructorAss
     private static readonly global::System.Reflection.ConstructorInfo __requiredConstructor_0 = typeof(global::TUnit.TestProject.Bugs._7440.GenericRequiredConstructorAssignmentTests<int>).GetConstructors()[0];
     private static global::TUnit.TestProject.Bugs._7440.GenericRequiredConstructorAssignmentTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 2)
+        {
+            throw new global::System.InvalidOperationException($"GenericRequiredConstructorAssignmentTests needs at least 2 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return (global::TUnit.TestProject.Bugs._7440.GenericRequiredConstructorAssignmentTests<int>)__requiredConstructor_0!.Invoke(new object?[] { global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[1]) });
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.GenericRequiredConstructorAssignmentTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1255,6 +1323,10 @@ internal static class TUnit_TestProject_Bugs__7440_GenericRequiredCollidingConst
     private static readonly global::System.Reflection.ConstructorInfo __requiredConstructor_0 = typeof(global::TUnit.TestProject.Bugs._7440.GenericRequiredCollidingConstructorTests<int>).GetConstructors()[1];
     private static global::TUnit.TestProject.Bugs._7440.GenericRequiredCollidingConstructorTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericRequiredCollidingConstructorTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return (global::TUnit.TestProject.Bugs._7440.GenericRequiredCollidingConstructorTests<int>)__requiredConstructor_0!.Invoke(new object?[] { global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]) });
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7440.GenericRequiredCollidingConstructorTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1333,6 +1405,10 @@ internal static class TUnit_TestProject_Bugs__7440_GenericRefConstructorTests_T_
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Run", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.Bugs._7440.GenericRefConstructorTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericRefConstructorTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         var __constructorArgument_0 = global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]);
         return new global::TUnit.TestProject.Bugs._7440.GenericRefConstructorTests<int>(ref __constructorArgument_0);
     }
@@ -1411,6 +1487,10 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstructorArgumentTes
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests);
     private static global::TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"DecimalConstructorArgumentTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.Bugs._7440.DecimalConstructorArgumentTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1527,6 +1607,10 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstantConstructorArg
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests);
     private static global::TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"DecimalConstantConstructorArgumentTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.Bugs._7440.DecimalConstantConstructorArgumentTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1642,6 +1726,10 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalStringConstantConstruc
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests);
     private static global::TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"DecimalStringConstantConstructorArgumentTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.Bugs._7440.DecimalStringConstantConstructorArgumentTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1946,6 +2034,10 @@ internal static class TUnit_TestProject_Bugs__7440_GenericAttributeDecimalConstr
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7440.GenericAttributeDecimalConstructorTests);
     private static global::TUnit.TestProject.Bugs._7440.GenericAttributeDecimalConstructorTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericAttributeDecimalConstructorTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.GenericAttributeDecimalConstructorTests(global::TUnit.Core.Helpers.CastHelper.Cast<decimal>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.Bugs._7440.GenericAttributeDecimalConstructorTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -2042,6 +2134,10 @@ internal static class TUnit_TestProject_Bugs__7440_KeywordRequiredFieldTests__Te
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7440.KeywordRequiredFieldTests);
     private static global::TUnit.TestProject.Bugs._7440.KeywordRequiredFieldTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"KeywordRequiredFieldTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7440.KeywordRequiredFieldTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]))
         {
             @class = 0,

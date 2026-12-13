@@ -14,6 +14,16 @@ internal static class GenericClassInferencePolicy
         NoClassRow,
     }
 
+    /// <summary>
+    /// The failure both modes report for a test method of a generic class whose data sources leave a class type argument
+    /// unknown, so that the test is never silently dropped (#7390, #7885). Declared rows of <c>object</c> or
+    /// <c>object[]</c> say nothing about the types until run time.
+    /// </summary>
+    internal const string UninferredClassTypesMessage =
+        "The generic test class type arguments cannot be inferred from the test's data sources: their declared row types " +
+        "(such as object or object[]) do not determine them. Declare the rows with concrete types, such as IEnumerable<int> " +
+        "for Run(T value), or use [GenerateGenericTest] to specify the class type arguments.";
+
     internal static RowFallback SelectRowFallback(bool hasMatchingClassRow, bool hasClassArgumentsRows)
         => hasMatchingClassRow ? RowFallback.None
             : hasClassArgumentsRows ? RowFallback.NoClassRow

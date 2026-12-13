@@ -25,6 +25,20 @@ public static class TupleArgumentHelper
 
     private static string GenerateCastExpression(ITypeSymbol type, string expression, int depth)
     {
+        if (type is IArrayTypeSymbol { IsSZArray: true } arrayType && ConvertsArrayElementWise(arrayType.ElementType))
+        {
+            // An array of another element type, such as string[] for an int[] parameter, converts
+            // element by element. CastHelper.Cast<int[]> cannot do that under Native AOT, where it
+            // has no reflection array conversion. The element type is never an array's base type
+            // here, so ToTrailingArray cannot wrap the source array as a single element. A converter
+            // registered for the whole array (string[] to int[]) wins, as it does in Cast<int[]>.
+            var arrayTypeName = arrayType.GloballyQualified();
+            var array = $"__array{depth.ToString(CultureInfo.InvariantCulture)}";
+            var source = $"__arraySource{depth.ToString(CultureInfo.InvariantCulture)}";
+            var other = $"__arrayOther{depth.ToString(CultureInfo.InvariantCulture)}";
+            return $"({expression} switch {{ {arrayTypeName} {array} => {array}, global::System.Array {{ Rank: 1 }} {source} when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter({source}.GetType(), typeof({arrayTypeName}), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<{arrayType.ElementType.GloballyQualified()}>({source}), var {other} => global::TUnit.Core.Helpers.CastHelper.Cast<{arrayTypeName}>({other}) }})";
+        }
+
         var tupleType = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
             ? nullable.TypeArguments[0]
             : type;
@@ -43,6 +57,11 @@ public static class TupleArgumentHelper
         // Nullable tuples box as their underlying tuple, or null. The fallback preserves null.
         return $"({expression} switch {{ var {value} when {value} is not {tuple.GloballyQualified()} && global::TUnit.Core.Helpers.DataSourceHelpers.IsTuple({value}) && global::TUnit.Core.Helpers.DataSourceHelpers.UnwrapTupleAot({value}) is {{ Length: {index.ToString(CultureInfo.InvariantCulture)} }} {input} => ({type.GloballyQualified()}){construction}, var {fallback} => global::TUnit.Core.Helpers.CastHelper.Cast<{type.GloballyQualified()}>({fallback}) }})";
     }
+
+    // Value types and string: no array is an instance of them.
+    private static bool ConvertsArrayElementWise(ITypeSymbol elementType)
+        => elementType.SpecialType == SpecialType.System_String
+           || elementType is { IsValueType: true, TypeKind: not TypeKind.TypeParameter };
 
     private static bool IsTuple(INamedTypeSymbol type)
         => type.IsTupleType || type is { Name: "Tuple", IsGenericType: true, TypeArguments.Length: >= 1 and <= 8,

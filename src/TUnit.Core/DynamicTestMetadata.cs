@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using TUnit.Core.Interfaces;
 
 namespace TUnit.Core;
 
@@ -75,6 +76,11 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
         // Create instance factory
         var createInstance = async (TestContext testContext) =>
         {
+            if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+            {
+                return await CreateWithExecutor(executor, testContext);
+            }
+
             // If we have a factory from discovery, use it
             if (modifiedContext.TestClassInstanceFactory != null)
             {
@@ -106,6 +112,31 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
 
             return instance;
         };
+
+        // Dynamic tests bypass the normal builder's constructor-argument initialization and use
+        // its simple factory. Keep dispatch here, where the correct test context is explicit.
+        async Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext)
+        {
+            if (modifiedContext.TestClassInstanceFactory is { } factory)
+            {
+                return await testContext.CreateTestInstanceAsync(executor, () => new(factory()));
+            }
+
+            if (testContext.ClassConstructor is { } constructor)
+            {
+                var classConstructorMetadata = new ClassConstructorMetadata
+                {
+                    TestSessionId = metadata.TestSessionId,
+                    TestBuilderContext = TestBuilderContext.FromTestContext(testContext, null)
+                };
+                return await testContext.CreateTestInstanceAsync(executor,
+                    () => new(constructor.Create(metadata.TestClassType, classConstructorMetadata)));
+            }
+
+            // PrepareTestAsync assigns the resolved properties after construction.
+            return await testContext.CreateTestInstanceAsync(executor,
+                () => new ValueTask<object>(metadata.InstanceFactory(Type.EmptyTypes, modifiedContext.ClassArguments)));
+        }
 
         var invokeTest = metadata.TestInvoker ?? throw new InvalidOperationException("Test invoker is null");
 

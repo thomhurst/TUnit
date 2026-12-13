@@ -422,7 +422,7 @@ public class TodoDbContext : DbContext
     public DbSet<Todo> Todos => Set<Todo>();
 
     // IConfiguration is optional: resolved via DI in the app, absent when
-    // constructing standalone (e.g. in SetupAsync for EnsureCreatedAsync).
+    // constructing standalone (e.g. in SetupAsync to create the tables).
     public TodoDbContext(
         DbContextOptions<TodoDbContext> options,
         Microsoft.Extensions.Configuration.IConfiguration? config = null)
@@ -480,7 +480,14 @@ public abstract class EfCoreTodoTestBase : WebApplicationTest<EfCoreWebApplicati
             .Options;
 
         await using var dbContext = new TodoDbContext(options) { SchemaName = SchemaName };
-        await dbContext.Database.EnsureCreatedAsync();
+
+        // Use CreateTablesAsync instead of EnsureCreatedAsync. EnsureCreatedAsync only
+        // creates tables when the database has none, and the check counts tables in
+        // every schema: once one test has created its schema's tables, later tests'
+        // EnsureCreatedAsync returns false and creates nothing.
+        var creator = dbContext.GetService<
+            Microsoft.EntityFrameworkCore.Storage.IRelationalDatabaseCreator>();
+        await creator.CreateTablesAsync();
     }
 
     protected override void ConfigureTestConfiguration(IConfigurationBuilder config)
@@ -505,7 +512,7 @@ public abstract class EfCoreTodoTestBase : WebApplicationTest<EfCoreWebApplicati
 ```
 
 **Key differences from raw SQL approach:**
-- Uses `EnsureCreatedAsync()` instead of manual `CREATE TABLE` statements
+- Uses EF Core's `CreateTablesAsync()` instead of manual `CREATE TABLE` statements (not `EnsureCreatedAsync()`, which skips creation once any schema in the database has tables)
 - Isolation is at the **schema level** rather than the table name level
 - `IModelCacheKeyFactory` ensures EF Core caches a separate model per schema
 - Cleanup uses `DROP SCHEMA ... CASCADE` to remove all tables at once

@@ -175,8 +175,11 @@ internal static class CodeGenerationHelpers
 
         if (typeSymbol is IArrayTypeSymbol array && ContainsTypeParameter(typeSymbol))
         {
-            // Preserve the recursive signature without constructing an open runtime array type.
-            return $"new global::TUnit.Core.ArrayType({GenerateTypeInfo(array.ElementType)}, {array.Rank.ToString(CultureInfo.InvariantCulture)})";
+            // Preserve the recursive signature without constructing an open runtime array type: the element
+            // description, the rank, and whether a rank-one array is a vector (T[]) or multidimensional (T[*]),
+            // which only metadata from other assemblies can declare.
+            var arrayTypeInfo = $"new global::TUnit.Core.ArrayType({GenerateTypeInfo(array.ElementType)}, {array.Rank.ToString(CultureInfo.InvariantCulture)})";
+            return array is { Rank: 1, IsSZArray: false } ? arrayTypeInfo + " { IsVector = false }" : arrayTypeInfo;
         }
 
         // Regular concrete type (including fully closed generic types like List<int>)

@@ -21,6 +21,8 @@ internal sealed class TestHostSession : IAsyncDisposable
     private readonly NetworkStream _stream;
     private readonly JsonRpc _rpc;
 
+    private static readonly TimeSpan HostStartupTimeout = TimeSpan.FromMinutes(3);
+
     public TestingPlatformClient Client { get; }
 
     private TestHostSession(
@@ -39,7 +41,7 @@ internal sealed class TestHostSession : IAsyncDisposable
         Client = client;
     }
 
-    public static async Task<TestHostSession> StartAsync(string framework, CancellationToken cancellationToken)
+    public static async Task<TestHostSession> StartAsync(string framework, CancellationToken cancellationToken, string? fixtureProbe = null, bool reflection = false, string? initializerPipe = null, string? resultsDirectory = null)
     {
         await TestProjectBuilds.EnsureBuiltAsync(framework, cancellationToken);
 
@@ -49,26 +51,34 @@ internal sealed class TestHostSession : IAsyncDisposable
 
         var cliProcess = Cli.Wrap(DotNetCli.Path)
             .WithWorkingDirectory(TestProjectBuilds.WorkingDirectory)
+            // Start the built host directly. `dotnet run --no-build` evaluates the project with
+            // MSBuild first, which costs seconds of CPU per session on a busy runner.
             .WithArguments([
-                "run",
-                "--no-build",
-                "-c", TestProjectBuilds.Configuration,
-                "-f", framework,
+                TestProjectBuilds.HostAssemblyPath(framework),
                 "--server",
-                "--client-port", port.ToString()
+                "--client-port", port.ToString(),
+                .. resultsDirectory is null ? Array.Empty<string>() : new[] { "--results-directory", resultsDirectory },
+                .. reflection ? new[] { "--reflection" } : Array.Empty<string>(),
+                .. fixtureProbe == "fail-fast" ? new[] { "--fail-fast" } : Array.Empty<string>()
             ])
             // The RPC host is an implementation detail of this suite. Keep the outer
             // TUnit.RpcTests report, but do not generate or upload one per RPC run.
             .WithEnvironmentVariables(new Dictionary<string, string?>
             {
-                ["TUNIT_DISABLE_HTML_REPORTER"] = "true"
+                ["TUNIT_DISABLE_HTML_REPORTER"] = "true",
+                ["TUNIT_RPC_FIXTURE_PROBE"] = fixtureProbe,
+                ["TUNIT_RPC_INITIALIZER_PIPE"] = initializerPipe
             })
             .WithStandardOutputPipe(PipeTarget.Null)
             .WithStandardErrorPipe(PipeTarget.Null)
             .WithValidation(CommandResultValidation.None)
             .ExecuteAsync(cancellationToken);
 
-        var tcpClient = await AcceptWithTimeoutAsync(listener, cliProcess.Task, TimeSpan.FromSeconds(60), port, cancellationToken);
+        // The host is the full TUnit.TestProject. On a loaded CI runner (macOS at 100% CPU while
+        // other test modules run) it took over 60 seconds to connect, so this budget is generous:
+        // a healthy host connects as soon as it is up, and a host that exits early is still
+        // reported at once.
+        var tcpClient = await AcceptWithTimeoutAsync(listener, cliProcess.Task, HostStartupTimeout, port, cancellationToken);
 
         var stream = tcpClient.GetStream();
         var rpc = new JsonRpc(new HeaderDelimitedMessageHandler(stream, stream, new SystemTextJsonFormatter
@@ -80,7 +90,7 @@ internal sealed class TestHostSession : IAsyncDisposable
 
         using (var initCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
-            initCts.CancelAfter(TimeSpan.FromSeconds(30));
+            initCts.CancelAfter(HostStartupTimeout);
             await client.InitializeAsync(initCts.Token);
         }
 
@@ -125,14 +135,14 @@ internal sealed class TestHostSession : IAsyncDisposable
         return updates;
     }
 
-    public async Task<List<TestNodeUpdate>> RunAsync(TestNode[]? tests, CancellationToken cancellationToken)
+    public async Task<List<TestNodeUpdate>> RunAsync(TestNode[]? tests, CancellationToken cancellationToken, bool expectSessionFailure = false)
     {
         var updates = new List<TestNodeUpdate>();
         var response = await Client.RunTestsAsync(Guid.NewGuid(), batch =>
         {
             lock (updates) updates.AddRange(batch);
             return Task.CompletedTask;
-        }, tests, cancellationToken);
+        }, tests, cancellationToken, expectSessionFailure);
 
         await response.WaitCompletionAsync();
         return updates;

@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using TUnit.RpcTests.Models;
 
 namespace TUnit.RpcTests;
@@ -9,6 +10,164 @@ public class Tests
     {
         yield return () => "net10.0";
         yield return () => "net11.0";
+    }
+
+    [Test]
+    [Arguments("individual", false)]
+    [Arguments("individual", true)]
+    [Arguments("synchronous", false)]
+    [Arguments("synchronous", true)]
+    [Arguments("abort", false)]
+    [Arguments("abort", true)]
+    [Arguments("fail-fast", false)]
+    [Arguments("fail-fast", true)]
+    [Timeout(300_000)]
+    public async Task StuckInitializerReturnsCancelledAndCleansUpAfterRelease(string mode, bool reflection, CancellationToken cancellationToken)
+    {
+        var pipeName = $"tunit-init-{Guid.NewGuid():N}";
+        using var pipe = mode == "abort" ? new NamedPipeServerStream(pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous) : null;
+        using var abort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var results = Path.Combine(TestContext.ResultsDirectory, pipeName);
+        await using var session = await TestHostSession.StartAsync("net11.0", cancellationToken, mode, reflection, pipeName, results);
+        var discovered = (await session.DiscoverAsync(cancellationToken)).Select(update => update.Node).ToArray();
+        var stuck = discovered.Single(node => node.Uid.Contains(".DeferredInitializerRpcFixture.") && node.Uid.Contains(".Body.") && node.ExecutionState == "discovered");
+        var queued = discovered.Single(node => node.Uid.Contains(".QueuedSibling.") && node.ExecutionState == "discovered");
+        var fail = discovered.Single(node => node.Uid.Contains(".TriggerFailFast.") && node.ExecutionState == "discovered");
+        var release = discovered.Single(node => node.Uid.Contains(".ReleaseAndVerify.") && node.ExecutionState == "discovered");
+
+        var independent = discovered.Single(node => node.Uid.Contains(".IndependentSibling.") && node.ExecutionState == "discovered");
+        var conflicting = discovered.Single(node => node.Uid.Contains(".ConflictingSibling.") && node.ExecutionState == "discovered");
+        TestNode[] selected = mode switch
+        {
+            "individual" => [stuck, independent, conflicting],
+            "fail-fast" => [stuck, fail, queued],
+            _ => [stuck]
+        };
+        var run = session.RunAsync(selected, abort.Token, expectSessionFailure: true);
+        if (pipe is not null)
+        {
+            await pipe.WaitForConnectionAsync(cancellationToken);
+            await abort.CancelAsync();
+        }
+        var first = await run.WaitAsync(cancellationToken);
+        var terminal = first.Where(update => update.Node.Uid == stuck.Uid && update.Node.ExecutionState is not (null or "in-progress")).ToArray();
+        // MTP may close the update stream when the client explicitly cancels its RPC.
+        // ReleaseAndVerify also checks the engine's terminal result before opening the gate.
+        if (mode == "abort") await Assert.That(terminal.Length).IsLessThanOrEqualTo(1);
+        else await Assert.That(terminal.Length).IsEqualTo(1);
+        foreach (var update in terminal) await Assert.That(update.Node.ExecutionState).IsEqualTo("canceled");
+        if (mode == "individual")
+        {
+            await Assert.That(first.Count(update => update.Node.Uid == independent.Uid && update.Node.ExecutionState == "passed")).IsEqualTo(1);
+            await Assert.That(first.Count(update => update.Node.Uid == conflicting.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
+            var sameKey = discovered.Single(node => node.Uid.Contains(".ConflictingLaterRequest.") && node.ExecutionState == "discovered");
+            var later = await session.RunAsync([sameKey], cancellationToken);
+            await Assert.That(later.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
+        }
+
+        string? index = null;
+        if (mode == "individual")
+        {
+            var locator = Directory.GetFiles(results, "tunit-deferred-artifacts-*.location.txt").Single();
+            index = File.ReadAllLines(locator).Last();
+            await Assert.That(File.Exists(index)).IsFalse();
+            await Assert.That(File.Exists(Path.Combine(results, "late-fixture.txt"))).IsFalse();
+        }
+
+        try
+        {
+            var second = await session.RunAsync([release], cancellationToken).WaitAsync(cancellationToken);
+            await Assert.That(second.Count(update => update.Node.Uid == release.Uid && update.Node.ExecutionState == "passed")).IsEqualTo(1);
+            await Assert.That(second.Any(update => update.Node.Uid == stuck.Uid)).IsFalse();
+            if (mode == "fail-fast")
+            {
+                var sameKey = discovered.Single(node => node.Uid.Contains(".ConflictingLaterRequest.") && node.ExecutionState == "discovered");
+                var duringClassHook = await session.RunAsync([sameKey], cancellationToken);
+                await Assert.That(duringClassHook.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
+                File.WriteAllText(Path.Combine(results, "class.release"), "");
+                while (!File.Exists(Path.Combine(results, "class.finished"))) await Task.Delay(20, cancellationToken);
+                var duringAssemblyHook = await session.RunAsync([sameKey], cancellationToken);
+                await Assert.That(duringAssemblyHook.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
+            }
+        }
+        finally
+        {
+            if (mode == "fail-fast")
+            {
+                File.WriteAllText(Path.Combine(results, "class.release"), "");
+                File.WriteAllText(Path.Combine(results, "assembly.release"), "");
+            }
+        }
+        if (mode == "fail-fast")
+        {
+            var hookOrder = Path.Combine(results, "scoped-hooks.txt");
+            while (!File.Exists(hookOrder)) await Task.Delay(20, cancellationToken);
+            await Assert.That(await File.ReadAllTextAsync(hookOrder, cancellationToken)).IsEqualTo("True");
+        }
+        if (mode == "individual")
+        {
+            // The locator is already published. Its index appears after the deferred hook creates its output.
+            while (!File.Exists(index)) await Task.Delay(20, cancellationToken);
+            var listing = await File.ReadAllTextAsync(index!, cancellationToken);
+            var lateFile = Path.Combine(results, "late-fixture.txt");
+            await Assert.That(listing).Contains($"Late fixture output: {lateFile}");
+            foreach (var name in new[] { "after-test", "fixture-dispose" })
+            {
+                var path = Path.Combine(results, name + ".txt");
+                await Assert.That(listing.Split(Environment.NewLine).Count(line => line == $"{name}: {path}")).IsEqualTo(1);
+                await Assert.That(await File.ReadAllTextAsync(path, cancellationToken)).IsEqualTo(name);
+            }
+            await Assert.That(listing).DoesNotContain("before-cancel.txt");
+            await Assert.That(listing).Contains($"Session {await File.ReadAllTextAsync(lateFile, cancellationToken)}");
+            await Assert.That(Directory.GetFiles(results, "tunit-deferred-artifacts-*.location.txt").Length).IsEqualTo(1);
+
+            var originalSink = Path.Combine(results, "original.sink");
+            var laterSink = Path.Combine(results, "later.sink");
+            while (!File.Exists(originalSink) || !File.Exists(laterSink)) await Task.Delay(20, cancellationToken);
+            await Assert.That(await File.ReadAllLinesAsync(originalSink, cancellationToken)).IsEquivalentTo(
+                new[] { "before-cancel", "saved-logger", "resumed", "fixture-dispose", "after-session" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            await Assert.That(await File.ReadAllLinesAsync(laterSink, cancellationToken)).IsEquivalentTo(new[] { "later-request" });
+
+            // The final class hook can signal just before the coordinator releases the key.
+            var sameKey = discovered.Single(node => node.Uid.Contains(".ConflictingLaterRequest.") && node.ExecutionState == "discovered");
+            while (true)
+            {
+                var later = await session.RunAsync([sameKey], cancellationToken).WaitAsync(cancellationToken);
+                if (later.Any(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "passed")) break;
+                await Assert.That(later.Count(update => update.Node.Uid == sameKey.Uid && update.Node.ExecutionState == "skipped")).IsEqualTo(1);
+                await Task.Delay(20, cancellationToken);
+            }
+            await Assert.That(await File.ReadAllLinesAsync(Path.Combine(results, "after.sink"), cancellationToken)).IsEquivalentTo(new[] { "after-request" });
+        }
+    }
+
+    [Test]
+    [Arguments("setup", false)]
+    [Arguments("setup", true)]
+    [Arguments("setup-cancel", false)]
+    [Arguments("setup-cancel", true)]
+    [Timeout(300_000)]
+    public async Task FailedPreSchedulerSetupCompletesRegistrations(string mode, bool reflection, CancellationToken cancellationToken)
+    {
+        await using var session = await TestHostSession.StartAsync("net11.0", cancellationToken, mode, reflection);
+        var nodes = (await session.DiscoverAsync(cancellationToken)).Select(update => update.Node).Where(node => node.ExecutionState == "discovered").ToArray();
+        var arm = nodes.Single(node => node.Uid.Contains(".ArmSetupFailure."));
+        var fixture = nodes.Single(node => node.Uid.Contains(".PreSchedulerRpcFixture."));
+        var verify = nodes.Single(node => node.Uid.Contains(".VerifySetupCleanup."));
+        var armed = await session.RunAsync([arm], cancellationToken);
+        await Assert.That(armed.Count(update => update.Node.ExecutionState == "passed")).IsEqualTo(1);
+        var failed = await session.RunAsync([fixture], cancellationToken, expectSessionFailure: true);
+        if (mode == "setup")
+        {
+            await Assert.That(failed.Count(update => update.Node.ExecutionState == "error" && update.Node.ExtensionData?["error.message"].GetString() == "Intentional pre-scheduler setup failure.")).IsEqualTo(1);
+        }
+        else
+        {
+            // Cancellation during setup ends the request before the scheduler publishes a test node.
+            await Assert.That(failed.Any(update => update.Node.Uid == fixture.Uid)).IsFalse();
+        }
+        var verified = await session.RunAsync([verify], cancellationToken);
+        await Assert.That(verified.Count(update => update.Node.ExecutionState == "passed")).IsEqualTo(1);
     }
 
     [Test]
@@ -51,6 +210,27 @@ public class Tests
         {
             await Assert.That(executed).Count().IsEqualTo(basicTests.Length);
             await Assert.That(passed).IsEqualTo(basicTests.Length);
+        }
+    }
+
+    [Test]
+    [Timeout(300_000)]
+    [MethodDataSource(nameof(Frameworks))]
+    public async Task LifecycleVerification_UsesOnlyTheCurrentRun(string framework, CancellationToken cancellationToken)
+    {
+        await using var session = await TestHostSession.StartAsync(framework, cancellationToken);
+        var discovered = await session.DiscoverAsync(cancellationToken);
+        var tests = discovered.Select(update => update.Node)
+            .Where(node => node.ExecutionState == "discovered" && (node.Uid.Contains(".TestInstanceExecutorGeneratedTests.")
+                || node.Uid.Contains(".GeneratedInstancesHaveExactlyOneCompleteLifecycle.")))
+            .ToArray();
+        await Assert.That(tests).Count().IsEqualTo(4);
+
+        for (var run = 0; run < 2; run++)
+        {
+            var updates = await session.RunAsync(tests, cancellationToken);
+            var completed = updates.Select(update => update.Node).Where(node => node.ExecutionState is not null and not "in-progress");
+            await Assert.That(completed.Select(node => (node.Uid, node.ExecutionState))).IsEquivalentTo(tests.Select(test => (test.Uid, (string?)"passed")));
         }
     }
 

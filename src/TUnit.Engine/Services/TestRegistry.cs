@@ -9,6 +9,8 @@ using TUnit.Core.Tracking;
 using TUnit.Engine.Building;
 using TUnit.Engine.Helpers;
 using TUnit.Engine.Interfaces;
+using TUnit.Engine.Logging;
+using TUnit.Engine.Services.TestExecution;
 
 namespace TUnit.Engine.Services;
 
@@ -23,6 +25,7 @@ internal sealed class TestRegistry : ITestRegistry
     private readonly IDynamicTestQueue _dynamicTestQueue;
     private readonly TestFilterService _testFilterService;
     private readonly ObjectTracker _objectTracker;
+    private readonly TUnitFrameworkLogger _logger;
     private readonly CancellationToken _sessionCancellationToken;
     private readonly string? _sessionId;
 
@@ -31,6 +34,7 @@ internal sealed class TestRegistry : ITestRegistry
         IDynamicTestQueue dynamicTestQueue,
         TestFilterService testFilterService,
         ObjectTracker objectTracker,
+        TUnitFrameworkLogger logger,
         string sessionId,
         CancellationToken sessionCancellationToken)
     {
@@ -39,6 +43,7 @@ internal sealed class TestRegistry : ITestRegistry
         _dynamicTestQueue = dynamicTestQueue;
         _testFilterService = testFilterService;
         _objectTracker = objectTracker;
+        _logger = logger;
         _sessionId = sessionId;
         _sessionCancellationToken = sessionCancellationToken;
     }
@@ -53,6 +58,8 @@ internal sealed class TestRegistry : ITestRegistry
         | DynamicallyAccessedMemberTypes.PublicFields
         | DynamicallyAccessedMemberTypes.NonPublicFields)] T>(TestContext context, DynamicTest<T> dynamicTest) where T : class
     {
+        if (context.IsFixtureInitializationCancelled) context.Execution.CancellationToken.ThrowIfCancellationRequested();
+
         // Create a dynamic test discovery result
         var discoveryResult = new DynamicDiscoveryResult
         {
@@ -117,10 +124,7 @@ internal sealed class TestRegistry : ITestRegistry
             await _testFilterService.RegisterTestsAsync(builtTests, isForExecution: true);
         }
 
-        foreach (var test in builtTests)
-        {
-            _dynamicTestQueue.Enqueue(test);
-        }
+        await EnqueueRegisteredTestsAsync(builtTests as IReadOnlyList<AbstractExecutableTest> ?? builtTests.ToArray()).ConfigureAwait(false);
     }
 
     [RequiresUnreferencedCode("Creating test variants requires reflection which is not supported in native AOT scenarios.")]
@@ -294,9 +298,37 @@ internal sealed class TestRegistry : ITestRegistry
             await _testFilterService.RegisterTestsAsync([builtTest], isForExecution: true);
         }
 
-        _dynamicTestQueue.Enqueue(builtTest);
+        await EnqueueRegisteredTestsAsync([builtTest]).ConfigureAwait(false);
 
         return new TestVariantInfo(builtTest.TestId, builtTest.Context.GetDisplayName());
+    }
+
+    private async ValueTask EnqueueRegisteredTestsAsync(IReadOnlyList<AbstractExecutableTest> tests)
+    {
+        var index = 0;
+        try
+        {
+            for (; index < tests.Count; index++)
+            {
+                _dynamicTestQueue.Enqueue(tests[index]);
+            }
+        }
+        catch
+        {
+            // The scheduler owns only the prefix accepted before the queue closed.
+            for (; index < tests.Count; index++)
+            {
+                try
+                {
+                    await TestOnDisposeRaiser.CleanupUnstartedTestAsync(tests[index], _objectTracker, _logger).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    await _logger.LogErrorAsync($"Error releasing unqueued dynamic test {tests[index].TestId}: {ex}").ConfigureAwait(false);
+                }
+            }
+            throw;
+        }
     }
 
     [RequiresUnreferencedCode("Dynamic test metadata creation requires reflection which is not supported in native AOT scenarios.")]

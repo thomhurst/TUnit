@@ -17,6 +17,7 @@ public sealed class TestBuildContext : Context, IDisposable
 
     public TestBuildContext() : base(null)
     {
+        LogSinks = TestSessionContext.Current?.LogSinks ?? BeforeTestDiscoveryContext.Current?.LogSinks;
     }
 
     /// <summary>

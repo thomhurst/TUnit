@@ -12,7 +12,7 @@ Read [AGENTS.md](../../../../AGENTS.md) first; it is canon for validation, snaps
 | Worktree location, lock registration, evidence directory, cleanup | `AGENTS.md` § Local worktree lifecycle and [WorktreeLifecycle.md](../../../../scripts/WorktreeLifecycle.md) |
 | Validation, snapshots, `TUnit.TestProject` filters | `AGENTS.md` § Validation |
 
-Lock owner variable: `TUNIT_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID`).
+Lock owner variable: `TUNIT_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`).
 
 ## Owner-reserved decisions
 

@@ -10,7 +10,7 @@ internal static class MockStaticExtensionBuilder
     {
         if (model.HasStaticAbstractMembers)
         {
-            return BuildCore(model, WriteMockOfMethods);
+            return BuildCore(model, (writer, mockableType, visibility) => WriteMockOfMethods(writer, model, mockableType, visibility));
         }
 
         if (!MockWrapperTypeBuilder.CanGenerateWrapper(model))
@@ -24,18 +24,31 @@ internal static class MockStaticExtensionBuilder
             var generatedMockType = $"{globalPrefix}{MockImplBuilder.GetGeneratedTypeName($"{shortName}Mock", model)}";
             var factoryType = $"{globalPrefix}{shortName}MockFactory";
             var typeArguments = MockImplBuilder.GetTypeParameterList(model);
+            var wrote = false;
 
-            using (writer.Block($"{visibility} static {generatedMockType} Mock()"))
+            if (!HasExistingOverload(model, NoParameters, withBehavior: false))
             {
-                writer.AppendLine($"return ({generatedMockType}){factoryType}.CreateAutoMock{typeArguments}(global::TUnit.Mocks.Mock.DefaultBehavior);");
+                using (writer.Block($"{visibility} static {generatedMockType} Mock()"))
+                {
+                    writer.AppendLine($"return ({generatedMockType}){factoryType}.CreateAutoMock{typeArguments}(global::TUnit.Mocks.Mock.DefaultBehavior);");
+                }
+
+                wrote = true;
             }
 
-            writer.AppendLine();
-
-            using (writer.Block($"{visibility} static {generatedMockType} Mock(global::TUnit.Mocks.MockBehavior behavior)"))
+            if (!HasExistingOverload(model, NoParameters, withBehavior: true))
             {
-                writer.AppendLine($"return ({generatedMockType}){factoryType}.CreateAutoMock{typeArguments}(behavior);");
+                AppendSeparator(writer, wrote);
+
+                using (writer.Block($"{visibility} static {generatedMockType} Mock(global::TUnit.Mocks.MockBehavior behavior)"))
+                {
+                    writer.AppendLine($"return ({generatedMockType}){factoryType}.CreateAutoMock{typeArguments}(behavior);");
+                }
+
+                wrote = true;
             }
+
+            return wrote;
         });
     }
 
@@ -46,7 +59,7 @@ internal static class MockStaticExtensionBuilder
     {
         return BuildCore(model, (writer, mockableType, visibility) =>
         {
-            WriteMockOfMethods(writer, mockableType, visibility);
+            var wrote = WriteMockOfMethods(writer, model, mockableType, visibility);
 
             foreach (var ctor in model.Constructors)
             {
@@ -57,8 +70,6 @@ internal static class MockStaticExtensionBuilder
                 if (ctor.Parameters.Any(p => p.IsRefStruct || p.Direction is ParameterDirection.Ref or ParameterDirection.Out))
                     continue;
 
-                writer.AppendLine();
-
                 var parameterListWithoutBehavior = string.Join(", ", ctor.Parameters.Select(FormatParameter));
                 var parameterListWithBehavior = string.Join(", ",
                     ctor.Parameters.Select(FormatParameter).Append("global::TUnit.Mocks.MockBehavior behavior"));
@@ -66,40 +77,103 @@ internal static class MockStaticExtensionBuilder
                 var argList = string.Join(", ",
                     ctor.Parameters.Select(p => p.Name));
                 var overloadVisibility = ctor.HasPubliclyAccessibleParameterTypes ? visibility : "internal";
+                var parameterKeys = ctor.Parameters.Select(p => (p.Direction, p.FullyQualifiedType));
 
-                using (writer.Block($"{overloadVisibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock({parameterListWithoutBehavior})"))
+                if (!HasExistingOverload(model, parameterKeys, withBehavior: false))
                 {
-                    writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>({argList});");
+                    AppendSeparator(writer, wrote);
+
+                    using (writer.Block($"{overloadVisibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock({parameterListWithoutBehavior})"))
+                    {
+                        writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>({argList});");
+                    }
+
+                    wrote = true;
                 }
 
-                writer.AppendLine();
-
-                using (writer.Block($"{overloadVisibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock({parameterListWithBehavior})"))
+                if (!HasExistingOverload(model, parameterKeys, withBehavior: true))
                 {
-                    writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>(behavior, {argList});");
+                    AppendSeparator(writer, wrote);
+
+                    using (writer.Block($"{overloadVisibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock({parameterListWithBehavior})"))
+                    {
+                        writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>(behavior, {argList});");
+                    }
+
+                    wrote = true;
                 }
             }
+
+            return wrote;
         });
     }
 
-    private static void WriteMockOfMethods(CodeWriter writer, string mockableType, string visibility)
+    /// <summary>
+    /// Identifies one <c>T.Mock(...)</c> overload: the parameter directions and fully qualified
+    /// types (as <see cref="MockParameterModel.FullyQualifiedType"/> spells them) of the mocked
+    /// type's constructor it forwards to, and whether a trailing <c>MockBehavior</c> follows.
+    /// </summary>
+    public static string GetOverloadKey(
+        System.Collections.Generic.IEnumerable<(ParameterDirection Direction, string FullyQualifiedType)> parameters,
+        bool withBehavior)
     {
-        using (writer.Block($"{visibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock()"))
-        {
-            writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>();");
-        }
-
-        writer.AppendLine();
-
-        using (writer.Block($"{visibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock(global::TUnit.Mocks.MockBehavior behavior)"))
-        {
-            writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>(behavior);");
-        }
+        var key = string.Join(", ", parameters.Select(p => p.Direction + ":" + p.FullyQualifiedType));
+        return withBehavior ? key + " +behavior" : key;
     }
 
-    private static string BuildCore(MockTypeModel model, Action<CodeWriter, string, string> writeBody)
+    private static readonly (ParameterDirection Direction, string FullyQualifiedType)[] NoParameters = [];
+
+    private static bool HasExistingOverload(
+        MockTypeModel model,
+        System.Collections.Generic.IEnumerable<(ParameterDirection Direction, string FullyQualifiedType)> parameters,
+        bool withBehavior)
+        => model.ExistingStaticExtensionOverloads.Length > 0
+           && model.ExistingStaticExtensionOverloads.AsImmutableArray().Contains(GetOverloadKey(parameters, withBehavior));
+
+    private static void AppendSeparator(CodeWriter writer, bool wroteBefore)
+    {
+        if (wroteBefore)
+            writer.AppendLine();
+    }
+
+    private static bool WriteMockOfMethods(CodeWriter writer, MockTypeModel model, string mockableType, string visibility)
+    {
+        var wrote = false;
+
+        if (!HasExistingOverload(model, NoParameters, withBehavior: false))
+        {
+            using (writer.Block($"{visibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock()"))
+            {
+                writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>();");
+            }
+
+            wrote = true;
+        }
+
+        if (!HasExistingOverload(model, NoParameters, withBehavior: true))
+        {
+            AppendSeparator(writer, wrote);
+
+            using (writer.Block($"{visibility} static global::TUnit.Mocks.Mock<{mockableType}> Mock(global::TUnit.Mocks.MockBehavior behavior)"))
+            {
+                writer.AppendLine($"return global::TUnit.Mocks.Mock.Of<{mockableType}>(behavior);");
+            }
+
+            wrote = true;
+        }
+
+        return wrote;
+    }
+
+    /// <summary>
+    /// Writes the extension class around <paramref name="writeBody"/>, which returns whether it
+    /// wrote any member. When an existing extension already declares every overload, nothing is
+    /// emitted.
+    /// </summary>
+    private static string BuildCore(MockTypeModel model, Func<CodeWriter, string, string, bool> writeBody)
     {
         var writer = new CodeWriter();
+        var wrote = false;
         var extensionClassName = MockImplBuilder.GetCompositeSafeName(model);
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
 
@@ -116,12 +190,12 @@ internal static class MockStaticExtensionBuilder
                 var constraints = MockImplBuilder.GetConstraintClauses(model);
                 using (writer.Block($"extension{typeParams}({model.FullyQualifiedName} _){constraints}"))
                 {
-                    writeBody(writer, mockableType, model.Visibility);
+                    wrote = writeBody(writer, mockableType, model.Visibility);
                 }
             }
         }
 
-        return writer.ToString();
+        return wrote ? writer.ToString() : string.Empty;
     }
 
     private static string FormatParameter(MockParameterModel p)

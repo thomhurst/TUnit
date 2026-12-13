@@ -17,11 +17,6 @@ public class LogLevelProvider
 
     private static LogLevel GetLogLevel(ICommandLineOptions commandLineOptions)
     {
-        if (commandLineOptions.TryGetOptionArgumentList(LogLevelCommandProvider.LogLevelOption, out var values))
-        {
-            return LogLevelCommandProvider.ParseLogLevel(values);
-        }
-
-        return LogLevel.Information;
+        return LogLevelCommandProvider.GetConfiguredLogLevel(commandLineOptions) ?? LogLevel.Information;
     }
 }

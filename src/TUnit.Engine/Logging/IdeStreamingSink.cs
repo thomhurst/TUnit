@@ -52,9 +52,9 @@ internal sealed class IdeStreamingSink : ILogSink, IAsyncDisposable
                 return;
             }
 
-            // Only stream for tests that have started execution (TestStart is set)
+            // Only stream while the test is running.
             if (testContext.TestDetails?.TestId is not { } testId ||
-                testContext.Execution.TestStart is null)
+                testContext.Execution.TestStart is null || testContext.Result is not null)
             {
                 return;
             }

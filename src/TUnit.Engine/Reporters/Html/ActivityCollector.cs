@@ -1,6 +1,10 @@
 #if NET
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using TUnit.Core;
 using TUnit.Engine.Configuration;
 
@@ -548,11 +552,86 @@ internal sealed class ActivityCollector : IDisposable
             result[i++] = new ReportKeyValue
             {
                 Key = tag.Key,
-                Value = tag.Value?.ToString() ?? ""
+                Value = FormatTagValue(tag.Value)
             };
         }
 
         return TrimToFilled(result, i);
+    }
+
+    /// <summary>
+    /// Formats an Activity tag value for the report. Numbers use the invariant culture so
+    /// <c>0.2</c> never renders as <c>0,2</c>, and OpenTelemetry array attributes (such as
+    /// <c>string[]</c> or <c>int[]</c>) become JSON arrays instead of <c>System.String[]</c>.
+    /// </summary>
+    internal static string FormatTagValue(object? value) => FormatTagValue(value, depth: 0);
+
+    // OpenTelemetry arrays are flat; nesting is capped so a self-referencing object[] can't
+    // overflow the stack inside Activity.Stop().
+    private const int MaxArrayDepth = 8;
+
+    private static string FormatTagValue(object? value, int depth)
+    {
+        switch (value)
+        {
+            case null:
+                return "";
+            case string s:
+                return s;
+            case bool b:
+                return b ? "true" : "false";
+            // OpenTelemetry only defines arrays of primitives; other collections keep ToString()
+            // rather than being enumerated inside Activity.Stop().
+            case Array items:
+                return depth >= MaxArrayDepth ? "[…]" : FormatArray(items, depth + 1);
+            case IFormattable formattable:
+                return formattable.ToString(null, CultureInfo.InvariantCulture);
+            default:
+                return value.ToString() ?? "";
+        }
+    }
+
+    private static string FormatArray(Array items, int depth)
+    {
+        var sb = new StringBuilder("[");
+        var first = true;
+        foreach (var item in items)
+        {
+            if (!first)
+            {
+                sb.Append(',');
+            }
+
+            first = false;
+            switch (item)
+            {
+                case null:
+                    sb.Append("null");
+                    break;
+                case bool b:
+                    sb.Append(b ? "true" : "false");
+                    break;
+                case string or char:
+                    sb.Append('"').Append(JsonEncodedText.Encode(item.ToString()!, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString()).Append('"');
+                    break;
+                case double d when !double.IsFinite(d):
+                case float f when !float.IsFinite(f):
+                    // NaN/Infinity aren't valid JSON; matches the OTLP receiver.
+                    sb.Append("null");
+                    break;
+                case IFormattable formattable when item is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal:
+                    sb.Append(formattable.ToString(null, CultureInfo.InvariantCulture));
+                    break;
+                case Array nested:
+                    sb.Append(depth >= MaxArrayDepth ? "null" : FormatArray(nested, depth + 1));
+                    break;
+                default:
+                    sb.Append('"').Append(JsonEncodedText.Encode(FormatTagValue(item, depth), JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString()).Append('"');
+                    break;
+            }
+        }
+
+        return sb.Append(']').ToString();
     }
 
     private static T[]? TrimToFilled<T>(T[] array, int filled)

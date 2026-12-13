@@ -22,6 +22,10 @@ internal static class TestProjectBuilds
     public const string Configuration = "Release";
 #endif
 
+    /// <summary>The built test host for <paramref name="framework"/>, in the SDK's default output folder.</summary>
+    public static string HostAssemblyPath(string framework)
+        => Path.Combine(WorkingDirectory, "bin", Configuration, framework, "TUnit.TestProject.dll");
+
     // Set by the CI pipeline, whose solution build has already produced the test host.
     private static readonly bool IsPrebuilt =
         Environment.GetEnvironmentVariable("TUNIT_RPC_TESTPROJECT_PREBUILT") == "true";

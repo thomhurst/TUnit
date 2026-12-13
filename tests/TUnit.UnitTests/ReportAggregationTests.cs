@@ -137,6 +137,98 @@ public class ReportDataJsonTests
         await Assert.That(restored!.AssemblyName).IsEqualTo("A");
         await Assert.That(restored.Summary.Passed).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task TryDeserialize_Clamps_Negative_Summary_Counts()
+    {
+        var json = """{"schemaVersion":1,"assemblyName":"A","summary":{"total":-5,"passed":-1,"failed":-1,"skipped":-1,"cancelled":-1,"timedOut":-1,"flaky":-1}}""";
+        var summary = ReportDataJson.TryDeserialize(json)!.Summary;
+
+        await Assert.That(summary.Total).IsEqualTo(0);
+        await Assert.That(summary.Passed).IsEqualTo(0);
+        await Assert.That(summary.Failed).IsEqualTo(0);
+        await Assert.That(summary.Skipped).IsEqualTo(0);
+        await Assert.That(summary.Cancelled).IsEqualTo(0);
+        await Assert.That(summary.TimedOut).IsEqualTo(0);
+        await Assert.That(summary.Flaky).IsEqualTo(0);
+    }
+}
+
+public class ReportSummaryTests
+{
+    [Test]
+    public async Task Negative_Count_From_One_Suite_Does_Not_Cancel_Another_Suites_Failure()
+    {
+        var bad = ReportDataJson.TryDeserialize("""{"schemaVersion":1,"assemblyName":"A","summary":{"failed":-1}}""")!;
+        var totals = new ReportSummary { Failed = 1 };
+        totals.Add(bad.Summary);
+
+        await Assert.That(totals.TotalFailed).IsEqualTo(1);
+        await Assert.That(totals.TotalUnsuccessful).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Sums_Saturate_Instead_Of_Overflowing()
+    {
+        var totals = new ReportSummary { Failed = 1, Cancelled = 1 };
+        totals.Add(new ReportSummary { Total = int.MaxValue, Failed = int.MaxValue, TimedOut = int.MaxValue });
+
+        await Assert.That(totals.Total).IsEqualTo(int.MaxValue);
+        await Assert.That(totals.Failed).IsEqualTo(int.MaxValue);
+        await Assert.That(totals.TotalFailed).IsEqualTo(int.MaxValue);
+        await Assert.That(totals.TotalUnsuccessful).IsEqualTo(int.MaxValue);
+    }
+}
+
+public class ReportAggregatorPendingSidecarTests
+{
+    [Test]
+    public async Task Pending_Sidecar_Is_Read_Alongside_Canonical_Sidecar()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tunit-pending-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var aggregator = CreateAggregator(dir);
+            var failing = TestReportData.Build("Failing.Tests");
+            var passing = TestReportData.Build("Passing.Tests");
+            passing.Summary.Failed = 0;
+            aggregator.WriteSidecar(ReportDataJson.SerializeToBytes(failing), "Suite", "suite");
+            aggregator.WritePendingSidecar(ReportDataJson.SerializeToBytes(passing), "Suite", "suite");
+
+            var suites = aggregator.ReadAllSidecars();
+
+            await Assert.That(suites.Select(s => s.AssemblyName))
+                .IsEquivalentTo(new[] { "Failing.Tests", "Passing.Tests" });
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task Exclusion_Covers_Both_Canonical_And_Pending_Sidecars()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tunit-pending-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var aggregator = CreateAggregator(dir);
+            aggregator.WriteSidecar(ReportDataJson.SerializeToBytes(TestReportData.Build("A.Tests")), "Suite", "suite");
+            aggregator.WritePendingSidecar(ReportDataJson.SerializeToBytes(TestReportData.Build("B.Tests")), "Suite", "suite");
+
+            var generations = aggregator.ReadSidecarGenerations("Suite", "suite");
+            aggregator.ExcludeSidecarIfGenerationMatches("Suite", "suite", generations);
+
+            await Assert.That(aggregator.ReadAllSidecars()).IsEmpty();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static ReportAggregator CreateAggregator(string dir)
+        => ReportAggregator.TryCreateFromEnvironment(key => key == "TUNIT_AGGREGATE_DIR" ? dir : null)!;
 }
 
 public class ReportDataMergerTests
@@ -400,6 +492,18 @@ public class GitHubSummaryRegionTests
         await Assert.That(updated).Contains("NEW");
         await Assert.That(updated).DoesNotContain("OLD");
     }
+
+    [Test]
+    public async Task Splice_Ignores_Markers_Inside_Content()
+    {
+        // A test name carrying marker text must not leave a stale block behind on the next rewrite.
+        var hostile = $"name {GitHubSummaryRegion.EndMarker} x {GitHubSummaryRegion.StartMarker} y";
+        var first = GitHubSummaryRegion.Splice("before\n", $"V1 {hostile}");
+        var second = GitHubSummaryRegion.Splice(first + "after\n", $"V2 {hostile}");
+        var third = GitHubSummaryRegion.Splice(second, "V3");
+
+        await Assert.That(third).IsEqualTo($"before\n{GitHubSummaryRegion.StartMarker}\nV3\n{GitHubSummaryRegion.EndMarker}\nafter\n");
+    }
 }
 
 public class AggregatedSummaryWriterTests
@@ -433,6 +537,81 @@ public class AggregatedSummaryWriterTests
         await Assert.That(markdown).Contains("✅ TUnit Test Results — 1 suite");
         await Assert.That(markdown).DoesNotContain("Failures by Cause");
         await Assert.That(markdown).DoesNotContain("Quick diagnosis");
+    }
+    [Test]
+    public async Task Render_Escapes_Test_Data_In_Tables()
+    {
+        const string hostile = "Divides(\"a|b\r\nc\u2028### Heading\n</details><!-- hidden `tick`\")";
+        var suite = TestReportData.Build("A.Tests");
+        var failing = suite.Groups[0].Tests[1];
+        suite.Groups[0].Tests[1] = new ReportTestResult
+        {
+            Id = failing.Id,
+            DisplayName = hostile,
+            MethodName = failing.MethodName,
+            ClassName = failing.ClassName,
+            Status = failing.Status,
+            DurationMs = failing.DurationMs,
+            StartTime = failing.StartTime,
+            Exception = new ReportExceptionData { Type = "My.Bad<Type>|Exception", Message = "boom" },
+            LineNumber = failing.LineNumber,
+            SourceRelativePath = "tests/a|b)<x>.cs",
+        };
+        suite.ArtifactUrl = "javascript:alert(1)";
+
+        var markdown = AggregatedSummaryWriter.Render([suite], collapsible: true, serverUrl: "https://github.com");
+        // The writer uses AppendLine, so lines end in \r\n on Windows.
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+
+        var row = lines.Single(l => l.Contains("Divides("));
+        await Assert.That(row).IsEqualTo(
+            "| `CalculatorTests.Divides(\"a\\|b c ### Heading </details><!-- hidden 'tick'\")` " +
+            "[a&#124;b)&lt;x&gt;.cs:42](https://github.com/acme/repo/blob/abc123/tests/a%7Cb%29%3Cx%3E.cs#L42) | `A.Tests` | 20ms |");
+        await Assert.That(lines).DoesNotContain(l => l.StartsWith("###", StringComparison.Ordinal) && l.Contains("Heading"));
+        await Assert.That(markdown).Contains("<summary>Bad&lt;Type&gt;&#124;Exception (1 test)</summary>");
+        await Assert.That(markdown).DoesNotContain("javascript:");
+        await Assert.That(markdown).DoesNotContain("[View]");
+    }
+
+    [Test]
+    [Arguments("javascript:alert(1)", null)]
+    [Arguments("file:///etc/passwd", null)]
+    [Arguments("not a url", null)]
+    [Arguments("https://example.com/a b(c)", "https://example.com/a%20b%28c%29")]
+    [Arguments("http://example.com/", "http://example.com/")]
+    public async Task SafeUrl_Allows_Only_Http_Links(string input, string? expected)
+    {
+        await Assert.That(AggregatedSummaryWriter.SafeUrl(input)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Code_Escapes_Pipes_Only_In_Table_Cells()
+    {
+        await Assert.That(AggregatedSummaryWriter.Code("T(\"a|b`c\")")).IsEqualTo("T(\"a\\|b'c\")");
+        await Assert.That(AggregatedSummaryWriter.Code("T(\"a|b`c\")", inTable: false)).IsEqualTo("T(\"a|b'c\")");
+    }
+
+    [Test]
+    public async Task Code_Keeps_A_Backslash_Before_A_Pipe_In_One_Table_Cell()
+    {
+        // "\|" in a name becomes "\\|". GitHub's table scanner (cmark-gfm) matches the longest
+        // cell, so the pipe stays in the cell, and the cell renders the original "\|".
+        await Assert.That(AggregatedSummaryWriter.Code("T(\"a\\|b\")")).IsEqualTo("T(\"a\\\\|b\")");
+        await Assert.That(AggregatedSummaryWriter.Code("T(\"a\\|b\")", inTable: false)).IsEqualTo("T(\"a\\|b\")");
+    }
+
+    [Test]
+    public async Task Html_Encodes_Markup_And_Keeps_Line_Breaks()
+    {
+        await Assert.That(AggregatedSummaryWriter.Html("boom <b>|\r\n\r\n   at A.B()\n   at C.D()"))
+            .IsEqualTo("boom &lt;b&gt;|&#10;&#10;   at A.B()&#10;   at C.D()");
+    }
+
+    [Test]
+    public async Task Text_Encodes_Html_And_Table_Syntax()
+    {
+        await Assert.That(AggregatedSummaryWriter.Text("a|b\r\n<c>&[d]\u0085e"))
+            .IsEqualTo("a&#124;b &lt;c&gt;&amp;&#91;d&#93; e");
     }
 }
 

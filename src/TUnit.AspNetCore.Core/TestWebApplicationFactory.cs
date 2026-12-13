@@ -173,7 +173,7 @@ public abstract class TestWebApplicationFactory<TEntryPoint> : WebApplicationFac
         builder.ConfigureServices(services =>
         {
             // The application entry point and WebApplicationFactory share this host.
-            // Coordinate disposal before either path can dispose its service provider.
+            // Coordinate stop and disposal before either path can dispose its service provider.
             var descriptor = services.LastOrDefault(service => service.ServiceType == typeof(IHost));
             if (descriptor?.ImplementationFactory is { } createHost)
             {

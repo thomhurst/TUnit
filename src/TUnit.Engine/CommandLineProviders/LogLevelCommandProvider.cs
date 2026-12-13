@@ -59,6 +59,47 @@ internal class LogLevelCommandProvider(IExtension extension) : ICommandLineOptio
         return Enum.TryParse<LogLevel>(logLevel, ignoreCase: true, out _);
     }
 
+    private static readonly LogLevel[] LogLevels =
+    [
+        LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error, LogLevel.Critical, LogLevel.None,
+    ];
+
+    /// <summary>
+    /// The level from <c>--log-level</c>, else from <c>TUNIT_LOG_LEVEL</c>, else <c>null</c>.
+    /// A value of the environment variable that is not a log level is ignored.
+    /// </summary>
+    public static LogLevel? GetConfiguredLogLevel(ICommandLineOptions commandLineOptions)
+    {
+        if (commandLineOptions.TryGetOptionArgumentList(LogLevelOption, out var arguments) && arguments.Length > 0)
+        {
+            return ParseLogLevel(arguments);
+        }
+
+        return ParseEnvironmentLogLevel(Environment.GetEnvironmentVariable(Configuration.EnvironmentConstants.LogLevel));
+    }
+
+    internal static LogLevel? ParseEnvironmentLogLevel(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        // Compared with each name, because Enum.TryParse also accepts numbers and lists of
+        // names such as "Error, Debug", which it combines into another level.
+        var name = value!.Trim();
+
+        foreach (var level in LogLevels)
+        {
+            if (name.Equals(level.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                return level;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Parses log level from command line arguments
     /// </summary>

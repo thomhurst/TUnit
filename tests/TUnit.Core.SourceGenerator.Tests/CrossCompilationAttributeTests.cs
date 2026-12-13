@@ -66,8 +66,18 @@ public class CrossCompilationAttributeTests
             }
 
             [Test]
+            [Arguments("abc")]
+            [Arguments("0x10")]
             [Arguments("42")]
+            [Arguments("say \"hi\"\\")]
             public void InheritedIntFromString(int value)
+            {
+            }
+
+            [Test]
+            [Arguments(new object[] { new string[] { "1", "2" } })]
+            [Arguments(new object[] { new object[] { 3, "4" } })]
+            public void InheritedIntArrayFromStrings(int[] values)
             {
             }
 
@@ -79,9 +89,39 @@ public class CrossCompilationAttributeTests
 
             [Test]
             [Arguments("1.5")]
+            public void InheritedDoubleFromString(double value)
+            {
+            }
+
+            [Test]
+            [Arguments("1.5")]
             [Arguments("abc")]
             [Arguments("1e2")]
             public void InheritedNullableDecimalFromString(decimal? value)
+            {
+            }
+
+            [Test]
+            [Arguments(0, new string[] { "5", "6" })]
+            public void InheritedIntArrayAfterMarker(int marker, int[] values)
+            {
+            }
+
+            [Test]
+            [Arguments(new object[] { new string[] { "7", "8", "9" } })]
+            public void InheritedIntArrayWithOptional(int[] values, int other = 0)
+            {
+            }
+
+            [Test]
+            [Arguments("a")]
+            public void InheritedCharFromString(char value)
+            {
+            }
+
+            [Test]
+            [Arguments("12")]
+            public void InheritedNintFromString(nint value)
             {
             }
 
@@ -333,6 +373,23 @@ public class CrossCompilationAttributeTests
         await Assert.That(generated).DoesNotContain("new int?[] { \"42\" }");
         await Assert.That(generated).Contains("new global::System.Guid?[] { global::System.Guid.Parse(\"00000000-0000-0000-0000-000000000000\"");
         await Assert.That(generated).DoesNotContain("new global::System.Guid?[] { \"00000000-0000-0000-0000-000000000000\" }");
+
+        await Assert.That(generated).DoesNotContain("(int)abc");
+        // A lone array row value is one argument, as in reflection mode. Without the object cast a
+        // reference-type array would bind as the params array itself and spread into several values.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new string[] { \"1\", \"2\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new object[] { 3, \"4\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute((object)new string[] { \"7\", \"8\", \"9\" })");
+        // Beside other values the array keeps its source element type rather than the parameter's.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0, new string[] { \"5\", \"6\" })");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"a\")");
+        // A non-trailing int[] parameter converts the string[] row element by element, without the
+        // reflection array conversion that Native AOT lacks.
+        await Assert.That(generated).Contains("instance.InheritedIntArrayWithOptional((args[0] switch { int[] __array0 => __array0, global::System.Array { Rank: 1 } __arraySource0 when !global::TUnit.Core.Converters.AotConverterRegistry.TryGetConverter(__arraySource0.GetType(), typeof(int[]), out _) => global::TUnit.Core.Helpers.CastHelper.ToTrailingArray<int>(__arraySource0), var __arrayOther0 => global::TUnit.Core.Helpers.CastHelper.Cast<int[]>(__arrayOther0) })");
+        // nint also stays a string literal (one rule for any non-string target), so the runtime
+        // conversion handles it; the compilation check below covers the generated code.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"12\")");
+        await Assert.That(generated).DoesNotContain("nint.Parse(\"12\"");
 
         // [Arguments(null)] binds null to the params array itself.
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(null)");

@@ -59,12 +59,73 @@ namespace TUnit.Core.Logging;
 /// </example>
 public static class TUnitLoggerFactory
 {
-    private static readonly List<ILogSink> _sinks = [];
     private static readonly Lock _lock = new();
-    private static volatile ILogSink[] _sinksCache = [];
+    private static readonly List<SinkCollection> _activeSessions = [];
+    private static readonly SinkCollection _pending = new();
+    private static volatile SinkCollection _unscoped = _pending;
+
+    private static SinkCollection Current => TestContext.Current?.LogSinks ?? TestBuildContext.Current?.LogSinks ?? TestSessionContext.Current?.LogSinks
+        ?? BeforeTestDiscoveryContext.Current?.LogSinks ?? _unscoped;
+
+    internal sealed class SinkCollection
+    {
+        internal volatile ILogSink[] Sinks = [];
+        private bool _closed;
+
+        internal void BeginRequest()
+        {
+            lock (_lock)
+            {
+                if (_activeSessions.Contains(this)) return;
+                // The first request takes ownership of sinks registered before the host started.
+                if (_pending.Sinks.Length > 0)
+                {
+                    Sinks = [.. _pending.Sinks, .. Sinks];
+                    _pending.Sinks = [];
+                }
+                _activeSessions.Add(this);
+                _unscoped = this;
+            }
+        }
+
+        internal static void Add(ILogSink sink, SinkCollection? owner = null)
+        {
+            lock (_lock)
+            {
+                owner ??= Current;
+                if (owner._closed) throw new ObjectDisposedException(nameof(SinkCollection));
+                owner.Sinks = [.. owner.Sinks, sink];
+            }
+        }
+
+        // Context-free writes can follow the next request while this session's own
+        // contexts keep using this collection until their physical teardown finishes.
+        internal void EndRequest()
+        {
+            lock (_lock)
+            {
+                _activeSessions.Remove(this);
+                if (ReferenceEquals(_unscoped, this))
+                    _unscoped = _activeSessions.Count == 0 ? _pending : _activeSessions[_activeSessions.Count - 1];
+            }
+        }
+
+        internal ILogSink[] Drain(bool close = false)
+        {
+            lock (_lock)
+            {
+                _closed |= close;
+                var sinks = Sinks;
+                Sinks = [];
+                return sinks;
+            }
+        }
+
+        internal ValueTask CloseAsync() => DisposeSinksAsync(Drain(close: true));
+    }
 
     /// <summary>
-    /// Registers a log sink instance to receive log messages from all tests.
+    /// Registers a log sink instance to receive log messages from tests in the current session.
     /// </summary>
     /// <param name="sink">The sink instance to register.</param>
     /// <remarks>
@@ -74,7 +135,7 @@ public static class TUnitLoggerFactory
     /// </para>
     /// <para>
     /// If your sink implements <see cref="IAsyncDisposable"/> or <see cref="IDisposable"/>,
-    /// it will be automatically disposed when the test session ends.
+    /// TUnit disposes it after session cleanup, including any deferred teardown.
     /// </para>
     /// </remarks>
     /// <example>
@@ -88,11 +149,7 @@ public static class TUnitLoggerFactory
     /// </example>
     public static void AddSink(ILogSink sink)
     {
-        lock (_lock)
-        {
-            _sinks.Add(sink);
-            _sinksCache = [.. _sinks];
-        }
+        SinkCollection.Add(sink);
     }
 
     /// <summary>
@@ -122,22 +179,15 @@ public static class TUnitLoggerFactory
     /// <summary>
     /// Gets all registered sinks. For internal use.
     /// </summary>
-    internal static ILogSink[] GetSinks() => _sinksCache;
+    internal static ILogSink[] GetSinks(Context? context = null) => (context?.LogSinks ?? Current).Sinks;
 
     /// <summary>
     /// Disposes all sinks that implement IAsyncDisposable or IDisposable.
-    /// Called at end of test session.
     /// </summary>
-    internal static async ValueTask DisposeAllAsync()
-    {
-        ILogSink[] sinksToDispose;
-        lock (_lock)
-        {
-            sinksToDispose = _sinksCache;
-            _sinks.Clear();
-            _sinksCache = [];
-        }
+    internal static ValueTask DisposeAllAsync() => DisposeSinksAsync(Current.Drain());
 
+    private static async ValueTask DisposeSinksAsync(ILogSink[] sinksToDispose)
+    {
         foreach (var sink in sinksToDispose)
         {
             try
@@ -161,12 +211,5 @@ public static class TUnitLoggerFactory
     /// <summary>
     /// Clears all registered sinks. For testing purposes.
     /// </summary>
-    internal static void Clear()
-    {
-        lock (_lock)
-        {
-            _sinks.Clear();
-            _sinksCache = [];
-        }
-    }
+    internal static void Clear() => Current.Drain();
 }

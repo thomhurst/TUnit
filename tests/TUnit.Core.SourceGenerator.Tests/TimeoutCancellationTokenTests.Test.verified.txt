@@ -24,6 +24,10 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.TimeoutCancellationTokenTests);
     private static global::TUnit.TestProject.TimeoutCancellationTokenTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"TimeoutCancellationTokenTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.TimeoutCancellationTokenTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.TimeoutCancellationTokenTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -376,6 +380,10 @@ internal static class TUnit_TestProject_TimeoutDoesNotFireTests__TestSource
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.TimeoutDoesNotFireTests);
     private static global::TUnit.TestProject.TimeoutDoesNotFireTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"TimeoutDoesNotFireTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.TimeoutDoesNotFireTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.TimeoutDoesNotFireTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -482,6 +490,10 @@ internal static class TUnit_TestProject_CancellationTokenTriggeredTests__TestSou
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.CancellationTokenTriggeredTests);
     private static global::TUnit.TestProject.CancellationTokenTriggeredTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"CancellationTokenTriggeredTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.CancellationTokenTriggeredTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke(global::TUnit.TestProject.CancellationTokenTriggeredTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)

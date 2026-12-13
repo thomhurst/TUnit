@@ -158,16 +158,33 @@ public abstract class InvokableTestBase(TestMode testMode)
         return FileSystemHelpers.FindFolder(predicate);
     }
 
-    private async Task<CommandTask<BufferedCommandResult>> RunWithFailureLogging(Command command, RunOptions runOptions,
-        string trxPath, List<Action<TestRun>> assertions, string assertionExpression)
-    {
-        var commandTask = command.ExecuteBufferedAsync
+    // 128 + SIGKILL. CliWrap does not report this exit code for our own cancellation: it throws instead.
+    private const int KilledBySigKillExitCode = 137;
+
+    private const int MaxLaunchAttempts = 3;
+
+    // On macOS CI, the first test applications started at once from a freshly built executable are
+    // sometimes killed with SIGKILL within a second, before they write any output. Later launches of
+    // the same executable run normally. The test did not run, so launch it again rather than fail.
+    private static bool WasKilledBeforeRunning(BufferedCommandResult result, string trxPath)
+        => result.ExitCode == KilledBySigKillExitCode
+           && string.IsNullOrWhiteSpace(result.StandardOutput)
+           && string.IsNullOrWhiteSpace(result.StandardError)
+           && !File.Exists(trxPath);
+
+    private static CommandTask<BufferedCommandResult> Start(Command command, RunOptions runOptions)
+        => command.ExecuteBufferedAsync
         (
             gracefulCancellationToken: runOptions.GracefulCancellationToken,
             forcefulCancellationToken: runOptions.ForcefulCancellationToken,
             standardOutputEncoding: runOptions.StandardOutputEncoding,
             standardErrorEncoding: runOptions.StandardErrorEncoding
         );
+
+    private async Task<CommandTask<BufferedCommandResult>> RunWithFailureLogging(Command command, RunOptions runOptions,
+        string trxPath, List<Action<TestRun>> assertions, string assertionExpression)
+    {
+        var commandTask = Start(command, runOptions);
 
         BufferedCommandResult? commandResult = null;
 
@@ -179,6 +196,18 @@ public abstract class InvokableTestBase(TestMode testMode)
             }
 
             commandResult = await commandTask;
+
+            // Tests with OnExecutingDelegates act on the running process, so a relaunch would skip them.
+            for (var attempt = 1;
+                 attempt < MaxLaunchAttempts
+                 && runOptions.OnExecutingDelegates.Count == 0
+                 && WasKilledBeforeRunning(commandResult, trxPath);
+                 attempt++)
+            {
+                Console.WriteLine($"Test application (process {commandTask.ProcessId}) was killed with SIGKILL before it wrote any output. Launching it again (attempt {attempt + 1} of {MaxLaunchAttempts}).");
+                commandTask = Start(command, runOptions);
+                commandResult = await commandTask;
+            }
 
             await TrxAsserter.AssertTrxAtPath(trxPath, assertions);
         }

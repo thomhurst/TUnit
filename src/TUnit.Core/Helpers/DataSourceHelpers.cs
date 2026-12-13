@@ -539,6 +539,15 @@ public static class DataSourceHelpers
                         && TupleHelper.MatchesOpenTuple(expectedTypes[0], item.GetType())
                         || expectedTypes[0].IsInstanceOfType(item)))
                 {
+                    // A bare singleton value-tuple row exposes its TestDataRow before wrapper removal.
+                    // Preserve the reference-tuple payload, rather than its outer row container.
+                    if (!expectedTypes[0].IsInstanceOfType(item)
+                        && !expectedTypes[0].IsValueType && item.GetType().IsValueType
+                        && UnwrapTupleAot(item) is [ITestDataRow wrapped])
+                    {
+                        return [wrapped];
+                    }
+
                     if (RequiresFlattenedTupleBinding(item))
                     {
                         var elements = RetainTupleElements(item);
@@ -573,8 +582,9 @@ public static class DataSourceHelpers
         // Try to use ITuple interface first for any ValueTuple type
         if (value is ITuple tuple)
         {
-            // Elements are copied 1:1, capped at the expected parameter count
-            return CopyTupleElements(tuple, Math.Min(tuple.Length, expectedTypes.Length));
+            // Keep every column: trailing collecting parameters consume excess values,
+            // and the binder must see invalid excess arguments rather than silently drop them.
+            return CopyTupleElements(tuple, tuple.Length);
         }
 #endif
 
@@ -599,8 +609,14 @@ public static class DataSourceHelpers
     // Fast path for modern .NET: ITuple covers all tuple types
     return obj is ITuple;
 #else
-        // Fallback: check for known tuple types
-        var type = obj.GetType();
+        return IsTupleTypeFallback(obj.GetType());
+#endif
+    }
+
+    // netstandard2.0 has no ITuple. Kept callable in modern builds so tests exercise this path.
+    // Includes the eight-argument definitions, whose TRest holds the elements after the seventh.
+    internal static bool IsTupleTypeFallback(Type type)
+    {
         if (!type.IsGenericType)
         {
             return false;
@@ -614,14 +630,15 @@ public static class DataSourceHelpers
             genericType == typeof(ValueTuple<,,,,>) ||
             genericType == typeof(ValueTuple<,,,,,>) ||
             genericType == typeof(ValueTuple<,,,,,,>) ||
+            genericType == typeof(ValueTuple<,,,,,,,>) ||
             genericType == typeof(Tuple<>) ||
             genericType == typeof(Tuple<,>) ||
             genericType == typeof(Tuple<,,>) ||
             genericType == typeof(Tuple<,,,>) ||
             genericType == typeof(Tuple<,,,,>) ||
             genericType == typeof(Tuple<,,,,,>) ||
-            genericType == typeof(Tuple<,,,,,,>);
-#endif
+            genericType == typeof(Tuple<,,,,,,>) ||
+            genericType == typeof(Tuple<,,,,,,,>);
     }
 
     /// <summary>

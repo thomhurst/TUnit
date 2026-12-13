@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using TUnit.Assertions.Core;
 using TUnit.Assertions.Exceptions;
 
@@ -6,7 +7,7 @@ namespace TUnit.Assertions.Conditions;
 
 internal interface ITypeErasedMemberAssertion
 {
-    Assertion<object?> TypeErasedAssertion { get; }
+    Assertion<object?> CreateTypeErasedAssertion();
 }
 
 /// <summary>
@@ -31,10 +32,14 @@ public class MemberAssertionResult<TObject> : IAssertion, ITypeErasedMemberAsser
     /// </summary>
     async Task IAssertion.AssertAsync()
     {
-        await _memberAssertion.AssertAsync();
+        await ExecuteAsync();
     }
 
-    Assertion<object?> ITypeErasedMemberAssertion.TypeErasedAssertion => _memberAssertion;
+    // An outer Member whose lambda returns this result keeps only the assertion built here, so that assertion takes
+    // over the pre-work queued on the parent (e.g. the HasSingleItem check behind .Item) and runs it before reading
+    // the value, as awaiting this result does.
+    Assertion<object?> ITypeErasedMemberAssertion.CreateTypeErasedAssertion() =>
+        new TypeErasedAssertion<TObject>(new MemberExecutionWrapper<TObject>(_parentContext, _memberAssertion));
 
     /// <summary>
     /// Returns an And continuation that operates on the parent object's context,
@@ -81,6 +86,13 @@ public class MemberAssertionResult<TObject> : IAssertion, ITypeErasedMemberAsser
 
     private async Task<TObject?> ExecuteAsync()
     {
+        // Pre-work queued on the parent (e.g. by HasProperty) stays there when Member maps to the member, so run it
+        // first, as any assertion on the parent would.
+        if (!await _parentContext.ExecutePendingPreWorkAsync())
+        {
+            return default;
+        }
+
         await _memberAssertion.AssertAsync();
 
         var (parentValue, _) = await _parentContext.GetAsync();
@@ -104,6 +116,11 @@ internal class MemberExecutionWrapper<TObject> : Assertion<TObject>
 
     public override async Task<TObject?> AssertAsync()
     {
+        if (!await Context.ExecutePendingPreWorkAsync())
+        {
+            return default;
+        }
+
         await _memberAssertion.AssertAsync();
 
         var (parentValue, _) = await Context.GetAsync();
@@ -126,15 +143,45 @@ internal class TypeErasedAssertion<T> : Assertion<object?>
 {
     private readonly Assertion<T> _innerAssertion;
 
+    private readonly StrongBox<bool> _innerRanInEvaluation;
+
     public TypeErasedAssertion(Assertion<T> innerAssertion)
-        : base(innerAssertion.InternalContext.Map<object?>(val => val))
+        : this(innerAssertion ?? throw new ArgumentNullException(nameof(innerAssertion)), new StrongBox<bool>())
     {
-        _innerAssertion = innerAssertion ?? throw new ArgumentNullException(nameof(innerAssertion));
     }
 
+    private TypeErasedAssertion(Assertion<T> innerAssertion, StrongBox<bool> innerRanInEvaluation)
+        : base(CreateContext(innerAssertion, innerRanInEvaluation))
+    {
+        _innerAssertion = innerAssertion;
+        _innerRanInEvaluation = innerRanInEvaluation;
+    }
+
+    // Its value is the one the inner assertion returns, read by running that assertion. Reading the inner context
+    // first would evaluate a mapped value before the assertions linked ahead of it in the chain have run.
+    private static AssertionContext<object?> CreateContext(Assertion<T> innerAssertion, StrongBox<bool> innerRanInEvaluation)
+        => new(
+            new EvaluationContext<object?>(async () =>
+            {
+                var value = await innerAssertion.AssertAsync();
+                innerRanInEvaluation.Value = true;
+                return (value, null);
+            }),
+            innerAssertion.InternalContext.ExpressionBuilder);
+
+    // The first run checks the inner assertion while reading the value. The evaluation is cached, so every later
+    // run checks it here: a failure it only recorded inside Assert.Multiple must not count as a pass the next time.
     protected override async Task<AssertionResult> CheckAsync(EvaluationMetadata<object?> metadata)
     {
-        await _innerAssertion.AssertAsync();
+        if (_innerRanInEvaluation.Value)
+        {
+            _innerRanInEvaluation.Value = false;
+        }
+        else
+        {
+            await _innerAssertion.AssertAsync();
+        }
+
         return AssertionResult.Passed;
     }
 
@@ -235,8 +282,10 @@ internal class CombinedAndAssertion<TObject> : Assertion<object?>
     private readonly Assertion<TObject> _pendingAssertion;
     private readonly Assertion<object?> _memberAssertion;
 
+    // A branch, so pre-work queued on the parent stays there: whatever runs the chain (the awaited result, its
+    // And/Or wrapper, the next assertion on the parent) runs it first, not as part of this assertion.
     public CombinedAndAssertion(AssertionContext<TObject> parentContext, Assertion<TObject> pendingAssertion, Assertion<object?> memberAssertion)
-        : base(parentContext.Map<object?>(val => val))
+        : base(parentContext.MapBranch<object?>(val => val))
     {
         _pendingAssertion = pendingAssertion ?? throw new ArgumentNullException(nameof(pendingAssertion));
         _memberAssertion = memberAssertion ?? throw new ArgumentNullException(nameof(memberAssertion));
@@ -268,8 +317,10 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
     private readonly Assertion<TObject> _pendingAssertion;
     private readonly Assertion<object?> _memberAssertion;
 
+    // A branch, so pre-work queued on the parent stays there and runs before the chain: it must not count as a
+    // failure of the first side, nor of this assertion when a further Or continues the chain.
     public CombinedOrAssertion(AssertionContext<TObject> parentContext, Assertion<TObject> pendingAssertion, Assertion<object?> memberAssertion)
-        : base(parentContext.Map<object?>(val => val))
+        : base(parentContext.MapBranch<object?>(val => val))
     {
         _pendingAssertion = pendingAssertion ?? throw new ArgumentNullException(nameof(pendingAssertion));
         _memberAssertion = memberAssertion ?? throw new ArgumentNullException(nameof(memberAssertion));

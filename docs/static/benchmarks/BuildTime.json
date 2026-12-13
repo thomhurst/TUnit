@@ -1,43 +1,43 @@
 {
-  "timestamp": "2026-11-15T00:25:34.724Z",
+  "timestamp": "2026-12-13T00:26:23.034Z",
   "category": "BuildTime",
   "environment": {
     "benchmarkDotNetVersion": "BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 24.04.5 LTS (Noble Numbat)",
-    "sdk": ".NET SDK 11.0.100",
-    "host": ".NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4"
+    "sdk": ".NET SDK 11.0.101",
+    "host": ".NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4"
   },
   "results": [
     {
       "Method": "Build_TUnit",
-      "Version": "1.85.0",
-      "Mean": "2.130 s",
-      "Error": "0.0364 s",
-      "StdDev": "0.0341 s",
-      "Median": "2.129 s"
+      "Version": "1.92.1",
+      "Mean": "1.811 s",
+      "Error": "0.0322 s",
+      "StdDev": "0.0501 s",
+      "Median": "1.795 s"
     },
     {
       "Method": "Build_NUnit",
       "Version": "5.0.0",
-      "Mean": "1.939 s",
-      "Error": "0.0372 s",
-      "StdDev": "0.0700 s",
-      "Median": "1.930 s"
+      "Mean": "1.564 s",
+      "Error": "0.0312 s",
+      "StdDev": "0.0437 s",
+      "Median": "1.570 s"
     },
     {
       "Method": "Build_MSTest",
       "Version": "4.5.3",
-      "Mean": "2.096 s",
-      "Error": "0.0408 s",
-      "StdDev": "0.0544 s",
-      "Median": "2.095 s"
+      "Mean": "1.659 s",
+      "Error": "0.0312 s",
+      "StdDev": "0.0360 s",
+      "Median": "1.653 s"
     },
     {
       "Method": "Build_xUnit3",
-      "Version": "4.0.3",
-      "Mean": "1.861 s",
-      "Error": "0.0299 s",
-      "StdDev": "0.0280 s",
-      "Median": "1.857 s"
+      "Version": "4.0.4",
+      "Mean": "1.568 s",
+      "Error": "0.0290 s",
+      "StdDev": "0.0257 s",
+      "Median": "1.572 s"
     }
   ]
 }

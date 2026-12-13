@@ -77,6 +77,30 @@ Each `LogEntry` provides:
 | `Exception` | The associated exception (or null) |
 | `Timestamp` | When the entry was recorded |
 | `CategoryName` | The logger's category name |
+| `Properties` | Named values from the log state, including `{OriginalFormat}` when supplied |
+| `Scope` | Named values from scopes active when the entry was logged |
+
+### Structured properties and scopes
+
+Use property filters to verify values independently of message wording.
+
+```csharp
+var scopedLogger = Mock.Logger();
+using (scopedLogger.BeginScope("Tenant {Tenant}", "uk"))
+{
+    scopedLogger.LogWarning("Mismatch {Field} expected {Expected}", "Bids[0].Amount", 42);
+}
+
+scopedLogger.VerifyLog()
+    .WithProperty("Field", "Bids[0].Amount")
+    .WithProperty("Expected", 42)
+    .WithScopeProperty("Tenant", "uk")
+    .WasCalled(Times.Once);
+```
+
+Scopes flow across `await`. When nested scopes share a key, the innermost scope supplies its value.
+Disposing that scope restores the enclosing value for subsequent entries. `logger.Scopes` lists raw scope states
+in opening order, including plain strings and scopes that have already ended.
 
 ## Verification
 
@@ -148,7 +172,7 @@ var matching = logger.VerifyLog()
 ## Reset
 
 ```csharp
-logger.Clear(); // removes all captured entries
+logger.Clear(); // clears entries and scope history; active scopes still apply
 ```
 
 ## Dependency Injection

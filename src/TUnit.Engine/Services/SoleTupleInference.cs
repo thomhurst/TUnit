@@ -22,35 +22,91 @@ internal static class SoleTupleInference
     internal static bool TryInfer(Type parameterType, Type argumentType, Dictionary<Type, Type> bindings)
         => TryInfer(parameterType, argumentType, bindings, InferenceMode.Structural);
 
+    // Bindings a base-class or interface candidate inferred come from its invariant type arguments, so they are exact:
+    // a later bare tuple element must not widen them (#7883 review).
+    // Every type parameter the candidate's parameter type mentions is exact, including bindings the candidate only
+    // confirmed; bindings it inherited from other elements keep their kind.
+    private static void CommitCandidateBindings(Dictionary<Type, Type> bindings, Dictionary<Type, Type> candidate, Type parameterType)
+    {
+        var exactKeys = ExactBindings.GetOrCreateValue(bindings);
+        var mentioned = new HashSet<Type>();
+        CollectGenericParameters(parameterType, mentioned);
+        foreach (var binding in candidate)
+        {
+            if (mentioned.Contains(binding.Key))
+            {
+                exactKeys.Add(binding.Key);
+            }
+
+            bindings[binding.Key] = binding.Value;
+        }
+    }
+
+    private static void CollectGenericParameters(Type type, HashSet<Type> result)
+    {
+        if (type.IsGenericParameter)
+        {
+            result.Add(type);
+        }
+        else if (type.HasElementType)
+        {
+            CollectGenericParameters(type.GetElementType()!, result);
+        }
+        else if (type.IsGenericType)
+        {
+            foreach (var argument in type.GetGenericArguments())
+            {
+                CollectGenericParameters(argument, result);
+            }
+        }
+    }
+
     [RequiresUnreferencedCode("Type mapping inference uses Type.GetInterfaces and reflection")]
     private static bool TryMergeCandidate(Type parameterType, Type candidateType, Dictionary<Type, Type> bindings)
     {
         var candidateBindings = new Dictionary<Type, Type>(bindings);
         if (!TryInfer(parameterType, candidateType, candidateBindings, InferenceMode.Candidate)) return false;
-        foreach (var binding in candidateBindings) bindings[binding.Key] = binding.Value;
+        CommitCandidateBindings(bindings, candidateBindings, parameterType);
         return true;
     }
+
+    // Type parameters bound from an exact position (an array element or a non-tuple type argument) in a mapping; a
+    // bare tuple element never widens them, as in the shared unifier and the generator (#7883 review).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<Type, Type>, HashSet<Type>> ExactBindings = new();
 
     [RequiresUnreferencedCode("Type mapping inference uses Type.GetInterfaces and reflection")]
     private static bool TryInfer(
         Type parameterType,
         Type argumentType,
-        Dictionary<Type, Type> typeMapping, InferenceMode mode)
+        Dictionary<Type, Type> typeMapping, InferenceMode mode, bool exact = false)
     {
         // A populated Nullable<T> boxes as T, including flattened tuple elements.
         if (Nullable.GetUnderlyingType(parameterType) is { } underlyingParameter
             && argumentType.IsValueType && Nullable.GetUnderlyingType(argumentType) is null)
         {
-            return TryInfer(underlyingParameter, argumentType, typeMapping, mode);
+            return TryInfer(underlyingParameter, argumentType, typeMapping, mode, exact);
         }
 
         // Direct generic parameter
         if (parameterType.IsGenericParameter)
         {
-            // Reconstructed tuple elements preserve the generator's last-occurrence inference.
+            // Reconstructed tuple elements follow the generator: a repeated type parameter keeps the candidate the
+            // other converts to (#7481), otherwise the last occurrence wins.
             if (mode == InferenceMode.Structural)
             {
-                typeMapping[parameterType] = argumentType;
+                var exactKeys = ExactBindings.GetOrCreateValue(typeMapping);
+                if (exact)
+                {
+                    exactKeys.Add(parameterType);
+                    typeMapping[parameterType] = argumentType;
+                }
+                else if (!(typeMapping.TryGetValue(parameterType, out var earlier) && earlier != argumentType
+                           && (exactKeys.Contains(parameterType)
+                               || TUnit.Core.Helpers.ReflectionTypeModel.Instance.HasImplicitConversion(argumentType, earlier))))
+                {
+                    typeMapping[parameterType] = argumentType;
+                }
+
                 return true;
             }
             if (typeMapping.TryGetValue(parameterType, out var existingMapping))
@@ -75,7 +131,7 @@ internal static class SoleTupleInference
             return TryInfer(
                 parameterType.GetElementType()!,
                 argumentType.GetElementType()!,
-                typeMapping, mode);
+                typeMapping, mode, exact: true);
         }
 
         // Generic types (e.g., List<T>, Dictionary<K,V>)
@@ -118,12 +174,13 @@ internal static class SoleTupleInference
                             if (parameterElement.IsGenericParameter)
                             {
                                 if (!TryInfer(parameterElement, argumentElement, typeMapping,
-                                        mode)) return false;
+                                        mode, exact)) return false;
                                 continue;
                             }
                         }
+                        // A tuple's elements keep its bound kind; other type arguments are exact.
                         if (!TryInfer(paramGenericArgs[i], argGenericArgs[i], typeMapping,
-                            mode))
+                            mode, exact || !TupleHelper.IsTupleType(parameterType)))
                         {
                             return false;
                         }
@@ -178,7 +235,7 @@ internal static class SoleTupleInference
             }
             if (agreedBindings is not null)
             {
-                foreach (var binding in agreedBindings) typeMapping[binding.Key] = binding.Value;
+                CommitCandidateBindings(typeMapping, agreedBindings, parameterType);
                 return true;
             }
         }

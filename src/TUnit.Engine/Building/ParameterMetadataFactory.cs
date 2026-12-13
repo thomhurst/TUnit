@@ -53,7 +53,9 @@ internal static class ParameterMetadataFactory
         return new ParameterMetadata(parameterType)
         {
             Name = name ?? $"param{index}",
-            TypeInfo = new ConcreteType(parameterType),
+            // Describe open parameter types (T, T[], List<T[]>) as the source generator does, rather than as
+            // a ConcreteType of the open type, so both modes give generic parameters the same shape.
+            TypeInfo = TypeInfoDescriber.Describe(parameterType),
             ReflectionInfo = reflectionInfo,
             Type = parameterType,
             IsNullable = computeIsNullable

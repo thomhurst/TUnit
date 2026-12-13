@@ -107,7 +107,9 @@ namespace
     {
         public ArrayType(.TypeInfo ElementType, int Rank = 1) { }
         public .TypeInfo ElementType { get; init; }
+        public bool IsVector { get; init; }
         public int Rank { get; init; }
+        public override string ToString() { }
     }
     public class Artifact
     {
@@ -1790,6 +1792,7 @@ namespace
         public TestRegisteredContext(.TestContext testContext) { }
         public string? CustomDisplayName { get; }
         public .DiscoveredTest DiscoveredTest { get; set; }
+        public .TestContextEvents Events { get; }
         [("Use StateBag property instead.")]
         public .<string, object?> ObjectBag { get; }
         public .<string, object?> StateBag { get; }
@@ -1798,6 +1801,7 @@ namespace
         public string TestName { get; }
         public void ClearParallelConstraints() { }
         public void ClearParallelLimiter() { }
+        public void RegisterCleanup(<.> cleanup) { }
         public void SetHookExecutor(. executor) { }
         public void SetParallelLimiter(. parallelLimit) { }
         public void SetSkipped(string reason) { }
@@ -2265,6 +2269,7 @@ namespace .Extensions
     {
         public static  DeclaringType(this .MethodMetadata method) { }
         public static string DisplayName(this .MethodMetadata method) { }
+        public static ? GetCustomAttribute(this .MethodMetadata method, string attributeTypeName, int occurrence) { }
         public static .<> GetCustomAttributes(this .MethodMetadata method) { }
         public static .MethodInfo GetReflectionInfo(this .MethodMetadata method) { }
         public static bool IsGenericMethodDefinition(this .MethodMetadata method) { }
@@ -2608,6 +2613,12 @@ namespace .Interfaces
         public .<string, object?> PropertyData { get; init; }
         public .<.IDataSourceAttribute> UnresolvedAttributes { get; init; }
     }
+    [.("TUNITEXP001")]
+    public interface IAdaptiveParallelLimit : .
+    {
+        int MaximumLimit { get; }
+        int MinimumLimit { get; }
+    }
     public interface IAotCompatibleAsyncDataSource : . { }
     public interface IAotCompatibleDataSource : . { }
     public interface IAsyncDataSource
@@ -2819,6 +2830,13 @@ namespace .Interfaces
         string MethodName { get; }
         string TestId { get; }
         string TestName { get; }
+    }
+    public interface ITestInstanceExecutor
+    {
+        .<object> CreateTestInstance(.TestContext context, <.<object>> action, .CancellationToken cancellationToken);
+        . DisposeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
+        . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
+        . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken);
     }
     public interface ITestIsolation
     {
@@ -3148,6 +3166,12 @@ namespace .Settings
     }
     public sealed class ParallelismSettings
     {
+        [.("TUNITEXP001")]
+        public bool Adaptive { get; set; }
+        [.("TUNITEXP001")]
+        public int? AdaptiveMaximumParallelTests { get; set; }
+        [.("TUNITEXP001")]
+        public int? AdaptiveMinimumParallelTests { get; set; }
         public int? MaximumParallelTests { get; set; }
     }
     public sealed class ReportingSettings

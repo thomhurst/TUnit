@@ -72,7 +72,7 @@ public class AndAssertion<TValue> : Assertion<TValue>
         if (currentScope != null)
         {
             var exceptionCountBefore = currentScope.ExceptionCount;
-            await _second.ExecuteCoreAsync();
+            var secondResult = await _second.ExecuteCoreAsync();
 
             if (currentScope.ExceptionCount > exceptionCountBefore)
             {
@@ -100,7 +100,7 @@ public class AndAssertion<TValue> : Assertion<TValue>
             }
 
             // Both passed
-            return default;
+            return secondResult;
         }
         else
         {

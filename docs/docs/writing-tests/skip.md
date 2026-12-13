@@ -162,6 +162,10 @@ public class MyTestClass
 }
 ```
 
+### Fixture disposal after construction
+
+If a constructor or instance factory marks the test as skipped and returns a fixture, TUnit disposes that fixture once before reporting the skip. This also applies with the default executor and with `[Retry]`. A test skipped before construction has no fixture to dispose.
+
 ### When to Use Dynamic Skipping
 
 Use `Skip.Test()` and its variants when:

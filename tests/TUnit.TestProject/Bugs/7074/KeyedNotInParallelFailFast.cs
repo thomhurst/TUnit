@@ -5,11 +5,15 @@ namespace TUnit.TestProject.Bugs._7074;
 
 public sealed class FailFastSessionFixture7074 : IAsyncDisposable
 {
-    public static int Disposed;
+    public int Disposed;
 
     public ValueTask DisposeAsync()
     {
         Interlocked.Exchange(ref Disposed, 1);
+        if (Environment.GetEnvironmentVariable("TUNIT_7074_SESSION_HOOK_MARKER_PATH") is { Length: > 0 } markerPath)
+        {
+            File.AppendAllLines(markerPath, ["FixtureDisposed"]);
+        }
         return default;
     }
 }
@@ -24,7 +28,7 @@ public sealed class FailFastSessionFixture7074 : IAsyncDisposable
 public class KeyedNotInParallelFailFast7074
 {
     [ClassDataSource<FailFastSessionFixture7074>(Shared = SharedType.PerTestSession)]
-    public required FailFastSessionFixture7074 Fixture { get; init; }
+    public static FailFastSessionFixture7074 Fixture { get; set; } = null!;
 
     // All tests share one key. The scheduler hands keys out in priority order while it walks
     // the tests, so Critical priority deterministically gives Fails the key first, and the
@@ -55,6 +59,6 @@ public class KeyedNotInParallelFailFast7074
         // have disposed the shared fixture (or exited) by the time the marker is written.
         await Task.Delay(1000);
 
-        File.WriteAllText(markerPath, $"FixtureDisposedDuringHook={Volatile.Read(ref FailFastSessionFixture7074.Disposed) == 1}");
+        File.AppendAllLines(markerPath, [$"FixtureDisposedDuringHook={Volatile.Read(ref Fixture.Disposed) == 1}"]);
     }
 }

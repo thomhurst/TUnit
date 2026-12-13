@@ -90,18 +90,8 @@ public class Issue7208Tests(TestMode testMode) : InvokableTestBase(testMode)
     [Arguments("OwnClassMethodDataSourceWithTestConstructor")]
     public async Task Rows_Infer_Types_From_The_Constructor_The_Instance_Is_Built_With(string className)
     {
-        if (testMode != TestMode.Reflection)
-        {
-            await RunTestsWithFilter($"/*/TUnit.TestProject.Bugs._7208/{className}/*",
-            [
-                result => result.ResultSummary.Counters.Total.ShouldBe(1),
-                result => result.ResultSummary.Counters.Failed.ShouldBe(1),
-                result => result.Results.Single(x => x.Outcome == "Failed").Output?.ErrorInfo?.Message
-                    .ShouldContain("cannot be inferred at compile time")
-            ]);
-            return;
-        }
-
+        // Both modes close the class over the types the member's declared rows infer through the constructor they
+        // bind to (#7333, #7365); source-generated mode used to report an inference failure here.
         await RunTestsWithFilter(
             $"/*/TUnit.TestProject.Bugs._7208/{className}/*",
             [
@@ -148,9 +138,8 @@ public class Issue7208Tests(TestMode testMode) : InvokableTestBase(testMode)
     [Test]
     public async Task Uninferable_Own_Class_Member_Fails_Only_Its_Class()
     {
-        // Source-gen reports inference failures for the four classes whose class arguments cannot be inferred
-        // at compile time (#7355). Reflection resolves three at runtime and fails only the self-referencing
-        // source. In both modes the remaining classes in the namespace still run.
+        // Both modes infer the classes whose own-member rows determine their types (#7333) and fail only the
+        // self-referencing source, each with its own message. The remaining classes in the namespace still run.
         var reflection = testMode == TestMode.Reflection;
 
         await RunTestsWithFilter(
@@ -158,8 +147,8 @@ public class Issue7208Tests(TestMode testMode) : InvokableTestBase(testMode)
             [
                 result => result.ResultSummary.Outcome.ShouldBe("Failed"),
                 result => result.ResultSummary.Counters.Total.ShouldBe(43),
-                result => result.ResultSummary.Counters.Passed.ShouldBe(reflection ? 42 : 39),
-                result => result.ResultSummary.Counters.Failed.ShouldBe(reflection ? 1 : 4),
+                result => result.ResultSummary.Counters.Passed.ShouldBe(42),
+                result => result.ResultSummary.Counters.Failed.ShouldBe(1),
                 result => result.Results
                     .Where(x => x.Outcome == "Failed")
                     .Select(x => x.Output?.ErrorInfo?.Message)

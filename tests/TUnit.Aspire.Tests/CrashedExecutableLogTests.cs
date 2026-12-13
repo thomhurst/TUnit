@@ -69,7 +69,10 @@ public class CrashedExecutableLogTests
 
         public ConcurrentQueue<string> ProgressMessages { get; } = new();
 
-        protected override TimeSpan ResourceTimeout => TimeSpan.FromSeconds(60);
+        // The fixture fails as soon as it sees the probe exit, so this bound only matters when
+        // that never happens. Under CI load, DCP took over 60 seconds to start and report the
+        // crash, and the tests then saw a TimeoutException instead of the startup failure.
+        protected override TimeSpan ResourceTimeout => TimeSpan.FromMinutes(5);
 
         protected override bool EnableTelemetryCollection => false;
 

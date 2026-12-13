@@ -9,6 +9,28 @@ internal sealed class WaitingTest
     public required IReadOnlyList<string> ConstraintKeys { get; init; }
     public required TaskCompletionSource<bool> StartSignal { get; init; }
     public required int Priority { get; init; }
+
+    private string? _blocker;
+    private long _started;
+    private IDisposable? _reportedWait;
+
+    // One held key owns each interval. A multi-key test can switch blockers when
+    // keys are released, without charging one wait to every key it requested.
+    public void SetBlocker(string? key, ParallelismActivity activity, ConstraintReport? report, WaitingTestIndex batch)
+    {
+        if (_blocker == key) return;
+        if (_blocker is not null)
+        {
+            if (_started != 0) activity.EndKeyWait(_started, _blocker);
+            _reportedWait?.Dispose();
+        }
+        _blocker = key;
+        if (key is not null)
+        {
+            _started = activity.IsObserved ? activity.BeginKeyWait() : 0;
+            _reportedWait = report?.Wait(ConstraintReport.KeyName(key), TestId, batch);
+        }
+    }
 }
 
 /// <summary>

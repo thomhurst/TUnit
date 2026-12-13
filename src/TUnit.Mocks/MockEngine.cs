@@ -25,32 +25,22 @@ internal static class MockCallSequence
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVerificationFactory, IBareSetupRemover where T : class
 {
-    // Single lock for both setup and call mutations — reduces allocation by one Lock object.
-    // Contention is acceptable since setup and call recording rarely overlap in typical usage.
+    // Serializes setup mutation and first-call buffer initialization. Appends use each buffer's lock.
     private Lock? _lock;
     private Lock Lock => _lock ?? EnsureLock();
 
     // Flat array indexed by memberId for O(1) setup lookup (member IDs are dense sequential ints 0..N)
-    private volatile MethodSetup[]?[]? _setupsByMemberId;
-    private List<MethodSetup>?[]? _setupListsByMemberId; // mutable lists used during AddSetup, guarded by Lock
+    private volatile object?[]? _setupsByMemberId;
+    // Without a list, the member's snapshot is its only storage and holds at most one setup.
+    // Once a second setup needs a list, the list is the source of truth and is guarded by Lock.
+    private List<MethodSetup>?[]? _setupListsByMemberId;
     private volatile bool _hasStatefulSetups;
     private volatile bool _hasStaleSetups; // true when setup lists have been modified but snapshots not yet rebuilt
 
-    // Call buffers are pre-allocated during setup to avoid capacity checks on the invocation hot path.
-    // Each buffer uses its own lightweight lock, avoiding contention with the shared MockEngine Lock.
-    // Bundled into a single volatile reference to eliminate TOCTOU between the two arrays.
-    private volatile CallArrays? _callArrays;
-
-    /// <summary>
-    /// Bundles call buffers and per-member counts into a single reference so they can be
-    /// swapped atomically. Both arrays always have the same length.
-    /// </summary>
-    private sealed class CallArrays(CallRecordBuffer?[] buffers, int[] counts)
-    {
-        public readonly CallRecordBuffer?[] Buffers = buffers;
-        public readonly int[] Counts = counts;
-        public int Length => Buffers.Length;
-    }
+    // Call buffers are allocated on the first invocation, not while configuring unused members.
+    // Later calls use a per-buffer lock, avoiding contention with the shared MockEngine Lock.
+    // Each buffer publishes its own count, avoiding a second per-call atomic increment.
+    private volatile CallRecordBuffer?[]? _callBuffers;
 
     private ConcurrentDictionary<string, object?>? _autoTrackValues;
     private ConcurrentQueue<(string EventName, bool IsSubscribe)>? _eventSubscriptions;
@@ -274,20 +264,30 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
                 setup.RequiredState = PendingRequiredState;
             }
 
-            var memberId = setup.MemberId;
-            EnsureSetupArrayCapacity(memberId);
-
-            var lists = _setupListsByMemberId!;
-            var list = lists[memberId] ??= new();
-            list.Add(setup);
-
             if (setup.RequiredState is not null || setup.TransitionTarget is not null)
             {
                 _hasStatefulSetups = true;
             }
 
-            // Mark stale — snapshot will be rebuilt lazily on next FindMatchingSetup call.
-            // This avoids repeated ToArray allocations during the setup phase.
+            var memberId = setup.MemberId;
+            var snapshots = EnsureSetupArrayCapacity(memberId);
+            if (_setupListsByMemberId?[memberId] is { } list)
+            {
+                list.Add(setup);
+            }
+            else if (snapshots[memberId] is MethodSetup existing)
+            {
+                var lists = _setupListsByMemberId ??= new List<MethodSetup>?[snapshots.Length];
+                lists[memberId] = new List<MethodSetup>(4) { existing, setup };
+            }
+            else
+            {
+                // Publish the common one-setup case directly. Repeated setups use a list
+                // so configuring many rules still takes amortized constant time per rule.
+                Volatile.Write(ref snapshots[memberId], setup);
+                return;
+            }
+
             _hasStaleSetups = true;
         }
     }
@@ -303,40 +303,52 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
             }
 
             var memberId = setup.MemberId;
-            if (_setupListsByMemberId is not { } lists
-                || (uint)memberId >= (uint)lists.Length
-                || lists[memberId]?.Remove(setup) != true)
+            if (_setupsByMemberId is not { } snapshots || (uint)memberId >= (uint)snapshots.Length)
             {
                 return false;
             }
 
-            _hasStaleSetups = true;
-            return true;
+            if (_setupListsByMemberId?[memberId] is { } list)
+            {
+                if (!list.Remove(setup))
+                {
+                    return false;
+                }
+
+                _hasStaleSetups = true;
+                return true;
+            }
+
+            if (ReferenceEquals(snapshots[memberId], setup))
+            {
+                Volatile.Write(ref snapshots[memberId], null);
+                return true;
+            }
+
+            return false;
         }
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void EnsureSetupArrayCapacity(int memberId)
+    private object?[] EnsureSetupArrayCapacity(int memberId)
     {
-        var required = memberId + 1;
-        if (_setupsByMemberId is null || _setupsByMemberId.Length < required)
+        var current = _setupsByMemberId;
+        if (current is not null && (uint)memberId < (uint)current.Length)
         {
-            var newSize = _setupsByMemberId is null
-                ? Math.Max(required, 8)
-                : Math.Max(required, _setupsByMemberId.Length * 2);
-            var newSnapshot = new MethodSetup[]?[newSize];
-            var newLists = new List<MethodSetup>?[newSize];
-            if (_setupsByMemberId is not null)
-            {
-                Array.Copy(_setupsByMemberId, newSnapshot, _setupsByMemberId.Length);
-                Array.Copy(_setupListsByMemberId!, newLists, _setupListsByMemberId!.Length);
-            }
-            _setupsByMemberId = newSnapshot;
-            _setupListsByMemberId = newLists;
+            return current;
         }
 
-        // Pre-allocate call tracking arrays so invocations don't need to check capacity
-        EnsureCallArrayCapacity(memberId);
+        var newSize = Math.Max(memberId + 1, current is null ? 8 : current.Length * 2);
+        var snapshots = new object?[newSize];
+        if (current is not null)
+        {
+            Array.Copy(current, snapshots, current.Length);
+        }
+        if (_setupListsByMemberId is not null)
+        {
+            Array.Resize(ref _setupListsByMemberId, newSize);
+        }
+        _setupsByMemberId = snapshots;
+        return snapshots;
     }
 
     /// <inheritdoc />
@@ -446,6 +458,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
 
         if (behavior is not null)
         {
+            if (TryExecuteFixedReturn(behavior, matchedSetup, out TReturn fixedResult)) return fixedResult;
             var result = behavior is IArgumentFreeBehavior argFree ? argFree.Execute() : behavior.Execute(args);
             if (result is RawReturn raw)
             {
@@ -788,6 +801,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
 
         if (behavior is not null)
         {
+            if (TryExecuteFixedReturn(behavior, matchedSetup, out result)) return true;
             var behaviorResult = behavior.Execute(args);
             if (behaviorResult is RawReturn raw)
             {
@@ -827,18 +841,10 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     }
 
     /// <summary>
-    /// Gets all recorded calls for a specific member, optionally filtered by matchers.
+    /// Gets all recorded calls for a specific member.
     /// </summary>
     public IReadOnlyList<CallRecord> GetCallsFor(int memberId)
-    {
-        var arrays = _callArrays; // single volatile read
-        if (arrays is not null && (uint)memberId < (uint)arrays.Length
-            && arrays.Buffers[memberId] is { } buffer)
-        {
-            return buffer.ToArray();
-        }
-        return [];
-    }
+        => GetCallBufferFor(memberId)?.ToArray() ?? [];
 
     /// <summary>
     /// Gets the internal call buffer for a member without copying.
@@ -846,10 +852,10 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     /// </summary>
     internal CallRecordBuffer? GetCallBufferFor(int memberId)
     {
-        var arrays = _callArrays;
-        if (arrays is not null && (uint)memberId < (uint)arrays.Length)
+        var buffers = _callBuffers;
+        if (buffers is not null && (uint)memberId < (uint)buffers.Length)
         {
-            return arrays.Buffers[memberId];
+            return Volatile.Read(ref buffers[memberId]);
         }
         return null;
     }
@@ -858,35 +864,21 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     /// Marks all calls for a specific member as verified without allocating a copy.
     /// </summary>
     internal void MarkCallsVerified(int memberId)
-    {
-        var arrays = _callArrays;
-        if (arrays is not null && (uint)memberId < (uint)arrays.Length
-            && arrays.Buffers[memberId] is { } buffer)
-        {
-            buffer.ForEach(static r => r.IsVerified = true);
-        }
-    }
+        => GetCallBufferFor(memberId)?.ForEach(static r => r.IsVerified = true);
 
     /// <summary>
     /// Gets the count of calls for a specific member without allocating.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public int GetCallCountFor(int memberId)
-    {
-        var arrays = _callArrays; // single volatile read — consistent snapshot
-        if (arrays is not null && (uint)memberId < (uint)arrays.Length)
-        {
-            return Volatile.Read(ref arrays.Counts[memberId]);
-        }
-        return 0;
-    }
+        => GetCallBufferFor(memberId)?.Count ?? 0;
 
     /// <summary>
     /// Gets all recorded calls.
     /// </summary>
     public IReadOnlyList<CallRecord> GetAllCalls()
     {
-        if (_callArrays is null) return [];
+        if (_callBuffers is null) return [];
         var all = new List<CallRecord>();
         CollectCallRecords(all);
         all.Sort((a, b) => a.SequenceNumber.CompareTo(b.SequenceNumber));
@@ -899,7 +891,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     [EditorBrowsable(EditorBrowsableState.Never)]
     public IReadOnlyList<CallRecord> GetUnverifiedCalls()
     {
-        if (_callArrays is null) return [];
+        if (_callBuffers is null) return [];
         var result = new List<CallRecord>();
         CollectCallRecords(result, static r => !r.IsVerified);
         return result;
@@ -923,11 +915,16 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         }
 
         var all = new List<MethodSetup>();
-        foreach (var arr in snapshot)
+        for (var i = 0; i < snapshot.Length; i++)
         {
-            if (arr is not null)
+            switch (Volatile.Read(ref snapshot[i]))
             {
-                all.AddRange(arr);
+                case MethodSetup setup:
+                    all.Add(setup);
+                    break;
+                case MethodSetup[] setups:
+                    all.AddRange(setups);
+                    break;
             }
         }
         return all;
@@ -1020,8 +1017,8 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     /// only the invoke count used by <c>VerifyAll</c> and diagnostics is reset.
     /// </summary>
     /// <remarks>
-    /// Recording is lock-free, so a call racing with this method may be recorded into the discarded
-    /// history and lost. That is intentional: a call concurrent with a clear has no defined ordering.
+    /// Appends to an existing buffer do not take the engine lock, so a call racing with this method
+    /// may be recorded into the discarded history. A call concurrent with a clear has no defined ordering.
     /// The clear is not atomic either: a verification running at the same time may see the history
     /// cleared before the invoke counts are.
     /// </remarks>
@@ -1029,7 +1026,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     {
         lock (Lock)
         {
-            _callArrays = null;
+            _callBuffers = null;
         }
 
         foreach (var setup in GetSetups())
@@ -1062,7 +1059,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
             _hasStaleSetups = false;
             _currentState = null;
             PendingRequiredState = null;
-            _callArrays = null;
+            _callBuffers = null;
         }
         Volatile.Write(ref _autoTrackValues, null);
         Volatile.Write(ref _eventSubscriptions, null);
@@ -1150,17 +1147,41 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     /// Collects call records from all per-member buffers into <paramref name="target"/>,
     /// optionally filtered by <paramref name="filter"/>.
     /// Iterates a snapshot of the buffers array — buffers added by concurrent
-    /// <see cref="EnsureCallArrayCapacity"/> after the snapshot won't appear.
+    /// <see cref="EnsureCallBufferCapacity"/> after the snapshot won't appear.
     /// This is acceptable because verification should only run after all calls have completed.
     /// </summary>
     private void CollectCallRecords(List<CallRecord> target, Func<CallRecord, bool>? filter = null)
     {
-        var arrays = _callArrays;
-        if (arrays is null) return;
-        foreach (var buffer in arrays.Buffers)
+        var buffers = _callBuffers;
+        if (buffers is null) return;
+        for (var i = 0; i < buffers.Length; i++)
         {
-            buffer?.CollectInto(target, filter);
+            Volatile.Read(ref buffers[i])?.CollectInto(target, filter);
         }
+    }
+
+    // Fixed returns stay typed so value types do not travel through IBehavior's boxed result.
+    // Keep raw-return publication and setup side effects identical to the fallback path.
+    private bool TryExecuteFixedReturn<TReturn>(IBehavior behavior, MethodSetup? matchedSetup, out TReturn result)
+    {
+        if (behavior is not ReturnBehavior<TReturn> fixedReturn)
+        {
+            result = default!;
+            return false;
+        }
+
+        result = fixedReturn.Value;
+        if (!typeof(TReturn).IsValueType && result is RawReturn raw) RawReturnContext.Set(raw);
+        try
+        {
+            ApplyMatchedSetup(matchedSetup);
+        }
+        catch
+        {
+            RawReturnContext.Clear();
+            throw;
+        }
+        return true;
     }
 
     private CallRecord RecordCall(int memberId, string memberName, object?[] args)
@@ -1175,18 +1196,10 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     private CallRecord StoreCallRecord(CallRecord record)
     {
         var memberId = record.MemberId;
-        var arrays = _callArrays; // single volatile read — consistent snapshot
-
-        // Fast path: arrays pre-allocated during setup
-        if (arrays is not null && (uint)memberId < (uint)arrays.Length)
+        if (GetCallBufferFor(memberId) is { } buffer)
         {
-            var buffer = arrays.Buffers[memberId];
-            if (buffer is not null)
-            {
-                buffer.Add(record);
-                Interlocked.Increment(ref arrays.Counts[memberId]);
-                return record;
-            }
+            buffer.Add(record);
+            return record;
         }
 
         // Slow path: first time or capacity exceeded — needs lock for initialization
@@ -1198,37 +1211,38 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     {
         lock (Lock)
         {
-            EnsureCallArrayCapacity(record.MemberId);
-            var arrays = _callArrays!;
-            var buffer = arrays.Buffers[record.MemberId] ??= new CallRecordBuffer();
-            buffer.Add(record);
-            Interlocked.Increment(ref arrays.Counts[record.MemberId]);
+            var memberId = record.MemberId;
+            var buffers = EnsureCallBufferCapacity(memberId);
+            if (buffers[memberId] is { } buffer)
+            {
+                buffer.Add(record);
+            }
+            else
+            {
+                Volatile.Write(ref buffers[memberId], new CallRecordBuffer(record));
+            }
         }
         return record;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void EnsureCallArrayCapacity(int memberId)
+    private CallRecordBuffer?[] EnsureCallBufferCapacity(int memberId)
     {
         var required = memberId + 1;
-        var current = _callArrays;
+        var current = _callBuffers;
         if (current is null || current.Length < required)
         {
             var newSize = current is null
                 ? Math.Max(required, 8)
                 : Math.Max(required, current.Length * 2);
             var newBuffers = new CallRecordBuffer?[newSize];
-            var newCounts = new int[newSize];
             if (current is not null)
             {
-                Array.Copy(current.Buffers, newBuffers, current.Length);
-                Array.Copy(current.Counts, newCounts, current.Length);
+                Array.Copy(current, newBuffers, current.Length);
             }
-            _callArrays = new CallArrays(newBuffers, newCounts);
+            _callBuffers = current = newBuffers;
         }
-
-        // Pre-create the buffer so the invocation hot path never needs to allocate or lock
-        _callArrays!.Buffers[memberId] ??= new CallRecordBuffer();
+        return current;
     }
 
     /// <summary>
@@ -1266,30 +1280,58 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         }
     }
 
-    /// <summary>
-    /// Rebuilds snapshot arrays from the mutable lists for all members.
-    /// Called once on transition from setup phase to invocation phase.
-    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RebuildStaleSnapshots()
     {
         lock (Lock)
         {
-            if (!_hasStaleSetups) return;
-            var lists = _setupListsByMemberId;
-            var snapshots = _setupsByMemberId;
-            if (lists is not null && snapshots is not null)
-            {
-                for (int i = 0; i < lists.Length; i++)
-                {
-                    if (lists[i] is { } list)
-                    {
-                        snapshots[i] = list.ToArray();
-                    }
-                }
-            }
-            _hasStaleSetups = false;
+            RebuildStaleSnapshotsUnderLock();
         }
+    }
+
+    private void RebuildStaleSnapshotsUnderLock()
+    {
+        if (!_hasStaleSetups) return;
+
+        var lists = _setupListsByMemberId!;
+        var snapshots = _setupsByMemberId!;
+        for (var i = 0; i < lists.Length; i++)
+        {
+            if (lists[i] is { } list)
+            {
+                object? snapshot = list.Count switch
+                {
+                    0 => null,
+                    1 => list[0],
+                    _ => list.ToArray(),
+                };
+                Volatile.Write(ref snapshots[i], snapshot);
+            }
+        }
+        _hasStaleSetups = false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private SetupSnapshot GetMemberSetups(int memberId)
+    {
+        var snapshots = _setupsByMemberId;
+        if (snapshots is null || (uint)memberId >= (uint)snapshots.Length)
+        {
+            return default;
+        }
+
+        var snapshot = Volatile.Read(ref snapshots[memberId]);
+        return snapshot is MethodSetup single
+            ? new SetupSnapshot(single, null)
+            : new SetupSnapshot(null, (MethodSetup[]?)snapshot);
+    }
+
+    // Each slot publishes a single setup or an immutable array under one volatile write.
+    private readonly struct SetupSnapshot(MethodSetup? single, MethodSetup[]? multiple)
+    {
+        public int Length => single is not null ? 1 : multiple?.Length ?? 0;
+
+        public MethodSetup this[int index] => single ?? multiple![index];
     }
 
     // Non-generic two-arg overload kept distinct (no optional parameter) so it wins overload
@@ -1314,18 +1356,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
             return FindMatchingSetupLocked(memberId, args, typeArguments);
         }
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length)
-        {
-            return (false, null, null);
-        }
-
-        var setups = snapshot[memberId];
-        if (setups is null)
-        {
-            return (false, null, null);
-        }
-
+        var setups = GetMemberSetups(memberId);
         // Iterate last-added-first to implement "last wins" semantics
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1348,18 +1379,9 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     {
         lock (Lock)
         {
-            if (_setupListsByMemberId is not { } lists || (uint)memberId >= (uint)lists.Length)
-            {
-                return (false, null, null);
-            }
-
-            var setups = lists[memberId];
-            if (setups is null)
-            {
-                return (false, null, null);
-            }
-
-            for (int i = setups.Count - 1; i >= 0; i--)
+            RebuildStaleSnapshotsUnderLock();
+            var setups = GetMemberSetups(memberId);
+            for (int i = setups.Length - 1; i >= 0; i--)
             {
                 var setup = setups[i];
 
@@ -1394,10 +1416,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1418,10 +1437,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1, arg2]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1442,10 +1458,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1, arg2, arg3]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1466,10 +1479,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1, arg2, arg3, arg4]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1490,10 +1500,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1, arg2, arg3, arg4, arg5]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1514,10 +1521,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1, arg2, arg3, arg4, arg5, arg6]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1538,10 +1542,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1, arg2, arg3, arg4, arg5, arg6, arg7]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {
@@ -1562,10 +1563,7 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
         if (_hasStatefulSetups)
             return FindMatchingSetupLocked(memberId, [arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8]);
 
-        var snapshot = _setupsByMemberId;
-        if (snapshot is null || (uint)memberId >= (uint)snapshot.Length) return (false, null, null);
-        var setups = snapshot[memberId];
-        if (setups is null) return (false, null, null);
+        var setups = GetMemberSetups(memberId);
 
         for (int i = setups.Length - 1; i >= 0; i--)
         {

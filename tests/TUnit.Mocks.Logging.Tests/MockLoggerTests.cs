@@ -101,6 +101,90 @@ public class MockLoggerTests
     }
 
     [Test]
+    public async Task CapturesStructuredPropertiesAndOriginalTemplate()
+    {
+        var logger = Mock.Logger();
+        logger.LogWarning("Mismatch {Field} expected {Expected}", "Bids[0].Amount", 42);
+
+        var properties = logger.Entries[0].Properties;
+        await Assert.That(properties["Field"]).IsEqualTo("Bids[0].Amount");
+        await Assert.That(properties["Expected"]).IsEqualTo(42);
+        await Assert.That(properties["{OriginalFormat}"]).IsEqualTo("Mismatch {Field} expected {Expected}");
+    }
+
+    [Test]
+    public async Task SnapshotsMutableStateAndNestedScopesAtLogTime()
+    {
+        var logger = Mock.Logger();
+        var outer = new Dictionary<string, object?> { ["Tenant"] = "uk", ["Request"] = 7 };
+        var state = new Dictionary<string, object?> { ["Attempt"] = 1 };
+        using (logger.BeginScope(outer))
+        {
+            using (logger.BeginScope("Tenant {Tenant}", "us"))
+            {
+                logger.Log(LogLevel.Warning, default, state, null, (_, _) => "first");
+            }
+            outer["Request"] = 8;
+            state["Attempt"] = 2;
+            logger.LogInformation("second");
+        }
+        using (logger.BeginScope("plain scope"))
+        {
+            logger.Log(LogLevel.Information, default, "plain state", null, (s, _) => s);
+        }
+
+        var entries = logger.Entries;
+        await Assert.That(entries[0].Scope["Tenant"]).IsEqualTo("us");
+        await Assert.That(entries[0].Scope["Request"]).IsEqualTo(7);
+        await Assert.That(entries[0].Properties["Attempt"]).IsEqualTo(1);
+        await Assert.That(entries[1].Scope["Tenant"]).IsEqualTo("uk");
+        await Assert.That(entries[1].Scope["Request"]).IsEqualTo(8);
+        await Assert.That(entries[2].Scope.Count).IsEqualTo(0);
+        await Assert.That(entries[2].Properties.Count).IsEqualTo(0);
+        var scopes = logger.Scopes;
+        await Assert.That(scopes).Count().IsEqualTo(3);
+        await Assert.That(scopes[0]).IsSameReferenceAs(outer);
+        await Assert.That(scopes[1].ToString()).IsEqualTo("Tenant us");
+        await Assert.That(scopes[2]).IsEqualTo("plain scope");
+    }
+
+    [Test]
+    public async Task ChildScopeFlowsAcrossAwaitAndStaysInChildContext()
+    {
+        var logger = Mock.Logger();
+        using var outer = logger.BeginScope("Request {Request}", 42);
+        var resumeChild = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task LogInChild()
+        {
+            using var inner = logger.BeginScope("Child {Child}", true);
+            await resumeChild.Task;
+            logger.LogInformation("child");
+        }
+
+        var child = LogInChild();
+        logger.LogInformation("parent");
+        resumeChild.SetResult();
+        await child;
+
+        logger.VerifyLog().WithScopeProperty("Request", 42).WasCalled(Times.Exactly(2));
+        logger.VerifyLog().WithMessage("parent").WithScopeProperty("Child", true).WasNeverCalled();
+        logger.VerifyLog().WithMessage("child").WithScopeProperty("Child", true).WasCalled(Times.Once);
+    }
+
+    [Test]
+    public async Task ClearResetsHistoryWhileKeepingActiveScope()
+    {
+        var logger = Mock.Logger();
+        using var scope = logger.BeginScope("Tenant {Tenant}", "uk");
+        logger.Clear();
+        logger.LogInformation("after clear");
+
+        await Assert.That(logger.Scopes).Count().IsEqualTo(0);
+        logger.VerifyLog().WithScopeProperty("Tenant", "uk").WasCalled(Times.Once);
+    }
+
+    [Test]
     public async Task GenericLoggerHasCategoryName()
     {
         var logger = Mock.Logger<MockLoggerTests>();

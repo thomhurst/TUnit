@@ -97,10 +97,8 @@ public sealed class PropertySourceValue
 
 public abstract class PropertySourceBase
 {
-    // The source is supplied by the derived test class; analyzer support is tracked in #7551.
-#pragma warning disable TUnit0004
+    // The source is supplied by the derived test class (#7551).
     [MethodDataSource("Rows")]
-#pragma warning restore TUnit0004
     public int Value { get; set; }
 }
 

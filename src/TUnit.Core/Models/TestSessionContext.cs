@@ -264,11 +264,21 @@ public class TestSessionContext : Context
     internal void AddUnobservedTaskException(Exception exception, bool attributable) =>
         _unobservedTaskExceptions.Enqueue((exception, attributable));
 
-    internal readonly List<Artifact> Artifacts = [];
+    private List<Artifact>? _artifacts;
 
     public void AddArtifact(Artifact artifact)
     {
-        Artifacts.Add(artifact);
+        lock (_lock) (_artifacts ??= []).Add(artifact);
+    }
+
+    internal List<Artifact> TakeArtifacts()
+    {
+        lock (_lock)
+        {
+            var artifacts = _artifacts;
+            _artifacts = null;
+            return artifacts ?? [];
+        }
     }
 
     internal void RemoveAssembly(AssemblyHookContext assemblyContext)

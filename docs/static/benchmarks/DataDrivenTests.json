@@ -1,59 +1,59 @@
 {
-  "timestamp": "2026-11-15T00:25:34.723Z",
+  "timestamp": "2026-12-13T00:26:23.033Z",
   "category": "DataDrivenTests",
   "environment": {
     "benchmarkDotNetVersion": "BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 24.04.5 LTS (Noble Numbat)",
-    "sdk": ".NET SDK 11.0.100",
-    "host": ".NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4"
+    "sdk": ".NET SDK 11.0.101",
+    "host": ".NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4"
   },
   "results": [
     {
       "Method": "TUnit",
-      "Version": "1.85.0",
-      "Mean": "299.49 ms",
-      "Error": "5.956 ms",
-      "StdDev": "13.684 ms",
-      "Median": "300.86 ms"
+      "Version": "1.92.1",
+      "Mean": "297.54 ms",
+      "Error": "5.903 ms",
+      "StdDev": "11.513 ms",
+      "Median": "299.40 ms"
     },
     {
       "Method": "NUnit",
       "Version": "5.0.0",
-      "Mean": "405.36 ms",
-      "Error": "12.043 ms",
-      "StdDev": "35.508 ms",
-      "Median": "397.50 ms"
+      "Mean": "389.29 ms",
+      "Error": "14.442 ms",
+      "StdDev": "42.583 ms",
+      "Median": "373.00 ms"
     },
     {
       "Method": "MSTest",
       "Version": "4.5.3",
-      "Mean": "307.09 ms",
-      "Error": "9.095 ms",
-      "StdDev": "26.818 ms",
-      "Median": "298.43 ms"
+      "Mean": "311.86 ms",
+      "Error": "10.111 ms",
+      "StdDev": "29.654 ms",
+      "Median": "304.11 ms"
     },
     {
       "Method": "xUnit3",
-      "Version": "4.0.3",
-      "Mean": "443.57 ms",
-      "Error": "9.453 ms",
-      "StdDev": "27.872 ms",
-      "Median": "443.60 ms"
+      "Version": "4.0.4",
+      "Mean": "424.33 ms",
+      "Error": "8.323 ms",
+      "StdDev": "24.014 ms",
+      "Median": "417.86 ms"
     },
     {
       "Method": "TUnit_AOT",
-      "Version": "1.85.0",
-      "Mean": "14.25 ms",
-      "Error": "0.249 ms",
-      "StdDev": "0.221 ms",
-      "Median": "14.26 ms"
+      "Version": "1.92.1",
+      "Mean": "15.27 ms",
+      "Error": "0.293 ms",
+      "StdDev": "0.301 ms",
+      "Median": "15.21 ms"
     },
     {
       "Method": "xUnit3_AOT",
-      "Version": "4.0.3",
-      "Mean": "17.24 ms",
-      "Error": "0.191 ms",
-      "StdDev": "0.179 ms",
-      "Median": "17.24 ms"
+      "Version": "4.0.4",
+      "Mean": "20.13 ms",
+      "Error": "0.398 ms",
+      "StdDev": "0.372 ms",
+      "Median": "20.08 ms"
     }
   ]
 }

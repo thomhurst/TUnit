@@ -34,6 +34,7 @@ internal class TestExecutor
     private readonly TestLifecycleCoordinator _lifecycleCoordinator;
     private readonly BeforeHookTaskCache _beforeHookTaskCache;
     private readonly AfterHookPairTracker _afterHookPairTracker;
+    internal DispatchedFixtureCleanup FixtureCleanup => _afterHookPairTracker.FixtureCleanup;
     private readonly IContextProvider _contextProvider;
     private readonly EventReceiverOrchestrator _eventReceiverOrchestrator;
 
@@ -322,7 +323,19 @@ internal class TestExecutor
 
             if (hasTestHooks)
             {
+#if NET
+                var beforeHookStart = Stopwatch.GetTimestamp();
+                try
+                {
+                    await _hookExecutor.ExecuteBeforeTestHooksAsync(executableTest, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    executableTest.BeforeHookTicks += Stopwatch.GetTimestamp() - beforeHookStart;
+                }
+#else
                 await _hookExecutor.ExecuteBeforeTestHooksAsync(executableTest, cancellationToken).ConfigureAwait(false);
+#endif
             }
 
             // Late stage test start receivers run after instance-level hooks (default behavior)
@@ -417,6 +430,11 @@ internal class TestExecutor
             executableTest.SetResult(executableTest.Context.IsTestCancellationRequested
                 ? TestState.Cancelled
                 : TestState.Passed);
+        }
+        catch (Exception ex) when (executableTest.Context.IsFixtureInitializationCancelled)
+        {
+            if (ex is not OperationCanceledException) System.Diagnostics.Trace.TraceError("Cancelled fixture initializer failed: {0}", ex);
+            executableTest.SetResult(TestState.Cancelled);
         }
         catch (SkipTestException ex)
         {
@@ -716,6 +734,18 @@ internal class TestExecutor
         return null;
     }
 
+    internal async ValueTask FinishCancelledFixtureAsync(AbstractExecutableTest test, int publishedArtifactCount)
+    {
+        FixtureCleanup.ReleaseResources(test);
+        await _afterHookPairTracker.JoinCancelledScopeHooksAsync(test.Metadata.TestClassType).ConfigureAwait(false);
+
+        // The platform has already received the test result. Route later attachments
+        // through its original session before the deferred artifact index is finalized.
+        var artifacts = test.Context.Artifacts;
+        var session = test.Context.ClassContext.AssemblyContext.TestSessionContext;
+        for (var i = publishedArtifactCount; i < artifacts.Count; i++) session.AddArtifact(artifacts[i]);
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2067",
         Justification = "The class cleanup delegate is invoked with the annotated testClass parameter.")]
     internal async Task<List<Exception>?> ExecuteAfterClassAssemblyHooks(AbstractExecutableTest executableTest,
@@ -828,6 +858,12 @@ internal class TestExecutor
             {
                 var instance = test.Context.Metadata.TestDetails.ClassInstance;
 
+                if (test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+                {
+                    await DisposeInstanceWithExecutor(executor, test.Context, instance).ConfigureAwait(false);
+                    return;
+                }
+
                 switch (instance)
                 {
                     case IAsyncDisposable asyncDisposable:
@@ -842,6 +878,22 @@ internal class TestExecutor
             {
                 // Swallow disposal errors - they shouldn't fail the test
             }
+        }
+    }
+
+    private static ValueTask DisposeInstanceWithExecutor(ITestInstanceExecutor executor, TestContext context, object instance)
+        => executor.DisposeTestInstance(context, () => DisposeInstanceCoreAsync(instance), context.SessionCancellationToken);
+
+    private static async ValueTask DisposeInstanceCoreAsync(object instance)
+    {
+        switch (instance)
+        {
+            case IAsyncDisposable asyncDisposable:
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                break;
+            case IDisposable disposable:
+                disposable.Dispose();
+                break;
         }
     }
 }

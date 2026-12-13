@@ -148,6 +148,17 @@ public abstract class TestMetadata
     /// on first write — string is deterministic so a torn winner is still correct.
     /// </summary>
     internal string? CachedFilterPath { get; set; }
+
+    private string? _cachedMethodLatencyKey;
+
+    /// <summary>
+    /// Cached overload-aware method identity used by adaptive latency telemetry, shared across
+    /// every data row derived from this test method metadata.
+    /// </summary>
+    internal string? CachedMethodLatencyKey => Volatile.Read(ref _cachedMethodLatencyKey);
+
+    internal string GetOrAddMethodLatencyKey(string candidate)
+        => Interlocked.CompareExchange(ref _cachedMethodLatencyKey, candidate, null) ?? candidate;
 }
 
 public sealed class GenericTypeInfo

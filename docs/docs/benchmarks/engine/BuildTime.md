@@ -9,9 +9,9 @@ sidebar_position: 9
 > Compilation time from a clean build across frameworks — how long it takes to build an identical test project.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-11-15** from the latest CI run.
+This benchmark was automatically generated on **2026-12-13** from the latest CI run.
 
-**Environment:** Ubuntu Latest • .NET SDK 11.0.100
+**Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
 
 ## 📊 Results
@@ -20,10 +20,10 @@ Compilation time comparison across frameworks:
 
 | Framework | Version | Mean | Median | StdDev |
 |-----------|---------|------|--------|--------|
-| **TUnit** | 1.85.0 | 2.130 s | 2.129 s | 0.0341 s |
-| Build_NUnit | 5.0.0 | 1.939 s | 1.930 s | 0.0700 s |
-| Build_MSTest | 4.5.3 | 2.096 s | 2.095 s | 0.0544 s |
-| Build_xUnit3 | 4.0.3 | 1.861 s | 1.857 s | 0.0280 s |
+| **TUnit** | 1.92.1 | 1.811 s | 1.795 s | 0.0501 s |
+| Build_NUnit | 5.0.0 | 1.564 s | 1.570 s | 0.0437 s |
+| Build_MSTest | 4.5.3 | 1.659 s | 1.653 s | 0.0360 s |
+| Build_xUnit3 | 4.0.4 | 1.568 s | 1.572 s | 0.0257 s |
 
 ## 📈 Visual Comparison
 
@@ -62,7 +62,7 @@ xychart-beta
   title "Build Time Comparison"
   x-axis ["Build_TUnit", "Build_NUnit", "Build_MSTest", "Build_xUnit3"]
   y-axis "Time (s)" 0 --> 3
-  bar [2.13, 1.939, 2.096, 1.861]
+  bar [1.811, 1.564, 1.659, 1.568]
 ```
 
 ---
@@ -71,4 +71,4 @@ xychart-beta
 View the [benchmarks overview](/docs/benchmarks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-11-15T00:25:34.724Z*
+*Last generated: 2026-12-13T00:26:23.034Z*

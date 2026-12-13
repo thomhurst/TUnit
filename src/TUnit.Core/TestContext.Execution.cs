@@ -10,6 +10,19 @@ namespace TUnit.Core;
 /// </summary>
 public partial class TestContext
 {
+    internal TaskCompletionSource<bool>? FixtureInitializationCancelled { get; set; }
+    internal TaskCompletionSource<bool>? FixtureCancellationReported { get; set; }
+    internal bool IsFixtureInitializationCancelled => FixtureInitializationCancelled?.Task.IsCompleted == true;
+
+    internal CancellationToken SessionCancellationToken => ClassContext.AssemblyContext.TestSessionContext.SessionCancellationToken;
+
+    internal ValueTask<object> CreateTestInstanceAsync(ITestInstanceExecutor executor, Func<ValueTask<object>> create)
+    {
+        // The attempt owns the instance as soon as the native factory returns, even if the
+        // executor subsequently fails while unwinding its execution scope.
+        return executor.CreateTestInstance(this, async () => Metadata.TestDetails.ClassInstance = await create().ConfigureAwait(false), SessionCancellationToken);
+    }
+
     // Internal backing fields and properties
     private CancellationToken _baseCancellationToken;
     private CancellationTokenSource? _testCancellationTokenSource;

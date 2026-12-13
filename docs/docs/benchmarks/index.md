@@ -7,9 +7,9 @@ sidebar_position: 1
 # Performance Benchmarks
 
 :::info Last Updated
-These benchmarks were automatically generated on **2026-11-15** from the latest CI run.
+These benchmarks were automatically generated on **2026-12-13** from the latest CI run.
 
-**Environment:** Ubuntu Latest • .NET SDK 11.0.100
+**Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
 
 ## 🚀 Runtime Benchmarks
@@ -37,8 +37,8 @@ These benchmarks compare TUnit against the most popular .NET testing frameworks:
 
 | Framework | Version Tested |
 |-----------|----------------|
-| **TUnit** | 1.85.0 |
-| **xUnit v3** | 4.0.3 |
+| **TUnit** | 1.92.1 |
+| **xUnit v3** | 4.0.4 |
 | **NUnit** | 5.0.0 |
 | **MSTest** | 4.5.3 |
 
@@ -56,8 +56,8 @@ The benchmarks measure real-world testing patterns:
 ### Environment
 
 - **OS**: Ubuntu Latest (GitHub Actions)
-- **Runtime**: .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
-- **SDK**: .NET SDK 11.0.100
+- **Runtime**: .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+- **SDK**: .NET SDK 11.0.101
 - **Hardware**: GitHub Actions Standard Runner (Ubuntu)
 - **Tool**: BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 24.04.5 LTS (Noble Numbat)
 
@@ -80,4 +80,4 @@ These benchmarks run automatically every week via [GitHub Actions](https://githu
 Each benchmark runs multiple iterations with statistical analysis to ensure accuracy. Results may vary based on hardware and test characteristics.
 :::
 
-*Last generated: 2026-11-15T00:25:34.725Z*
+*Last generated: 2026-12-13T00:26:23.034Z*

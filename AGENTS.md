@@ -10,6 +10,19 @@ Use the SDK selected by `global.json`. Shared build settings live in `Directory.
 - Minimize allocations and cache reflection in discovery, execution, and data-generation hot paths. Prefer `ValueTask` for potentially synchronous operations; measure before and after performance changes.
 - Do not block on async. Prefer `[GenerateAssertion]` for new assertions; use existing implementations in `src/TUnit.Assertions` as examples.
 
+## Writing resilient tests
+
+CI runners are small, shared and often saturated: macOS runners have 3 cores and 7 GB, sit at 100% CPU while several test modules run at once, and can take minutes to start a process that starts in a second locally. Write every test so that slowness cannot make it fail. Only a real defect may fail it.
+
+- Wait for events, not for time. Await the signal itself (a `TaskCompletionSource`, a process exit, a log line, a state change). Do not use `Task.Delay` or `Thread.Sleep` to "give it time" and then assert.
+- Do not assert on elapsed time with a tight bound. To prove that something runs in parallel, did not block, or was cancelled, use counters, barriers or ordering of events. If a duration bound is the behavior under test, make the failing side large (seconds, not milliseconds) and keep the passing side unconstrained.
+- Timeouts only bound a hang. Make them generous (minutes for anything that starts a process, a container, Aspire or a browser) and, where possible, end the wait early on the expected outcome. A healthy run must never get close to the timeout.
+- Do not depend on scheduling order, thread-pool timing, `DateTime.Now`, the machine's culture, time zone, or line endings. Inject `TimeProvider` or fixed values, and use invariant culture.
+- Isolate shared state. Tests run in parallel by default: use unique temporary paths, ports from the OS (port 0), and unique names. Use `[NotInParallel]` with a key only for a resource that cannot be isolated.
+- Do not let a child process, network call or external tool turn infrastructure noise into a test failure without a clear message. Report the exit code, output and the step that failed, so a reader can tell a defect from a killed or starved process.
+- `[Retry]` does not fix a flaky test. Find the cause first. Use retry only for a failure outside our code that we cannot prevent, and say why in a comment.
+- Before you finish, ask: would this test still pass if every step took ten times longer, or if the tests ran in a different order?
+
 ## Validation
 
 - Run tests relevant to the change before pushing code.
@@ -20,7 +33,9 @@ Use the SDK selected by `global.json`. Shared build settings live in `Directory.
 
 ## Git workflow
 
-- Use a feature branch and a ready-for-review PR by default; create drafts only when requested. Trivial documentation, agent-instruction, comment, and typo changes may go directly to `main`.
+- Use a feature branch and a ready-for-review PR by default; create drafts only when requested.
+- Changes that only edit documentation (including agent instructions and skills), code comments, or both can be pushed straight to `main` without a PR or review cycle, including when that bypasses the PR and status-check rules on `main`. Read the full diff first: every changed line must be documentation text or a comment. Comments that tools act on (such as `// @ts-ignore` or `// ReSharper disable`), docs-site code, configuration and dependencies, and workflow files are not included. Run the checks that cover the changed files first (for example the docs build, or a compile for XML doc comments), rebase on the latest `origin/main`, and never force-push. A change that also touches anything else goes through a PR.
+- Bundle open issues that overlap or touch similar functionality into one PR instead of opening one PR per issue, as long as the diff stays coherent and reviewable. Before starting an issue, search for such companions. Deliver each bundled issue in full, with its own tests and its own `Closes #<N>` line. Keep unrelated work in separate PRs. Details: [Related issues](.agents/skills/issue-pr-loop/SKILL.md#related-issues).
 - For continuous, unattended issue and PR work, use the [issue-pr-loop skill](.agents/skills/issue-pr-loop/SKILL.md) (`/issue-pr-loop`, or `pwsh scripts/Start-IssuePrLoop.ps1` for a fresh agent per unit). PRs it opens follow its draft review lifecycle.
 - Use `pwsh scripts/Remove-MergedWorktrees.ps1` for squash-safe merged-worktree cleanup; it also removes checkouts of closed `pr-<N>`/`issue-<N>` items, keeping their branch, and saves the uncommitted work of merged or closed checkouts under `retained-worktrees/` (unknown ignored files still keep a checkout). `-WhatIf` reports removal candidates and preserved files.
 - When asked to clean up worktrees, remove those for merged or `[gone]` branches without per-item confirmation. Preserve branches unless deletion is requested.
@@ -70,3 +85,5 @@ Every issue must be understood by a reader who has never seen TUnit, from its ti
 - **Cut what the maintainer does not need to act:** investigation narrative, hedging, our workarounds, local paths, worktree names, internal CI details. Mention TUnit once, at the end, with a link to the tracking issue.
 - **Check before filing:** search the project's open and closed issues, and its `main` branch and unreleased release notes, not only the version we use.
 - **Reread as the maintainer:** could they tell within 30 seconds what is wrong and what you are asking? If a maintainer says an issue is unclear, rewrite the body in place, then reply with a short plain summary.
+
+When a parked intermittent failure recurs, link the failing run on its issue and remove `on-hold` so the [issue/PR loop](.agents/skills/issue-pr-loop/SKILL.md) can pick it up again.

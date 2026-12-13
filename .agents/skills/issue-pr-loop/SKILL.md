@@ -16,7 +16,7 @@ Run unattended. At each iteration, run `pwsh scripts/Remove-MergedWorktrees.ps1`
 3. Fix conflicts, failed CI, or review findings on an open PR and push. Handle review feedback that has no disposition yet (an unresolved thread, or changes requested since the last push) even while that PR's checks still run.
 4. Publish finished work stranded on a local `issue-<N>-*` branch that has no PR, or recover valuable changes from a preserved merged-PR worktree ([recovery](references/recovery.md)).
 5. Tidy the issue queue: close a parent whose native sub-issues are all closed, and close an issue that `origin/main` already implements or that another issue supersedes.
-6. Claim an available issue, implement its full scope, and open a PR, but only while fewer than 15 of your PRs are open without `needs-human` or `on-hold` (`-MaxOpenPrs` in `scripts/Start-IssuePrLoop.ps1`): each PR in flight is another chance of a conflict, so at the limit finish existing work, then triage. Choose and claim per [references/pick-an-issue.md](references/pick-an-issue.md): highest priority tier first, pipeline health first within a tier.
+6. Claim an available issue together with the open issues that overlap it ([Related issues](#related-issues)), implement their full scope, and open one PR, but only while fewer than 15 of your PRs are open without `needs-human` or `on-hold` (`-MaxOpenPrs` in `scripts/Start-IssuePrLoop.ps1`): each PR in flight is another chance of a conflict, so at the limit finish existing work, then triage. Choose and claim per [references/pick-an-issue.md](references/pick-an-issue.md): highest priority tier first, pipeline health first within a tier.
 7. When nothing above is actionable, run a [triage unit](#triage) instead of waiting.
 
 After pushing or deferring, survey again. Pending CI or review means work another item; do not watch, sleep, poll one item, or schedule monitors while work is queueable. When only CI or review remains, periodically survey the whole queue and stay responsive.
@@ -34,9 +34,11 @@ Every unit costs a full agent run, so a deferral that changes nothing is wasted.
 - **Finished parent.** When every native sub-issue of a parent is closed, check the parent's own acceptance criteria against `origin/main`; close it with evidence or implement what is left.
 - **Stale issue.** When the body no longer matches the code (part of it shipped), rewrite it to the remaining work, then implement that.
 - **Pushed and waiting.** A pushed fix that waits for CI, hosted generation, or review is `pushed fixes to #N` or `opened #N closing #M`, not `deferred`.
+- **Waiting on review.** When only a reviewer’s verdict is pending, report `waiting #N: review`. The driver wakes on a new verdict, head, conflict or failed check, and ignores successful check transitions.
 - **Waiting on a run.** When the item waits only for a workflow run that you or an earlier unit started, report `waiting #N: run <id>`; the driver returns the item when that run completes. Never add `on-hold` for a wait that ends by itself.
 - **Superseded PR.** Close a PR that another open or merged PR replaces, or a defective or conflicting automated PR, and link the replacement. Closed PRs keep their history; an open PR is not a place to keep evidence.
-- **Earlier deferral.** When the prompt quotes an earlier deferral reason, start from that blocker: check whether it still holds and try each route above before deferring again for the same reason.
+- **Intermittent failures.** After diagnostics have shipped and subsequent runs pass, park an unreproduced failure with `on-hold` and the condition “next recurrence”. Follow the root instructions when it recurs.
+- **Earlier deferral.** When the prompt quotes an earlier deferral reason, start from that blocker: check whether it still holds and try each route above before deferring again for the same reason. For a run or review wait, check the head, reviews, comments and checks first. Return the same result immediately if the wait still holds.
 - **Decide and document.** When an item offers options and one is reasonable and reversible, pick it, state why in the PR or issue, and continue; review catches a wrong choice faster than a parked item gets a human answer. Do not invent constraints the repository does not state: code that does not ship in a package (tools, tests, scripts, samples) has no compatibility contract. When acceptance criteria conflict with each other or with the code, rewrite them to the option you chose and say so.
 
 Defer only for a reason no agent can remove, and name its category in the result:
@@ -52,7 +54,7 @@ The driver gives an uncategorized deferral a short expiry. Record the blocker on
 
 - Prerequisite: add a native `blocked_by` dependency. The driver skips the item until the prerequisite closes.
 - Human decision: add `needs-human` and state the decision, its options, and your recommendation. Do the work that does not depend on the answer first.
-- External gate (a release date, an upstream fix): add `on-hold` (create the label if needed) and name the condition that removes it; remove it yourself once met. Never use `on-hold` for CI, reviews, workflow runs, or items in this repository. Before parking behind a release, do the parts that do not need it.
+- External gate (a release date, an upstream fix): add `on-hold` (create the label if needed) and name the condition that removes it; remove it yourself once met. Never use `on-hold` for CI, reviews, workflow runs, or items in this repository, except a diagnosed intermittent failure awaiting recurrence. Before parking behind a release, do the parts that do not need it.
 
 Name every blocker as `#N` in the result; the driver works an open blocker next and skips items whose blocker carries `needs-human` or `on-hold`. On an item whose blocker is unchanged, edit your existing blocker comment instead of posting another. Start every comment you post with `<!-- issue-pr-loop -->` so the driver can tell your comments from new information.
 
@@ -69,14 +71,29 @@ Follow [references/queue-units.md](references/queue-units.md) § Red main, under
 When the invocation asks for single-unit mode ("run once", "single unit"), it overrides the loop. Run the cleanup script, survey, and complete exactly one unit in priority order. Release every lock you hold and stop owned services. Print one final line and stop:
 
 ```text
-RESULT: merged #N | pushed fixes to #N | opened #N closing #M | reran main run <id> | waiting #N: run <id> | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary | queue-empty
+RESULT: merged #N | pushed fixes to #N | opened #N closing #M[, #K...] | pushed <sha> to main[ closing #M, #K...] | reran main run <id> | waiting #N: run <id> | waiting #N: review | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary | queue-empty
 ```
 
 Do not survey again, start a second item, or wait for CI or reviews. When the survey finds nothing actionable now, including when only pending CI or reviews remain, run a triage unit instead; print `RESULT: queue-empty` only when triage finds every item current and audited. Record anything a later run needs, such as a defer reason, on the issue or PR, not in agent memory. `scripts/Start-IssuePrLoop.ps1` runs this mode repeatedly, with a fresh agent process per unit.
 
 A lock held by another owner is not a unit: when `acquire` exits 3, try the next candidate. Report `deferred` only for an item you acquired and examined.
 
-When the invocation assigns an item and says the driver holds its lock, skip the cleanup script, the survey, and `acquire`; the lock belongs to the owner variable the driver set. The assigned item is where the unit starts, not a limit: when moving it needs action on a linked item (a blocker, a replacement or superseded PR, a duplicate, its parent or children), acquire that item's lock and act on it in this unit. Do not start unrelated work. Re-check state before acting, because the driver's survey is mechanical. After a `deferred` or `failed` result the driver skips the item until its GitHub state changes, but a clear blocker comment is still required, because the driver's record is not visible to people.
+When the invocation assigns an item and says the driver holds its lock, skip the cleanup script, the survey, and `acquire`; the lock belongs to the owner variable the driver set. The assigned item is where the unit starts, not a limit: when moving it needs action on a linked item (a blocker, a replacement or superseded PR, a duplicate, its parent or children), acquire that item's lock and act on it in this unit. Before branching, look for issues to bundle with it ([Related issues](#related-issues)). Keep unrelated work separate. Re-check state before acting, because the driver's survey is mechanical. After a `deferred` or `failed` result the driver skips the item until its GitHub state changes, but a clear blocker comment is still required, because the driver's record is not visible to people.
+
+### Related issues
+
+Prefer one PR that closes several overlapping issues over one PR per issue. Each PR pays for its own review cycle and CI run, and PRs that change the same code conflict with each other.
+
+Before branching for an issue, search the open issues for companions: the same root cause, the same files or types, or similar functionality that the same reviewer context and tests cover (for example, the same gap in sibling APIs). Then:
+
+- **Bundle by default** when the issues overlap this way and the combined diff stays coherent and reviewable. They do not need to share a single fix. A companion may come from a lower priority tier than the issue you picked.
+- **Keep separate** when the only link is a label, a milestone, or a broad area; when a companion is blocked, parked, or needs a human decision; when it would hold up an urgent fix; or when the combined change would be too large to converge in review ([Rework budget](#rework-budget)).
+- **Check open PRs first.** When an open PR already covers a companion, work that PR under its lock. When an open PR of yours changes the same code and is still a draft without approvals, consider adding the issue to it. Do not add scope to an approved, ready, or armed PR.
+- **Claim each companion** under its own `issue-<N>` lock, with the same eligibility checks and `in-progress` label as the first issue ([references/pick-an-issue.md](references/pick-an-issue.md)). Leave out any companion whose lock is held.
+- **Deliver every issue in full.** Meet and test each issue's acceptance criteria, and validate the combined change. Name the branch after the first issue, reference every issue in the commits, say in the PR body what each one needed, and put a separate `Closes #<N>` line there for each issue fully delivered.
+- **Drop a companion that grows.** When one turns out larger or riskier than expected, take it out of the PR, remove your `in-progress` claim, and note what you learned on the issue.
+
+Renew every included lock while you work, and release all of them when the unit ends.
 
 ### Context and delegation
 
@@ -105,7 +122,7 @@ Acquire the Redis lock before acting on an item: `pr-<N>` for PR work or recover
 | `pwsh $agentLocks status -LockName $lockName` | `FREE` / `HELD` / `HELD-BY-ME`; verify before pushing or merging. On `FREE`, `renew` to take it back |
 | `pwsh $agentLocks release -LockName $lockName` | 0 confirms release; 5 (`STALE`) means stale ownership: leave the key alone |
 
-Redis is authoritative: never take a lock on the evidence of PIDs, files, or inactivity, and never add another backend. Do not print or manage cached tokens. Owner identity: Codex supplies `CODEX_THREAD_ID`, and `scripts/Start-IssuePrLoop.ps1` sets the owner variable for each run. In an interactive Claude Code session pass `-OwnerId $env:CLAUDE_CODE_SESSION_ID` on every verb; other automation passes the same stable `-OwnerId` on every verb. A missing identity fails closed. The `in-progress` label persists independently of the lock.
+Redis is authoritative: never take a lock on the evidence of PIDs, files, or inactivity, and never add another backend. Do not print or manage cached tokens. Owner identity: Codex supplies `CODEX_THREAD_ID`, Claude Code supplies `CLAUDE_CODE_SESSION_ID`, and `scripts/Start-IssuePrLoop.ps1` sets the owner variable for each run. Other automation passes the same stable `-OwnerId` on every verb. A missing identity fails closed. The `in-progress` label persists independently of the lock.
 
 Worktrees:
 
@@ -124,7 +141,7 @@ Survey with `gh pr list --author @me --state open --json number,title,headRefNam
 | --- | --- |
 | Conflicts | Rebase onto fresh `origin/main`, inspect the diff for lost changes at shared insertion points, validate, and push with `--force-with-lease`. Abort and defer conflicts you cannot resolve confidently. |
 | CI failure | Read the failed logs and fix the cause; investigate timing and synchronization failures. At most one rerun, for a demonstrated infrastructure problem or a diagnosed flake where repository rules permit; never rerun for green, skip or delete failing tests, or mask a failure. A flaky test unrelated to the PR still gets a fix attempt in this PR. |
-| Stale CI | When failed checks ran on a base far behind `origin/main`, or the rerun allowance for an infrastructure failure is spent, rebase onto fresh `origin/main` and push for a fresh run. This push is not a rerun; an unchanged head never leaves deferral. A failure that repeats on the fresh base is real. |
+| Stale CI | When failed checks ran on a base far behind `origin/main`, or the rerun allowance for an infrastructure failure is spent, rebase onto fresh `origin/main` and push for a fresh run. This push is not a rerun; an unchanged head never leaves deferral. A failure that repeats on the fresh base is real. Reuse local validation only when the relevant source, dependencies, and configuration are unchanged after the rebase. |
 | Feedback | Run the full review cycle that [repository guidance](references/repository.md) names (fetch every surface, triage, fix, one push, reply, resolve) under the PR lock. Only blocking findings and small follow-ups get a push; a follow-up or nit with a disposition does not block the merge. After resolving, re-fetch reviews, threads, checks, and head SHA. |
 | Draft | Follow [Draft review lifecycle](#draft-review-lifecycle), including requesting missing reviews and marking ready once approved. |
 | Pending | Take another item; reassess in a later iteration. |
@@ -141,7 +158,7 @@ Keep working a PR until it merges, but a PR that keeps getting new heads may nev
 - 20 or more automated review rounds, and the latest review still has a blocking finding.
 - 10 or more force-pushes after it first had conflicts.
 
-Do not push more fixes to an over-budget PR: split it per [references/rework-budget.md](references/rework-budget.md). Keep new PRs small enough to converge: when an issue's change spans separate subsystems, split it into sub-issues ([references/pick-an-issue.md](references/pick-an-issue.md)) instead of opening one large PR.
+Do not push more fixes to an over-budget PR: split it per [references/rework-budget.md](references/rework-budget.md). Keep new PRs small enough to converge: bundle only [related issues](#related-issues), and when an issue's change spans separate subsystems, split it into sub-issues ([references/pick-an-issue.md](references/pick-an-issue.md)) instead of opening one large PR.
 
 ### Merge gate
 
@@ -160,5 +177,6 @@ Follow the repository's validation, TDD, review, commit, and PR rules from the r
 - Never let git open an editor: commit with `-m`, `--file`, or `--amend --no-edit`, and run rebases as `git -c core.editor=true -c sequence.editor=true rebase ...`.
 - Reference the issue in commits. Open PRs per [Draft review lifecycle](#draft-review-lifecycle); use `--body-file` for multiline bodies. Put `Closes #<N>` on its own line only when the full issue is delivered.
 - Push new commits normally; use `git push --force-with-lease` only to rewrite an owned PR branch. Never bare `--force`, never rewrite `main`.
-- Completion requires commit, successful push, PR creation or update, and `gh pr view <N> --json headRefOid` matching local `git rev-parse HEAD`. On a push or ownership failure, preserve the work, report the failure, and continue. Keep committed work on its `issue-<N>-*` branch: the driver finds unpublished branches and assigns them for publishing. Release the lock in every outcome.
+- **Docs-only or comment-only change.** When the root instructions allow it and the whole diff qualifies, push it straight to `main` instead of opening a PR. Work in the item's worktree under its lock, run the checks the root instructions ask for, rebase on fresh `origin/main`, and run `git push origin HEAD:main`. Put a `Closes #<N>` line in the commit message for each issue fully delivered. Completion is the commit on `origin/main` and those issues closed; report `pushed <sha> to main closing #N`. When an open PR already covers the change, work that PR.
+- For every other change, completion requires commit, successful push, PR creation or update, and `gh pr view <N> --json headRefOid` matching local `git rev-parse HEAD`. On a push or ownership failure, preserve the work, report the failure, and continue. Keep committed work on its `issue-<N>-*` branch: the driver finds unpublished branches and assigns them for publishing. Release the lock in every outcome.
 - Leave code better than you found it: fix small out-of-scope problems in the current PR, and try to stabilise flaky tests you hit, even when unrelated to the item. File an issue, per the repository's filing rule, only when the fix would grow into a larger refactor. Then finish the original scope.

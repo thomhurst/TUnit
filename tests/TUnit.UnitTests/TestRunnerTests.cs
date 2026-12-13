@@ -1,5 +1,6 @@
 using TUnit.Core;
 using TUnit.Core.Exceptions;
+using TUnit.Core.Tracking;
 using TUnit.Engine.Interfaces;
 using TUnit.Engine.Scheduling;
 using TUnit.Engine.Services;
@@ -150,6 +151,117 @@ public class TestRunnerTests
             .ThrowsExactly<OperationCanceledException>();
     }
 
+    [Test]
+    public async Task CancellationBeforeExecution_ReleasesOnlyThisTestsArgumentsBeforeRegistrationCleanup()
+    {
+        using var executionLock = new NotInParallelLock();
+        executionLock.Enable();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        var runner = CreateRunner(out var coordinator, executionLock, objectTracker: tracker);
+        var privateArgument = new DisposableArgument();
+        var sharedArgument = new DisposableArgument();
+        var first = RegisterTest("first", privateArgument, sharedArgument);
+        var second = RegisterTest("second", sharedArgument);
+        try
+        {
+            var countsAtCleanup = (-1, -1);
+            new TestRegisteredContext(first.Context).RegisterCleanup(() =>
+            {
+                countsAtCleanup = (privateArgument.DisposeCount, sharedArgument.DisposeCount);
+                return default;
+            });
+
+            var cancelled = new CancellationToken(canceled: true);
+            await runner.ExecuteTestAsync(first, cancelled);
+            await runner.ExecuteTestAsync(first, cancelled);
+
+            await Assert.That(coordinator.GetCallCount(first)).IsEqualTo(0);
+            await Assert.That(countsAtCleanup).IsEqualTo((1, 0));
+            await Assert.That(sharedArgument.DisposeCount).IsEqualTo(0);
+
+            await runner.ExecuteTestAsync(second, cancelled);
+            await Assert.That(privateArgument.DisposeCount).IsEqualTo(1);
+            await Assert.That(sharedArgument.DisposeCount).IsEqualTo(1);
+        }
+        finally
+        {
+            await tracker.DisposeAndClearStaticTrackingAsync();
+            first.Context.RemoveFromRegistry();
+            second.Context.RemoveFromRegistry();
+        }
+
+        AbstractExecutableTest RegisterTest(string id, params object[] arguments)
+        {
+            var test = CreateTest(id);
+            test.Context.TestDetails = new TestDetails([])
+            {
+                TestId = id,
+                TestName = id,
+                ClassType = typeof(TestRunnerTests),
+                ClassInstance = this,
+                MethodName = id,
+                MethodMetadata = test.Metadata.MethodMetadata,
+                ReturnType = typeof(void),
+                TestClassArguments = [],
+                TestMethodArguments = arguments,
+                AttributesByType = new Dictionary<Type, IReadOnlyList<Attribute>>()
+            };
+            tracker.TrackObjects(test.Context);
+            return test;
+        }
+    }
+
+    [Test]
+    public async Task UnstartedCleanupAndCoordinatorCannotBothOwnTheTest()
+    {
+        var runner = CreateRunner(out var coordinator);
+        var cleaned = CreateTest("cleanup-first");
+        var started = CreateTest("execution-first");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runningCleanupCount = 0;
+        cleaned.Context.RegisterCleanup(() =>
+        {
+            cleanupEntered.SetResult();
+            return new ValueTask(release.Task);
+        });
+        started.Context.RegisterCleanup(() =>
+        {
+            runningCleanupCount++;
+            return default;
+        });
+        coordinator.SetExecutionTask(started, release.Task);
+        var cleanup = runner.CleanupUnstartedTestAsync(cleaned).AsTask();
+        var execution = runner.ExecuteTestAsync(started, CancellationToken.None).AsTask();
+        try
+        {
+            await cleanupEntered.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            await Assert.That(coordinator.GetCallCount(started)).IsEqualTo(1);
+            await runner.CleanupUnstartedTestAsync(started);
+            await runner.ExecuteTestAsync(cleaned, CancellationToken.None);
+            await Assert.That(runningCleanupCount).IsEqualTo(0);
+            await Assert.That(coordinator.GetCallCount(cleaned)).IsEqualTo(0);
+        }
+        finally
+        {
+            release.SetResult();
+            await Task.WhenAll(cleanup, execution);
+            cleaned.Context.RemoveFromRegistry();
+            started.Context.RemoveFromRegistry();
+        }
+    }
+
+    private sealed class DisposableArgument : IAsyncDisposable
+    {
+        public int DisposeCount { get; private set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Task.Yield();
+            DisposeCount++;
+        }
+    }
+
     [Test, Timeout(5_000)]
     public async Task DependencySkip_WaitsForExecutionLock(CancellationToken cancellationToken)
     {
@@ -197,7 +309,301 @@ public class TestRunnerTests
             string.IsNullOrEmpty(existingReason) ? "Skipped due to failed dependencies" : existingReason);
     }
 
-    private static TestRunner CreateRunner(out FakeTestCoordinator coordinator, NotInParallelLock? executionLock = null)
+    // Only bounds a hang: a healthy run finishes in milliseconds.
+    private static readonly TimeSpan HangTimeout = TimeSpan.FromMinutes(2);
+
+    [Test]
+    public async Task ExecuteTestAsync_WaitingForParallelLimiter_GivesItsSlotBack()
+    {
+        // Regression test for #7890.
+        var budget = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var running = CreateTest("running");
+        running.Context.ParallelLimiter = new LimitOfOne();
+        coordinator.SetExecutionTask(running, gate.Task);
+
+        var waiting = CreateTest("waiting");
+        waiting.Context.ParallelLimiter = new LimitOfOne();
+
+        // The first test takes the limiter and stays in its body. It runs outside the budget,
+        // as a global [NotInParallel] test does, so the only slot is the second test's.
+        var runningExecution = runner.ExecuteTestAsync(running, CancellationToken.None).AsTask();
+        await Assert.That(coordinator.GetCallCount(running)).IsEqualTo(1);
+
+        // The second takes the slot and finds the limiter full. This wait completes only
+        // because it gives the slot back.
+        var waitingExecution = RunInSlotAsync(runner, budget, waiting);
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+
+        // With the limiter free it needs a slot again, and must not run without one.
+        gate.SetResult();
+        await runningExecution.WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(0);
+
+        budget.Release();
+        await waitingExecution.WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(1);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ExecuteTestAsync_WaitingForRunningDependency_GivesItsSlotBack()
+    {
+        var budget = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var dependency = CreateTest("dependency");
+        coordinator.SetExecutionTask(dependency, gate.Task);
+        var dependent = CreateTest("dependent", [dependency]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+
+        // The dependency is already running elsewhere when the dependent takes the only slot.
+        var dependencyExecution = runner.ExecuteTestAsync(dependency, CancellationToken.None).AsTask();
+        var dependentExecution = RunInSlotAsync(runner, budget, dependent);
+
+        // Completes only because the dependent gives the slot back while it waits.
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(0);
+
+        budget.Release();
+        gate.SetResult();
+        await dependencyExecution.WaitAsync(HangTimeout);
+        await dependentExecution.WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(1);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Key_Holder_Reports_Slot_Reacquisition_After_A_Dependency()
+    {
+        // Only the keyed slot wait reads the clock after the dependency is released.
+        // Signal that read so the test advances simulated time inside the wait.
+        long tick = 0;
+        var reacquiring = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var report = new ConstraintReport(new TUnit.Core.Logging.NullLogger(), () =>
+        {
+            var now = Volatile.Read(ref tick);
+            if (now == 1) reacquiring.TrySetResult();
+            return now * System.Diagnostics.Stopwatch.Frequency;
+        });
+        var budget = new MaxParallelismLimiter(() => 1) { Report = report };
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dependency = CreateTest("dependency");
+        var owner = CreateTest("owner", [dependency]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([owner]);
+        coordinator.SetExecutionTask(dependency, gate.Task);
+        var batch = new WaitingTestIndex();
+        var observeSlotWait = report.SlotWaitObserver(["key"], batch);
+        using var blocked = report.Wait(ConstraintReport.KeyName("key"), "queued", batch);
+        var running = runner.ExecuteTestAsync(dependency, CancellationToken.None).AsTask();
+        var execution = RunInSlotAsync(runner, budget, owner, observeSlotWait: observeSlotWait);
+
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+        try
+        {
+            Volatile.Write(ref tick, 1);
+            gate.TrySetResult();
+            await reacquiring.Task.WaitAsync(HangTimeout);
+            Volatile.Write(ref tick, 6);
+        }
+        finally
+        {
+            budget.Release();
+        }
+        await Task.WhenAll(running, execution).WaitAsync(HangTimeout);
+        await Assert.That(report.Lines().Single()).Contains("with tests behind it 5s");
+    }
+
+    [Test]
+    public async Task ExecuteTestAsync_CancelledAfterGivingItsSlotBack_ReturnsNoSlotAndFreesTheLimiter()
+    {
+        var budget = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+
+        var running = CreateTest("running");
+        running.Context.ParallelLimiter = new LimitOfOne();
+        coordinator.SetExecutionTask(running, gate.Task);
+
+        var waiting = CreateTest("waiting");
+        waiting.Context.ParallelLimiter = new LimitOfOne();
+
+        var runningExecution = runner.ExecuteTestAsync(running, CancellationToken.None).AsTask();
+        var waitingExecution = RunInSlotAsync(runner, budget, waiting, cancellation.Token);
+
+        // Hold the slot it gave back, so it finds none once the limiter is free. The
+        // cancellation then reaches it while it waits for the limiter or for a slot.
+        await budget.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+        gate.SetResult();
+        await runningExecution.WaitAsync(HangTimeout);
+
+        cancellation.Cancel();
+        await waitingExecution.WaitAsync(HangTimeout);
+        budget.Release();
+
+        // The slot it no longer had was not returned a second time, and the limiter is free.
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(0);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+
+        var next = CreateTest("next");
+        next.Context.ParallelLimiter = new LimitOfOne();
+        await RunInSlotAsync(runner, budget, next).WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(next)).IsEqualTo(1);
+    }
+
+    // What a scheduler worker does: take a slot, run the test in it, return the slot.
+    private static async Task RunInSlotAsync(
+        TestRunner runner,
+        MaxParallelismLimiter budget,
+        AbstractExecutableTest test,
+        CancellationToken cancellationToken = default,
+        Func<IDisposable>? observeSlotWait = null)
+    {
+        await budget.WaitAsync(CancellationToken.None);
+        test.HoldsParallelSlot = true;
+
+        try
+        {
+            await runner.ExecuteTestAsync(test, slotOwner: test, cancellationToken, observeSlotWait);
+        }
+        finally
+        {
+            ParallelLimiterLanes.ReleaseSlot(test, budget);
+        }
+    }
+
+    [Test]
+    public async Task WaitingForDetachedFixtureCapacityLeavesASlotForUnrelatedWork()
+    {
+        var budget = new MaxParallelismLimiter(() => 2);
+        var runner = CreateRunner(out var coordinator, limiter: budget);
+        var cleanup = new DispatchedFixtureCleanup();
+        var owner = CreateTest("detached");
+        owner.Context.ParallelLimiter = new LimitOfTwo();
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, release.Task);
+
+        var running = CreateTest("healthy");
+        var waiting = CreateTest("waiting");
+        running.Context.ParallelLimiter = waiting.Context.ParallelLimiter = new LimitOfTwo();
+        coordinator.SetExecutionTask(running, release.Task);
+        var first = RunInSlotAsync(runner, budget, running);
+        var second = RunInSlotAsync(runner, budget, waiting);
+        try
+        {
+            await Assert.That(coordinator.GetCallCount(running)).IsEqualTo(1);
+            await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(0);
+            await Assert.That(budget.AvailableSlots).IsEqualTo(1);
+            var sibling = CreateTest("unlimited");
+            await RunInSlotAsync(runner, budget, sibling).WaitAsync(HangTimeout);
+            await Assert.That(coordinator.GetCallCount(sibling)).IsEqualTo(1);
+        }
+        finally
+        {
+            release.TrySetResult();
+            try
+            {
+                await Task.WhenAll(first, second).WaitAsync(HangTimeout);
+            }
+            finally
+            {
+                cleanup.End(owner);
+            }
+        }
+        await Assert.That(coordinator.GetCallCount(waiting)).IsEqualTo(1);
+        await Assert.That(budget.AvailableSlots).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task RaisingLimiterCapacityAdmitsAWaiterWhileCancelledFixtureIsStillRunning()
+    {
+        var cleanup = new DispatchedFixtureCleanup();
+        var owner = CreateTest("detached");
+        var limit = new ResizableLimitOfThree();
+        owner.Context.ParallelLimiter = limit;
+        owner.Context.FixtureInitializationCancelled = new();
+        owner.Context.FixtureInitializationCancelled.SetResult(true);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cleanup.Retain(owner, release.Task);
+
+        var limiter = ParallelLimitLock.Create(limit, fixedLimitIsCeiling: true);
+        limiter.SetLimit(2);
+        var running = await DispatchedFixtureCleanup.EnterLimiterAsync(limiter, CancellationToken.None);
+        var waiting = DispatchedFixtureCleanup.EnterLimiterAsync(limiter, CancellationToken.None).AsTask();
+        try
+        {
+            await Assert.That(running).IsTrue();
+            await Assert.That(waiting.IsCompleted).IsFalse();
+            limiter.SetLimit(3);
+            await Assert.That(await waiting.WaitAsync(HangTimeout)).IsTrue();
+        }
+        finally
+        {
+            cleanup.End(owner);
+            release.TrySetResult();
+            if (running) DispatchedFixtureCleanup.ExitLimiter(limiter);
+            if (await waiting.WaitAsync(HangTimeout)) DispatchedFixtureCleanup.ExitLimiter(limiter);
+        }
+    }
+
+    [Test]
+    public async Task CancelledFixtureJoinsAssemblyHookBeforeItsCancellationCallbackRuns()
+    {
+        var tracker = new AfterHookPairTracker();
+        using var cancellation = new CancellationTokenSource();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        tracker.RegisterAfterAssemblyHook(typeof(TestRunnerTests).Assembly, cancellation.Token, async _ =>
+        {
+            Interlocked.Increment(ref calls);
+            await release.Task;
+            return [];
+        });
+
+        Task? joined = null;
+        // Cancellation invokes this newer registration first, while the assembly callback is still queued.
+        using var registration = cancellation.Token.Register(() => joined = tracker.JoinCancelledScopeHooksAsync(typeof(TestRunnerTests)));
+        try
+        {
+            await tracker.JoinCancelledScopeHooksAsync(typeof(TestRunnerTests));
+            await Assert.That(calls).IsEqualTo(0);
+            await cancellation.CancelAsync();
+            await Assert.That(calls).IsEqualTo(1);
+            await Assert.That(joined!.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            release.TrySetResult();
+            tracker.Dispose();
+        }
+        await joined!.WaitAsync(HangTimeout);
+    }
+
+    private sealed class LimitOfTwo : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 2;
+    }
+
+    private sealed class ResizableLimitOfThree : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 3;
+    }
+
+    private sealed class LimitOfOne : TUnit.Core.Interfaces.IParallelLimit
+    {
+        public int Limit => 1;
+    }
+
+    private static TestRunner CreateRunner(out FakeTestCoordinator coordinator, NotInParallelLock? executionLock = null, MaxParallelismLimiter? limiter = null, ObjectTracker? objectTracker = null)
     {
         coordinator = new FakeTestCoordinator();
 
@@ -205,15 +611,17 @@ public class TestRunnerTests
             coordinator,
             isFailFastEnabled: false,
             new CancellationTokenSource(),
-            logger: null!,
+            ConstraintKeySchedulerTests.CreateQuietLogger(),
+            objectTracker ?? new ObjectTracker(new(), GlobalContext.Current.Disposer),
             new ParallelLimitLockProvider(),
-            executionLock ?? new NotInParallelLock());
+            executionLock ?? new NotInParallelLock(),
+            limiter ?? new MaxParallelismLimiter(() => 64));
     }
 
     internal static AbstractExecutableTest CreateTest(
         string testId,
         AbstractExecutableTest[]? dependencies = null,
-        TestDependency[]? dependencyMetadata = null)
+        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null)
     {
         var metadata = CreateMetadata(testId, dependencyMetadata);
         var beforeDiscoveryContext = new BeforeTestDiscoveryContext { TestFilter = null };
@@ -235,7 +643,7 @@ public class TestRunnerTests
         {
             TestMetadata = metadata.MethodMetadata
         };
-        var context = new TestContext(testId, new FakeServiceProvider(), classContext, builderContext, CancellationToken.None);
+        var context = new TestContext(testId, services ?? new FakeServiceProvider(), classContext, builderContext, CancellationToken.None);
 
         var test = new StubExecutableTest
         {
@@ -395,7 +803,7 @@ public class TestRunnerTests
             return default;
         }
 
-        public ValueTask Cancelled(TestContext testContext, DateTimeOffset start)
+        public ValueTask Cancelled(TestContext testContext, DateTimeOffset start, IReadOnlyList<Artifact>? artifacts = null)
         {
             _ = testContext;
             _ = start;

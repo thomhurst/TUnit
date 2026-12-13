@@ -326,6 +326,9 @@ public static class DataSourceFactories
         {
             [PropertyMetadata property] when TupleHelper.IsTupleType(property.Type) => TupleRowBinding.PreserveWhole,
             [ParameterMetadata parameter] when TupleHelper.IsTupleType(parameter.Type) => TupleRowBinding.PreserveUnlessInitializer,
+            // Generated metadata erases a sole (T, string) parameter of an open generic class to object but keeps its
+            // tuple shape, which the row must keep too (#7367).
+            [ParameterMetadata parameter] when DataSourceHelpers.IsErasedGenericTupleParameter(parameter) => TupleRowBinding.PreserveUnlessInitializer,
             // Match the row type so ((pair), extra) still spreads into two arguments.
             [ParameterMetadata first, ..] when TupleHelper.IsTupleType(first.Type) => new(true, first.Type),
             _ => TupleRowBinding.Spread

@@ -110,7 +110,7 @@ public sealed class DictionaryContainsKeyAndContinuation<TDictionary, TKey, TVal
         get
         {
             Context.ExpressionBuilder.Append(".Value");
-            var valueContext = Context.Map<TValue>(
+            var valueContext = Context.MapWithPendingLinkAsPreWork<TValue>(
                 dictionary => DictionaryValueLookup.Extract<TKey, TValue>(dictionary, _expectedKey, _comparer));
             return new DictionaryValueSource<TValue>(valueContext);
         }
@@ -146,7 +146,7 @@ public sealed class MutableDictionaryContainsKeyAndContinuation<TDictionary, TKe
         get
         {
             Context.ExpressionBuilder.Append(".Value");
-            var valueContext = Context.Map<TValue>(
+            var valueContext = Context.MapWithPendingLinkAsPreWork<TValue>(
                 dictionary => DictionaryValueLookup.Extract<TKey, TValue>(dictionary, _expectedKey, _comparer));
             return new DictionaryValueSource<TValue>(valueContext);
         }

@@ -30,6 +30,31 @@ public class TestRegisteredContext
     /// </summary>
     public ConcurrentDictionary<string, object?> StateBag => TestContext.StateBag.Items;
 
+    /// <summary>
+    /// Gets the mutable lifecycle event container for this test. Subscribers share the same
+    /// container as data sources and class constructors; registration must add handlers rather
+    /// than replace existing handlers.
+    /// </summary>
+    /// <remarks>
+    /// During an execution request, <see cref="TestContextEvents.OnDispose"/> runs after the final
+    /// attempt, including when a selected test is skipped. Discovery-only requests also invoke
+    /// registration receivers, but do not raise this event.
+    /// </remarks>
+    public TestContextEvents Events => TestContext.InternalEvents;
+
+    /// <summary>
+    /// Registers cleanup for this test registration. In an execution request it runs once after
+    /// ordinary <see cref="TestContextEvents.OnDispose"/> handlers, tracked per-test objects, and data-row scopes.
+    /// For discovery-only requests and deferred-enumeration placeholders it runs when registration finishes.
+    /// </summary>
+    /// <remarks>Callbacks are awaited in registration order. A failure is logged and later callbacks still run.</remarks>
+    /// <exception cref="InvalidOperationException">Registration cleanup has already started.</exception>
+    public void RegisterCleanup(Func<ValueTask> cleanup)
+    {
+        if (cleanup is null) throw new ArgumentNullException(nameof(cleanup));
+        TestContext.RegisterCleanup(cleanup);
+    }
+
     /// <inheritdoc cref="StateBag"/>
     [Obsolete("Use StateBag property instead.")]
     public ConcurrentDictionary<string, object?> ObjectBag => StateBag;

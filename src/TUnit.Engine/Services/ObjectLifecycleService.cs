@@ -198,15 +198,29 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     /// This is needed because retries create new instances that don't have properties set yet.
     /// Does NOT call IAsyncInitializer - that is deferred until after BeforeClass hooks via InitializeTestObjectsAsync.
     /// </summary>
-    public void PrepareTest(TestContext testContext)
+    public ValueTask PrepareTestAsync(TestContext testContext)
     {
         var testClassInstance = testContext.Metadata.TestDetails.ClassInstance;
+
+        if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+        {
+            return SetPropertiesWithExecutor(executor, testClassInstance, testContext);
+        }
 
         // Set already-cached property values on the current instance
         // Properties were resolved and cached during RegisterTestAsync, so shared objects are already created
         // We just need to set them on the actual test instance (retries create new instances)
         SetCachedPropertiesOnInstance(testClassInstance, testContext);
+        return default;
     }
+
+    // Keep the action allocation off the default execution path.
+    private ValueTask SetPropertiesWithExecutor(ITestInstanceExecutor executor, object instance, TestContext context)
+        => executor.SetTestInstanceProperties(context, () =>
+        {
+            SetCachedPropertiesOnInstance(instance, context);
+            return default;
+        }, context.SessionCancellationToken);
 
     /// <summary>
     /// Initializes test objects (IAsyncInitializer) after BeforeClass hooks have run.
@@ -364,12 +378,70 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         }
         else
         {
-            await ObjectInitializer.InitializeAsync(obj, cancellationToken);
+            await InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken);
         }
 #else
-        _ = testContext;
-        await ObjectInitializer.InitializeAsync(obj, cancellationToken);
+        await InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken);
 #endif
+    }
+
+    private static ValueTask InitializeInstanceOrObjectAsync(object obj, TestContext context,
+        CancellationToken cancellationToken)
+    {
+        // Nested and shared objects keep their own lifecycle. Only the actual test class
+        // instance's initializer is dispatched, after the dependency traversal above.
+        if (ReferenceEquals(obj, context.Metadata.TestDetails.ClassInstance)
+            && context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+        {
+            // During execution this token also observes cancellation of the individual test.
+            var testToken = context.Execution.CancellationToken;
+            return InitializeInstanceWithExecutor(executor, obj, context, testToken.CanBeCanceled ? testToken : cancellationToken);
+        }
+
+        return ObjectInitializer.InitializeAsync(obj, cancellationToken);
+    }
+
+    private static async ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
+        TestContext context, CancellationToken cancellationToken)
+    {
+        if (context.FixtureInitializationCancelled is { } cancelled)
+        {
+            var cleanup = ((AfterHookPairTracker)context.Services.GetService(typeof(AfterHookPairTracker))!).FixtureCleanup;
+            var test = context.InternalExecutableTest!;
+            cleanup.Begin(test);
+            try
+            {
+                using var registration = cancellationToken.Register(static state => ((TaskCompletionSource<bool>)state!).TrySetResult(true), cancelled);
+                // Let the coordinator observe cancellation even if user code blocks before its first await.
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                // Disposing the registration can remove a callback that cancellation hasn't reached yet.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    cancelled.TrySetResult(true);
+                    await context.FixtureCancellationReported!.Task.ConfigureAwait(false);
+                }
+                else
+                {
+                    cleanup.End(test);
+                }
+            }
+            if (cancelled.Task.IsCompleted) throw new OperationCanceledException(cancellationToken);
+            return;
+        }
+
+        await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
+
+        async ValueTask InitializeAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await ObjectInitializer.InitializeOwnedFixtureAsync(instance, context, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
     }
 
 #if NET
@@ -406,7 +478,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             $"initialize {TUnitActivitySource.GetReadableTypeName(obj.GetType())}",
             parentContext,
             tags,
-            () => ObjectInitializer.InitializeAsync(obj, cancellationToken).AsTask());
+            () => InitializeInstanceOrObjectAsync(obj, testContext, cancellationToken).AsTask());
     }
 
 #endif

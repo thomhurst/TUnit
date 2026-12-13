@@ -72,9 +72,12 @@ public abstract class Context : IContext, IDisposable
 
     internal void MarkConsoleOutputCaptured() => Volatile.Write(ref _consoleOutputCaptured, 1);
 
+    internal TUnitLoggerFactory.SinkCollection? LogSinks { get; init; }
+
     internal Context(Context? parent)
     {
         Parent = parent;
+        LogSinks = parent?.LogSinks;
     }
 
 #if NET

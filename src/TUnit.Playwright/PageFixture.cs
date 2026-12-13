@@ -47,7 +47,7 @@ public class PageFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptInit
     // kept. The page then belongs to a closed context, so create a new one on the next attempt.
     async ValueTask ITestAttemptInitializer.InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken) =>
         await _lifecycle.InitializeAsync(this, context, dependencyReset: _pageContext is not null && !ReferenceEquals(_pageContext, ContextFixture.Context))
-            .WaitAsync(cancellationToken).ConfigureAwait(false);
+            .ConfigureAwait(false);
 
     int IEventReceiver.Order => 0;
 

@@ -44,7 +44,8 @@ internal interface ITUnitMessageBus
     /// </summary>
     /// <param name="testContext">The test context.</param>
     /// <param name="start">The time that the test started</param>
-    ValueTask Cancelled(TestContext testContext, DateTimeOffset start);
+    /// <param name="artifacts">The attachments captured at cancellation, if supplied.</param>
+    ValueTask Cancelled(TestContext testContext, DateTimeOffset start, IReadOnlyList<Artifact>? artifacts = null);
 
     /// <summary>
     /// Sends a session artifact message.

@@ -13,6 +13,7 @@ public sealed class LogVerification
     private string? _messageContains;
     private string? _messageEquals;
     private Type? _exceptionType;
+    private readonly List<PropertyFilter> _propertyFilters = [];
 
     internal LogVerification(IReadOnlyList<LogEntry> entries)
     {
@@ -37,6 +38,20 @@ public sealed class LogVerification
     public LogVerification WithMessage(string message)
     {
         _messageEquals = message;
+        return this;
+    }
+
+    /// <summary>Filter to entries whose structured log state contains the given key and value.</summary>
+    public LogVerification WithProperty(string key, object? value)
+    {
+        _propertyFilters.Add(new(key, value, IsScope: false));
+        return this;
+    }
+
+    /// <summary>Filter to entries whose active scope contains the given key and value.</summary>
+    public LogVerification WithScopeProperty(string key, object? value)
+    {
+        _propertyFilters.Add(new(key, value, IsScope: true));
         return this;
     }
 
@@ -86,9 +101,23 @@ public sealed class LogVerification
             if (_messageContains != null && !entry.Message.Contains(_messageContains)) continue;
             if (_messageEquals != null && entry.Message != _messageEquals) continue;
             if (_exceptionType != null && (entry.Exception == null || !_exceptionType.IsInstanceOfType(entry.Exception))) continue;
+            if (!MatchesProperties(entry)) continue;
             results.Add(entry);
         }
         return results;
+    }
+
+    private bool MatchesProperties(LogEntry entry)
+    {
+        foreach (var filter in _propertyFilters)
+        {
+            var properties = filter.IsScope ? entry.Scope : entry.Properties;
+            if (!properties.TryGetValue(filter.Key, out var actual) || !Equals(actual, filter.Value))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private string BuildDescription()
@@ -98,6 +127,12 @@ public sealed class LogVerification
         if (_messageContains != null) parts.Add($"contains=\"{_messageContains}\"");
         if (_messageEquals != null) parts.Add($"message=\"{_messageEquals}\"");
         if (_exceptionType != null) parts.Add($"exception={_exceptionType.Name}");
+        parts.AddRange(_propertyFilters.Select(filter => filter.ToString()));
         return parts.Count > 0 ? string.Join(", ", parts) : "any";
+    }
+
+    private readonly record struct PropertyFilter(string Key, object? Value, bool IsScope)
+    {
+        public override string ToString() => $"{(IsScope ? "scope" : "property")}[{Key}]={Value ?? "null"}";
     }
 }

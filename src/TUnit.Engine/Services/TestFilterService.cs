@@ -8,6 +8,7 @@ using TUnit.Core.Interfaces;
 using TUnit.Core.Logging;
 using TUnit.Engine.Extensions;
 using TUnit.Engine.Logging;
+using TUnit.Engine.Services.TestExecution;
 
 namespace TUnit.Engine.Services;
 
@@ -142,6 +143,11 @@ internal class TestFilterService(TUnitFrameworkLogger logger, TestArgumentRegist
         }
         finally
         {
+            // Deferred placeholders are reported as containers; only their expanded children run.
+            if (!isForExecution || test is DeferredEnumerationExecutableTest)
+            {
+                await TestOnDisposeRaiser.CompleteRegistrationAsync(test, logger).ConfigureAwait(false);
+            }
             // Callbacks may have changed display formatting before failing.
             test.Context.InvalidateDisplayNameCache();
         }

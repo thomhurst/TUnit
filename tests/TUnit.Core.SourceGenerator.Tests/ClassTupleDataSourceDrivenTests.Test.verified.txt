@@ -82,6 +82,10 @@ internal static class TUnit_TestProject_ClassTupleDataSourceDrivenTests__TestSou
     private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.ClassTupleDataSourceDrivenTests);
     private static global::TUnit.TestProject.ClassTupleDataSourceDrivenTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 3)
+        {
+            throw new global::System.InvalidOperationException($"ClassTupleDataSourceDrivenTests needs at least 3 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.ClassTupleDataSourceDrivenTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]), global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[1]), global::TUnit.Core.Helpers.CastHelper.Cast<bool>(args[2]))
         {
             Property1 = default(global::System.ValueTuple<int, string, bool>),

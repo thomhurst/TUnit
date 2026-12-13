@@ -150,6 +150,42 @@ public class ArgumentsAnalyzerTests
     }
 
     [Test]
+    [Arguments("string, string")]
+    [Arguments("string, int", true)]
+    public async Task Typed_Source_With_Expanded_Trailing_Values_Infers_And_Validates_Each_Element(string trailingTypes, bool invalid = false)
+    {
+        // #7463: more values than parameters, collected by a params array. T is inferred from the leading values
+        // and every collected value is checked against the collection's element type.
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using TUnit.Core;
+
+            public class ExpandedRowAttribute : TypedDataSourceAttribute<(int[], int, {{trailingTypes}})>
+            {
+                public override async IAsyncEnumerable<Func<Task<(int[], int, {{trailingTypes}})>>> GetTypedDataRowsAsync(DataGeneratorMetadata metadata)
+                {
+                    await Task.Yield();
+                    yield break;
+                }
+            }
+
+            public class MyClass
+            {
+                [Test]
+                [{{(invalid ? "{|#0:ExpandedRow|}" : "ExpandedRow")}}]
+                public void Run<T>(T[] values, T value, params string[] rest) { }
+            }
+            """,
+            invalid
+                ? [Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0)
+                    .WithArguments("int[], int, string, int", "int[], int, string, string")]
+                : []);
+    }
+
+    [Test]
     [Arguments("params long[]", "int[]")]
     [Arguments("long[]", "int[]")]
     [Arguments("params object[]", "int[]")]

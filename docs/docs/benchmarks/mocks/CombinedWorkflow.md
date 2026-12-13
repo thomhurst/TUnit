@@ -6,12 +6,12 @@ sidebar_position: 3
 
 # CombinedWorkflow Benchmark
 
-> Full workflow: create → setup → invoke → verify — comparing **TUnit.Mocks** (source-generated) against runtime proxy-based mocking libraries.
+> Full workflow: create → setup → invoke → verify — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-11-18** from the latest CI run.
+This benchmark was automatically generated on **2026-12-13** from the latest CI run.
 
-**Environment:** Ubuntu Latest • .NET SDK 11.0.100
+**Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
 
 ## 📊 Results
@@ -20,12 +20,12 @@ Full workflow: create → setup → invoke → verify:
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 1,859.0 ns | 36.27 ns | 50.85 ns | 6.31 KB |
-| Imposter | 915.4 ns | 18.22 ns | 24.33 ns | 3.45 KB |
-| Mockolate | 1,142.1 ns | 22.63 ns | 28.62 ns | 3.9 KB |
-| Moq | 446,884.9 ns | 3,592.10 ns | 3,360.05 ns | 36.66 KB |
-| NSubstitute | 18,978.9 ns | 360.62 ns | 354.18 ns | 26.51 KB |
-| FakeItEasy | 17,767.5 ns | 238.30 ns | 222.91 ns | 24.96 KB |
+| **TUnit.Mocks** | 816.7 ns | 11.35 ns | 10.62 ns | 3.7 KB |
+| Imposter | 622.7 ns | 7.33 ns | 6.12 ns | 3.45 KB |
+| Mockolate | 440.4 ns | 8.78 ns | 12.01 ns | 1.99 KB |
+| Moq | 63,404.4 ns | 1,153.82 ns | 1,234.58 ns | 36.19 KB |
+| NSubstitute | 11,121.9 ns | 177.79 ns | 157.61 ns | 26.51 KB |
+| FakeItEasy | 10,029.5 ns | 199.47 ns | 213.43 ns | 24.8 KB |
 
 ```mermaid
 %%{init: {
@@ -51,13 +51,13 @@ Full workflow: create → setup → invoke → verify:
 xychart-beta
   title "CombinedWorkflow Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 536262
-  bar [1859, 915.4, 1142.1, 446884.9, 18978.9, 17767.5]
+  y-axis "Time (ns)" 0 --> 76086
+  bar [816.7, 622.7, 440.4, 63404.4, 11121.9, 10029.5]
 ```
 
 ## 🎯 Key Insights
 
-This benchmark compares **TUnit.Mocks** (source-generated) against runtime proxy-based mocking libraries for full workflow: create → setup → invoke → verify.
+This benchmark compares **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries for full workflow: create → setup → invoke → verify.
 
 ---
 
@@ -65,4 +65,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against runtime proxy
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-11-18T02:25:26.946Z*
+*Last generated: 2026-12-13T02:24:24.628Z*

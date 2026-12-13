@@ -25,6 +25,10 @@ internal static class TUnit_TestProject_LookalikeClassArgumentsTests_T_Only_real
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("Only_real_class_row_is_used", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata);
     private static global::TUnit.TestProject.LookalikeClassArgumentsTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"LookalikeClassArgumentsTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.LookalikeClassArgumentsTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.LookalikeClassArgumentsTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -249,7 +253,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.InstanceSourceAttribute("InstanceRows"),
+    new global::TUnit.TestProject.DerivedSources.InstanceSourceAttribute("InstanceRows")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromInstanceEnumerable(dataGeneratorMetadata, static instance => (object?)((global::TUnit.TestProject.LookalikeDataSourceTests)instance).InstanceRows() ?? global::System.Array.Empty<object>()),
+    },
     new global::TUnit.Core.MethodDataSourceAttribute("ObjectRows")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.ObjectRows()),
@@ -367,7 +374,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "second", new
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("TupleRows"),
+    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("TupleRows")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.TupleRows()),
+    },
 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,
@@ -592,7 +602,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
             hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
-    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("DerivedValue"),
+    new global::TUnit.TestProject.DerivedSources.MethodDataSourceAttribute("DerivedValue")
+    {
+        Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromValue(dataGeneratorMetadata, static () => global::TUnit.TestProject.LookalikeDataSourceTests.DerivedValue()),
+    },
 },
             methodMetadata: __mm_0,
             createInstance: __CreateInstance_0,

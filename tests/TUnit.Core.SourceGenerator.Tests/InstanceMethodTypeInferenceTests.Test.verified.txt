@@ -28,6 +28,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericInstanceSourceTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -122,6 +126,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"GenericInstanceSourceTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.GenericInstanceSourceTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -203,6 +211,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.NonGenericInstanceSourceTests __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"NonGenericInstanceSourceTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.NonGenericInstanceSourceTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.NonGenericInstanceSourceTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -379,6 +391,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"MixedClassRowSourcesTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -473,6 +489,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"MixedClassRowSourcesTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.MixedClassRowSourcesTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -911,6 +931,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.ClassRowMethodSourceCollisionTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClassRowMethodSourceCollisionTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.ClassRowMethodSourceCollisionTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.ClassRowMethodSourceCollisionTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1182,6 +1206,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.InstanceSourceConstraintViolationTests __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"InstanceSourceConstraintViolationTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.InstanceSourceConstraintViolationTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.InstanceSourceConstraintViolationTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1390,6 +1418,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
 }));
     private static global::TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClosedClassRowUninferredInstanceSourceTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1443,6 +1475,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "row", new gl
     };
     private static global::TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<string> __CreateInstance_1(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClosedClassRowUninferredInstanceSourceTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<string>(global::TUnit.Core.Helpers.CastHelper.Cast<string>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_1(global::TUnit.TestProject.Bugs._7222.ClosedClassRowUninferredInstanceSourceTests<string> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1528,6 +1564,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.ClosedClassParameterInferredSourceTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClosedClassParameterInferredSourceTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.ClosedClassParameterInferredSourceTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.ClosedClassParameterInferredSourceTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)

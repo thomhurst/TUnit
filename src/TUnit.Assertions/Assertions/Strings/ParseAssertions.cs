@@ -232,13 +232,17 @@ public class WhenParsedIntoAssertion<[DynamicallyAccessedMembers(DynamicallyAcce
     {
         // Transfer pending links from string context to handle cross-type chaining
         // e.g., Assert.That(str).Length().IsEqualTo(4).And.WhenParsedInto<int>()
-        var (pendingAssertion, combinerType) = stringContext.ConsumePendingLink();
+        var (pendingAssertion, combinerType) = stringContext.TakeLink();
         if (pendingAssertion != null)
         {
             // Store the pending assertion execution as pre-work
             // It will be executed before any assertions on the parsed value
             Context.PendingPreWork = async () => await pendingAssertion.ExecuteCoreAsync();
         }
+
+        // Pre-work already queued on the string context moves with the chain, as in AssertionContext.Map,
+        // e.g. the ContainsKey check behind Assert.That(dict).ContainsKey(key).And.Value.WhenParsedInto<int>()
+        stringContext.MovePendingPreWorkTo(Context);
 
         _formatProvider = formatProvider;
     }

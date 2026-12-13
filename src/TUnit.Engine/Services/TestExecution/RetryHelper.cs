@@ -22,6 +22,11 @@ internal static class RetryHelper
             }
             catch (Exception ex)
             {
+                if (testContext.IsFixtureInitializationCancelled)
+                {
+                    return;
+                }
+
                 if (attempt >= maxRetries)
                 {
                     throw;

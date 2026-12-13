@@ -24,7 +24,7 @@ public class EngineCancellationToken : IDisposable
     private int _initialised;
     private volatile bool _forcefulExitStarted;
     private readonly object _forcefulExitGate = new();
-    private bool _disposed;
+    private bool _stoppedListening;
     private CancellationTokenRegistration _platformRegistration;
     private bool _cancelKeyPressSubscribed;
 #if NET
@@ -141,7 +141,7 @@ public class EngineCancellationToken : IDisposable
         // signal is not handled, or the timer is armed before Dispose can complete.
         lock (_forcefulExitGate)
         {
-            if (_disposed)
+            if (_stoppedListening)
             {
                 return false;
             }
@@ -225,7 +225,7 @@ public class EngineCancellationToken : IDisposable
             // was disposed must not arm a timer that would later kill a host still in use.
             lock (_forcefulExitGate)
             {
-                if (!_disposed && !_forcefulExitStarted)
+                if (!_stoppedListening && !_forcefulExitStarted)
                 {
                     _forcefulExitStarted = true;
                     ArmForcefulExit();
@@ -276,9 +276,16 @@ public class EngineCancellationToken : IDisposable
     /// </summary>
     public void Dispose()
     {
+        StopListening();
+        CancellationTokenSource.Dispose();
+    }
+
+    internal void StopListening()
+    {
         lock (_forcefulExitGate)
         {
-            _disposed = true;
+            if (_stoppedListening) return;
+            _stoppedListening = true;
         }
 
         _platformRegistration.Dispose();
@@ -302,6 +309,5 @@ public class EngineCancellationToken : IDisposable
 #if NET5_0_OR_GREATER
         }
 #endif
-        CancellationTokenSource.Dispose();
     }
 }

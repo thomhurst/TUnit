@@ -20,7 +20,7 @@ internal class TestInitializer
         _objectLifecycleService = objectLifecycleService;
     }
 
-    public void PrepareTest(AbstractExecutableTest test)
+    public ValueTask PrepareTestAsync(AbstractExecutableTest test)
     {
         // Register the freshly created ClassInstance as an event receiver. The initial
         // registration happens before instance creation, so re-iterating the full
@@ -29,7 +29,7 @@ internal class TestInitializer
 
         // Prepare test: set cached property values on the instance.
         // Does NOT call IAsyncInitializer - that is deferred until after BeforeClass hooks.
-        _objectLifecycleService.PrepareTest(test.Context);
+        return _objectLifecycleService.PrepareTestAsync(test.Context);
     }
 
     public async ValueTask InitializeTestObjectsAsync(AbstractExecutableTest test, CancellationToken cancellationToken)

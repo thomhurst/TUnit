@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using TUnit.Core.Helpers;
+using TUnit.Core.Interfaces;
 
 namespace TUnit.Core;
 
@@ -32,13 +33,21 @@ internal sealed class ExecutableTest<
         _resolvedClassGenericArguments = context.ResolvedClassGenericArguments;
     }
 
-    public override async Task<object> CreateInstanceAsync()
+    public override Task<object> CreateInstanceAsync() => CreateInstanceCoreAsync(dispatchConstruction: true);
+
+    private async Task<object> CreateInstanceCoreAsync(bool dispatchConstruction)
     {
         if (_testClassInstanceFactory != null)
         {
+            // Factories supplied by the builder dispatch only the actual construction,
+            // after initializing constructor arguments in their ordinary environment.
             return await _testClassInstanceFactory();
         }
 
+        if (dispatchConstruction && Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
+        {
+            return await Context.CreateTestInstanceAsync(executor, CreateInstanceForExecutorAsync);
+        }
         var attributes = _metadata.GetOrCreateAttributes();
         // TestSessionId defaults to string.Empty for allocation reasons — callers in the
         // engine must overwrite it before reaching test-variant generation. This is the
@@ -63,6 +72,8 @@ internal sealed class ExecutableTest<
 
         return _metadata.InstanceFactory!(_resolvedClassGenericArguments, ClassArguments);
     }
+
+    private ValueTask<object> CreateInstanceForExecutorAsync() => new(CreateInstanceCoreAsync(dispatchConstruction: false));
 
     public override async Task InvokeTestAsync(object instance, CancellationToken cancellationToken)
     {

@@ -1,4 +1,5 @@
 using TUnit.Core;
+using TUnit.Core.Tracking;
 using TUnit.Engine.Logging;
 
 namespace TUnit.Engine.Services.TestExecution;
@@ -12,20 +13,65 @@ namespace TUnit.Engine.Services.TestExecution;
 internal static class TestOnDisposeRaiser
 {
     /// <summary>
-    /// Raises the callbacks unless they were already raised for <paramref name="test"/>. TestCoordinator
-    /// calls this for every test that reaches it. The scheduler calls it for tests it skips or cancels
-    /// before they reach the coordinator: a test skipped because a dependency failed, and a test the
-    /// run's cancellation stopped before it started.
+    /// Raises OnDispose and releases per-test resources once, including for registered tests
+    /// that never reach the coordinator. The caller reports any disposal errors.
     /// </summary>
-    public static async ValueTask RaiseOnceAsync(AbstractExecutableTest test, TUnitFrameworkLogger logger, bool disposeDataRow = true)
+    public static async ValueTask<List<Exception>?> RaiseOnceAsync(AbstractExecutableTest test, ObjectTracker objectTracker, TUnitFrameworkLogger logger)
     {
-        var onDispose = test.Context.InternalEventsIfCreated?.OnDispose;
         if (!test.TryClaimOnDispose())
+        {
+            return null;
+        }
+
+        try
+        {
+            if (test.Context.InternalEventsIfCreated?.OnDispose is { } onDispose)
+            {
+                await InvokeHandlersAsync(test, onDispose, logger, "OnDispose").ConfigureAwait(false);
+            }
+
+            // Registration can acquire references before execution starts. Release roots at their
+            // graph depth, then complete any untracked row scopes while the dispatcher is still alive.
+            test.Context.StopHoldingSharedReferences();
+            var exceptions = await objectTracker.UntrackObjects(test.Context).ConfigureAwait(false);
+            if (test.Context.InternalEventsIfCreated?.DataRowScopes is { } scopes)
+            {
+                exceptions = await scopes.CompleteAsync(exceptions).ConfigureAwait(false);
+            }
+
+            return exceptions;
+        }
+        finally
+        {
+            await CompleteRegistrationAsync(test, logger).ConfigureAwait(false);
+        }
+    }
+
+    internal static async ValueTask CleanupUnstartedTestAsync(AbstractExecutableTest test, ObjectTracker objectTracker, TUnitFrameworkLogger logger)
+    {
+        if (!test.TryClaimUnstartedCleanup())
         {
             return;
         }
 
-        foreach (var invocation in onDispose?.InvocationList ?? [])
+        if (await RaiseOnceAsync(test, objectTracker, logger).ConfigureAwait(false) is { } exceptions)
+        {
+            foreach (var exception in exceptions)
+            {
+                await logger.LogErrorAsync($"Error during cleanup for unstarted test {test.TestId}: {exception}").ConfigureAwait(false);
+            }
+        }
+    }
+
+    internal static ValueTask CompleteRegistrationAsync(AbstractExecutableTest test, TUnitFrameworkLogger logger)
+    {
+        if (test.Context.TakeRegistrationCleanup() is not { } cleanup) return default;
+        return InvokeHandlersAsync(test, cleanup, logger, "registration cleanup");
+    }
+
+    private static async ValueTask InvokeHandlersAsync(AbstractExecutableTest test, AsyncEvent<TestContext> handlers, TUnitFrameworkLogger logger, string phase)
+    {
+        foreach (var invocation in handlers.InvocationList)
         {
             try
             {
@@ -36,19 +82,7 @@ internal static class TestOnDisposeRaiser
 #if NET
                 TUnitActivitySource.RecordException(System.Diagnostics.Activity.Current, disposeEx);
 #endif
-                await logger.LogErrorAsync($"Error during OnDispose for {test.TestId}: {disposeEx}").ConfigureAwait(false);
-            }
-        }
-        // Tests bypassing the coordinator have no tracked graph to release. Release their row
-        // scopes here; the coordinator dispatches these after its depth-ordered graph cleanup.
-        if (disposeDataRow && test.Context.InternalEventsIfCreated?.DataRowScopes is { } scopes)
-        {
-            if (await scopes.CompleteAsync().ConfigureAwait(false) is { } exceptions)
-            {
-                foreach (var exception in exceptions)
-                {
-                    await logger.LogErrorAsync($"Error during row cleanup for {test.TestId}: {exception}").ConfigureAwait(false);
-                }
+                await logger.LogErrorAsync($"Error during {phase} for {test.TestId}: {disposeEx}").ConfigureAwait(false);
             }
         }
     }

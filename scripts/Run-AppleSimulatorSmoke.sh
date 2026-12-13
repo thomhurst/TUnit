@@ -24,8 +24,23 @@ collect_reports() {
 }
 trap collect_reports EXIT
 
-xcrun simctl bootstatus "$device" -b
-xcrun simctl install "$device" "$app"
+# CoreSimulatorService on hosted runners sometimes drops its connection while a device boots
+# ("Connection interrupted", "(ipc/mig) server died"). Shut the device down and boot it again
+# instead of failing the job on the first attempt.
+boot_and_install() {
+  local attempt
+  for attempt in 1 2 3; do
+    if xcrun simctl bootstatus "$device" -b && xcrun simctl install "$device" "$app"; then
+      return 0
+    fi
+    echo "::warning::Simulator boot or install failed (attempt $attempt of 3). Rebooting $device."
+    xcrun simctl shutdown "$device" || true
+    sleep 10
+  done
+  return 1
+}
+
+boot_and_install
 container=$(xcrun simctl get_app_container "$device" net.dot.TUnitSmoke data)
 xcrun simctl launch --console "$device" net.dot.TUnitSmoke --connection-mode=none \
   --app-arg=--minimum-expected-tests --app-arg=1 \

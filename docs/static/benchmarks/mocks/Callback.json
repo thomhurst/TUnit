@@ -1,120 +1,132 @@
 {
-  "timestamp": "2026-11-18T02:25:26.946Z",
+  "timestamp": "2026-12-13T02:24:24.628Z",
   "category": "Callback",
   "description": "Callback registration and execution",
   "environment": {
     "benchmarkDotNetVersion": "BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)",
-    "sdk": ".NET SDK 11.0.100",
-    "host": ".NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4"
+    "sdk": ".NET SDK 11.0.101",
+    "host": ".NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4"
   },
   "results": [
     {
       "Method": "TUnit.Mocks",
-      "Mean": "765.6 ns",
-      "Error": "9.70 ns",
-      "StdDev": "9.07 ns",
-      "Gen0": "0.1907",
-      "Gen1": "0.0019",
-      "Allocated": "3200 B"
+      "Mean": "436.6 ns",
+      "Error": "8.57 ns",
+      "StdDev": "9.53 ns",
+      "Gen0": "0.0482",
+      "Gen1": "-",
+      "Gen2": "-",
+      "Allocated": "1216 B"
     },
     {
       "Method": "Imposter",
-      "Mean": "276.7 ns",
-      "Error": "4.25 ns",
-      "StdDev": "3.97 ns",
-      "Gen0": "0.0505",
+      "Mean": "291.0 ns",
+      "Error": "4.37 ns",
+      "StdDev": "4.09 ns",
+      "Gen0": "0.0334",
       "Gen1": "-",
+      "Gen2": "-",
       "Allocated": "848 B"
     },
     {
       "Method": "Mockolate",
-      "Mean": "400.7 ns",
-      "Error": "6.70 ns",
-      "StdDev": "6.27 ns",
-      "Gen0": "0.1040",
-      "Gen1": "0.0005",
-      "Allocated": "1744 B"
+      "Mean": "281.5 ns",
+      "Error": "5.11 ns",
+      "StdDev": "4.53 ns",
+      "Gen0": "0.0334",
+      "Gen1": "-",
+      "Gen2": "-",
+      "Allocated": "848 B"
     },
     {
       "Method": "Moq",
-      "Mean": "208,191.9 ns",
-      "Error": "476.19 ns",
-      "StdDev": "445.43 ns",
-      "Gen0": "0.7324",
-      "Gen1": "0.4883",
-      "Allocated": "13519 B"
+      "Mean": "81,489.1 ns",
+      "Error": "763.34 ns",
+      "StdDev": "714.03 ns",
+      "Gen0": "0.4883",
+      "Gen1": "0.3662",
+      "Gen2": "-",
+      "Allocated": "13573 B"
     },
     {
       "Method": "NSubstitute",
-      "Mean": "5,081.8 ns",
-      "Error": "12.82 ns",
-      "StdDev": "12.00 ns",
-      "Gen0": "0.4730",
+      "Mean": "4,702.4 ns",
+      "Error": "23.10 ns",
+      "StdDev": "20.47 ns",
+      "Gen0": "0.3128",
       "Gen1": "0.0076",
+      "Gen2": "-",
       "Allocated": "8008 B"
     },
     {
       "Method": "FakeItEasy",
-      "Mean": "5,258.3 ns",
-      "Error": "46.98 ns",
-      "StdDev": "41.65 ns",
-      "Gen0": "0.4501",
-      "Gen1": "0.0153",
-      "Allocated": "7549 B"
+      "Mean": "4,851.3 ns",
+      "Error": "23.26 ns",
+      "StdDev": "21.76 ns",
+      "Gen0": "0.2975",
+      "Gen1": "0.0076",
+      "Gen2": "-",
+      "Allocated": "7537 B"
     },
     {
       "Method": "'TUnit.Mocks (with args)'",
-      "Mean": "883.8 ns",
-      "Error": "7.72 ns",
-      "StdDev": "6.84 ns",
-      "Gen0": "0.1965",
-      "Gen1": "0.0019",
-      "Allocated": "3296 B"
+      "Mean": "584.2 ns",
+      "Error": "3.50 ns",
+      "StdDev": "3.27 ns",
+      "Gen0": "0.0553",
+      "Gen1": "-",
+      "Gen2": "-",
+      "Allocated": "1400 B"
     },
     {
       "Method": "'Imposter (with args)'",
-      "Mean": "305.6 ns",
-      "Error": "3.36 ns",
-      "StdDev": "3.14 ns",
-      "Gen0": "0.0534",
+      "Mean": "327.8 ns",
+      "Error": "2.23 ns",
+      "StdDev": "1.74 ns",
+      "Gen0": "0.0353",
       "Gen1": "-",
+      "Gen2": "-",
       "Allocated": "896 B"
     },
     {
       "Method": "'Mockolate (with args)'",
-      "Mean": "443.1 ns",
-      "Error": "7.31 ns",
-      "StdDev": "6.48 ns",
-      "Gen0": "0.1040",
-      "Gen1": "0.0005",
-      "Allocated": "1744 B"
+      "Mean": "329.8 ns",
+      "Error": "1.53 ns",
+      "StdDev": "1.28 ns",
+      "Gen0": "0.0362",
+      "Gen1": "-",
+      "Gen2": "-",
+      "Allocated": "912 B"
     },
     {
       "Method": "'Moq (with args)'",
-      "Mean": "214,220.5 ns",
-      "Error": "1,003.75 ns",
-      "StdDev": "838.18 ns",
-      "Gen0": "0.7324",
-      "Gen1": "0.4883",
-      "Allocated": "13982 B"
+      "Mean": "87,786.0 ns",
+      "Error": "934.41 ns",
+      "StdDev": "874.05 ns",
+      "Gen0": "0.4883",
+      "Gen1": "0.3662",
+      "Gen2": "-",
+      "Allocated": "13989 B"
     },
     {
       "Method": "'NSubstitute (with args)'",
-      "Mean": "5,726.2 ns",
-      "Error": "20.71 ns",
-      "StdDev": "19.37 ns",
-      "Gen0": "0.5112",
+      "Mean": "5,356.0 ns",
+      "Error": "28.35 ns",
+      "StdDev": "25.13 ns",
+      "Gen0": "0.3357",
       "Gen1": "0.0076",
+      "Gen2": "-",
       "Allocated": "8584 B"
     },
     {
       "Method": "'FakeItEasy (with args)'",
-      "Mean": "6,467.7 ns",
-      "Error": "53.22 ns",
-      "StdDev": "47.18 ns",
-      "Gen0": "0.5722",
+      "Mean": "6,188.8 ns",
+      "Error": "41.95 ns",
+      "StdDev": "39.24 ns",
+      "Gen0": "0.3815",
       "Gen1": "0.0153",
-      "Allocated": "9624 B"
+      "Gen2": "0.0076",
+      "Allocated": "9631 B"
     }
   ]
 }

@@ -1154,6 +1154,95 @@ public class MethodDataSourceAnalyzerTests : BaseAnalyzerTests
     }
 
     [Test]
+    public async Task Inherited_Property_Source_Supplied_By_Derived_Test_Class_Is_Not_Flagged()
+    {
+        // Both modes resolve an abstract base property's source on the concrete test class (#7551).
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+
+            public abstract class Base
+            {
+                [MethodDataSource("Rows")]
+                public required int Value { get; init; }
+            }
+
+            public abstract class Middle : Base
+            {
+                public static int Rows() => 49;
+            }
+
+            public class Tests : Base
+            {
+                public static int Rows() => 49;
+
+                [Test]
+                public void Test() { }
+            }
+
+            public class MiddleTests : Middle
+            {
+                [Test]
+                public void Test() { }
+            }
+            """);
+    }
+
+    [Test]
+    public async Task Inherited_Property_Source_Missing_From_Derived_Test_Class_Is_Flagged()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+
+            public abstract class Base
+            {
+                [{|#0:MethodDataSource("Rows")|}]
+                public required int Value { get; init; }
+            }
+
+            public class Tests : Base
+            {
+                public static int Rows() => 49;
+
+                [Test]
+                public void Test() { }
+            }
+
+            public class MissingTests : Base
+            {
+                [Test]
+                public void Test() { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.NoMethodFound).WithLocation(0));
+    }
+
+    [Test]
+    public async Task Inherited_Property_Source_Supplied_By_Derived_Test_Class_Checks_Its_Type()
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            """
+            using TUnit.Core;
+
+            public abstract class Base
+            {
+                [{|#0:MethodDataSource("Rows")|}]
+                public required int Value { get; init; }
+            }
+
+            public class Tests : Base
+            {
+                public static string Rows() => "49";
+
+                [Test]
+                public void Test() { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("string", "int"));
+    }
+
+    [Test]
     public async Task Method_Data_Source_Is_Flagged_When_Does_Not_Match_Property_Type_Enumerable()
     {
         await Verifier
@@ -1689,6 +1778,68 @@ public class MethodDataSourceAnalyzerTests : BaseAnalyzerTests
     }
 
     [Test]
+    [Arguments("private Provider() { }")]
+    [Arguments("internal Provider() { }")]
+    [Arguments("public Provider(int value) { }")]
+    [Arguments("protected Provider() { }")]
+    public async Task Instance_Method_Data_Source_On_Separate_Provider_Requires_Public_Parameterless_Constructor(string constructor)
+    {
+        // Both runtime modes create a separate provider with Activator.CreateInstance (public constructors only),
+        // so the test class's own constructors cannot make the provider creatable (#7505).
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System.Collections.Generic;
+
+            public class Provider
+            {
+                {{constructor}}
+
+                public IEnumerable<int> Data() => [1];
+            }
+
+            public class MyClass
+            {
+                [Test]
+                [{|#0:MethodDataSource(typeof(Provider), nameof(Provider.Data))|}]
+                public void MyTest(int value) { }
+            }
+            """,
+            Verifier.Diagnostic(Rules.MethodMustBeStatic).WithLocation(0));
+    }
+
+    [Test]
+    [Arguments("class", "public Provider() { }")]
+    [Arguments("class", "")]
+    [Arguments("struct", "")]
+    public async Task Instance_Method_Data_Source_On_Separate_Provider_Allows_Public_Parameterless_Constructor(string kind, string constructor)
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System.Collections.Generic;
+
+            public {{kind}} Provider
+            {
+                {{constructor}}
+
+                public IEnumerable<int> Data() => [1];
+            }
+
+            public class MyClass
+            {
+                private MyClass() { }
+
+                public MyClass(int value) { }
+
+                [Test]
+                [MethodDataSource(typeof(Provider), nameof(Provider.Data))]
+                public void MyTest(int value) { }
+            }
+            """);
+    }
+
+    [Test]
     public async Task Method_Data_Source_Is_Flagged_When_Instance_Method_And_Wrong_Attribute()
     {
         await Verifier
@@ -1890,6 +2041,58 @@ public class MethodDataSourceAnalyzerTests : BaseAnalyzerTests
                 }
                 """
             );
+    }
+
+    [Test]
+    [Arguments("Func<TestDataRow<(int, int)>>", "() => new((1, 2))")]
+    [Arguments("TestDataRow<Func<(int, int)>>", "new(() => (1, 2))")]
+    public async Task Method_Data_Source_With_Wrapped_Tuple_Spreads_After_Peeling(string rowType, string row)
+    {
+        // The tuple is expanded only after the Func and TestDataRow wrappers are peeled (#7380).
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System;
+            using System.Collections.Generic;
+
+            public class MyClass
+            {
+                [MethodDataSource(nameof(GetData))]
+                [Test]
+                public void MyTest(int a, int b) { }
+
+                public static IEnumerable<{{rowType}}> GetData()
+                {
+                    yield return {{row}};
+                }
+            }
+            """);
+    }
+
+    [Test]
+    [Arguments("Func<TestDataRow<(int, int)>>", "() => new((1, 2))")]
+    [Arguments("TestDataRow<Func<(int, int)>>", "new(() => (1, 2))")]
+    public async Task Method_Data_Source_With_Wrapped_Tuple_Reports_Element_Mismatch(string rowType, string row)
+    {
+        await Verifier.VerifyAnalyzerAsync(
+            $$"""
+            using TUnit.Core;
+            using System;
+            using System.Collections.Generic;
+
+            public class MyClass
+            {
+                [{|#0:MethodDataSource(nameof(GetData))|}]
+                [Test]
+                public void MyTest(int a, string b) { }
+
+                public static IEnumerable<{{rowType}}> GetData()
+                {
+                    yield return {{row}};
+                }
+            }
+            """,
+            Verifier.Diagnostic(Rules.WrongArgumentTypeTestData).WithLocation(0).WithArguments("int, int", "int, string"));
     }
 
     [Test]

@@ -18,7 +18,11 @@ public class BeforeTestDiscoveryContext : Context
         internal set => Contexts.Value = value;
     }
 
-    internal BeforeTestDiscoveryContext() : base(GlobalContext.Current)
+    internal BeforeTestDiscoveryContext() : this(GlobalContext.Current)
+    {
+    }
+
+    internal BeforeTestDiscoveryContext(GlobalContext globalContext) : base(globalContext)
     {
         Current = this;
     }

@@ -19,7 +19,7 @@ public sealed class SingleItemSource<TItem> : ValueAssertion<TItem>
         AssertionContext<TValue> context,
         Func<TValue?, TItem?> mapper)
     {
-        var itemContext = context.Map(mapper);
+        var itemContext = context.MapWithPendingLinkAsPreWork(mapper);
         itemContext.PreservePendingPreWorkOnMap = true;
         itemContext.SkipAssertionOnPreWorkFailure = true;
         return new SingleItemSource<TItem>(itemContext);

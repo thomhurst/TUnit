@@ -795,6 +795,10 @@ internal static class TUnit_TestProject_Bugs__7222_ClassRowsGenerateGenericTestA
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("MixedArity", __classType, typeof(void), __classMetadata, genericTypeCount: 1);
     private static global::TUnit.TestProject.Bugs._7222.ClassRowsGenerateGenericTestArityTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ClassRowsGenerateGenericTestArityTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.ClassRowsGenerateGenericTestArityTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.ClassRowsGenerateGenericTestArityTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -924,6 +928,10 @@ internal static class TUnit_TestProject_Bugs__7222_ConstructorArgumentGenerateGe
     private static readonly global::TUnit.Core.MethodMetadata __mm_0 = global::TUnit.Core.MethodMetadataFactory.Create("MixedArity", __classType, typeof(global::System.Threading.Tasks.Task), __classMetadata, genericTypeCount: 1);
     private static global::TUnit.TestProject.Bugs._7222.ConstructorArgumentGenerateGenericTestArityTests __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"ConstructorArgumentGenerateGenericTestArityTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.ConstructorArgumentGenerateGenericTestArityTests(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.ConstructorArgumentGenerateGenericTestArityTests instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1195,6 +1203,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.BroadSourceOnGenericClassRowTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"BroadSourceOnGenericClassRowTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.BroadSourceOnGenericClassRowTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.BroadSourceOnGenericClassRowTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
@@ -1353,6 +1365,10 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "item", new g
 }));
     private static global::TUnit.TestProject.Bugs._7222.BroadSourceJoinsClassRowTests<int> __CreateInstance_0(global::System.Type[] typeArgs, object?[] args)
     {
+        if (args.Length < 1)
+        {
+            throw new global::System.InvalidOperationException($"BroadSourceJoinsClassRowTests needs at least 1 constructor value(s), but the class data row has {args.Length}. If its data source returned no rows, set SkipIfEmpty = true to skip the test instead.");
+        }
         return new global::TUnit.TestProject.Bugs._7222.BroadSourceJoinsClassRowTests<int>(global::TUnit.Core.Helpers.CastHelper.Cast<int>(args[0]));
     }
     private static global::System.Threading.Tasks.ValueTask __Invoke_0(global::TUnit.TestProject.Bugs._7222.BroadSourceJoinsClassRowTests<int> instance, int methodIndex, object?[] args, global::System.Threading.CancellationToken cancellationToken)
