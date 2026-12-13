@@ -7,6 +7,43 @@ namespace TUnit.UnitTests;
 
 public class ImpactAnalysisTests
 {
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
+    }
+
+    [Test]
+    public async Task Overlapping_Shadow_Publications_Serialize_Timestamps_Until_The_Result_Is_Visible()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            directory.CreateSubdirectory("history");
+            var clock = new FixedClock();
+            var token = TestContext.Current!.CancellationToken;
+            var successPath = Path.Combine(directory.FullName, "success");
+            Task<HistoryPublication> pendingMiss;
+            DateTimeOffset successTime;
+            bool blocked;
+            using (var success = await HistoryPublication.AcquireAsync(directory.FullName, clock, token))
+            {
+                // Pause after assigning the first timestamp, before publishing the result.
+                successTime = success.Timestamp;
+                pendingMiss = HistoryPublication.AcquireAsync(directory.FullName, clock, token);
+                blocked = !pendingMiss.IsCompleted;
+                await File.WriteAllTextAsync(successPath, "verified", token);
+            }
+
+            using var miss = await pendingMiss;
+            await Assert.That(blocked).IsTrue();
+            await Assert.That(miss.Timestamp).IsGreaterThan(successTime);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
     [Test]
     public async Task Deferred_Outcomes_Count_One_Selectable_Id_And_Keep_Child_Failure()
     {

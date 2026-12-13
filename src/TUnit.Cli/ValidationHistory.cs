@@ -30,7 +30,8 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
         Directory.CreateDirectory(_directory);
         _lease = new FileStream(Entry + ".lock", FileMode.CreateNew, FileAccess.Write, FileShare.None,
             1, FileOptions.DeleteOnClose);
-        var pending = new ValidationRun(1, _started, repo.MergeBase, mode, false, 0, 0, 0, [], 0, 0, repo.Changes, []);
+        using var publication = await HistoryPublication.AcquireAsync(root, TimeProvider.System, TestIndex.Token);
+        var pending = new ValidationRun(1, publication.Timestamp, repo.MergeBase, mode, false, 0, 0, 0, [], 0, 0, repo.Changes, []);
         await TestIndex.SaveAsync(Entry, JsonSerializer.Serialize(pending, Json));
     }
 
@@ -100,14 +101,20 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
     {
         var tests = runner.Outcomes;
         var missed = tests.Where(t => t.Failed && t.Excluded).Select(t => t.Id).ToArray();
-        var run = new ValidationRun(1, DateTimeOffset.UtcNow, repo.MergeBase, mode, runner.Complete && tests.Count > 0,
+        var run = new ValidationRun(1, default, repo.MergeBase, mode, runner.Complete && tests.Count > 0,
             tests.Count, tests.Count(t => !t.Excluded), tests.Count(t => t.Failed), missed,
             tests.Sum(t => t.Milliseconds), tests.Where(t => t.Excluded).Sum(t => t.Milliseconds),
             repo.Changes, active.ToArray(), tests.Count(t => t.Skipped));
         Directory.CreateDirectory(_directory);
-        var json = JsonSerializer.Serialize(run, Json);
-        await TestIndex.SaveAsync(Entry, json);
-        Dispose();
+        string json;
+        using (var publication = await HistoryPublication.AcquireAsync(root, TimeProvider.System, TestIndex.Token))
+        {
+            run = run with { Timestamp = publication.Timestamp };
+            json = JsonSerializer.Serialize(run, Json);
+            await TestIndex.SaveAsync(Entry, json);
+            Dispose();
+        }
+
         if (report != null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(report)!);
