@@ -14,6 +14,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../TUnit.Engine/Services/ImpactManifest.cs" Link="ImpactManifest.cs" />
+    <ProjectReference Include="../TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="5.0.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" VersionOverride="5.0.0" />
+    <PackageReference Include="Microsoft.Build.Framework" VersionOverride="18.3.3" ExcludeAssets="runtime" />
     <PackageReference Include="Mono.Cecil" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.0.0" />
     <PackageReference Include="Microsoft.Build" ExcludeAssets="runtime" />

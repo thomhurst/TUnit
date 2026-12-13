@@ -11,15 +11,21 @@ namespace TUnit.Engine.Services;
 
 internal sealed class ImpactSession : IDisposable
 {
-    private static readonly string[] ServiceTags = ["peer.service", "server.address", "service.name", "messaging.destination.name"];
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>? _hits;
+    private readonly ConcurrentDictionary<string, string>? _parents;
     private readonly string? _record = Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD");
     private readonly ActivityListener? _listener;
     private readonly string? _shadow = Environment.GetEnvironmentVariable("TUNIT_IMPACT_SHADOW");
+    private readonly ConcurrentQueue<ImpactOutcome>? _outcomes;
     private HashSet<string>? _excluded;
 
     internal ImpactSession()
     {
+        if (_shadow != null)
+        {
+            _outcomes = new();
+        }
+
         if (_record == null)
         {
             return;
@@ -27,6 +33,7 @@ internal sealed class ImpactSession : IDisposable
 
         // The record command injects calls only into private copies of application binaries.
         _hits = new();
+        _parents = new();
         AppContext.SetData("TUnit.Impact.Hit", (Action<string>)Hit);
         TraceRegistry.ImpactService = Observe;
         _listener = new ActivityListener
@@ -36,7 +43,7 @@ internal sealed class ImpactSession : IDisposable
             SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {
-                foreach (var key in ServiceTags)
+                foreach (var key in TraceRegistry.ImpactTags)
                 {
                     if (activity.GetTagItem(key) is string service)
                     {
@@ -118,7 +125,21 @@ internal sealed class ImpactSession : IDisposable
                         ArgumentList = { "tunit", "impact", "select", "--base", baseline, "--manifest", file }
                     };
                     using var process = Process.Start(start)!;
-                    await process.WaitForExitAsync(token).ConfigureAwait(false);
+                    try
+                    {
+                        await process.WaitForExitAsync(token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+
+                        await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                        throw;
+                    }
+
                     if (process.ExitCode != 0)
                     {
                         throw new InvalidOperationException($"dotnet tunit impact select exited {process.ExitCode}. Install the matching TUnit.Cli beta and check the Git baseline.");
@@ -163,22 +184,40 @@ internal sealed class ImpactSession : IDisposable
     internal bool IsFiltering => _excluded != null && _shadow == null;
     internal bool Include(AbstractExecutableTest test) => !_excluded!.Contains(NormalizeId(test.Context.Metadata.TestDetails.TestId));
 
-    internal void Failed(string id)
+    internal void Completed(TestContext context, bool failed)
     {
-        if (_shadow != null && _excluded?.Contains(NormalizeId(id)) == true)
+        if (_parents != null && context.ParentTestId is { } parent)
         {
-            File.WriteAllText(Path.Combine(_shadow, Guid.NewGuid().ToString("N")), id);
+            _parents[NormalizeId(context.Metadata.TestDetails.TestId)] = NormalizeId(parent);
         }
+
+        if (_outcomes == null)
+        {
+            return;
+        }
+
+        var id = NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId);
+        var elapsed = context.Execution.TestEnd - context.Execution.TestStart;
+        _outcomes.Enqueue(new ImpactOutcome(id, failed, _excluded?.Contains(id) == true,
+            Math.Max(0, elapsed?.TotalMilliseconds ?? 0)));
     }
 
     public void Dispose()
     {
+        if (_outcomes != null)
+        {
+            var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", _outcomes.ToArray());
+            File.WriteAllText(Path.Combine(_shadow!, Guid.NewGuid().ToString("N") + ".receipt"),
+                JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));
+        }
+
         if (_record != null)
         {
             _listener?.Dispose();
             TraceRegistry.ImpactService = null;
             AppContext.SetData("TUnit.Impact.Hit", null);
-            var hits = _hits!.ToDictionary(p => p.Key, p => p.Value.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+            var hits = _hits!.GroupBy(p => _parents!.TryGetValue(p.Key, out var parent) ? parent : p.Key)
+                .ToDictionary(g => g.Key, g => g.SelectMany(p => p.Value.Keys).Distinct().Order(StringComparer.Ordinal).ToArray());
             File.WriteAllText(_record, JsonSerializer.Serialize(hits, ImpactJson.Default.DictionaryStringStringArray));
         }
     }

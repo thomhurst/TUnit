@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <!-- Runtime analysis library, never loaded by the compiler. -->
+    <TUnitSkipInternalAnalyzers>true</TUnitSkipInternalAnalyzers>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TUnit.Cli" />
+    <InternalsVisibleTo Include="TUnit.UnitTests" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.0.0" />
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
+    <PackageReference Include="YamlDotNet" VersionOverride="16.3.0" />
+  </ItemGroup>
+</Project>

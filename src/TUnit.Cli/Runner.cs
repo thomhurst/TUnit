@@ -5,6 +5,8 @@ namespace TUnit.Cli;
 
 internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanner planner, Selection[] build, string baseline)
 {
+    internal readonly List<ImpactOutcome> Outcomes = [];
+    internal bool Complete { get; private set; } = true;
     private readonly Dictionary<string, string[]> _excluded = [];
     internal readonly Dictionary<string, Dictionary<string, string>> Included = [];
 
@@ -12,18 +14,27 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
     {
         var selections = build.ToDictionary(p => p.Project, Repository.PathsComparer);
         var native = manifest == null ? null : TestIndex.Read(manifest);
-        if (native != null && projects.Count(p => p.Assembly == native.Assembly) != 1)
+        if (native != null && projects.Count(p => p.Assemblies.Contains(native.Assembly)) != 1)
         {
             throw new InvalidDataException($"Cannot identify a unique project for {native.Assembly}.");
         }
 
-        foreach (var project in projects.Where(p => p.IsTest && (native == null || native.Assembly == p.Assembly)))
+        foreach (var project in projects.Where(p => p.IsTest && (native == null || p.Assemblies.Contains(native.Assembly))))
         {
-            var historyFile = Path.Combine(index.DirectoryFor(project), "observations.json");
-            var recording = File.Exists(historyFile)
-                ? JsonSerializer.Deserialize<Recorder.Recording>(await File.ReadAllTextAsync(historyFile))
-                : null;
-            var recorded = recording != null;
+            var historyFile = Path.Combine(index.DirectoryFor(project), "observations.bin");
+            var recording = await CacheFile.ReadAsync<Recorder.Recording>(historyFile, TestIndex.Token);
+            var recorded = recording != null || File.Exists(historyFile);
+            if (recorded && recording == null)
+            {
+                selections[project.Path] = new Selection(project.Path, true, "Unreadable recording", []);
+                if (manifest != null)
+                {
+                    await File.WriteAllTextAsync(manifest + ".excluded", "[]");
+                }
+
+                continue;
+            }
+
             var hasLinks = project.Sources.Where(File.Exists).Any(f => File.ReadLines(f).Any(line =>
                 line.Contains("Covers", StringComparison.Ordinal) || line.Contains("AlwaysRun", StringComparison.Ordinal)));
             var candidate = hasLinks || recorded || semantic || coverage || shadow;
@@ -42,14 +53,20 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             // Historical hits can always add tests. Only allow negative evidence
             // from a clean recording at this exact baseline with the same test inputs.
             var history = recording?.Hits ?? [];
-            var canPrune = recording?.Baseline == baseline && recording.Fingerprint == TestIndex.Fingerprint(project);
+            var canPrune = recording is { Complete: true } && recording.Baseline == baseline &&
+                recording.Fingerprint == TestIndex.Fingerprint(project) && planner.CoversChanges(recording.Instrumented);
             // TFM-specific links can differ for a shared test ID. Include the union.
             var groups = tests.GroupBy(t => t.Id).ToArray();
             var keep = new Dictionary<string, string>();
-            var testEdits = semantic && planner.OnlyTestBodiesChanged(project, tests);
+            // Runtime hooks and data factories can execute independently of the test body.
+            var sharedSetup = (semantic || coverage) && project.Sources.Where(File.Exists).Any(f => File.ReadLines(f).Any(line =>
+                line.Contains("Before", StringComparison.Ordinal) || line.Contains("After", StringComparison.Ordinal) ||
+                line.Contains("DataSource", StringComparison.Ordinal) || line.Contains("TestFixture", StringComparison.Ordinal) ||
+                line.Contains("DependsOn", StringComparison.Ordinal)));
+            var testEdits = semantic && !sharedSetup && planner.OnlyTestBodiesChanged(project, tests);
             foreach (var group in groups.OrderBy(g => g.Key, StringComparer.Ordinal))
             {
-                var reason = group.Select(t => planner.Reason(project, t, history, canPrune, testEdits)).FirstOrDefault(r => r != null);
+                var reason = group.Select(t => planner.Reason(project, t, history, canPrune, testEdits, sharedSetup)).FirstOrDefault(r => r != null);
                 if (reason != null)
                 {
                     keep.Add(group.Key, reason);
@@ -81,13 +98,13 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
         return selections.Values.OrderBy(s => s.Project, StringComparer.Ordinal).ToArray();
     }
 
-    public async Task<int> RunAsync(Selection[] selections, bool shadow)
+    public async Task<int> RunAsync(Selection[] selections, bool shadow, bool fallback)
     {
         var exit = 0;
         foreach (var project in projects.Where(p => p.IsTest))
         {
             var selection = selections.FirstOrDefault(p => p.Project == project.Path);
-            if (selection == null && !shadow)
+            if (selection == null && !shadow && !fallback)
             {
                 continue;
             }
@@ -96,13 +113,13 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             try
             {
                 var start = TestIndex.Dotnet("test", "--project", Path.GetFullPath(project.Path));
-                if (_excluded.TryGetValue(project.Path, out var excluded))
+                if (!fallback && _excluded.TryGetValue(project.Path, out var excluded))
                 {
                     var file = Path.Combine(temp.FullName, "excluded.json");
                     await File.WriteAllTextAsync(file, JsonSerializer.Serialize(excluded));
                     start.Environment["TUNIT_IMPACT_EXCLUSIONS"] = file;
                 }
-                else if (!shadow && selection != null)
+                else if (!fallback && !shadow && selection != null)
                 {
                     start.Environment["TUNIT_IMPACT_EXCLUDED_COMPONENTS"] = string.Join(';', selection.ExcludedComponents);
                 }
@@ -123,9 +140,22 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
                     }
                 }
 
-                foreach (var failure in temp.GetFiles().Where(f => f.Name != "excluded.json"))
+                if (shadow)
                 {
-                    Console.Error.WriteLine($"Impact would have skipped failing test: {await File.ReadAllTextAsync(failure.FullName)}");
+                    var receipts = temp.GetFiles("*.receipt");
+                    var count = Outcomes.Count;
+                    var matched = 0;
+                    foreach (var file in receipts)
+                    {
+                        var receipt = JsonSerializer.Deserialize(await File.ReadAllTextAsync(file.FullName), ImpactJson.Default.ImpactReceipt)!;
+                        if (project.Assemblies.Contains(receipt.Assembly))
+                        {
+                            matched++;
+                            Outcomes.AddRange(receipt.Outcomes.Select(o => o with { Id = project.Path + " / " + o.Id }));
+                        }
+                    }
+
+                    Complete &= matched >= Math.Max(1, project.Outputs.Count) && Outcomes.Count > count && (code == 0 || Outcomes.Skip(count).Any(o => o.Failed));
                 }
             }
             finally

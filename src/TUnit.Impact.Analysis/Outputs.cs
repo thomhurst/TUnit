@@ -20,7 +20,7 @@ internal static class Outputs
         {
             var name = new string(Path.GetFileNameWithoutExtension(project.Path)
                 .Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
-            if (!SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None)
+            if (name == "Path" || !SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None)
             {
                 name = "_" + name;
             }

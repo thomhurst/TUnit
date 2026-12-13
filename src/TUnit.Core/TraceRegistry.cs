@@ -11,6 +11,10 @@ namespace TUnit.Core;
 /// </summary>
 internal static class TraceRegistry
 {
+    internal static readonly string[] ImpactTags = ["peer.service", "server.address", "service.name", "messaging.destination.name",
+        "http.route", "rpc.service", "rpc.method", "db.namespace", "db.collection.name", "messaging.destination",
+        "messaging.consumer.group.name", "job.name"];
+
     internal static Action<string, string>? ImpactService { get; set; }
 
     internal static string[] TestsForTrace(string traceId) =>

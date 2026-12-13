@@ -1,0 +1,48 @@
+name: Impact beta validation
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shadow:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: ./.github/actions/impact
+        with:
+          base: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          project: tests/TUnit.UnitTests/TUnit.UnitTests.csproj
+          shadow: 'true'
+  checks:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - run: dotnet build src/TUnit.Cli -c Release
+      - run: python scripts/ImpactChecks.py
+      - if: runner.os == 'Linux'
+        run: python scripts/ImpactChecks.py --benchmark

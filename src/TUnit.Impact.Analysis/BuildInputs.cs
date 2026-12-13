@@ -6,16 +6,15 @@ namespace TUnit.Cli;
 
 internal static class BuildInputs
 {
-    // Replace a version-only edit with the consuming projects' synthetic inputs.
-    // Leave structural edits in the diff so the normal full-run rule applies.
-    internal static async Task<string[]> ChangesAsync(Repository repository, ProjectInfo[] projects)
+    // File links always use the actual Git path. Only the MSBuild owner lookup
+    // is narrowed for an unconditional central version edit.
+    internal static async Task<Dictionary<string, HashSet<string>>> PackageConsumersAsync(Repository repository, ProjectInfo[] projects)
     {
-        var changes = new List<string>();
+        var owners = new Dictionary<string, HashSet<string>>(Repository.PathsComparer);
         foreach (var path in repository.Changes)
         {
             if (!Path.GetFileName(path).Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
             {
-                changes.Add(path);
                 continue;
             }
 
@@ -24,30 +23,19 @@ internal static class BuildInputs
                 var before = await Repository.GitAsync(repository.Root, "show", $"{repository.MergeBase}:{path}");
                 var ids = ChangedPackages(before, await File.ReadAllTextAsync(path));
                 var users = projects.Where(p => p.Inputs.Contains(path)).ToArray();
-                if (ids.Count == 0 || users.Length == 0 || users.Any(p => p.TransitivePinning) ||
-                    ids.Any(id => !users.Any(p => p.Packages.Contains(id))))
+                if (ids.Count != 0 && users.Length != 0 && !users.Any(p => p.TransitivePinning) &&
+                    ids.All(id => users.Any(p => p.Packages.Contains(id))))
                 {
-                    changes.Add(path);
-                    continue;
-                }
-
-                foreach (var id in ids)
-                {
-                    var input = $"{path} (package {id})";
-                    changes.Add(input);
-                    foreach (var project in users.Where(p => p.Packages.Contains(id)))
-                    {
-                        project.Inputs.Add(input);
-                    }
+                    owners[path] = users.Where(p => p.Packages.Overlaps(ids)).Select(p => p.Path).ToHashSet(Repository.PathsComparer);
                 }
             }
-            catch (InvalidOperationException)
+            catch (Exception error) when (error is InvalidOperationException or System.Xml.XmlException)
             {
-                changes.Add(path);
+                // No baseline file. Leave the normal build-wide fallback in place.
             }
         }
 
-        return changes.ToArray();
+        return owners;
     }
 
     internal static HashSet<string> ChangedPackages(string before, string after)
@@ -75,6 +63,14 @@ internal static class BuildInputs
         return XNode.DeepEquals(left, right) ? ids : [];
     }
 
+    private static IEnumerable<string> Strings(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.String => [element.GetString()!],
+        JsonValueKind.Array => element.EnumerateArray().SelectMany(Strings),
+        JsonValueKind.Object => element.EnumerateObject().SelectMany(p => Strings(p.Value)),
+        _ => []
+    };
+
     internal static void AddAspireResources(ImpactConfig config, string root)
     {
         if (config.AspireManifest is not { } path)
@@ -95,7 +91,7 @@ internal static class BuildInputs
                 projects.Add(Path.GetRelativePath(root, project).Replace('\\', '/'));
             }
 
-            var dependencies = Regex.Matches(resource.GetRawText(), @"\{([\w-]+)\.")
+            var dependencies = Strings(resource).SelectMany(value => Regex.Matches(value, @"\{([\w-]+)\."))
                 .Select(match => match.Groups[1].Value).Where(n => n != item.Name && resources.TryGetProperty(n, out _)).Distinct();
             var existing = config.Components.GetValueOrDefault(item.Name) ?? new Component();
             config.Components[item.Name] = existing with

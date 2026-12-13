@@ -13,7 +13,7 @@ internal sealed class SourceImpact
     private readonly HashSet<string> _uncertain = [];
     public bool Precise { get; private set; }
 
-    internal static async Task<SourceImpact> ReadAsync(Repository repository, ProjectInfo[] projects, bool semantic)
+    internal static async Task<SourceImpact> ReadAsync(Repository repository)
     {
         var impact = new SourceImpact();
         if (repository.Changes.Length == 0 || repository.Changes.Any(f => !f.EndsWith(".cs", StringComparison.Ordinal) || !File.Exists(f)))
@@ -40,20 +40,6 @@ internal sealed class SourceImpact
         }
 
         impact.Precise = impact.Changed.Count > 0;
-        if (semantic && impact.Precise)
-        {
-            var files = projects.SelectMany(p => p.Sources).Distinct(Repository.PathsComparer)
-                .Where(p => p.EndsWith(".cs", StringComparison.Ordinal) && File.Exists(p));
-            var trees = files.Select(p => CSharpSyntaxTree.ParseText(File.ReadAllText(p), path: p));
-            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-                .Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path));
-            var compilation = CSharpCompilation.Create("Impact", trees, references);
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                impact.Index(compilation.GetSemanticModel(tree));
-            }
-        }
-
         return impact;
     }
 
@@ -101,36 +87,105 @@ internal sealed class SourceImpact
         return true;
     }
 
-    internal void Index(SemanticModel model)
+    internal sealed record CallIndex(Dictionary<string, HashSet<string>> Calls, HashSet<string> Uncertain);
+
+    internal CallIndex Snapshot() => new(_calls, _uncertain);
+
+    internal void Merge(CallIndex index)
     {
-        foreach (var method in model.SyntaxTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+        foreach (var (key, targets) in index.Calls)
         {
-            if (model.GetDeclaredSymbol(method) is not { } symbol)
+            Calls(key).UnionWith(targets);
+        }
+
+        _uncertain.UnionWith(index.Uncertain);
+    }
+
+    private HashSet<string> Calls(string key)
+    {
+        if (!_calls.TryGetValue(key, out var calls))
+        {
+            _calls.Add(key, calls = []);
+        }
+
+        return calls;
+    }
+
+    internal void Index(SemanticModel model, CancellationToken token = default)
+    {
+        var root = model.SyntaxTree.GetRoot(token);
+        foreach (var member in root.DescendantNodes().Where(m => m is BaseMethodDeclarationSyntax
+                     or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax))
+        {
+            token.ThrowIfCancellationRequested();
+            if (model.GetDeclaredSymbol(member, token) is not { ContainingType: { } type } symbol)
             {
                 continue;
             }
 
             var key = Key(symbol);
-            if (!_calls.TryGetValue(key, out var calls))
+            var calls = Calls(key);
+            if (symbol is IMethodSymbol method)
             {
-                _calls[key] = calls = [];
+                if (method.OverriddenMethod is { } parent)
+                {
+                    Calls(Key(parent)).Add(key);
+                }
+
+                foreach (var contract in type.AllInterfaces)
+                {
+                    foreach (var candidate in contract.GetMembers(method.Name))
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(candidate), method))
+                        {
+                            Calls(Key(candidate)).Add(key);
+                        }
+                    }
+                }
             }
 
-            foreach (var invocation in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            foreach (var expression in member.DescendantNodes(n => n is not AttributeListSyntax).OfType<ExpressionSyntax>())
             {
-                if (model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol target ||
-                    target.IsAbstract || target.IsVirtual || target.IsOverride || target.ContainingType.TypeKind == TypeKind.Interface)
+                if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or
+                    IdentifierNameSyntax or ElementAccessExpressionSyntax or BinaryExpressionSyntax or
+                    PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax))
+                {
+                    continue;
+                }
+
+                var referenced = model.GetSymbolInfo(expression, token).Symbol;
+                if (referenced is IMethodSymbol { ReducedFrom: { } extension })
+                {
+                    referenced = extension;
+                }
+
+                if (referenced is IMethodSymbol or IPropertySymbol)
+                {
+                    if (referenced.IsAbstract || referenced.IsVirtual || referenced.IsOverride ||
+                        referenced.ContainingType?.TypeKind == TypeKind.Interface ||
+                        referenced is IMethodSymbol { MethodKind: MethodKind.DelegateInvoke or MethodKind.LocalFunction })
+                    {
+                        _uncertain.Add(key);
+                    }
+
+                    if (referenced.Locations.Any(l => l.IsInSource))
+                    {
+                        calls.Add(Key(referenced));
+                    }
+                    else if (referenced is not IMethodSymbol { MethodKind: MethodKind.BuiltinOperator })
+                    {
+                        // External methods can invoke callbacks or dispatch through a container.
+                        _uncertain.Add(key);
+                    }
+                }
+                else if (expression is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ElementAccessExpressionSyntax)
                 {
                     _uncertain.Add(key);
-                }
-                else if (target.Locations.Any(l => l.IsInSource))
-                {
-                    calls.Add(Key(target));
                 }
             }
         }
 
-        static string Key(IMethodSymbol symbol) => symbol.ContainingType.ToDisplayString() + "::" + symbol.Name;
+        static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString() + "::" + symbol.Name;
     }
 
     public bool? ReachesChange(string method)

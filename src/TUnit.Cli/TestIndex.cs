@@ -9,6 +9,10 @@ namespace TUnit.Cli;
 
 internal sealed class TestIndex(string root)
 {
+    internal static CancellationToken Token { get; set; }
+    internal static string Configuration { get; set; } = "Debug";
+    internal static string? Runtime { get; set; }
+
     public string DirectoryFor(ProjectInfo project)
     {
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(project.Path)));
@@ -20,9 +24,10 @@ internal sealed class TestIndex(string root)
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         // Restore rewrites generated NuGet imports under obj. Hash the repository
         // inputs that control them instead of volatile SDK and intermediate files.
+        hash.AppendData(typeof(TestIndex).Assembly.ManifestModule.ModuleVersionId.ToByteArray());
         var imports = project.Inputs.Where(path => !path.StartsWith("../", StringComparison.Ordinal) &&
             !path.Contains("/obj/", StringComparison.Ordinal) && !path.StartsWith("obj/", StringComparison.Ordinal) &&
-            (path.EndsWith(".props", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".targets", StringComparison.OrdinalIgnoreCase)));
+            !project.Sources.Contains(path));
         foreach (var file in project.Sources.Concat(imports).Append(project.Path).Order(StringComparer.Ordinal))
         {
             hash.AppendData(Encoding.UTF8.GetBytes(file));
@@ -87,7 +92,7 @@ internal sealed class TestIndex(string root)
     public async Task<ImpactTest[]?> LoadAsync(ProjectInfo project, bool discover, bool refresh)
     {
         var directory = DirectoryFor(project);
-        var file = Path.Combine(directory, "manifest.json");
+        var file = Path.Combine(directory, "manifest.bin");
         if (!discover && !File.Exists(file))
         {
             return null;
@@ -96,17 +101,10 @@ internal sealed class TestIndex(string root)
         var fingerprint = Fingerprint(project);
         if (!refresh && File.Exists(file))
         {
-            try
+            var cache = await CacheFile.ReadAsync<Cache>(file, Token);
+            if (cache?.Fingerprint == fingerprint)
             {
-                var cache = JsonSerializer.Deserialize<Cache>(await File.ReadAllTextAsync(file));
-                if (cache?.Fingerprint == fingerprint)
-                {
-                    return cache.Tests;
-                }
-            }
-            catch (JsonException)
-            {
-                Console.Error.WriteLine($"Ignoring unreadable Impact index for {project.Path}.");
+                return cache.Tests;
             }
         }
 
@@ -115,6 +113,8 @@ internal sealed class TestIndex(string root)
             return null;
         }
 
+        // An interrupted or unsupported refresh must never revive the old manifest.
+        File.Delete(file);
         var temp = Directory.CreateTempSubdirectory("impact-index-");
         try
         {
@@ -122,14 +122,14 @@ internal sealed class TestIndex(string root)
             start.Environment["TUNIT_IMPACT_MANIFEST"] = temp.FullName;
             await ExecuteAsync(start, capture: true);
             var manifests = temp.GetFiles("*.json").Select(f => Read(f.FullName)).ToArray();
-            if (manifests.Length == 0)
+            if (manifests.Length < Math.Max(1, project.Outputs.Count) || manifests.Any(m => !project.Assemblies.Contains(m.Assembly)))
             {
                 Console.Error.WriteLine($"No Impact metadata from {project.Path}. Falling back to project selection.");
                 return null;
             }
 
             var tests = manifests.SelectMany(m => m.Tests).ToArray();
-            await SaveAsync(file, JsonSerializer.Serialize(new Cache(fingerprint, tests)));
+            await CacheFile.WriteAsync(file, new Cache(fingerprint, tests), Token);
             return tests;
         }
         finally
@@ -138,9 +138,11 @@ internal sealed class TestIndex(string root)
         }
     }
 
-    public static ImpactManifest Read(string path) =>
-        JsonSerializer.Deserialize(File.ReadAllText(path), ImpactJson.Default.ImpactManifest)
-        ?? throw new InvalidDataException($"Missing manifest in {path}.");
+    public static ImpactManifest Read(string path)
+    {
+        var data = JsonSerializer.Deserialize(File.ReadAllText(path), ImpactJson.Default.ImpactManifest);
+        return data is { Version: 1 } ? data : throw new InvalidDataException($"Unsupported test manifest in {path}. Update the engine and CLI together.");
+    }
 
     public static async Task SaveAsync(string path, string content)
     {
@@ -164,6 +166,17 @@ internal sealed class TestIndex(string root)
             start.ArgumentList.Add(argument);
         }
 
+        if (args[0] is "test" or "build")
+        {
+            start.ArgumentList.Add("--configuration");
+            start.ArgumentList.Add(Configuration);
+            if (Runtime != null)
+            {
+                start.ArgumentList.Add("--runtime");
+                start.ArgumentList.Add(Runtime);
+            }
+        }
+
         return start;
     }
 
@@ -172,7 +185,7 @@ internal sealed class TestIndex(string root)
         start.RedirectStandardOutput = capture;
         using var process = Process.Start(start)!;
         var output = capture ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
-        await process.WaitForExitAsync();
+        await Repository.WaitAsync(process, Token);
         if (process.ExitCode != 0 && !allowFailure)
         {
             throw new InvalidOperationException($"dotnet {string.Join(" ", start.ArgumentList)} exited {process.ExitCode}. {await output}");

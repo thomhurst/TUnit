@@ -39,9 +39,10 @@ public sealed class ImpactLinkAnalyzer : ConcurrentDiagnosticAnalyzer
         var expression = arguments.Arguments[0].Expression;
         if (name == "CoversAttribute")
         {
-            if (arguments.Arguments.Count == 2 && expression is TypeOfExpressionSyntax typeOf &&
+            var memberFirst = arguments.Arguments[0].NameColon?.Name.Identifier.ValueText == "member";
+            if (arguments.Arguments.Count == 2 && arguments.Arguments[memberFirst ? 1 : 0].Expression is TypeOfExpressionSyntax typeOf &&
                 context.SemanticModel.GetTypeInfo(typeOf.Type, context.CancellationToken).Type is INamedTypeSymbol type &&
-                context.SemanticModel.GetConstantValue(arguments.Arguments[1].Expression, context.CancellationToken).Value is string member)
+                context.SemanticModel.GetConstantValue(arguments.Arguments[memberFirst ? 0 : 1].Expression, context.CancellationToken).Value is string member)
             {
                 for (var current = type; current != null; current = current.BaseType)
                 {
@@ -51,7 +52,12 @@ public sealed class ImpactLinkAnalyzer : ConcurrentDiagnosticAnalyzer
                     }
                 }
 
-                Report(arguments.Arguments[1].Expression, "the named member does not exist on this type");
+                if (type.TypeKind == TypeKind.Interface && type.AllInterfaces.Any(i => i.GetMembers(member).Length != 0))
+                {
+                    return;
+                }
+
+                Report(arguments.Arguments[memberFirst ? 0 : 1].Expression, "the named member does not exist on this type");
             }
 
             return;

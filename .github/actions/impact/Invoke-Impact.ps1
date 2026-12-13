@@ -1,0 +1,46 @@
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+if ($env:IMPACT_FORK -eq 'true' -or $env:GITHUB_EVENT_NAME -eq 'pull_request_target') {
+    throw 'Impact evaluates MSBuild projects. Only run this action in trusted checkouts.'
+}
+if ((git rev-parse --is-shallow-repository) -eq 'true') {
+    throw 'Use actions/checkout with fetch-depth set to 0 so Impact can compute the merge base.'
+}
+$destination = Join-Path $env:RUNNER_TEMP "impact-$([guid]::NewGuid())"
+$tool = Join-Path $destination 'TUnit.Cli.dll'
+Push-Location "$PSScriptRoot/../../.."
+try {
+    dotnet publish src/TUnit.Cli -c Release -f net10.0 -o $destination
+} finally {
+    Pop-Location
+}
+$options = @('--base', $env:IMPACT_BASE, '--mode', $env:IMPACT_MODE)
+if ($env:IMPACT_PROJECT) { $options += @('--project', $env:IMPACT_PROJECT) }
+if ($env:IMPACT_OBSERVATIONS -and (Test-Path -LiteralPath $env:IMPACT_OBSERVATIONS)) {
+    dotnet $tool impact cache import $env:IMPACT_OBSERVATIONS
+}
+$plan = @(dotnet $tool impact list --json @options | ConvertFrom-Json)
+$projects = @($plan | Where-Object isTest | ForEach-Object project)
+$confidence = @($plan | ForEach-Object confidence | Sort-Object -Unique)
+$matrix = @{ include = @($projects | ForEach-Object { @{ project = $_ } }) }
+"matrix=$(ConvertTo-Json -InputObject $matrix -Depth 4 -Compress)" >> $env:GITHUB_OUTPUT
+"projects=$(ConvertTo-Json -InputObject $projects -Compress)" >> $env:GITHUB_OUTPUT
+"confidence=$(ConvertTo-Json -InputObject $confidence -Compress)" >> $env:GITHUB_OUTPUT
+"count=$($projects.Count)" >> $env:GITHUB_OUTPUT
+"Impact selected $($projects.Count) test projects. Confidence categories include $($confidence -join ', ')." >> $env:GITHUB_STEP_SUMMARY
+if ($env:IMPACT_OBSERVATIONS) {
+    dotnet $tool impact cache export $env:IMPACT_OBSERVATIONS
+}
+if ($env:IMPACT_SHADOW -eq 'true') {
+    $report = Join-Path $destination 'validation.json'
+    $PSNativeCommandUseErrorActionPreference = $false
+    dotnet $tool impact run --shadow --report $report @options
+    $code = $LASTEXITCODE
+    if (Test-Path -LiteralPath $report) {
+        $result = Get-Content -Raw $report | ConvertFrom-Json
+        "report=$report" >> $env:GITHUB_OUTPUT
+        "avoided-test-ms=$($result.avoidableTestMs)" >> $env:GITHUB_OUTPUT
+        if (!$result.complete) { throw 'Incomplete Impact validation.' }
+    }
+    exit $code
+}

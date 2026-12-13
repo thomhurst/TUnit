@@ -65,6 +65,9 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
             return ValueTask.CompletedTask;
         }
 
+#if NET
+        Impact?.Completed(testContext, failed: false);
+#endif
         var testNode = testContext.ToTestNode(PassedTestNodeStateProperty.CachedInstance);
 
         return new ValueTask(context.MessageBus.PublishAsync(this, CreateUpdateMessage(testContext, testNode)));
@@ -78,7 +81,7 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
         }
 
 #if NET
-        Impact?.Failed(testContext.ParentTestId ?? testContext.Metadata.TestDetails.TestId);
+        Impact?.Completed(testContext, failed: true);
 #endif
         exception = SimplifyStacktrace(exception);
 

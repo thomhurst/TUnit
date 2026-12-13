@@ -1,0 +1,68 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace TUnit.Cli;
+
+// Only for trusted local cache entries. The digest detects truncation and bit rot,
+// not a malicious writer. CI imports are positive evidence only.
+internal static class CacheFile
+{
+    private static ReadOnlySpan<byte> Header => "TUnitImpact02"u8;
+
+    internal static async Task<T?> ReadAsync<T>(string path, CancellationToken token = default) where T : class
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var data = await File.ReadAllBytesAsync(path, token);
+            var offset = Header.Length + SHA256.HashSizeInBytes;
+            if (data.Length <= offset || !data.AsSpan().StartsWith(Header) ||
+                !SHA256.HashData(data.AsSpan(offset)).AsSpan().SequenceEqual(data.AsSpan(Header.Length, SHA256.HashSizeInBytes)))
+            {
+                throw new InvalidDataException("Invalid version or checksum");
+            }
+
+            using var input = new MemoryStream(data, offset, data.Length - offset);
+            using var stream = new BrotliStream(input, CompressionMode.Decompress);
+            return await JsonSerializer.DeserializeAsync<T>(stream, cancellationToken: token);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"Ignoring unusable cache entry {Path.GetFileName(path)}. {error.Message}");
+            return null;
+        }
+    }
+
+    internal static async Task WriteAsync<T>(string path, T value, CancellationToken token = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            using var output = new MemoryStream();
+            output.Write(Header);
+            output.Write(new byte[SHA256.HashSizeInBytes]);
+            await using (var stream = new BrotliStream(output, CompressionLevel.Fastest, leaveOpen: true))
+            {
+                await JsonSerializer.SerializeAsync(stream, value, cancellationToken: token);
+            }
+
+            var data = output.ToArray();
+            SHA256.HashData(data.AsSpan(Header.Length + SHA256.HashSizeInBytes), data.AsSpan(Header.Length, SHA256.HashSizeInBytes));
+            await File.WriteAllBytesAsync(temp, data, token);
+            File.Move(temp, path, true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    public static string Digest(string value) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+}

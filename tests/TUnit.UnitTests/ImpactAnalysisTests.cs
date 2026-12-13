@@ -8,6 +8,114 @@ namespace TUnit.UnitTests;
 public class ImpactAnalysisTests
 {
     [Test]
+    public async Task Contract_Changes_Match_Observed_Endpoints_And_Tables()
+    {
+        HashSet<string> signals = [];
+        ContractSignals.Add(signals, "contracts/store.proto", "package shop; service Orders { rpc Place(Order) returns (Ack); }");
+        ContractSignals.Add(signals, "openapi.yaml", "paths:\n  /orders/{id}:");
+        ContractSignals.Add(signals, "migration.sql", "ALTER TABLE Orders ADD Discount INT");
+        await Assert.That(signals).Contains("shop.Orders");
+        await Assert.That(signals).Contains("/orders/{id}");
+        await Assert.That(signals).Contains("Orders");
+    }
+
+    [Test]
+    public async Task Partial_Recording_Cannot_Exclude_Tests_For_Shared_Sources()
+    {
+        ProjectInfo[] projects = [new("A.csproj") { Sources = { "Shared.cs" } },
+            new("B.csproj") { Sources = { "Shared.cs" } }];
+        var planner = new TestPlanner(projects, new(), [], [], ["Shared.cs"], new(), true, true);
+        await Assert.That(planner.CoversChanges(["A.csproj"])).IsFalse();
+        await Assert.That(planner.CoversChanges(["A.csproj", "B.csproj"])).IsTrue();
+    }
+
+    [Test]
+    public async Task Central_Package_Edit_Preserves_Component_And_Test_File_Links()
+    {
+        const string file = "Directory.Packages.props";
+        var config = new ImpactConfig { Components = { ["api"] = new Component { Files = [file], Tests = ["Test.csproj"] } } };
+        ProjectInfo[] projects = [new("A.csproj"), new("Test.csproj"), new("Other.csproj") { Inputs = { file } }];
+        HashSet<string> active = [];
+        var build = Impact.Analyze(projects, config, [file], active, packageConsumers: new() { [file] = ["A.csproj"] });
+        await Assert.That(build.Select(s => s.Project)).IsEquivalentTo(["Test.csproj", "A.csproj"]);
+        var planner = new TestPlanner(projects, config, build, active, [file], new(), false);
+        var node = new ImpactTest("id", "Tests", "Run", new() { ["Files"] = [file] });
+        await Assert.That(planner.Reason(projects[1], node, [])).IsEqualTo($"Files {file}");
+    }
+
+    [Test]
+    public async Task Concurrent_Cache_Writes_Are_Atomic_And_Damaged_Entries_Are_Discarded()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "manifest.bin");
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(i => CacheFile.WriteAsync(path, new[] { i, i })));
+            var values = await CacheFile.ReadAsync<int[]>(path);
+            await Assert.That(values![0]).IsEqualTo(values[1]);
+            var data = await File.ReadAllBytesAsync(path);
+            data[^1] ^= 1;
+            await File.WriteAllBytesAsync(path, data);
+            await Assert.That(await CacheFile.ReadAsync<int[]>(path)).IsNull();
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            await Assert.That(async () => await CacheFile.WriteAsync(path, data, cancelled.Token)).Throws<OperationCanceledException>();
+            await Assert.That(directory.GetFiles().Length).IsEqualTo(1);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Compose_And_Upstream_Changes_Propagate_Through_Workers_To_Recorded_Signals()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "compose.yaml"), """
+                services:
+                  api:
+                    build: ./src
+                  worker:
+                    depends_on:
+                      api:
+                        condition: service_started
+                """);
+            var config = new ImpactConfig { ComposeFiles = ["compose.yaml"], Components =
+            {
+                ["api"] = new Component { Repositories = ["org/contracts"] },
+                ["worker"] = new Component { Signals = ["orders.created"] }
+            } };
+            Compose.AddResources(config, directory.FullName);
+            HashSet<string> active = [];
+            var test = new ProjectInfo("Tests.csproj") { IsTest = true };
+            Impact.Analyze([test], config, ["src/orders.proto"], active);
+            await Assert.That(active).IsEquivalentTo(["api", "worker"]);
+            active.Clear();
+            Impact.Analyze([test], config, [], active, upstream: ["org/contracts"]);
+            var planner = new TestPlanner([test], config, [], active, [], new(), false);
+            var reason = planner.Reason(test, new("id", "Tests", "Run", []), new() { ["id"] = ["service:orders.created"] });
+            await Assert.That(reason).IsEqualTo("Observed service:orders.created");
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Test_Body_Selection_Keeps_Explicit_File_Links_And_Unknown_Calls()
+    {
+        var project = new ProjectInfo("Tests.csproj") { IsTest = true };
+        var planner = new TestPlanner([project], new(), [], [], ["Smoke.cs"], new(), false, true);
+        var test = new ImpactTest("id", "Tests", "Run", new() { ["Files"] = ["Smoke.cs"] });
+        await Assert.That(planner.Reason(project, test, [], testEdits: true)).IsEqualTo("Files Smoke.cs");
+        await Assert.That(planner.Reason(project, test with { Links = [] }, [], testEdits: true)).IsNotNull();
+    }
+
+    [Test]
     public async Task Global_Namespace_Ids_Agree_Across_Discovery_Modes()
     {
         var generated = Engine.Services.ImpactSession.NormalizeId("<global namespace>.Tests.1.1.Orders.1.1.0");
@@ -47,7 +155,7 @@ public class ImpactAnalysisTests
             await File.WriteAllTextAsync(Path.Combine(directory.FullName, "app.json"), """
                 {"resources":{
                   "orders":{"type":"project.v0","path":"Orders.csproj"},
-                  "web":{"type":"project.v0","path":"Web.csproj","env":{"api":"{orders.bindings.http.url}"}}
+                  "web":{"type":"project.v0","path":"Web.csproj","env":{"api":"\u007borders.bindings.http.url}"}}
                 }}
                 """);
             var config = new ImpactConfig { AspireManifest = "app.json" };
@@ -71,9 +179,11 @@ public class ImpactAnalysisTests
             {
                 int Calculate() => 12;
                 int Helper() => Calculate();
+                int Value => Calculate();
+                int TestGetter() => Value + Other();
                 int Test() => Helper();
                 int Other() => 55;
-                int Unrelated() => Other();
+                [System.Obsolete] int Unrelated() => Other();
                 int Dynamic() => Missing();
             }
             """;
@@ -83,6 +193,7 @@ public class ImpactAnalysisTests
         var tree = CSharpSyntaxTree.ParseText(after);
         var compilation = CSharpCompilation.Create("Test", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
         source.Index(compilation.GetSemanticModel(tree));
+        await Assert.That(source.ReachesChange("Store.Price::TestGetter")).IsTrue();
         await Assert.That(source.ReachesChange("Store.Price::Test")).IsTrue();
         await Assert.That(source.ReachesChange("Store.Price::Unrelated")).IsFalse();
         await Assert.That(source.ReachesChange("Store.Price::Dynamic")).IsNull();
@@ -105,6 +216,7 @@ public class ImpactAnalysisTests
     public async Task Generated_Identifiers_Escape_Paths_And_Reject_Collisions()
     {
         var code = Outputs.Generate([new("src/Store.Api.csproj")]);
+        await Assert.That(Outputs.Generate([new("Path.csproj")])).Contains("class _Path");
         await Assert.That(code).Contains("class Store_Api");
         await Assert.That(code).Contains("src/Store.Api.csproj");
         await Assert.That(() => Outputs.Generate([new("a/Store.Api.csproj"), new("b/Store_Api.csproj")])).Throws<InvalidDataException>();

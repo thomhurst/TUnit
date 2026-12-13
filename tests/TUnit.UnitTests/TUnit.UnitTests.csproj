@@ -9,12 +9,7 @@
     <Import Project="..\..\eng\TestProject.props" />
 
     <ItemGroup>
-        <!-- Exercise the planner without loading the CLI's SDK-specific MSBuild assemblies. -->
-        <Compile Include="../../src/TUnit.Cli/Impact.cs" Link="Impact/Impact.cs" />
-        <Compile Include="../../src/TUnit.Cli/Repository.cs" Link="Impact/Repository.cs" />
-        <Compile Include="../../src/TUnit.Cli/BuildInputs.cs" Link="Impact/BuildInputs.cs" />
-        <Compile Include="../../src/TUnit.Cli/Outputs.cs" Link="Impact/Outputs.cs" />
-        <Compile Include="../../src/TUnit.Cli/SourceImpact.cs" Link="Impact/SourceImpact.cs" />
+        <ProjectReference Include="../../src/TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" />
         <Compile Include="../../src/TUnit.Cli/TestPlanner.cs" Link="Impact/TestPlanner.cs" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.0.0" />
         <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />

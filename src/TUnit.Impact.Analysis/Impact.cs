@@ -2,15 +2,24 @@ using Microsoft.Extensions.FileSystemGlobbing;
 
 namespace TUnit.Cli;
 
-internal sealed record ProjectInfo(string Path)
+[System.Text.Json.Serialization.JsonObjectCreationHandling(System.Text.Json.Serialization.JsonObjectCreationHandling.Populate)]
+internal sealed record ProjectInfo
 {
-    public string Assembly { get; set; } = System.IO.Path.GetFileNameWithoutExtension(Path);
+    public string Path { get; init; } = "";
+    public ProjectInfo() { }
+    public ProjectInfo(string path)
+    {
+        Path = path;
+    }
+    public HashSet<string> Imports { get; } = new(Repository.PathsComparer);
+    public HashSet<string> Assemblies { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Outputs { get; } = [];
     public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Sources { get; } = [];
     public bool TransitivePinning { get; set; }
     public bool IsTest { get; set; }
     public HashSet<string> Inputs { get; } = new(Repository.PathsComparer);
+    public HashSet<string> RuntimeReferences { get; } = new(Repository.PathsComparer);
     public HashSet<string> References { get; } = new(Repository.PathsComparer);
 }
 
@@ -19,15 +28,28 @@ internal sealed record Component
     public string[] Projects { get; init; } = [];
     public string[] Files { get; init; } = [];
     public string[] DependsOn { get; init; } = [];
+    public string[] Signals { get; init; } = [];
+    public string[] Repositories { get; init; } = [];
     public string[] Tests { get; init; } = [];
 }
 
 internal sealed record ImpactConfig
 {
+    [System.Text.Json.Serialization.JsonPropertyName("$schema")]
+    public string? Schema { get; init; }
+    public int Version { get; init; } = 1;
+    public int MinimumVerifiedRuns { get; init; }
+    public int RetentionDays { get; init; } = 30;
+    public string[] ComposeFiles { get; init; } = [];
     public string? AspireManifest { get; init; }
     public Dictionary<string, string[]> Deployments { get; init; } = [];
     public const string FileName = "tunit.impact.json";
-    public Dictionary<string, Component> Components { get; init; } = [];
+    private readonly Dictionary<string, Component> _components = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, Component> Components
+    {
+        get => _components;
+        init => _components = new(value, StringComparer.OrdinalIgnoreCase);
+    }
 }
 
 internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents, bool ComponentOnly = false);
@@ -35,7 +57,8 @@ internal sealed record Selection(string Project, bool IsTest, string Reason, str
 internal static class Impact
 {
     public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,
-        string? deletedFile = null, HashSet<string>? declaredFiles = null)
+        string? deletedFile = null, HashSet<string>? declaredFiles = null,
+        Dictionary<string, HashSet<string>>? packageConsumers = null, IEnumerable<string>? upstream = null)
     {
         var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
         var dependents = new Dictionary<string, List<string>>(Repository.PathsComparer);
@@ -59,7 +82,7 @@ internal static class Impact
                 throw new InvalidDataException($"Invalid component name '{name}'.");
             }
 
-            if (component is null || (component.Projects.Length == 0 && component.Files.Length == 0 && component.DependsOn.Length == 0))
+            if (component is null || (component.Projects.Length == 0 && component.Files.Length == 0 && component.DependsOn.Length == 0 && component.Repositories.Length == 0))
             {
                 throw new InvalidDataException($"Component '{name}' needs projects, files or dependencies.");
             }
@@ -106,6 +129,20 @@ internal static class Impact
             patterns.Add(key, matcher);
         }
 
+        foreach (var repository in upstream ?? [])
+        {
+            var owners = config.Components.Where(c => c.Value.Repositories.Contains(repository, StringComparer.OrdinalIgnoreCase)).ToArray();
+            if (owners.Length == 0)
+            {
+                return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run (unknown upstream {repository})", [])).ToArray();
+            }
+
+            foreach (var owner in owners)
+            {
+                Select(ComponentKey(owner.Key), $"Upstream {repository}");
+            }
+        }
+
         if (deletedFile != null)
         {
             return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run (deleted {deletedFile})", [])).ToArray();
@@ -113,10 +150,11 @@ internal static class Impact
 
         foreach (var file in changes)
         {
+            var consumers = packageConsumers?.GetValueOrDefault(file);
             var matched = declaredFiles?.Contains(file) == true;
             foreach (var project in projects)
             {
-                if (project.Inputs.Contains(file) || Repository.PathsComparer.Equals(project.Path, file))
+                if (consumers?.Contains(project.Path) ?? (project.Inputs.Contains(file) || Repository.PathsComparer.Equals(project.Path, file)))
                 {
                     Select(project.Path, file);
                     matched = true;
@@ -134,7 +172,7 @@ internal static class Impact
 
             // A changed graph or unowned file can invalidate otherwise precise links.
             if (!matched || file == ImpactConfig.FileName || Repository.IsProject(file) ||
-                Path.GetExtension(file).ToLowerInvariant() is ".props" or ".targets" ||
+                (consumers == null && Path.GetExtension(file).ToLowerInvariant() is ".props" or ".targets") ||
                 Path.GetFileName(file).ToLowerInvariant() is "global.json" or "nuget.config")
             {
                 return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run ({file})", [])).ToArray();
@@ -178,7 +216,7 @@ internal static class Impact
 
         return result.ToArray();
 
-        static string ComponentKey(string name) => $"component:{name}";
+        static string ComponentKey(string name) => $"component:{name.ToUpperInvariant()}";
         ProjectInfo RequireProject(string path) => byPath.TryGetValue(path, out var project)
             ? project : throw new InvalidDataException($"Unknown project '{path}' in {ImpactConfig.FileName}.");
 

@@ -10,6 +10,11 @@ const string usage = """
     dotnet tunit impact list [--json|--format github-matrix|--solution <solution>]
     dotnet tunit impact graph [--html] [--base <revision>]
     dotnet tunit impact validate|generate|index|record [--project <repository-relative path>]
+    dotnet tunit impact init|doctor|watch|history|suggest
+    dotnet tunit impact why <test-name> [--base <revision>]
+    dotnet tunit impact cache stats|clear|import <file>|export <file>
+    Options: --mode conservative|balanced|aggressive --configuration <name> --runtime <rid>
+             --workers <1-32> --report <shadow.json> --verbose --signing-key <snk> --incremental --upstream <repository>
     The default base is origin/main. Local changes and untracked files are included.
     Index discovers tests. Record executes tests. Only run against trusted checkouts.
     """;
@@ -32,13 +37,50 @@ var format = "text";
 string? solution = null;
 string? manifest = null;
 string? project = null;
+string? cacheCommand = null;
+string? exchange = null;
+string? why = null;
 var shadow = false;
+var incremental = false;
+var upstream = new List<string>();
+var mode = "conservative";
+var configuration = "Debug";
+string? runtime = null;
+var workers = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+var verbose = false;
+string? report = null;
+string? signingKey = null;
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, eventArgs) =>
+{
+    eventArgs.Cancel = true;
+    cancellation.Cancel();
+};
+var token = cancellation.Token;
+TestIndex.Token = token;
+Repository.Token = token;
 var semantic = false;
 var coverage = false;
 for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "watch" or "doctor" or "init" or "history" or "suggest" when i == 1:
+            command = args[i];
+            break;
+        case "why" when i == 1 && args.Length > 2:
+            command = "explain";
+            why = args[++i];
+            break;
+        case "cache" when i == 1 && args.Length > 2:
+            command = "cache";
+            cacheCommand = args[++i];
+            if (cacheCommand is "export" or "import" && i + 1 < args.Length)
+            {
+                exchange = Path.GetFullPath(args[++i]);
+            }
+
+            break;
         case "list" or "explain" or "run" or "validate" or "graph" or "generate" or "index" or "deploy" or "record" or "select" when i == 1:
             command = args[i];
             break;
@@ -63,9 +105,37 @@ for (var i = 1; i < args.Length; i++)
         case "--format" when command == "list" && i + 1 < args.Length && args[i + 1] == "github-matrix":
             format = args[++i];
             break;
-        case "--shadow":
+        case "--shadow" when i == 1 || command == "run":
             command = "run";
             shadow = true;
+            break;
+        case "--mode" when i + 1 < args.Length && args[i + 1] is "conservative" or "balanced" or "aggressive":
+            mode = args[++i];
+            break;
+        case "--configuration" when i + 1 < args.Length:
+            configuration = args[++i];
+            break;
+        case "--runtime" when i + 1 < args.Length:
+            runtime = args[++i];
+            break;
+        case "--workers" when i + 1 < args.Length && int.TryParse(args[i + 1], out var count) && count is >= 1 and <= 32:
+            workers = count;
+            i++;
+            break;
+        case "--signing-key" when i + 1 < args.Length && command == "record":
+            signingKey = Path.GetFullPath(args[++i]);
+            break;
+        case "--incremental" when command == "record":
+            incremental = true;
+            break;
+        case "--upstream" when i + 1 < args.Length:
+            upstream.Add(args[++i]);
+            break;
+        case "--verbose":
+            verbose = true;
+            break;
+        case "--report" when i + 1 < args.Length:
+            report = Path.GetFullPath(args[++i]);
             break;
         case "--semantic":
             semantic = true;
@@ -82,7 +152,19 @@ for (var i = 1; i < args.Length; i++)
 Console.Error.WriteLine("TUnit Impact is experimental. Commands and configuration may change based on feedback.");
 try
 {
-    var inspect = command is "validate" or "generate" or "index" or "record" || command == "graph" && format != "html";
+    if (command == "watch")
+    {
+        return await Tooling.WatchAsync(args, token);
+    }
+
+    if (command == "init")
+    {
+        Directory.SetCurrentDirectory((await Repository.GitAsync(".", "rev-parse", "--show-toplevel")).TrimEnd('\r', '\n'));
+        await Tooling.InitAsync();
+        return 0;
+    }
+
+    var inspect = command is "cache" or "history" or "suggest" or "doctor" or "validate" or "generate" or "index" or "record" || command == "graph" && format != "html";
     var repository = await Repository.ReadAsync(inspect ? "HEAD" : baseline);
     Directory.SetCurrentDirectory(repository.Root);
     MSBuildLocator.RegisterDefaults();
@@ -97,17 +179,66 @@ try
         ? JsonSerializer.Deserialize<ImpactConfig>(await File.ReadAllTextAsync(ImpactConfig.FileName), options)
             ?? throw new InvalidDataException("Empty impact configuration.")
         : new ImpactConfig();
+    if (config.Version != 1 || config.RetentionDays is < 1 or > 3650 || config.MinimumVerifiedRuns is < 0 or > 1000)
+    {
+        throw new InvalidDataException("Unsupported version or invalid retentionDays / minimumVerifiedRuns.");
+    }
+
     BuildInputs.AddAspireResources(config, repository.Root);
-    var projects = ProjectReader.Read(repository);
+    Compose.AddResources(config, repository.Root);
+    TestIndex.Configuration = configuration;
+    TestIndex.Runtime = runtime;
+    var cache = (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
+    var cacheRoot = Path.Combine(Path.GetFullPath(cache), "v2");
+    var variant = CacheFile.Digest(configuration + "\0" + runtime + "\0" + Environment.OSVersion.Platform);
+    var dataRoot = Path.Combine(cacheRoot, variant);
+    var index = new TestIndex(dataRoot);
+    var policy = semantic || coverage ? $"{mode}-explicit-{semantic}-{coverage}" : mode;
+    var history = new ValidationHistory(dataRoot, policy, project);
+    var globalHistory = project == null ? history : new ValidationHistory(dataRoot, policy, null);
+    if (command is "history" or "suggest")
+    {
+        history.Print(command == "suggest");
+        return 0;
+    }
+
+    if (command == "cache" && cacheCommand is "stats" or "clear")
+    {
+        await Tooling.CacheAsync(cacheCommand, exchange, index, dataRoot, [], token);
+        return 0;
+    }
+
+    Tooling.Expire(dataRoot, config.RetentionDays);
+    var projects = await new GraphStore(dataRoot, repository, configuration, runtime).ReadAsync(workers, token);
+    if (verbose)
+    {
+        Console.Error.WriteLine($"Evaluated {projects.Length} projects, {repository.Changes.Length} changes against {repository.MergeBase}.");
+    }
+    if (command == "cache")
+    {
+        await Tooling.CacheAsync(cacheCommand!, exchange, index, dataRoot, projects, token);
+        return 0;
+    }
+
     var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-    var changes = inspect ? [] : await BuildInputs.ChangesAsync(repository, projects);
+    var changes = inspect ? [] : repository.Changes;
+    var packageConsumers = inspect ? null : await BuildInputs.PackageConsumersAsync(repository, projects);
     // Deleted files no longer appear in evaluated wildcards, even if a component glob matches.
     var deleted = inspect ? null : repository.Changes.FirstOrDefault(p => !File.Exists(p));
-    var cache = (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
-    var index = new TestIndex(Path.Combine(Path.GetFullPath(cache), "v1"));
     var scope = projects.Where(p => project == null || p.Path == project).ToArray();
     var declaredFiles = await index.FindDeclaredFilesAsync(scope, changes, command == "run", manifest);
-    var build = Impact.Analyze(projects, config, changes, active, deleted, declaredFiles);
+    var build = Impact.Analyze(projects, config, changes, active, deleted, declaredFiles, packageConsumers, upstream);
+    var verified = project == null && !shadow && !inspect ? history.LatestVerified() : null;
+    var fallback = !shadow && !inspect &&
+        (history.NeedsFullRun(config.MinimumVerifiedRuns, project != null && config.MinimumVerifiedRuns == 0 ? globalHistory.LatestVerified() : null) || project != null && globalHistory.NeedsFullRun(0) ||
+         project == null && projects.Where(p => p.IsTest).Any(p => new ValidationHistory(dataRoot, policy, p.Path)
+             .NeedsFullRun(0, verified)));
+    if (fallback)
+    {
+        Console.Error.WriteLine("Full run required. Validate this selection with --shadow before narrowing again.");
+        build = projects.Select(p => new Selection(p.Path, p.IsTest, "Full run (validation policy)", [])).ToArray();
+    }
+
     var full = build.Any(p => p.Reason.StartsWith("Full run (", StringComparison.Ordinal));
     foreach (var (name, components) in config.Deployments)
     {
@@ -122,7 +253,17 @@ try
         throw new InvalidDataException($"Unknown test project '{project}'.");
     }
 
-    if (command == "validate")
+    if (command == "doctor")
+    {
+        Console.WriteLine($"Git {repository.Root} at {repository.MergeBase}; runtime {Environment.Version}");
+        Console.WriteLine($"Configuration {configuration}, {projects.Count(p => p.IsTest)} test projects; cache {dataRoot}");
+        foreach (var p in projects.Where(p => p.IsTest && !p.Outputs.Any(File.Exists)))
+        {
+            Console.WriteLine($"No built test host found for {p.Path}. Run dotnet build first.");
+        }
+    }
+
+    if (command is "validate" or "doctor")
     {
         Console.WriteLine($"Validated {projects.Length} projects and {config.Components.Count} components.");
         return 0;
@@ -153,19 +294,41 @@ try
     {
         foreach (var test in scope.Where(p => p.IsTest))
         {
-            var tests = await index.LoadAsync(test, true, true);
+            var tests = await index.LoadAsync(test, true, !incremental);
             Console.WriteLine($"{test.Path}: {tests?.Length ?? 0} tests indexed.");
             if (command == "record")
             {
-                await Recorder.RecordAsync(test, projects, index, repository.Changes.Length == 0 ? repository.MergeBase : null);
+                await Recorder.RecordAsync(test, projects, index, repository.Changes.Length == 0 ? repository.MergeBase : null, signingKey, incremental);
             }
         }
 
         return 0;
     }
 
-    var source = full ? new SourceImpact() : await SourceImpact.ReadAsync(repository, projects, semantic);
-    var planner = new TestPlanner(projects, config, build, active, changes, source, coverage);
+    var prune = semantic || coverage || mode == "aggressive";
+    semantic |= mode is "balanced" or "aggressive";
+    coverage |= mode == "aggressive";
+    var source = full || upstream.Count > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository);
+    if (semantic && source.Precise)
+    {
+        var closure = new HashSet<string>(scope.Where(p => p.IsTest).Select(p => p.Path), Repository.PathsComparer);
+        var pending = new Queue<string>(closure);
+        var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
+        while (pending.TryDequeue(out var path))
+        {
+            if (byPath.TryGetValue(path, out var dependency))
+            {
+                foreach (var reference in dependency.References.Where(closure.Add))
+                {
+                    pending.Enqueue(reference);
+                }
+            }
+        }
+
+        source = await WorkspaceAnalysis.LoadAsync(source, projects.Where(p => closure.Contains(p.Path)).ToArray(), configuration, runtime, dataRoot, token);
+    }
+    var planner = new TestPlanner(projects, config, build, active, changes, source, coverage, prune,
+        full ? null : await ContractSignals.ReadAsync(repository));
     var runner = new Runner(scope, index, planner,
         build.Where(p => project == null || p.Project == project).ToArray(), repository.MergeBase);
     var selected = await runner.SelectAsync(command, semantic, coverage, manifest, shadow);
@@ -191,24 +354,54 @@ try
     {
         Console.WriteLine(JsonSerializer.Serialize(selected.Select(p => new
         {
-            p.Project, p.IsTest, p.Reason, p.ExcludedComponents, Tests = runner.Included.GetValueOrDefault(p.Project)
+            Version = 1, p.Project, p.IsTest, p.Reason, p.ExcludedComponents,
+            Confidence = full || p.Reason is "Unindexed candidate" or "Unreadable recording" ? "fallback" : prune ? "inferred" : p.ComponentOnly ? "declared" : "project",
+            Tests = runner.Included.GetValueOrDefault(p.Project)
         }), options));
         return 0;
     }
 
     foreach (var item in selected)
     {
+        if (why != null && !item.Project.Contains(why, StringComparison.OrdinalIgnoreCase) &&
+            !(runner.Included.GetValueOrDefault(item.Project)?.Keys.Any(id => id.Contains(why, StringComparison.OrdinalIgnoreCase)) ?? false))
+        {
+            continue;
+        }
+
         Console.WriteLine(command == "list" ? item.Project : $"{item.Project} <- {item.Reason}");
         if (command == "explain" && runner.Included.TryGetValue(item.Project, out var ids))
         {
             foreach (var (id, reason) in ids)
             {
+                if (why != null && !item.Project.Contains(why, StringComparison.OrdinalIgnoreCase) &&
+                    !id.Contains(why, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 Console.WriteLine($"  {id} <- {reason}");
             }
         }
     }
 
-    return command == "run" ? await runner.RunAsync(selected, shadow) : 0;
+    if (command != "run")
+    {
+        return 0;
+    }
+
+    var exit = await runner.RunAsync(selected, shadow, fallback);
+    if (shadow)
+    {
+        await history.RecordAsync(runner, repository, active, report);
+    }
+
+    return exit;
+}
+catch (OperationCanceledException)
+{
+    Console.Error.WriteLine("Impact cancelled.");
+    return 130;
 }
 catch (Exception error)
 {

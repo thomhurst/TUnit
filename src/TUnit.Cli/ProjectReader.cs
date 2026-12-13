@@ -6,31 +6,43 @@ internal static class ProjectReader
 {
     private static readonly HashSet<string> InputItems = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles", "Analyzer", "Protobuf"
+        "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles", "Analyzer", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
     };
 
     // Called only after MSBuildLocator registers the SDK. Evaluate without executing build targets.
-    public static ProjectInfo[] Read(Repository repository)
+    internal static void Evaluate(Repository repository, ProjectInfo[] result, List<int> pending,
+        string configuration, string? runtime, int workers, CancellationToken token)
     {
-        using var collection = new ProjectCollection();
-        var projects = new List<ProjectInfo>();
-        foreach (var path in repository.Projects)
+        var settings = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = token };
+        Parallel.ForEach(pending, settings, () => new ProjectCollection(), (index, _, collection) =>
         {
+            var path = repository.Projects[index];
+            var properties = new Dictionary<string, string> { ["Configuration"] = configuration };
+            if (runtime != null)
+            {
+                properties["RuntimeIdentifier"] = runtime;
+            }
             var fullPath = Path.Combine(repository.Root, path);
             var info = new ProjectInfo(path);
-            var outer = collection.LoadProject(fullPath);
+            var outer = collection.LoadProject(fullPath, properties, null);
             Collect(outer);
             foreach (var framework in outer.GetPropertyValue("TargetFrameworks").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                Collect(collection.LoadProject(fullPath, new Dictionary<string, string> { ["TargetFramework"] = framework }, null));
+                Collect(collection.LoadProject(fullPath, new Dictionary<string, string>(properties) { ["TargetFramework"] = framework }, null));
             }
 
-            projects.Add(info);
-            collection.UnloadAllProjects();
+            result[index] = info;
+            collection.UnloadProject(outer);
+            return collection;
 
             void Collect(Project project)
             {
-                info.Assembly = project.GetPropertyValue("AssemblyName");
+                if (project.GetPropertyValue("TargetFramework").Length > 0 &&
+                    project.GetPropertyValue("AssemblyName") is { Length: > 0 } assembly)
+                {
+                    info.Assemblies.Add(assembly);
+                }
+
                 if (project.GetPropertyValue("TargetFramework").Length > 0 && project.GetPropertyValue("TargetPath") is { Length: > 0 } output)
                 {
                     info.Outputs.Add(output);
@@ -43,6 +55,7 @@ internal static class ProjectReader
                     project.GetItems("PackageReference").Any(item => item.EvaluatedInclude.Equals("TUnit", StringComparison.OrdinalIgnoreCase));
                 foreach (var import in project.Imports)
                 {
+                    info.Imports.Add(Relative(import.ImportedProject.FullPath));
                     info.Inputs.Add(Relative(import.ImportedProject.FullPath));
                 }
 
@@ -50,7 +63,13 @@ internal static class ProjectReader
                 {
                     if (item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase))
                     {
-                        info.References.Add(Relative(item.GetMetadataValue("FullPath")));
+                        var reference = Relative(item.GetMetadataValue("FullPath"));
+                        info.References.Add(reference);
+                        if (!item.GetMetadataValue("ReferenceOutputAssembly").Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                            Path.GetFileNameWithoutExtension(reference) is not ("TUnit.Engine" or "TUnit.Core" or "TUnit.Assertions"))
+                        {
+                            info.RuntimeReferences.Add(reference);
+                        }
                     }
                     else if (InputItems.Contains(item.ItemType))
                     {
@@ -61,8 +80,6 @@ internal static class ProjectReader
                 bool IsTrue(string name) => project.GetPropertyValue(name).Equals("true", StringComparison.OrdinalIgnoreCase);
                 string Relative(string file) => Path.GetRelativePath(repository.Root, file).Replace(Path.DirectorySeparatorChar, '/');
             }
-        }
-
-        return projects.ToArray();
+        }, collection => collection.Dispose());
     }
 }

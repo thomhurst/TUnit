@@ -7,10 +7,47 @@ namespace TUnit.Cli;
 
 internal static class Recorder
 {
-    internal sealed record Recording(string Fingerprint, string? Baseline, Dictionary<string, string[]> Hits);
+    internal sealed record Recording(string Fingerprint, string? Baseline, Dictionary<string, string[]> Hits, bool Complete, string[] Instrumented, string? Inputs = null);
 
-    internal static async Task RecordAsync(ProjectInfo test, ProjectInfo[] projects, TestIndex index, string? baseline)
+    internal static async Task RecordAsync(ProjectInfo test, ProjectInfo[] projects, TestIndex index, string? baseline, string? signingKey = null, bool incremental = false)
     {
+        var outputFile = Path.Combine(index.DirectoryFor(test), "observations.bin");
+        var previous = await CacheFile.ReadAsync<Recording>(outputFile, TestIndex.Token);
+        var complete = true;
+        var instrumented = new HashSet<string>(Repository.PathsComparer);
+        var dependencies = new HashSet<string>(test.RuntimeReferences, Repository.PathsComparer);
+        var queue = new Queue<string>(dependencies);
+        var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
+        while (queue.TryDequeue(out var path))
+        {
+            if (!byPath.TryGetValue(path, out var dependency))
+            {
+                complete = false;
+                continue;
+            }
+
+            foreach (var reference in dependency.RuntimeReferences.Where(dependencies.Add))
+            {
+                queue.Enqueue(reference);
+            }
+        }
+
+        var inputs = CacheFile.Digest(string.Join("\n", dependencies.Append(test.Path).Where(byPath.ContainsKey)
+            .Order(StringComparer.Ordinal).Select(path => TestIndex.Fingerprint(byPath[path])))
+            + typeof(Recorder).Assembly.ManifestModule.ModuleVersionId);
+        if (incremental && complete && baseline != null && previous is { Complete: true } && previous.Inputs == inputs
+            && previous.Baseline == baseline)
+        {
+            Console.WriteLine($"Reusing recording for {test.Path}.");
+            return;
+        }
+
+        // A cancelled refresh cannot leave a previously complete profile authoritative.
+        if (previous != null)
+        {
+            await CacheFile.WriteAsync(outputFile, previous with { Complete = false }, TestIndex.Token);
+        }
+
         await TestIndex.ExecuteAsync(TestIndex.Dotnet("build", Path.GetFullPath(test.Path)));
         var observations = new Dictionary<string, HashSet<string>>();
         if (test.Outputs.Count == 0)
@@ -18,8 +55,10 @@ internal static class Recorder
             throw new InvalidDataException($"No target output for {test.Path}.");
         }
 
+        HashSet<string>? observedIds = null;
         foreach (var output in test.Outputs)
         {
+            TestIndex.Token.ThrowIfCancellationRequested();
             var copy = Directory.CreateTempSubdirectory("impact-record-");
             try
             {
@@ -32,15 +71,34 @@ internal static class Recorder
                     File.Copy(path, destination);
                 }
 
-                foreach (var project in projects.Where(p => !p.IsTest).DistinctBy(p => p.Assembly))
+                var current = new HashSet<string>(Repository.PathsComparer);
+                foreach (var group in projects.Where(p => !p.IsTest)
+                    .SelectMany(p => p.Assemblies.Select(name => (Project: p, Name: name)))
+                    .GroupBy(pair => pair.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    var assembly = Path.Combine(copy.FullName, Path.GetFileName(project.Assembly) + ".dll");
-                    if (File.Exists(assembly) && project.Assembly is not ("TUnit.Engine" or "TUnit.Core"))
+                    var assembly = Path.Combine(copy.FullName, Path.GetFileName(group.Key) + ".dll");
+                    if (File.Exists(assembly) && group.Key is not ("TUnit.Engine" or "TUnit.Core"))
                     {
-                        Instrument(assembly);
+                        if (group.Count() == 1 && Instrument(assembly, signingKey))
+                        {
+                            current.Add(group.First().Project.Path);
+                        }
+                        else
+                        {
+                            complete = false;
+                        }
                     }
                 }
 
+                complete &= dependencies.IsSubsetOf(current);
+                if (output == test.Outputs.First())
+                {
+                    instrumented.UnionWith(current);
+                }
+                else
+                {
+                    instrumented.IntersectWith(current);
+                }
                 var file = Path.Combine(copy.FullName, Guid.NewGuid().ToString("N") + ".json");
                 var start = TestIndex.Dotnet(Path.Combine(copy.FullName, Path.GetFileName(output)));
                 start.Environment["TUNIT_IMPACT_RECORD"] = file;
@@ -51,6 +109,8 @@ internal static class Recorder
                 }
 
                 var hits = JsonSerializer.Deserialize(await File.ReadAllTextAsync(file), ImpactJson.Default.DictionaryStringStringArray)!;
+                observedIds ??= hits.Keys.ToHashSet();
+                complete &= observedIds.SetEquals(hits.Keys);
                 foreach (var (id, keys) in hits)
                 {
                     if (!observations.TryGetValue(id, out var values))
@@ -67,34 +127,52 @@ internal static class Recorder
             }
         }
 
-        await TestIndex.SaveAsync(Path.Combine(index.DirectoryFor(test), "observations.json"), JsonSerializer.Serialize(
-            new Recording(TestIndex.Fingerprint(test), baseline, observations.ToDictionary(p => p.Key, p => p.Value.ToArray()))));
+        var recording = new Recording(TestIndex.Fingerprint(test), baseline,
+            observations.ToDictionary(p => p.Key, p => p.Value.ToArray()), complete, instrumented.ToArray(), inputs);
+        await CacheFile.WriteAsync(outputFile, recording, TestIndex.Token);
+        if (!complete)
+        {
+            Console.Error.WriteLine("Partial recording. Observations can only add tests.");
+        }
         Console.WriteLine($"Recorded dependencies for {observations.Count} tests in {test.Path}.");
     }
 
     // Only rewrite disposable copies. A null callback during module initialization
     // must be harmless, before the test engine starts or after it has shut down.
-    private static void Instrument(string path)
+    private static bool Instrument(string path, string? signingKey)
     {
         using var resolver = new DefaultAssemblyResolver();
         resolver.AddSearchDirectory(Path.GetDirectoryName(path)!);
         using var module = ModuleDefinition.ReadModule(path, new ReaderParameters { InMemory = true, AssemblyResolver = resolver });
-        if (module.Assembly.Name.HasPublicKey || !module.Attributes.HasFlag(ModuleAttributes.ILOnly))
+        if (module.Assembly.Name.HasPublicKey && signingKey == null || !module.Attributes.HasFlag(ModuleAttributes.ILOnly))
         {
             Console.Error.WriteLine($"Skipping signed or native image {module.Name}.");
-            return;
+            return false;
         }
 
         var get = module.ImportReference(typeof(AppContext).GetMethod(nameof(AppContext.GetData), [typeof(string)])!);
         var action = module.ImportReference(typeof(Action<string>));
         var invoke = module.ImportReference(typeof(Action<string>).GetMethod(nameof(Action<string>.Invoke))!);
+        var stateMachines = new Dictionary<string, string>();
+        foreach (var owner in module.GetTypes().SelectMany(t => t.Methods))
+        {
+            foreach (var attribute in owner.CustomAttributes.Where(a => a.AttributeType.Name is
+                         "AsyncStateMachineAttribute" or "IteratorStateMachineAttribute" or "AsyncIteratorStateMachineAttribute"))
+            {
+                if (attribute.ConstructorArguments.FirstOrDefault().Value is TypeReference state)
+                {
+                    stateMachines[state.FullName] = MethodName(owner);
+                }
+            }
+        }
+
         foreach (var type in module.GetTypes())
         {
             foreach (var method in type.Methods.Where(m => m.HasBody && m.Body.Instructions.Count > 0))
             {
                 var il = method.Body.GetILProcessor();
                 var first = method.Body.Instructions[0];
-                var hit = il.Create(OpCodes.Ldstr, type.FullName.Replace('/', '.') + "::" + method.Name);
+                var hit = il.Create(OpCodes.Ldstr, stateMachines.GetValueOrDefault(type.FullName) ?? MethodName(method));
                 il.InsertBefore(first, il.Create(OpCodes.Ldstr, "TUnit.Impact.Hit"));
                 il.InsertBefore(first, il.Create(OpCodes.Call, get));
                 il.InsertBefore(first, il.Create(OpCodes.Isinst, action));
@@ -107,6 +185,38 @@ internal static class Recorder
             }
         }
 
-        module.Write(path);
+        var writer = new WriterParameters();
+        var publicKey = module.Assembly.Name.PublicKey;
+        if (module.Assembly.Name.HasPublicKey)
+        {
+            writer.StrongNameKeyBlob = File.ReadAllBytes(signingKey!);
+        }
+
+        using var rewritten = new MemoryStream();
+        module.Write(rewritten, writer);
+        if (!publicKey.SequenceEqual(module.Assembly.Name.PublicKey))
+        {
+            Console.Error.WriteLine($"Signing key mismatch for {module.Name}. Keeping the original assembly.");
+            return false;
+        }
+
+        File.WriteAllBytes(path, rewritten.ToArray());
+        return true;
+    }
+
+    private static string MethodName(MethodDefinition method)
+    {
+        var type = method.DeclaringType;
+        var name = method.Name;
+        if (name.StartsWith('<') && name.IndexOf('>') is > 1 and var end)
+        {
+            name = name[1..end];
+            while (type.Name.StartsWith('<') && type.DeclaringType != null)
+            {
+                type = type.DeclaringType;
+            }
+        }
+
+        return type.FullName.Replace('/', '.') + "::" + name;
     }
 }

@@ -4,7 +4,28 @@ namespace TUnit.Cli;
 
 internal sealed record Repository(string Root, string[] Projects, string[] Changes)
 {
+    internal static CancellationToken Token { get; set; }
+
+    internal static async Task WaitAsync(Process process, CancellationToken token)
+    {
+        try
+        {
+            await process.WaitForExitAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw;
+        }
+    }
+
     public static StringComparer PathsComparer { get; } = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    public string[] Files { get; init; } = [];
     public string MergeBase { get; init; } = "";
 
     public static async Task<Repository> ReadAsync(string baseline, string directory = ".")
@@ -23,7 +44,8 @@ internal sealed record Repository(string Root, string[] Projects, string[] Chang
         var diff = await GitAsync(root, "diff", "--no-renames", "--name-only", "-z", mergeBase, "--");
         var untracked = await GitAsync(root, "ls-files", "--others", "--exclude-standard", "-z");
         var tracked = await GitAsync(root, "ls-files", "--cached", "-z");
-        var projects = Paths(tracked + untracked)
+        var files = Paths(tracked + untracked).ToArray();
+        var projects = files
             .Where(IsProject)
             .Where(path => File.Exists(Path.Combine(root, path)))
             .ToArray();
@@ -32,7 +54,7 @@ internal sealed record Repository(string Root, string[] Projects, string[] Chang
             throw new InvalidOperationException("No .NET projects found in the working tree.");
         }
 
-        return new Repository(root, projects, Paths(diff + untracked).ToArray()) { MergeBase = mergeBase };
+        return new Repository(root, projects, Paths(diff + untracked).ToArray()) { MergeBase = mergeBase, Files = files };
     }
 
     private static IEnumerable<string> Paths(string output) =>
@@ -59,7 +81,7 @@ internal sealed record Repository(string Root, string[] Projects, string[] Chang
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await WaitAsync(process, Token);
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException($"git {args[0]} exited {process.ExitCode}. {await error}");

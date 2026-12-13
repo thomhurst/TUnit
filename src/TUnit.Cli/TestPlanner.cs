@@ -4,16 +4,26 @@ using TUnit.Engine.ImpactData;
 namespace TUnit.Cli;
 
 internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, Selection[] build,
-    HashSet<string> active, string[] changes, SourceImpact source, bool coverage)
+    HashSet<string> active, string[] changes, SourceImpact source, bool coverage, bool prune = false, HashSet<string>? contractSignals = null)
 {
     private readonly Dictionary<string, Selection> _affected = build.ToDictionary(p => p.Project, Repository.PathsComparer);
     private readonly HashSet<string> _projects = projects.Select(p => p.Path).ToHashSet(Repository.PathsComparer);
     private readonly bool _full = build.Any(p => p.Reason.StartsWith("Full run (", StringComparison.Ordinal));
     private readonly Dictionary<string, bool> _globs = [];
+    private readonly HashSet<string> _signals = active.SelectMany(name =>
+        config.Components.TryGetValue(name, out var component) ? component.Signals : Array.Empty<string>())
+        .Concat(active).Concat(contractSignals ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    internal bool CoversChanges(string[] instrumented) =>
+        changes.Length > 0 && changes.All(file =>
+        {
+            var owners = projects.Where(p => p.Sources.Contains(file)).ToArray();
+            return owners.Length > 0 && owners.All(p => instrumented.Contains(p.Path, Repository.PathsComparer));
+        });
 
     internal bool OnlyTestBodiesChanged(ProjectInfo project, ImpactTest[] tests)
     {
-        if (!source.Precise || !changes.All(project.Sources.Contains))
+        if (!prune || !source.Precise || !changes.All(project.Sources.Contains))
         {
             return false;
         }
@@ -25,25 +35,19 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
     private static string MethodKey(ImpactTest test) => test.Class.Replace('+', '.') + "::" + test.Method;
 
     internal string? Reason(ProjectInfo project, ImpactTest test, Dictionary<string, string[]> history,
-        bool canPrune = false, bool testEdits = false)
+        bool canPrune = false, bool testEdits = false, bool sharedSetup = false)
     {
         if (test.Links.ContainsKey("Always"))
         {
             return "AlwaysRun";
         }
 
-        if (testEdits)
-        {
-            return source.Changed.Contains(MethodKey(test)) || source.ReachesChange(MethodKey(test)) == true
-                ? "Changed test method" : null;
-        }
-
-        if (_full || changes.Any(project.Inputs.Contains))
+        if (_full || !testEdits && _affected.ContainsKey(project.Path) && changes.Any(project.Inputs.Contains))
         {
             return "Project input or build graph changed";
         }
 
-        if (changes.Length == 0)
+        if (changes.Length == 0 && active.Count == 0)
         {
             return null;
         }
@@ -57,7 +61,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var hits = history.GetValueOrDefault(test.Id) ?? [];
         foreach (var key in hits)
         {
-            if (source.Changed.Contains(key) || key.StartsWith("service:", StringComparison.Ordinal) && active.Contains(key[8..]))
+            if (source.Changed.Contains(key) || key.StartsWith("service:", StringComparison.Ordinal) && _signals.Contains(key[8..]))
             {
                 return $"Observed {key}";
             }
@@ -82,6 +86,11 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             }
         }
 
+        if (testEdits)
+        {
+            return source.Changed.Contains(MethodKey(test)) || reaches != false ? "Changed or unresolved test method" : null;
+        }
+
         if (!_affected.TryGetValue(project.Path, out var selected))
         {
             return null;
@@ -92,7 +101,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return test.Links.Count == 0 ? "Unmarked test in a linked suite" : null;
         }
 
-        if (source.Precise && (test.Links.ContainsKey("Type") || reaches == false ||
+        if (prune && !sharedSetup && source.Precise && (reaches == false ||
             coverage && canPrune && hits.Any(h => h.Contains("::", StringComparison.Ordinal))))
         {
             return null;
