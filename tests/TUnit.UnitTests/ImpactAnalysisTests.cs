@@ -8,6 +8,48 @@ namespace TUnit.UnitTests;
 public class ImpactAnalysisTests
 {
     [Test]
+    public async Task Implicit_Construction_Can_Trigger_Static_Side_Effects()
+    {
+        const string before = """
+            static class Registry { public static int Value; }
+            class Widget
+            {
+                static Widget() { Registry.Value = Calculate(); }
+                static int Calculate() => 1;
+            }
+            class Caller
+            {
+                public int Run() { _ = new Widget(); return Registry.Value; }
+            }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsTrue();
+    }
+
+    [Test]
+    public async Task Inferred_Resources_Follow_Chained_References_And_Cannot_Exclude_Tests()
+    {
+        var config = new ImpactConfig();
+        var test = new ProjectInfo("Test.csproj") { IsTest = true };
+        ProjectInfo[] projects = [new("Worker.csproj") { Inputs = { "Worker.cs" } }, new("Api.csproj"), test];
+        ServiceDiscovery.AddHost(config, projects, "Host.cs", """
+            var bus = builder.AddRabbitMQ("bus");
+            var worker = builder.AddProject<Projects.Worker>("worker");
+            var api = builder.AddProject<Projects.Api>("api");
+            api.WithReference(bus).WaitFor(worker);
+            """);
+        HashSet<string> active = [];
+        Impact.Analyze(projects, config, ["Worker.cs"], active);
+        await Assert.That(active).Contains("api");
+        var planner = new TestPlanner(projects, config, [], [], ["Other.cs"], new(), false);
+        var node = new ImpactTest("id", "Suite", "Run", new() { ["Resource"] = ["api"] });
+        await Assert.That(planner.Reason(test, node, [])).IsNotNull();
+    }
+
+    [Test]
     public async Task Constructor_And_Static_Field_Initializers_Are_Calls()
     {
         const string before = """

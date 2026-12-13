@@ -78,7 +78,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
                     "Project" => _affected.ContainsKey(value) || !_projects.Contains(value),
                     "Files" => MatchesFiles(value),
                     "Type" => MatchesType(value.Replace('+', '.')),
-                    "Component" or "Resource" => active.Contains(value) || !config.Components.ContainsKey(value),
+                    "Component" or "Resource" => active.Contains(value) || config.InferredComponents.Contains(value) ||
+                        !config.Components.ContainsKey(value),
                     _ => true
                 };
                 if (match)

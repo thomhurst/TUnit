@@ -38,7 +38,13 @@ internal static class ServiceDiscovery
                 var method = access.Name.Identifier.ValueText;
                 if (method is "WithReference" or "WaitFor" or "WaitForCompletion")
                 {
-                    var target = current ?? variables.GetValueOrDefault(access.Expression.ToString());
+                    var receiver = access.Expression;
+                    while (receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax previous })
+                    {
+                        receiver = previous.Expression;
+                    }
+
+                    var target = current ?? variables.GetValueOrDefault(receiver.ToString());
                     if (target != null && variables.TryGetValue(argument.ToString(), out var upstream))
                     {
                         Link(target, upstream);
@@ -54,7 +60,12 @@ internal static class ServiceDiscovery
                     continue;
                 }
 
-                var existing = config.Components.GetValueOrDefault(name) ?? new Component();
+                if (!config.Components.TryGetValue(name, out var existing))
+                {
+                    config.InferredComponents.Add(name);
+                    existing = new Component();
+                }
+
                 var owners = new HashSet<string>(existing.Projects, Repository.PathsComparer);
                 if (method is "AddProject" or "AddDotnetProject")
                 {

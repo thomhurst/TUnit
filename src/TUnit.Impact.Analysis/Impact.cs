@@ -40,6 +40,7 @@ internal sealed record ImpactConfig
     public int Version { get; init; } = 1;
     public int MinimumVerifiedRuns { get; init; }
     public int RetentionDays { get; init; } = 30;
+    internal HashSet<string> InferredComponents { get; } = new(StringComparer.OrdinalIgnoreCase);
     public bool DiscoverServices { get; init; }
     public string[] ComposeFiles { get; init; } = [];
     public string? AspireManifest { get; init; }

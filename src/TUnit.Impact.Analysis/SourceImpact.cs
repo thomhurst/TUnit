@@ -168,6 +168,10 @@ internal sealed class SourceImpact
             var prefix = owner.OriginalDefinition.ToDisplayString() + "::";
             foreach (var constructor in owner.InstanceConstructors)
             {
+                // Instantiating a type can run its static constructor, even when
+                // the compiler supplies the instance constructor.
+                Calls(Key(constructor)).Add(prefix + ".cctor");
+                Calls(prefix + ".cctor");
                 Calls(Key(constructor)).Add(prefix + ".initializers");
                 Calls(prefix + ".initializers");
                 if (owner.BaseType is { SpecialType: not SpecialType.System_Object })
