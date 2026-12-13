@@ -91,6 +91,10 @@ internal sealed class ImpactSession : IDisposable
     private void Add(string id, string key) =>
         _hits!.GetOrAdd(NormalizeId(id), static _ => new ConcurrentDictionary<string, byte>()).TryAdd(key, 0);
 
+    private static string? BuildMetadata(string name) =>
+        Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "TUnit.Impact." + name)?.Value;
+
     internal async ValueTask PrepareAsync(ICommandLineOptions options, IReadOnlyCollection<AbstractExecutableTest> tests,
         CancellationToken token)
     {
@@ -144,6 +148,21 @@ internal sealed class ImpactSession : IDisposable
                         UseShellExecute = false,
                         ArgumentList = { "tunit", "impact", "select", "--base", baseline, "--manifest", file }
                     };
+                    if (BuildMetadata("Configuration") is not { Length: > 0 } configuration)
+                    {
+                        // Without the build variant, a conditional dependency could be missed.
+                        Console.Error.WriteLine("Impact build metadata unavailable. Running all matching tests.");
+                        return;
+                    }
+
+                    start.ArgumentList.Add("--configuration");
+                    start.ArgumentList.Add(configuration);
+                    if (BuildMetadata("Runtime") is { Length: > 0 } runtime)
+                    {
+                        start.ArgumentList.Add("--runtime");
+                        start.ArgumentList.Add(runtime);
+                    }
+
                     using var process = Process.Start(start)!;
                     try
                     {
@@ -270,7 +289,7 @@ internal sealed class ImpactSession : IDisposable
         if (_outcomes != null)
         {
             var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", Aggregate(_outcomes, _placeholders),
-                complete, AppContext.TargetFrameworkName);
+                complete, BuildMetadata("Framework") ?? AppContext.TargetFrameworkName);
             File.WriteAllText(Path.Combine(_shadow!, Guid.NewGuid().ToString("N") + ".receipt"),
                 JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));
         }

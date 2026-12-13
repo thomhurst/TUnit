@@ -62,6 +62,83 @@ def benchmark(temp):
             print(json.dumps(dict(projects=size, trial=trial, seconds=duration, warmTarget=target)), flush=True)
 
 
+def build_variants(temp):
+    repo = (temp / "variants").resolve()
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    project(repo, 0)
+    project(repo, 1)
+    names = repo / "0/A.cs"
+    names.write_text('public static class Names { public const string Service = "old"; }')
+    tests = repo / "Tests"
+    tests.mkdir()
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    csproj = tests / "Tests.csproj"
+    csproj.write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+          <EnableWindowsTargeting>true</EnableWindowsTargeting>
+          <ImplicitUsings>enable</ImplicitUsings>
+        </PropertyGroup>
+        <ItemGroup>
+          <ProjectReference Include="../0/P0.csproj" />
+          <ProjectReference Include="../1/P1.csproj"
+            Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' != ''" />
+        </ItemGroup>
+        {imports}</Project>""")
+    (tests / "Tests.cs").write_text("""
+#pragma warning disable TUNITEXP002
+public class Checks
+{
+    [Test, CoversComponent(Names.Service)] public void Linked() { }
+    [Test] public void Conditional()
+    {
+        if (Environment.GetEnvironmentVariable("IMPACT_MARKER") is { } marker)
+            File.WriteAllText(marker, "ran");
+    }
+}
+""")
+    marker = temp / "ran.txt"
+    (repo / "tunit.impact.json").write_text(json.dumps({"components": {
+        "old": {"files": ["old/**"]}, "new": {"projects": ["1/P1.csproj"]}}}))
+    commit(repo)
+    impact(repo, "index")
+    names.write_text(names.read_text().replace('"old"', '"new"'))
+    run(repo, "git", "commit", "-qam", "change declaration in dependency")
+    source = repo / "1/A.cs"
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    report = temp / "variants.json"
+    impact(repo, "run", "--shadow", "--report", str(report))
+    result = json.loads(report.read_text())
+    if not result["complete"] or result["tests"] != 4 or result["selected"] != 2:
+        raise RuntimeError(result)
+
+    # Use the built CLI as a dotnet subcommand without installing a global tool.
+    tool = temp / "tool"
+    shutil.copytree(CLI.parent, tool)
+    suffix = ".exe" if os.name == "nt" else ""
+    (tool / ("TUnit.Cli" + suffix)).rename(tool / ("dotnet-tunit" + suffix))
+    rid = run(repo, "dotnet", "msbuild", "0/P0.csproj", "-getProperty:NETCoreSdkRuntimeIdentifier").strip()
+    previous = os.environ["PATH"]
+    try:
+        os.environ["PATH"] = str(tool) + os.pathsep + previous
+        os.environ["IMPACT_MARKER"] = str(marker)
+        run(repo, "dotnet", "test", "--project", str(csproj), "-f", "net10.0", "--no-build", "--impact", "--base", "HEAD")
+        if marker.exists():
+            raise RuntimeError("Debug host included a Release-only dependency")
+        run(repo, "dotnet", "test", "--project", str(csproj), "-f", "net10.0", "-c", "Release",
+            "--runtime", rid, "--impact", "--base", "HEAD")
+    finally:
+        os.environ["PATH"] = previous
+        os.environ.pop("IMPACT_MARKER")
+    if not marker.exists():
+        raise RuntimeError("Host ignored a Release and runtime conditional project reference")
+    print("Verified referenced declarations, platform-specific receipts and test host build settings.", flush=True)
+
+
 def mutations(temp):
     repo = temp / "store"
     repo.mkdir()
@@ -229,4 +306,5 @@ if __name__ == "__main__":
             benchmark(Path(directory))
         else:
             branches(Path(directory))
+            build_variants(Path(directory))
             mutations(Path(directory))

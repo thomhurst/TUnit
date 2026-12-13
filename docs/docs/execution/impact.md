@@ -87,7 +87,7 @@ dotnet tunit impact explain --base origin/main
 dotnet tunit impact run --shadow --base origin/main
 ```
 
-`index` runs test discovery with `--list-tests`, which can execute discovery hooks and data sources. Omit `--project` to index all test projects. Impact stores test IDs and declared links in the Git worktree's private metadata directory under `tunit-impact`. It checks a fingerprint of test sources, project files and build imports before reusing the manifest. Refresh the index explicitly if the environment or dynamic test data changes.
+`index` runs test discovery with `--list-tests`, which can execute discovery hooks and data sources. Omit `--project` to index all test projects. Impact stores test IDs and declared links in the Git worktree's private metadata directory under `tunit-impact`. It checks a fingerprint of sources, project files and build imports for the test project and its in-repository project references before reusing the manifest. Refresh the index explicitly if the environment or dynamic test data changes.
 
 `run` automatically discovers candidate projects when it sees link attributes in source. Without an index, `list` and `explain` can include an entire candidate project. Index projects explicitly for generated attributes or links from another assembly. Keep configuration links for dependencies the CLI cannot see. Discovery and selection by ID require an Impact-aware TUnit engine on .NET 8 or later.
 
@@ -99,7 +99,7 @@ For an individual project, the installed CLI also works through the test host.
 dotnet test --project tests/Checkout.Tests/Checkout.Tests.csproj --impact --base origin/main
 ```
 
-This discovers the project's tests first and passes their IDs and links to the CLI. The test host must run inside the Git checkout. Use `impact run` to avoid starting unselected test hosts and to handle an empty plan without the platform's zero-test exit code.
+This discovers the project's tests first and passes their IDs, links, build configuration and runtime identifier to the CLI. If the build omitted configuration metadata, the host runs all tests matching the other filters. The test host must run inside the Git checkout. Use `impact run` to avoid starting unselected test hosts and to handle an empty plan without the platform's zero-test exit code.
 
 ## Try method analysis and historical coverage
 

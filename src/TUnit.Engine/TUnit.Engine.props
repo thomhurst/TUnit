@@ -44,6 +44,15 @@
         </TestingPlatformBuilderHook>
     </ItemGroup>
 
+    <!-- Capture the final inner-build properties after project and SDK evaluation. -->
+    <Target Name="_TUnitImpactBuildMetadata" BeforeTargets="GetAssemblyAttributes">
+        <ItemGroup>
+            <AssemblyMetadata Include="TUnit.Impact.Configuration" Value="$(Configuration)" />
+            <AssemblyMetadata Include="TUnit.Impact.Runtime" Value="$(RuntimeIdentifier)" Condition="'$(RuntimeIdentifier)' != ''" />
+            <AssemblyMetadata Include="TUnit.Impact.Framework" Value="$(TargetFramework)" />
+        </ItemGroup>
+    </Target>
+
     <Target Name="_TUnitConfigureHtmlReportCommandLineOptions"
             BeforeTargets="_GenerateSelfRegisteredExtensionsFileInputCache">
         <!-- Microsoft.Testing.Extensions.HtmlReport declares this builder-hook identity in its

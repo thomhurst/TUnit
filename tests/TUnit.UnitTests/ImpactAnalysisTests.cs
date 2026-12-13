@@ -121,6 +121,25 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Semantic_Graph_Follows_Implicit_Conversions()
+    {
+        const string before = """
+            class Price
+            {
+                public static Price Calculate() => new Price();
+                public static implicit operator int(Price price) => ConvertPrice();
+                private static int ConvertPrice() => 1;
+            }
+            class Tests { void Check() { int value = Price.Calculate(); } }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Tests::Check")).IsTrue();
+    }
+
+    [Test]
     public async Task Setup_Detection_Recognizes_Aliases_And_Ignores_Text()
     {
         const string code = """

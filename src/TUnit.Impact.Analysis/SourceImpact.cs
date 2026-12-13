@@ -245,6 +245,20 @@ internal sealed class SourceImpact
 
             foreach (var expression in member.DescendantNodes(n => n is not AttributeListSyntax).OfType<ExpressionSyntax>())
             {
+                // GetSymbolInfo returns the source expression's symbol, omitting
+                // user-defined conversions inserted by the compiler.
+                if (model.GetConversion(expression, token).MethodSymbol is { } conversion)
+                {
+                    if (conversion.Locations.Any(l => l.IsInSource))
+                    {
+                        calls.Add(Key(conversion));
+                    }
+                    else
+                    {
+                        _uncertain.Add(key);
+                    }
+                }
+
                 if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or
                     IdentifierNameSyntax or ElementAccessExpressionSyntax or BinaryExpressionSyntax or
                     PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax))

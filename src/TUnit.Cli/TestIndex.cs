@@ -7,8 +7,38 @@ using Microsoft.Extensions.FileSystemGlobbing;
 
 namespace TUnit.Cli;
 
-internal sealed class TestIndex(string root)
+internal sealed class TestIndex(string root, ProjectInfo[] graph)
 {
+    private readonly Dictionary<string, ProjectInfo> _projects = graph.ToDictionary(p => p.Path, Repository.PathsComparer);
+    private readonly Dictionary<string, string> _fingerprints = new(Repository.PathsComparer);
+
+    // Attribute arguments can come from constants in any referenced project.
+    // Keep coverage's test-only fingerprint separate so edits to application
+    // code do not invalidate the very observations used to select its tests.
+    private string ManifestFingerprint(ProjectInfo project)
+    {
+        var closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
+        var pending = new Queue<ProjectInfo>();
+        pending.Enqueue(project);
+        while (pending.TryDequeue(out var current))
+        {
+            if (!_fingerprints.ContainsKey(current.Path))
+            {
+                _fingerprints.Add(current.Path, Fingerprint(current));
+            }
+
+            foreach (var reference in current.References)
+            {
+                if (_projects.TryGetValue(reference, out var dependency) && closure.Add(reference))
+                {
+                    pending.Enqueue(dependency);
+                }
+            }
+        }
+
+        return CacheFile.Digest(string.Join("\n", closure.Order(StringComparer.Ordinal).Select(path => _fingerprints[path])));
+    }
+
     internal static CancellationToken Token { get; set; }
     internal static string Configuration { get; set; } = "Debug";
     internal static string? Runtime { get; set; }
@@ -98,7 +128,7 @@ internal sealed class TestIndex(string root)
             return null;
         }
 
-        var fingerprint = Fingerprint(project);
+        var fingerprint = ManifestFingerprint(project);
         if (!refresh && File.Exists(file))
         {
             var cache = await CacheFile.ReadAsync<Cache>(file, Token);

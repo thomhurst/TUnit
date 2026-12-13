@@ -212,7 +212,6 @@ try
     var cacheRoot = Path.Combine(Path.GetFullPath(cache), "v2");
     var variant = CacheFile.Digest(configuration + "\0" + runtime + "\0" + Environment.OSVersion.Platform);
     var dataRoot = Path.Combine(cacheRoot, variant);
-    var index = new TestIndex(dataRoot);
     var policy = semantic || coverage ? $"{mode}-explicit-{semantic}-{coverage}" : mode;
     var historyRoot = Environment.GetEnvironmentVariable("TUNIT_IMPACT_HISTORY") is { Length: > 0 } location
         ? Path.Combine(Path.GetFullPath(location), "v1", variant) : dataRoot;
@@ -226,7 +225,7 @@ try
 
     if (command == "cache" && cacheCommand is "stats" or "clear")
     {
-        await Tooling.CacheAsync(cacheCommand, exchange, index, dataRoot, [], token);
+        await Tooling.CacheAsync(cacheCommand, exchange, new TestIndex(dataRoot, []), dataRoot, [], token);
         return 0;
     }
 
@@ -234,6 +233,7 @@ try
     var timer = System.Diagnostics.Stopwatch.StartNew();
     var store = new GraphStore(dataRoot, repository, configuration, runtime);
     var projects = await store.ReadAsync(workers, token, !inspect);
+    var index = new TestIndex(dataRoot, projects);
     var graphMs = timer.Elapsed.TotalMilliseconds;
     if (config.DiscoverServices)
     {
