@@ -9,7 +9,7 @@ sidebar_position: 3
 > Full workflow: create → setup → invoke → verify — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-12-12** from the latest CI run.
+This benchmark was automatically generated on **2026-12-13** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
@@ -20,12 +20,12 @@ Full workflow: create → setup → invoke → verify:
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 1,359.0 ns | 18.87 ns | 17.65 ns | 3.7 KB |
-| Imposter | 1,046.1 ns | 20.83 ns | 34.79 ns | 3.45 KB |
-| Mockolate | 753.6 ns | 6.26 ns | 5.55 ns | 1.99 KB |
-| Moq | 109,664.8 ns | 962.49 ns | 853.23 ns | 36.17 KB |
-| NSubstitute | 18,643.3 ns | 78.36 ns | 73.30 ns | 26.67 KB |
-| FakeItEasy | 14,081.3 ns | 79.76 ns | 62.27 ns | 24.79 KB |
+| **TUnit.Mocks** | 816.7 ns | 11.35 ns | 10.62 ns | 3.7 KB |
+| Imposter | 622.7 ns | 7.33 ns | 6.12 ns | 3.45 KB |
+| Mockolate | 440.4 ns | 8.78 ns | 12.01 ns | 1.99 KB |
+| Moq | 63,404.4 ns | 1,153.82 ns | 1,234.58 ns | 36.19 KB |
+| NSubstitute | 11,121.9 ns | 177.79 ns | 157.61 ns | 26.51 KB |
+| FakeItEasy | 10,029.5 ns | 199.47 ns | 213.43 ns | 24.8 KB |
 
 ```mermaid
 %%{init: {
@@ -51,8 +51,8 @@ Full workflow: create → setup → invoke → verify:
 xychart-beta
   title "CombinedWorkflow Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 131598
-  bar [1359, 1046.1, 753.6, 109664.8, 18643.3, 14081.3]
+  y-axis "Time (ns)" 0 --> 76086
+  bar [816.7, 622.7, 440.4, 63404.4, 11121.9, 10029.5]
 ```
 
 ## 🎯 Key Insights
@@ -65,4 +65,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against other source-
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-12-12T02:21:56.578Z*
+*Last generated: 2026-12-13T02:24:24.628Z*
