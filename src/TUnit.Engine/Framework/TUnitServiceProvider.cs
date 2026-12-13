@@ -247,6 +247,9 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var sessionUid = context.Request.Session.SessionUid;
         var isFailFastEnabled = CommandLineOptions.TryGetOptionArgumentList(FailFastCommandProvider.FailFast, out _);
         FailFastCancellationSource = Register(new CancellationTokenSource());
+#if NET
+        DiscoveryService.Impact.FailFast = FailFastCancellationSource.Token;
+#endif
 
         var notInParallelLock = Register(new NotInParallelLock());
 

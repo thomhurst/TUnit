@@ -117,6 +117,9 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
 
     public ValueTask Skipped(TestContext testContext, string reason)
     {
+#if NET
+        Impact?.Skipped(testContext, cancelled: false);
+#endif
         var testNode = testContext.ToTestNode(new SkippedTestNodeStateProperty(reason));
 
         return new ValueTask(context.MessageBus.PublishAsync(this, CreateUpdateMessage(testContext, testNode)));
@@ -124,6 +127,9 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
 
     public ValueTask Cancelled(TestContext testContext, DateTimeOffset start, IReadOnlyList<Artifact>? artifacts = null)
     {
+#if NET
+        Impact?.Skipped(testContext, cancelled: true);
+#endif
 #pragma warning disable CS0618, MTP0001 // Retained for TUnit's own cancellation reporters
         var testNode = testContext.ToTestNode(new CancelledTestNodeStateProperty(), artifacts);
 #pragma warning restore CS0618, MTP0001

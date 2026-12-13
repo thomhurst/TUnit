@@ -7,7 +7,13 @@ permissions:
 jobs:
   shadow:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [TUnit.UnitTests, TUnit.OpenTelemetry.Tests, TUnit.Mocks.Http.Tests, TUnit.Mocks.Logging.Tests]
     runs-on: ubuntu-latest
+    env:
+      TUNIT_IMPACT_HISTORY: ${{ github.workspace }}/../impact-history
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7.0.1
@@ -19,11 +25,26 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.TUNIT_IMPACT_HISTORY }}
+          key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: impact-v1-${{ matrix.suite }}-
       - uses: ./.github/actions/impact
         with:
           base: ${{ github.event.pull_request.base.sha || 'origin/main' }}
-          project: tests/TUnit.UnitTests/TUnit.UnitTests.csproj
+          project: tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj
           shadow: 'true'
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: ${{ env.TUNIT_IMPACT_HISTORY }}
+          key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: impact-history-${{ matrix.suite }}
+          path: ${{ env.TUNIT_IMPACT_HISTORY }}
   checks:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     continue-on-error: true
@@ -48,3 +69,15 @@ jobs:
       - run: python scripts/ImpactChecks.py
       - if: runner.os == 'Linux'
         run: python scripts/ImpactChecks.py --benchmark
+      - name: Benchmark discovery and semantic indexing on the repository
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for trial in first repeat; do
+            dotnet src/TUnit.Cli/bin/Release/net10.0/TUnit.Cli.dll impact benchmark \
+              --configuration Release --project tests/TUnit.Mocks.Logging.Tests/TUnit.Mocks.Logging.Tests.csproj \
+              > "$RUNNER_TEMP/$trial.json"
+            echo "### Impact benchmark ($trial)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/$trial.json" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"

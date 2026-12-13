@@ -112,7 +112,7 @@ dotnet tunit impact run --coverage --shadow
 
 `--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
 
-`record` builds and executes the selected projects. It instruments temporary copies of managed application assemblies and associates method calls with the current test. For signed assemblies supply a matching local strong-name key with `--signing-key path/to/key.snk`. Keep keys out of untrusted builds. Native images and assemblies with no matching key make the recording partial. Partial observations can only add tests. Use `record --incremental` to reuse complete, unchanged recordings at the same clean baseline. The copied test executable must run with `dotnet`. Tests that rely on their output directory or external files may behave differently. Run this command on a clean baseline before making edits.
+`record` builds and executes the selected projects. It instruments temporary copies of managed application assemblies and associates method calls with the current test. For signed assemblies supply a matching local strong-name key with `--signing-key path/to/key.snk`. Keep keys out of untrusted builds. Native images and assemblies with no matching key make the recording partial. Partial observations can only add tests. Use `record --incremental` to reuse complete recordings on a clean baseline. Across commits, reuse requires the same fingerprint for the test and its entire build dependency closure, at least one runtime dependency, no unresolved projects and no recorded service signals. Use a fresh recording after changing external services, runtime settings or dynamically supplied inputs. The copied test executable must run with `dotnet`. Tests that rely on their output directory or external files may behave differently. Run this command on a clean baseline before making edits.
 
 Recorded calls and correlated service names can add tests. Only `--coverage` allows prior method hits to narrow project selection, and only with a matching clean baseline and test fingerprint. Observations represent paths taken on that run. Refresh them when runtime behavior changes. The cache can contain test IDs, method names and service addresses, so treat it like test results.
 
@@ -135,12 +135,13 @@ Impact reads project resources and resource expressions such as `{orders.binding
 
 ## Connect services across deployments
 
-Use the [version 1 schema](/tunit.impact.v1.schema.json) for editor completion. The following configuration pairs a local Compose service with a contract repository and a message destination.
+Use the [version 1 schema](/tunit.impact.v1.schema.json) for editor completion. The following configuration enables discovery and pairs a local Compose service with a contract repository and a message destination.
 
 ```json
 {
   "$schema": "https://tunit.dev/tunit.impact.v1.schema.json",
   "version": 1,
+  "discoverServices": true,
   "composeFiles": ["compose.yaml"],
   "components": {
     "orders": {
@@ -155,7 +156,9 @@ Use the [version 1 schema](/tunit.impact.v1.schema.json) for editor completion. 
 
 Compose service names become components. Impact follows local build contexts, Dockerfiles and `depends_on` edges. Supply concrete paths and declare additional dependencies explicitly for interpolated or remote builds. Trigger `impact run --upstream shop/contracts` when the other repository changes. Repeat the flag for multiple repositories. An unknown upstream forces a full plan.
 
-During recording, registered traces can associate tests with HTTP route templates, RPC services and methods, database namespaces and collections, queues, consumer groups and job names. Use `signals` for aliases. Changes to Protobuf services, routes in OpenAPI or Swagger JSON/YAML files and simple SQL table references can add matching recorded tests. These matches are best effort. Keep explicit links for migrations, workers and requests that lose trace context. Impact does not collect raw SQL or request bodies for this matching.
+With `discoverServices` enabled, Impact reads C# in projects referencing `Aspire.Hosting.AppHost`. It follows literal resource names, `AddProject<Projects.Api>`, `AddDotnetProject`, chained database resources, `WithReference` and `WaitFor` calls without starting the AppHost. It looks for signal names in the old and new versions of changed C# files, including queue declarations, database migrations, route mappings and hosted worker registrations. Computed names and custom wrappers can require manual links.
+
+During recording, registered traces can associate tests with HTTP route templates, RPC services and methods, database namespaces and collections, queues, consumer groups and job names. Use `signals` for aliases. Propagate W3C trace context across processes or emit span links back to the test trace. Impact collects linked traces across batches and credits every registered owner, including when a queue consumer reports before the producer. Finish exporting spans before the test host exits. Separate test hosts write distinct files and uncorrelated child identities cannot exclude tests in their parent. Changes to Protobuf services, routes in OpenAPI or Swagger JSON/YAML files and simple SQL table references can add matching recorded tests. These matches are best effort. Keep explicit links for migrations, workers and requests that lose trace context. Impact does not collect raw SQL or request bodies for this matching.
 
 ## Roll out selection
 
@@ -179,9 +182,23 @@ dotnet tunit impact watch --base HEAD
 
 The versioned report includes selected and executed counts, missed failures, failure recall and total and avoidable test durations. Durations sum test time, so parallel runs can have much shorter wall time. Recall is null if nothing failed. Review the suggested links against the actual cause of each failure.
 
-Set `minimumVerifiedRuns` to require consecutive complete shadow runs without a missed failure. A miss or incomplete result forces a full selection until validation succeeds again, even with the default threshold of zero. History is local to the Git worktree, configuration, runtime, policy and project scope. A fresh CI checkout has no history. Keep running shadow validation independently of the selection gate.
+Set `minimumVerifiedRuns` to require consecutive complete shadow runs without a missed failure. A miss or incomplete result forces a full selection until validation succeeds again, even with the default threshold of zero. The CLI writes an incomplete entry before discovery. Fail-fast termination, cancellation, missing framework receipts or missing outcomes keep it incomplete. Ordinary skips are distinct from cancellation. The engine and CLI must be upgraded together.
+
+History defaults to the Git worktree and is separated by configuration, operating system, runtime, policy and project scope. Set `TUNIT_IMPACT_HISTORY` to a dedicated absolute directory outside the checkout to reuse validation across jobs. Restore this directory before selection and save it even on failure. Use a trusted cache scoped to the repository and branch. Archive isolated suites under separate keys to avoid concurrent jobs overwriting one another. A fresh checkout without a restored cache starts with no history. Keep running shadow validation independently of the selection gate.
 
 Use `cache stats`, `cache clear`, `cache export ../hits.br` and `cache import ../hits.br` after `impact`. Import multiple trusted recordings to union positive observations. The archive contains no validation history. Binary entries expire after `retentionDays` (default 30). Clearing entries keeps validation history. Use `--verbose` for graph diagnostics. Invalid syntax returns 2, analysis errors return 1 and cancellation returns 130. Test runs propagate a failing child exit code.
+
+## Explore and measure
+
+```bash
+dotnet tunit impact explore --project tests/Checkout.Tests/Checkout.Tests.csproj --open
+dotnet tunit impact explore --report ../impact.html
+dotnet tunit impact benchmark --project tests/Checkout.Tests/Checkout.Tests.csproj
+```
+
+The offline explorer filters projects, test IDs and selection reasons. Expand a project to inspect included and excluded tests. A scoped explorer can invoke discovery. Run `index` first for a repository-wide view of per-test choices. The history panel summarizes the last 100 runs, including missed tests and cumulative test durations. In the TUnit repository, VS Code's Run Task menu includes **TUnit Impact: Explore selection** and **TUnit Impact: Watch changes**.
+
+The benchmark measures repository graph evaluation, fresh discovery of the specified test project and semantic indexing of its dependency closure. It emits JSON with times in milliseconds and counts of projects, tests and indexed symbols. Run twice in the same checkout to compare cache behavior. Discovery runs hooks and data sources. Benchmark results depend on SDKs, hardware and the project's dependency graph.
 
 ## CI examples
 
@@ -251,4 +268,4 @@ Write generated reports and filters outside the checkout or ignore them in Git. 
 
 Unmapped paths, deletions, project files and most build configuration changes widen selection to the repository. For a pure version edit in `Directory.Packages.props`, Impact can follow direct package consumers and their dependents. It falls back to a full run for structural changes, unknown consumers or transitive pinning.
 
-Impact evaluates the current checkout in Debug by default. Use `--configuration Release`, `--runtime linux-x64` or `--workers 2` to control evaluation. A clean `list --base HEAD` primes a baseline graph. When available, its inputs and dependencies are combined with the current graph. Repeat the command for each configuration and runtime you ship. A missing baseline, invalid configuration or MSBuild evaluation error fails the command. Treat a failure as a failed check or run your full suite. Keep a full run alongside the beta while evaluating it.
+Impact evaluates the current checkout in Debug by default. Use `--configuration Release`, `--runtime linux-x64` or `--workers 2` to control evaluation. A clean `list --base HEAD` primes a baseline graph. On a cache miss, Impact extracts a temporary Git archive of the merge base and evaluates it without switching branches. It combines previous and current project inputs and dependencies. A baseline evaluation failure widens selection to all projects. Repeat the command for each configuration and runtime you ship. A missing baseline, invalid configuration or MSBuild evaluation error fails the command. Treat a failure as a failed check or run your full suite. Keep a full run alongside the beta while evaluating it.

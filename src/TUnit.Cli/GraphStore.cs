@@ -1,13 +1,17 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 
 namespace TUnit.Cli;
 
 internal sealed class GraphStore(string root, Repository repository, string configuration, string? runtime)
 {
+    internal bool BaselineUnavailable { get; private set; }
+
     private sealed record Snapshot(string Key, ProjectInfo[] Projects, Dictionary<string, string> Imports);
 
     private readonly string _variant = CacheFile.Digest(string.Join("\n", repository.Root, configuration, runtime,
-        Environment.OSVersion, Environment.Version, typeof(GraphStore).Assembly.ManifestModule.ModuleVersionId));
+        Environment.OSVersion, Environment.Version, typeof(GraphStore).Assembly.ManifestModule.ModuleVersionId,
+        typeof(ProjectInfo).Assembly.ManifestModule.ModuleVersionId));
 
     private static string HashFile(string file)
     {
@@ -20,7 +24,7 @@ internal sealed class GraphStore(string root, Repository repository, string conf
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    public async Task<ProjectInfo[]> ReadAsync(int workers, CancellationToken token)
+    public async Task<ProjectInfo[]> ReadAsync(int workers, CancellationToken token, bool compare = true)
     {
         var graph = Path.Combine(root, $"graph-{_variant}.bin");
         var snapshot = await CacheFile.ReadAsync<Snapshot>(graph, token);
@@ -73,16 +77,53 @@ internal sealed class GraphStore(string root, Repository repository, string conf
             // A clean checkout can serve as the previous graph for the next branch.
             await CacheFile.WriteAsync(BaselinePath(), snapshot, token);
         }
-        else
+        else if (compare)
         {
             var baseline = await CacheFile.ReadAsync<Snapshot>(BaselinePath(), token);
-            if (baseline != null)
+            if (baseline == null)
             {
-                MergeBaseline(result, baseline.Projects);
+                try
+                {
+                    baseline = await EvaluateBaselineAsync(workers, token);
+                    await CacheFile.WriteAsync(BaselinePath(), baseline, token);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Console.Error.WriteLine($"Cannot evaluate merge base. Selecting all projects. {error.Message}");
+                    BaselineUnavailable = true;
+                    return result;
+                }
             }
+
+            MergeBaseline(result, baseline.Projects);
         }
 
         return result;
+    }
+
+    private async Task<Snapshot> EvaluateBaselineAsync(int workers, CancellationToken token)
+    {
+        // Materialize committed files only. Do not move HEAD, reuse obj, or run build targets.
+        var temp = Directory.CreateTempSubdirectory("impact-base-");
+        try
+        {
+            var archive = Path.Combine(temp.FullName, "source.zip");
+            var folder = Path.Combine(temp.FullName, "source");
+            await Repository.GitAsync(repository.Root, "archive", "--format=zip", "--output", archive, repository.MergeBase);
+            await ZipFile.ExtractToDirectoryAsync(archive, folder, token);
+            var files = (await Repository.GitAsync(repository.Root, "ls-tree", "-r", "-z", "--name-only", repository.MergeBase))
+                .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            var paths = files.Where(Repository.IsProject).ToArray();
+            var previous = new ProjectInfo[paths.Length];
+            ProjectReader.Evaluate(new Repository(folder, paths, []), previous,
+                Enumerable.Range(0, paths.Length).ToList(), configuration, runtime, workers, token);
+            return new Snapshot(repository.MergeBase, previous, []);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
     }
 
     private string BaselinePath() => Path.Combine(root, $"baseline-{_variant}-{repository.MergeBase}.bin");
@@ -94,7 +135,9 @@ internal sealed class GraphStore(string root, Repository repository, string conf
         {
             if (byPath.TryGetValue(old.Path, out var project))
             {
-                project.Inputs.UnionWith(old.Inputs);
+                project.IsTest |= old.IsTest;
+                project.TransitivePinning |= old.TransitivePinning;
+                project.Inputs.UnionWith(old.Inputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
                 project.References.UnionWith(old.References);
                 project.Packages.UnionWith(old.Packages);
             }

@@ -11,10 +11,10 @@ internal static class ContractSignals
         """\b(?:table|into|update|from|join)\s+(?:if\s+(?:not\s+)?exists\s+)?[\["`]?([\w.]+)""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static async Task<HashSet<string>> ReadAsync(Repository repository)
+    public static async Task<HashSet<string>> ReadAsync(Repository repository, bool discoverServices)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in repository.Changes.Where(IsContract))
+        foreach (var path in repository.Changes.Where(p => IsContract(p) || discoverServices && p.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
         {
             if (File.Exists(path))
             {
@@ -40,6 +40,12 @@ internal static class ContractSignals
 
     internal static void Add(HashSet<string> signals, string path, string text)
     {
+        if (path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            ServiceDiscovery.AddSignals(signals, text);
+            return;
+        }
+
         var pattern = Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".proto" => Services,

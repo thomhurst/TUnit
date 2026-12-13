@@ -87,9 +87,13 @@ internal sealed class SourceImpact
         return true;
     }
 
-    internal sealed record CallIndex(Dictionary<string, HashSet<string>> Calls, HashSet<string> Uncertain);
+    private readonly HashSet<string> _shared = new(StringComparer.OrdinalIgnoreCase);
+    internal bool HasSharedSetup(ProjectInfo project) => project.Assemblies.Overlaps(_shared);
 
-    internal CallIndex Snapshot() => new(_calls, _uncertain);
+    internal sealed record CallIndex(Dictionary<string, HashSet<string>> Calls, HashSet<string> Uncertain,
+        HashSet<string> Shared);
+
+    internal CallIndex Snapshot() => new(_calls, _uncertain, _shared);
 
     internal void Merge(CallIndex index)
     {
@@ -99,6 +103,7 @@ internal sealed class SourceImpact
         }
 
         _uncertain.UnionWith(index.Uncertain);
+        _shared.UnionWith(index.Shared);
     }
 
     private HashSet<string> Calls(string key)
@@ -111,11 +116,80 @@ internal sealed class SourceImpact
         return calls;
     }
 
+    private static bool SharedAttribute(INamedTypeSymbol? attribute)
+    {
+        // These built-in declarations only populate metadata. In particular, Impact
+        // links inherit the discovery callback from PropertyAttribute.
+        if (attribute?.ContainingNamespace.ToDisplayString() == "TUnit.Core" &&
+            attribute.Name is "TestAttribute" or "CoversAttribute" or "CoversProjectAttribute" or "CoversFilesAttribute"
+                or "CoversResourceAttribute" or "CoversComponentAttribute" or "AlwaysRunAttribute" or "PropertyAttribute")
+        {
+            return false;
+        }
+
+        for (var current = attribute; current != null; current = current.BaseType)
+        {
+            if (current.ContainingNamespace.ToDisplayString() == "TUnit.Core" &&
+                current.Name is "BeforeAttribute" or "AfterAttribute" or "BeforeEveryAttribute" or "AfterEveryAttribute"
+                    or "DependsOnAttribute" or "ClassConstructorAttribute" or "ClassDataSourceAttribute" or "MethodDataSourceAttribute")
+            {
+                return true;
+            }
+
+            if (current.AllInterfaces.Any(i => i.ContainingNamespace.ToDisplayString().StartsWith("TUnit.Core", StringComparison.Ordinal)
+                && (i.Name is "IDataSourceAttribute" or "IClassConstructor" || i.Name.EndsWith("EventReceiver", StringComparison.Ordinal))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal void Index(SemanticModel model, CancellationToken token = default)
     {
         var root = model.SyntaxTree.GetRoot(token);
+        // Resolve aliases, inherited attributes and custom data sources with the
+        // same compilation as the tests. Generated syntax trees participate too.
+        var assembly = model.Compilation.AssemblyName!;
+        if (!_shared.Contains(assembly) && root.DescendantNodes().OfType<AttributeSyntax>().Any(a =>
+            SharedAttribute(model.GetTypeInfo(a, token).Type as INamedTypeSymbol)))
+        {
+            _shared.Add(assembly);
+        }
+
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (model.GetDeclaredSymbol(declaration, token) is not INamedTypeSymbol owner)
+            {
+                continue;
+            }
+
+            var prefix = owner.OriginalDefinition.ToDisplayString() + "::";
+            foreach (var constructor in owner.InstanceConstructors)
+            {
+                Calls(Key(constructor)).Add(prefix + ".initializers");
+                Calls(prefix + ".initializers");
+                if (owner.BaseType is { SpecialType: not SpecialType.System_Object })
+                {
+                    _uncertain.Add(Key(constructor));
+                }
+            }
+
+            if (owner.GetMembers().OfType<IMethodSymbol>().Any(m => m.GetAttributes().Any(a =>
+                    a.AttributeClass?.ToDisplayString() == "TUnit.Core.TestAttribute")) &&
+                (owner.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared) ||
+                 owner.BaseType is { SpecialType: not SpecialType.System_Object } ||
+                 owner.AllInterfaces.Length != 0 || owner.GetMembers().Any(m => m is IFieldSymbol { IsConst: false, IsImplicitlyDeclared: false } ||
+                     m is IPropertySymbol { IsImplicitlyDeclared: false })))
+            {
+                _shared.Add(assembly);
+            }
+        }
+
         foreach (var member in root.DescendantNodes().Where(m => m is BaseMethodDeclarationSyntax
-                     or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax))
+                     or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax
+                     or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax, Initializer: not null }))
         {
             token.ThrowIfCancellationRequested();
             if (model.GetDeclaredSymbol(member, token) is not { ContainingType: { } type } symbol)
@@ -125,6 +199,18 @@ internal sealed class SourceImpact
 
             var key = Key(symbol);
             var calls = Calls(key);
+            var ownerKey = type.OriginalDefinition.ToDisplayString() + "::";
+            if (symbol is IFieldSymbol or IPropertySymbol && member is VariableDeclaratorSyntax or PropertyDeclarationSyntax { Initializer: not null })
+            {
+                Calls(ownerKey + (symbol.IsStatic ? ".cctor" : ".initializers")).Add(key);
+            }
+
+            if (symbol.IsStatic && symbol is not IMethodSymbol { MethodKind: MethodKind.StaticConstructor })
+            {
+                Calls(ownerKey + ".cctor");
+                calls.Add(ownerKey + ".cctor");
+            }
+
             if (symbol is IMethodSymbol method)
             {
                 if (method.OverriddenMethod is { } parent)
@@ -159,7 +245,11 @@ internal sealed class SourceImpact
                     referenced = extension;
                 }
 
-                if (referenced is IMethodSymbol or IPropertySymbol)
+                if (referenced is IFieldSymbol { IsConst: false } field && field.Locations.Any(l => l.IsInSource))
+                {
+                    calls.Add(Key(field));
+                }
+                else if (referenced is IMethodSymbol or IPropertySymbol)
                 {
                     if (referenced.IsAbstract || referenced.IsVirtual || referenced.IsOverride ||
                         referenced.ContainingType?.TypeKind == TypeKind.Interface ||

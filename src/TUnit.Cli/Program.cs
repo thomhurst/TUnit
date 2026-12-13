@@ -11,6 +11,8 @@ const string usage = """
     dotnet tunit impact graph [--html] [--base <revision>]
     dotnet tunit impact validate|generate|index|record [--project <repository-relative path>]
     dotnet tunit impact init|doctor|watch|history|suggest
+    dotnet tunit impact benchmark --project <test.csproj>
+    dotnet tunit impact explore [--report <file.html>] [--open]
     dotnet tunit impact why <test-name> [--base <revision>]
     dotnet tunit impact cache stats|clear|import <file>|export <file>
     Options: --mode conservative|balanced|aggressive --configuration <name> --runtime <rid>
@@ -40,6 +42,7 @@ string? project = null;
 string? cacheCommand = null;
 string? exchange = null;
 string? why = null;
+var open = false;
 var shadow = false;
 var incremental = false;
 var upstream = new List<string>();
@@ -65,7 +68,7 @@ for (var i = 1; i < args.Length; i++)
 {
     switch (args[i])
     {
-        case "watch" or "doctor" or "init" or "history" or "suggest" when i == 1:
+        case "benchmark" or "explore" or "watch" or "doctor" or "init" or "history" or "suggest" when i == 1:
             command = args[i];
             break;
         case "why" when i == 1 && args.Length > 2:
@@ -134,6 +137,9 @@ for (var i = 1; i < args.Length; i++)
         case "--verbose":
             verbose = true;
             break;
+        case "--open" when command == "explore":
+            open = true;
+            break;
         case "--report" when i + 1 < args.Length:
             report = Path.GetFullPath(args[++i]);
             break;
@@ -164,7 +170,13 @@ try
         return 0;
     }
 
-    var inspect = command is "cache" or "history" or "suggest" or "doctor" or "validate" or "generate" or "index" or "record" || command == "graph" && format != "html";
+    if (command == "benchmark" && project == null)
+    {
+        Console.Error.WriteLine("Benchmark requires --project to scope discovery.");
+        return 2;
+    }
+
+    var inspect = command is "benchmark" or "cache" or "history" or "suggest" or "doctor" or "validate" or "generate" or "index" or "record" || command == "graph" && format != "html";
     var repository = await Repository.ReadAsync(inspect ? "HEAD" : baseline);
     Directory.SetCurrentDirectory(repository.Root);
     MSBuildLocator.RegisterDefaults();
@@ -194,8 +206,10 @@ try
     var dataRoot = Path.Combine(cacheRoot, variant);
     var index = new TestIndex(dataRoot);
     var policy = semantic || coverage ? $"{mode}-explicit-{semantic}-{coverage}" : mode;
-    var history = new ValidationHistory(dataRoot, policy, project);
-    var globalHistory = project == null ? history : new ValidationHistory(dataRoot, policy, null);
+    var historyRoot = Environment.GetEnvironmentVariable("TUNIT_IMPACT_HISTORY") is { Length: > 0 } location
+        ? Path.Combine(Path.GetFullPath(location), "v1", variant) : dataRoot;
+    var history = new ValidationHistory(historyRoot, policy, project);
+    var globalHistory = project == null ? history : new ValidationHistory(historyRoot, policy, null);
     if (command is "history" or "suggest")
     {
         history.Print(command == "suggest");
@@ -209,7 +223,15 @@ try
     }
 
     Tooling.Expire(dataRoot, config.RetentionDays);
-    var projects = await new GraphStore(dataRoot, repository, configuration, runtime).ReadAsync(workers, token);
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    var store = new GraphStore(dataRoot, repository, configuration, runtime);
+    var projects = await store.ReadAsync(workers, token, !inspect);
+    var graphMs = timer.Elapsed.TotalMilliseconds;
+    if (config.DiscoverServices)
+    {
+        ServiceDiscovery.Discover(config, projects);
+    }
+
     if (verbose)
     {
         Console.Error.WriteLine($"Evaluated {projects.Length} projects, {repository.Changes.Length} changes against {repository.MergeBase}.");
@@ -226,12 +248,25 @@ try
     // Deleted files no longer appear in evaluated wildcards, even if a component glob matches.
     var deleted = inspect ? null : repository.Changes.FirstOrDefault(p => !File.Exists(p));
     var scope = projects.Where(p => project == null || p.Path == project).ToArray();
+    if (shadow)
+    {
+        await history.BeginAsync(repository);
+    }
+
     var declaredFiles = await index.FindDeclaredFilesAsync(scope, changes, command == "run", manifest);
     var build = Impact.Analyze(projects, config, changes, active, deleted, declaredFiles, packageConsumers, upstream);
+    if (store.BaselineUnavailable)
+    {
+        build = projects.Select(p => new Selection(p.Path, p.IsTest, "Full run (merge base unavailable)", [])).ToArray();
+    }
+
     var verified = project == null && !shadow && !inspect ? history.LatestVerified() : null;
+    var globalVerification = project != null && config.MinimumVerifiedRuns == 0 && !shadow && !inspect
+        ? globalHistory.LatestVerified() : null;
     var fallback = !shadow && !inspect &&
-        (history.NeedsFullRun(config.MinimumVerifiedRuns, project != null && config.MinimumVerifiedRuns == 0 ? globalHistory.LatestVerified() : null) || project != null && globalHistory.NeedsFullRun(0) ||
-         project == null && projects.Where(p => p.IsTest).Any(p => new ValidationHistory(dataRoot, policy, p.Path)
+        (history.NeedsFullRun(config.MinimumVerifiedRuns, globalVerification) ||
+         project != null && globalHistory.NeedsFullRun(0) ||
+         project == null && projects.Where(p => p.IsTest).Any(p => new ValidationHistory(historyRoot, policy, p.Path)
              .NeedsFullRun(0, verified)));
     if (fallback)
     {
@@ -305,11 +340,23 @@ try
         return 0;
     }
 
+    var benchmark = command == "benchmark";
+    var discoveryMs = 0d;
+    var discovered = 0;
+    if (benchmark)
+    {
+        timer.Restart();
+        var tests = await index.LoadAsync(scope.Single(), true, true)
+            ?? throw new InvalidOperationException("Benchmark requires an Impact-aware test host.");
+        discoveryMs = timer.Elapsed.TotalMilliseconds;
+        discovered = tests.Length;
+    }
+
     var prune = semantic || coverage || mode == "aggressive";
     semantic |= mode is "balanced" or "aggressive";
     coverage |= mode == "aggressive";
     var source = full || upstream.Count > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository);
-    if (semantic && source.Precise)
+    if (benchmark || (semantic || coverage) && source.Precise)
     {
         var closure = new HashSet<string>(scope.Where(p => p.IsTest).Select(p => p.Path), Repository.PathsComparer);
         var pending = new Queue<string>(closure);
@@ -325,16 +372,41 @@ try
             }
         }
 
-        source = await WorkspaceAnalysis.LoadAsync(source, projects.Where(p => closure.Contains(p.Path)).ToArray(), configuration, runtime, dataRoot, token);
+        timer.Restart();
+        source = await WorkspaceAnalysis.LoadAsync(source, projects.Where(p => closure.Contains(p.Path)).ToArray(), configuration, runtime, dataRoot, token, benchmark);
+        if (benchmark)
+        {
+            var semanticMs = timer.Elapsed.TotalMilliseconds;
+            var symbols = source.Snapshot().Calls.Count;
+            Console.WriteLine(JsonSerializer.Serialize(new { Version = 1, project, configuration, runtime,
+                Projects = projects.Length, discovered, symbols, graphMs, discoveryMs, semanticMs }, options));
+            return symbols > 0 && discovered > 0 ? 0 : 1;
+        }
     }
+
     var planner = new TestPlanner(projects, config, build, active, changes, source, coverage, prune,
-        full ? null : await ContractSignals.ReadAsync(repository));
+        full ? null : await ContractSignals.ReadAsync(repository, config.DiscoverServices), semantic);
     var runner = new Runner(scope, index, planner,
         build.Where(p => project == null || p.Project == project).ToArray(), repository.MergeBase);
     var selected = await runner.SelectAsync(command, semantic, coverage, manifest, shadow);
     if (command == "select")
     {
         return manifest == null ? 2 : 0;
+    }
+
+    if (command == "explore")
+    {
+        var destination = report ?? Path.Combine(dataRoot, "impact.html");
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        await TestIndex.SaveAsync(destination, Explorer.Render(scope, selected, runner, history.Read(), repository));
+        Console.WriteLine(destination);
+        if (open)
+        {
+            using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                new Uri(destination).AbsoluteUri) { UseShellExecute = true });
+        }
+
+        return 0;
     }
 
     if (solution != null)
@@ -394,6 +466,11 @@ try
     if (shadow)
     {
         await history.RecordAsync(runner, repository, active, report);
+        if (!runner.Complete && exit == 0)
+        {
+            Console.Error.WriteLine("Incomplete shadow validation. Full selection required.");
+            return 1;
+        }
     }
 
     return exit;

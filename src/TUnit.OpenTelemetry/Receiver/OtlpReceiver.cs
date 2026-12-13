@@ -434,6 +434,11 @@ internal sealed class OtlpReceiver : IAsyncDisposable
         {
             if (TraceRegistry.ImpactService is { } observe)
             {
+                foreach (var link in span.Links)
+                {
+                    TraceRegistry.ImpactLink?.Invoke(span.TraceId, link.TraceId);
+                }
+
                 observe(span.TraceId, span.ResourceName);
                 foreach (var attribute in span.Attributes)
                 {

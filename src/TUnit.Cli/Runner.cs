@@ -8,6 +8,7 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
     internal readonly List<ImpactOutcome> Outcomes = [];
     internal bool Complete { get; private set; } = true;
     private readonly Dictionary<string, string[]> _excluded = [];
+    internal IReadOnlyDictionary<string, string[]> Excluded => _excluded;
     internal readonly Dictionary<string, Dictionary<string, string>> Included = [];
 
     public async Task<Selection[]> SelectAsync(string command, bool semantic, bool coverage, string? manifest, bool shadow)
@@ -38,7 +39,7 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             var hasLinks = project.Sources.Where(File.Exists).Any(f => File.ReadLines(f).Any(line =>
                 line.Contains("Covers", StringComparison.Ordinal) || line.Contains("AlwaysRun", StringComparison.Ordinal)));
             var candidate = hasLinks || recorded || semantic || coverage || shadow;
-            var discover = command == "run" && candidate;
+            var discover = command == "run" && candidate || command == "explore" && projects.Length == 1;
             var tests = native?.Tests ?? await index.LoadAsync(project, discover, false);
             if (tests == null || tests.Length == 0 && native == null)
             {
@@ -59,10 +60,7 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             var groups = tests.GroupBy(t => t.Id).ToArray();
             var keep = new Dictionary<string, string>();
             // Runtime hooks and data factories can execute independently of the test body.
-            var sharedSetup = (semantic || coverage) && project.Sources.Where(File.Exists).Any(f => File.ReadLines(f).Any(line =>
-                line.Contains("Before", StringComparison.Ordinal) || line.Contains("After", StringComparison.Ordinal) ||
-                line.Contains("DataSource", StringComparison.Ordinal) || line.Contains("TestFixture", StringComparison.Ordinal) ||
-                line.Contains("DependsOn", StringComparison.Ordinal)));
+            var sharedSetup = planner.HasSharedSetup(project);
             var testEdits = semantic && !sharedSetup && planner.OnlyTestBodiesChanged(project, tests);
             foreach (var group in groups.OrderBy(g => g.Key, StringComparer.Ordinal))
             {
@@ -142,20 +140,22 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
 
                 if (shadow)
                 {
+                    Complete &= _excluded.ContainsKey(project.Path);
                     var receipts = temp.GetFiles("*.receipt");
                     var count = Outcomes.Count;
-                    var matched = 0;
+                    var matched = new HashSet<(string, string?)>();
                     foreach (var file in receipts)
                     {
                         var receipt = JsonSerializer.Deserialize(await File.ReadAllTextAsync(file.FullName), ImpactJson.Default.ImpactReceipt)!;
                         if (project.Assemblies.Contains(receipt.Assembly))
                         {
-                            matched++;
+                            Complete &= receipt.Complete && receipt.Outcomes.Length > 0 &&
+                                matched.Add((receipt.Assembly, receipt.Framework));
                             Outcomes.AddRange(receipt.Outcomes.Select(o => o with { Id = project.Path + " / " + o.Id }));
                         }
                     }
 
-                    Complete &= matched >= Math.Max(1, project.Outputs.Count) && Outcomes.Count > count && (code == 0 || Outcomes.Skip(count).Any(o => o.Failed));
+                    Complete &= matched.Count == Math.Max(1, project.Outputs.Count) && Outcomes.Count > count && (code == 0 || Outcomes.Skip(count).Any(o => o.Failed));
                 }
             }
             finally

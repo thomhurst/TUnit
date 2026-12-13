@@ -8,9 +8,9 @@ namespace TUnit.Cli;
 internal static class WorkspaceAnalysis
 {
     public static async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects,
-        string configuration, string? runtime, string cache, CancellationToken token)
+        string configuration, string? runtime, string cache, CancellationToken token, bool benchmark = false)
     {
-        if (!source.Precise)
+        if (!benchmark && !source.Precise)
         {
             return source;
         }
@@ -76,6 +76,7 @@ internal static class WorkspaceAnalysis
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
                 Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
+                Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(project.FilePath!);
                 Add(configuration);
                 Add(runtime ?? "");

@@ -180,10 +180,11 @@ internal sealed class TestIndex(string root)
         return start;
     }
 
-    internal static async Task<int> ExecuteAsync(ProcessStartInfo start, bool capture = false, bool allowFailure = false)
+    internal static async Task<int> ExecuteAsync(ProcessStartInfo start, bool capture = false, bool allowFailure = false, Action<int>? started = null)
     {
         start.RedirectStandardOutput = capture;
         using var process = Process.Start(start)!;
+        started?.Invoke(process.Id);
         var output = capture ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
         await Repository.WaitAsync(process, Token);
         if (process.ExitCode != 0 && !allowFailure)

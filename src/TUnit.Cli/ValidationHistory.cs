@@ -14,6 +14,19 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
     private readonly string _directory = Path.Combine(root, "history", CacheFile.Digest(mode + "/" + project));
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    private readonly DateTimeOffset _started = DateTimeOffset.UtcNow;
+    private readonly string _id = Guid.NewGuid().ToString("N");
+    private string Entry => Path.Combine(_directory, $"{_started.UtcTicks:D19}-{_id}.json");
+
+    // Persist a pessimistic result before discovery. A killed process cannot
+    // silently leave an older verification authoritative.
+    public async Task BeginAsync(Repository repo)
+    {
+        Directory.CreateDirectory(_directory);
+        var pending = new ValidationRun(1, _started, repo.MergeBase, mode, false, 0, 0, 0, [], 0, 0, repo.Changes, []);
+        await TestIndex.SaveAsync(Entry, JsonSerializer.Serialize(pending, Json));
+    }
+
     public IEnumerable<ValidationRun> Read()
     {
         if (!Directory.Exists(_directory))
@@ -44,22 +57,26 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
     {
         var tests = runner.Outcomes;
         var missed = tests.Where(t => t.Failed && t.Excluded).Select(t => t.Id).ToArray();
-        var run = new ValidationRun(1, DateTimeOffset.UtcNow, repo.MergeBase, mode, runner.Complete && tests.Count > 0,
+        var run = new ValidationRun(1, _started, repo.MergeBase, mode, runner.Complete && tests.Count > 0,
             tests.Count, tests.Count(t => !t.Excluded), tests.Count(t => t.Failed), missed,
             tests.Sum(t => t.Milliseconds), tests.Where(t => t.Excluded).Sum(t => t.Milliseconds),
             repo.Changes, active.ToArray());
         Directory.CreateDirectory(_directory);
         var json = JsonSerializer.Serialize(run, Json);
-        var path = Path.Combine(_directory, $"{run.Timestamp.UtcTicks:D19}-{Guid.NewGuid():N}.json");
-        await TestIndex.SaveAsync(path, json);
+        await TestIndex.SaveAsync(Entry, json);
         if (report != null)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(report)!);
             await TestIndex.SaveAsync(report, json);
         }
 
+        var window = Read().Take(100).ToArray();
+        var verified = window.Where(r => r.Complete).ToArray();
+        var failures = verified.Sum(r => r.Failures);
+        var recall = failures == 0 ? "no failing tests" : $"{failures - verified.Sum(r => r.Missed.Length)}/{failures} failures selected";
         var summary = $"Impact selected {run.Selected} of {run.Tests} tests. {run.Failures} failed, {missed.Length} missed. " +
-            $"Consecutive verified runs: {Read().TakeWhile(r => r.Complete && r.Missed.Length == 0).Count()}.";
+            $"Consecutive verified runs: {Read().TakeWhile(r => r.Complete && r.Missed.Length == 0).Count()}. " +
+            $"Last {window.Length} runs: {verified.Length} complete, {recall}, {verified.Sum(r => r.AvoidableTestMs) / 1000:F2}s avoidable test time.";
         Console.WriteLine(summary);
         foreach (var id in missed)
         {

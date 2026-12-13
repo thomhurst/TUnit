@@ -1,5 +1,6 @@
 """Run Impact mutation checks or report cold and warm graph timings in isolated Git repos."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import shutil
@@ -15,7 +16,7 @@ CLI = ROOT / "src/TUnit.Cli/bin/Release/net10.0/TUnit.Cli.dll"
 
 def run(directory, *args, expected=0):
     result = subprocess.run(args, cwd=directory, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if result.returncode != expected:
+    if result.returncode not in (expected if isinstance(expected, tuple) else (expected,)):
         raise RuntimeError(f"{args} exited {result.returncode}, expected {expected}\n{result.stdout}\n{result.stderr}")
     return result.stdout
 
@@ -78,6 +79,11 @@ def mutations(temp):
 #pragma warning disable TUNITEXP002
 public class IntegrationTests
 {
+    [Before(TestDiscovery)]
+    public static void Configure(BeforeTestDiscoveryContext context)
+    {
+        context.Settings.Execution.FailFast = Environment.GetEnvironmentVariable("IMPACT_CHECK_FAIL_FAST") == "1";
+    }
     [Test, CoversComponent("orders")] public void Orders() => CheckContract();
     [Test, CoversComponent("billing")] public void IncorrectLink() => CheckContract();
     [Test, AlwaysRun] public void Smoke() { }
@@ -95,6 +101,7 @@ public class IntegrationTests
     commit(repo)
     source = repo / "0/A.cs"
     os.environ["IMPACT_CONTRACT"] = str(source)
+    os.environ["TUNIT_IMPACT_HISTORY"] = str(temp / "history")
     report = temp / "shadow.json"
     impact(repo, "run", "--shadow", "--report", str(report))
     source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
@@ -106,7 +113,51 @@ public class IntegrationTests
     plan = json.loads(impact(repo, "list", "--json"))
     if len(plan) != 2 or any("validation policy" not in p["reason"] for p in plan):
         raise RuntimeError(plan)
-    print("Detected the deliberately broken link and required a full run.")
+    print("Detected the deliberately broken link and required a full run.", flush=True)
+    os.environ["IMPACT_CHECK_FAIL_FAST"] = "1"
+    # MTP can report failed tests or session cancellation, depending on completion order.
+    impact(repo, "run", "--shadow", "--report", str(report), expected=(2, 10))
+    if json.loads(report.read_text())["complete"] or not json.loads(report.read_text())["failures"]:
+        raise RuntimeError("Fail-fast termination incorrectly verified a partial run")
+    os.environ.pop("IMPACT_CHECK_FAIL_FAST")
+    clone = temp / "fresh"
+    run(temp, "git", "clone", "--quiet", str(repo), str(clone))
+    if "validation policy" not in impact(clone, "explain"):
+        raise RuntimeError("A fresh checkout ignored the previous incomplete validation")
+    source.write_text(source.read_text().replace("=> 2;", "=> 1;"))
+    impact(repo, "run", "--shadow", "--report", str(report))
+    if "validation policy" in impact(clone, "explain"):
+        raise RuntimeError("A successful verification did not release the fallback")
+    print("Verified fail-fast handling and history reuse across checkouts.", flush=True)
+
+
+def branches(temp):
+    repo = temp / "branch-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    project(repo, 1)
+    commit(repo)
+    original = run(repo, "git", "rev-parse", "HEAD").strip()
+    reference = repo / "1/P1.csproj"
+    reference.write_text(reference.read_text().replace("ProjectReference", "None"))
+    run(repo, "git", "commit", "-qam", "remove reference")
+    changed = run(repo, "git", "rev-parse", "HEAD").strip()
+    graph = json.loads(run(repo, "dotnet", str(CLI), "impact", "graph", "--base", original, "--html")
+                       .split("const nodes =")[1].split(";const active")[0])
+    if not any(p["id"] == "1/P1.csproj" and "0/P0.csproj" in p["edges"] for p in graph):
+        raise RuntimeError("Cold merge-base graph missed a removed reference")
+    for revision, expected in [(original, 2), (changed, 1), (original, 2)]:
+        run(repo, "git", "checkout", "-q", revision)
+        source = repo / "0/A.cs"
+        source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for plan in pool.map(lambda _: impact(repo, "list"), range(3)):
+                if len(plan.splitlines()) != expected:
+                    raise RuntimeError(f"Stale plan on {revision}: {plan}")
+        run(repo, "git", "restore", "0/A.cs")
+    print("Verified cold merge-base evaluation, branch changes and concurrent readers and writers.", flush=True)
+
 
 
 if __name__ == "__main__":
@@ -114,4 +165,8 @@ if __name__ == "__main__":
     parser.add_argument("--benchmark", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="impact-checks-") as directory:
-        (benchmark if args.benchmark else mutations)(Path(directory))
+        if args.benchmark:
+            benchmark(Path(directory))
+        else:
+            branches(Path(directory))
+            mutations(Path(directory))

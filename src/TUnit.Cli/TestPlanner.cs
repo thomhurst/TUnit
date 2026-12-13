@@ -4,7 +4,7 @@ using TUnit.Engine.ImpactData;
 namespace TUnit.Cli;
 
 internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, Selection[] build,
-    HashSet<string> active, string[] changes, SourceImpact source, bool coverage, bool prune = false, HashSet<string>? contractSignals = null)
+    HashSet<string> active, string[] changes, SourceImpact source, bool coverage, bool prune = false, HashSet<string>? contractSignals = null, bool semantic = true)
 {
     private readonly Dictionary<string, Selection> _affected = build.ToDictionary(p => p.Project, Repository.PathsComparer);
     private readonly HashSet<string> _projects = projects.Select(p => p.Path).ToHashSet(Repository.PathsComparer);
@@ -13,6 +13,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
     private readonly HashSet<string> _signals = active.SelectMany(name =>
         config.Components.TryGetValue(name, out var component) ? component.Signals : Array.Empty<string>())
         .Concat(active).Concat(contractSignals ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    internal bool HasSharedSetup(ProjectInfo project) => source.HasSharedSetup(project);
 
     internal bool CoversChanges(string[] instrumented) =>
         changes.Length > 0 && changes.All(file =>
@@ -52,7 +54,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return null;
         }
 
-        var reaches = source.ReachesChange(MethodKey(test));
+        var reaches = semantic ? source.ReachesChange(MethodKey(test)) : null;
         if (reaches == true)
         {
             return "Call path to changed method";

@@ -15,6 +15,8 @@ internal static class TraceRegistry
         "http.route", "rpc.service", "rpc.method", "db.namespace", "db.collection.name", "messaging.destination",
         "messaging.consumer.group.name", "job.name"];
 
+    internal static Action<string, string>? ImpactOwner { get; set; }
+    internal static Action<string, string>? ImpactLink { get; set; }
     internal static Action<string, string>? ImpactService { get; set; }
 
     internal static string[] TestsForTrace(string traceId) =>
@@ -46,6 +48,7 @@ internal static class TraceRegistry
     /// </summary>
     internal static void Register(string traceId, string testNodeUid)
     {
+        ImpactOwner?.Invoke(traceId, testNodeUid);
         AddToSet(TraceToTests, traceId, testNodeUid);
         AddToSet(TestToTraces, testNodeUid, traceId);
     }

@@ -9,6 +9,7 @@
     "minimumVerifiedRuns": { "type": "integer", "minimum": 0, "maximum": 1000, "default": 0 },
     "retentionDays": { "type": "integer", "minimum": 1, "maximum": 3650, "default": 30 },
     "aspireManifest": { "type": "string", "minLength": 1 },
+    "discoverServices": { "type": "boolean", "default": false },
     "composeFiles": { "$ref": "#/$defs/list" },
     "components": {
       "type": "object",

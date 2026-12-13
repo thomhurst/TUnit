@@ -8,6 +8,96 @@ namespace TUnit.UnitTests;
 public class ImpactAnalysisTests
 {
     [Test]
+    public async Task Constructor_And_Static_Field_Initializers_Are_Calls()
+    {
+        const string before = """
+            class Widget
+            {
+                static int Calculate() => 1;
+                int value = Calculate();
+                static int cached = Calculate();
+                public Widget() { }
+                public static int Read() => 0;
+                public static Widget Create() => new Widget();
+            }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Widget::Create")).IsTrue();
+        await Assert.That(impact.ReachesChange("Widget::Read")).IsTrue();
+    }
+
+    [Test]
+    public async Task Setup_Detection_Recognizes_Aliases_And_Ignores_Text()
+    {
+        const string code = """
+            using Setup = TUnit.Core.BeforeAttribute;
+            namespace TUnit.Core { class BeforeAttribute : System.Attribute { } }
+            class Fixture { [Setup] void Initialize() { } }
+            """;
+        var project = new ProjectInfo("Fixture.csproj") { Assemblies = { "Fixture" } };
+        var source = new SourceImpact();
+        Index(source, code);
+        var cached = new SourceImpact();
+        cached.Merge(source.Snapshot());
+        await Assert.That(cached.HasSharedSetup(project)).IsTrue();
+        var clean = new SourceImpact();
+        Index(clean, "class Fixture { void BeforeDataSource() { } }");
+        await Assert.That(clean.HasSharedSetup(project)).IsFalse();
+    }
+
+    private static void Index(SourceImpact impact, string code)
+    {
+        var tree = CSharpSyntaxTree.ParseText(code);
+        var compilation = CSharpCompilation.Create("Fixture", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        impact.Index(compilation.GetSemanticModel(tree));
+    }
+
+    [Test]
+    public async Task Remote_Signals_Reach_Each_Owner_Across_Out_Of_Order_Cyclic_Links()
+    {
+        var map = new Engine.Services.ImpactTraceMap();
+        map.Observe("worker", "billing");
+        map.Link("worker", "queue");
+        map.Link("queue", "worker");
+        map.Register("api", "TestA");
+        map.Register("web", "TestB");
+        map.Link("queue", "api");
+        map.Link("queue", "web");
+        List<string> hits = [];
+        map.Flush((test, signal) => hits.Add(test + "/" + signal));
+        await Assert.That(hits).IsEquivalentTo(["TestA/service:billing", "TestB/service:billing"]);
+    }
+
+    [Test]
+    public async Task Aspire_Project_And_Worker_Dependencies_Are_Discovered_Without_Running_The_Host()
+    {
+        var config = new ImpactConfig();
+        ProjectInfo[] projects = [new("Api/Api.csproj") { Inputs = { "Api/Price.cs" } }, new("Worker.csproj")];
+        ServiceDiscovery.AddHost(config, projects, "Host/AppHost.cs", """
+            var bus = builder.AddRabbitMQ("broker");
+            var api = builder.AddDotnetProject("orders", "../Api/Api.csproj").WithReference(bus);
+            builder.AddProject<Projects.Worker>("consumer").WithReference(bus).WaitFor(api);
+            """);
+        HashSet<string> active = [];
+        Impact.Analyze(projects, config, ["Api/Price.cs"], active);
+        await Assert.That(active).IsEquivalentTo(["orders", "consumer"]);
+        HashSet<string> signals = [];
+        ServiceDiscovery.AddSignals(signals, """
+            broker.CreateSender("billing");
+            migrationBuilder.AddColumn<int>(name: "Cost", table: "Orders");
+            app.MapGet("/orders", Get);
+            services.AddHostedService<BillingWorker>();
+            """);
+        await Assert.That(signals).Contains("Orders");
+        await Assert.That(signals).Contains("billing");
+        await Assert.That(signals).Contains("/orders");
+        await Assert.That(signals).Contains("BillingWorker");
+    }
+
+    [Test]
     public async Task Contract_Changes_Match_Observed_Endpoints_And_Tables()
     {
         HashSet<string> signals = [];

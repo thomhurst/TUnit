@@ -32,12 +32,36 @@ internal static class Recorder
             }
         }
 
-        var inputs = CacheFile.Digest(string.Join("\n", dependencies.Append(test.Path).Where(byPath.ContainsKey)
+        // Fingerprint the complete build closure, including source generators and
+        // non-runtime references. A commit ID alone would invalidate every suite.
+        var closure = new HashSet<string>(dependencies, Repository.PathsComparer) { test.Path };
+        var pending = new Queue<string>(closure);
+        while (pending.TryDequeue(out var item))
+        {
+            if (!byPath.TryGetValue(item, out var node))
+            {
+                continue;
+            }
+
+            foreach (var reference in node.References.Where(closure.Add))
+            {
+                pending.Enqueue(reference);
+            }
+        }
+
+        var inputs = CacheFile.Digest(string.Join("\n", closure.Where(byPath.ContainsKey)
             .Order(StringComparer.Ordinal).Select(path => TestIndex.Fingerprint(byPath[path])))
             + typeof(Recorder).Assembly.ManifestModule.ModuleVersionId);
         if (incremental && complete && baseline != null && previous is { Complete: true } && previous.Inputs == inputs
-            && previous.Baseline == baseline)
+            && previous.Baseline != null && (previous.Baseline == baseline ||
+                (closure.All(byPath.ContainsKey) && dependencies.Count > 0 &&
+                 previous.Hits.Values.SelectMany(values => values).All(key => !key.StartsWith("service:", StringComparison.Ordinal)))))
         {
+            if (previous.Baseline != baseline)
+            {
+                await CacheFile.WriteAsync(outputFile, previous with { Baseline = baseline }, TestIndex.Token);
+            }
+
             Console.WriteLine($"Reusing recording for {test.Path}.");
             return;
         }
@@ -99,16 +123,28 @@ internal static class Recorder
                 {
                     instrumented.IntersectWith(current);
                 }
-                var file = Path.Combine(copy.FullName, Guid.NewGuid().ToString("N") + ".json");
+                var directory = copy.CreateSubdirectory(Guid.NewGuid().ToString("N"));
                 var start = TestIndex.Dotnet(Path.Combine(copy.FullName, Path.GetFileName(output)));
-                start.Environment["TUNIT_IMPACT_RECORD"] = file;
-                await TestIndex.ExecuteAsync(start);
-                if (!File.Exists(file))
+                start.Environment["TUNIT_IMPACT_RECORD_DIRECTORY"] = directory.FullName;
+                var host = 0;
+                await TestIndex.ExecuteAsync(start, started: id => host = id);
+                var files = directory.GetFiles($"{host}-*.json");
+                if (files.Length != 1)
                 {
-                    throw new InvalidOperationException($"No Impact recording from {output}. Use an Impact-aware TUnit engine.");
+                    throw new InvalidOperationException($"No unique Impact recording from {output}. Use the matching Impact engine.");
                 }
 
-                var hits = JsonSerializer.Deserialize(await File.ReadAllTextAsync(file), ImpactJson.Default.DictionaryStringStringArray)!;
+                var result = JsonSerializer.Deserialize(await File.ReadAllTextAsync(files[0].FullName, TestIndex.Token),
+                    ImpactJson.Default.ImpactRecording);
+                if (result is not { Version: 1 } || result.ProcessId != host || !test.Assemblies.Contains(result.Assembly))
+                {
+                    throw new InvalidDataException($"Unexpected Impact recording from {output}.");
+                }
+
+                // Child hosts may inherit the environment. Their test IDs have a different
+                // scope, so only trace-correlated remote evidence can cross that boundary.
+                complete &= result.Complete && directory.GetFiles("*.json").Length == 1;
+                var hits = result.Hits;
                 observedIds ??= hits.Keys.ToHashSet();
                 complete &= observedIds.SetEquals(hits.Keys);
                 foreach (var (id, keys) in hits)

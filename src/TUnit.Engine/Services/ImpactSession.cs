@@ -13,14 +13,25 @@ internal sealed class ImpactSession : IDisposable
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>? _hits;
     private readonly ConcurrentDictionary<string, string>? _parents;
-    private readonly string? _record = Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD");
+    private readonly string? _record = Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD_DIRECTORY")
+        ?? Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD");
     private readonly ActivityListener? _listener;
+    private readonly ImpactTraceMap? _traces;
     private readonly string? _shadow = Environment.GetEnvironmentVariable("TUNIT_IMPACT_SHADOW");
     private readonly ConcurrentQueue<ImpactOutcome>? _outcomes;
     private HashSet<string>? _excluded;
+    private HashSet<string>? _expected;
+    private readonly ConcurrentDictionary<string, byte>? _finished;
+    internal CancellationToken FailFast { get; set; }
+    private volatile bool _cancelled;
 
     internal ImpactSession()
     {
+        if (_shadow != null || _record != null)
+        {
+            _finished = new();
+        }
+
         if (_shadow != null)
         {
             _outcomes = new();
@@ -35,7 +46,10 @@ internal sealed class ImpactSession : IDisposable
         _hits = new();
         _parents = new();
         AppContext.SetData("TUnit.Impact.Hit", (Action<string>)Hit);
-        TraceRegistry.ImpactService = Observe;
+        _traces = new();
+        TraceRegistry.ImpactOwner = _traces.Register;
+        TraceRegistry.ImpactLink = _traces.Link;
+        TraceRegistry.ImpactService = _traces.Observe;
         _listener = new ActivityListener
         {
             ShouldListenTo = _ => true,
@@ -43,24 +57,21 @@ internal sealed class ImpactSession : IDisposable
             SampleUsingParentId = (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {
+                foreach (var link in activity.Links)
+                {
+                    _traces.Link(activity.TraceId.ToString(), link.Context.TraceId.ToString());
+                }
+
                 foreach (var key in TraceRegistry.ImpactTags)
                 {
                     if (activity.GetTagItem(key) is string service)
                     {
-                        Observe(activity.TraceId.ToString(), service);
+                        _traces.Observe(activity.TraceId.ToString(), service);
                     }
                 }
             }
         };
         ActivitySource.AddActivityListener(_listener);
-    }
-
-    private void Observe(string traceId, string service)
-    {
-        foreach (var id in TraceRegistry.TestsForTrace(traceId))
-        {
-            Add(id, "service:" + service);
-        }
     }
 
     private void Hit(string method)
@@ -163,6 +174,11 @@ internal sealed class ImpactSession : IDisposable
 
     internal void IncludePrerequisites(IReadOnlyCollection<AbstractExecutableTest> tests)
     {
+        if (_finished != null)
+        {
+            _expected = new HashSet<string>(tests.Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)));
+        }
+
         if (_shadow == null || _excluded == null)
         {
             return;
@@ -184,6 +200,16 @@ internal sealed class ImpactSession : IDisposable
     internal bool IsFiltering => _excluded != null && _shadow == null;
     internal bool Include(AbstractExecutableTest test) => !_excluded!.Contains(NormalizeId(test.Context.Metadata.TestDetails.TestId));
 
+    internal void Skipped(TestContext context, bool cancelled)
+    {
+        if (cancelled)
+        {
+            _cancelled = true;
+        }
+
+        _finished?.TryAdd(NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId), 0);
+    }
+
     internal void Completed(TestContext context, bool failed)
     {
         if (_parents != null && context.ParentTestId is { } parent)
@@ -191,12 +217,18 @@ internal sealed class ImpactSession : IDisposable
             _parents[NormalizeId(context.Metadata.TestDetails.TestId)] = NormalizeId(parent);
         }
 
-        if (_outcomes == null)
+        if (_finished == null)
         {
             return;
         }
 
         var id = NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId);
+        _finished.TryAdd(id, 0);
+        if (_outcomes == null)
+        {
+            return;
+        }
+
         var elapsed = context.Execution.TestEnd - context.Execution.TestStart;
         _outcomes.Enqueue(new ImpactOutcome(id, failed, _excluded?.Contains(id) == true,
             Math.Max(0, elapsed?.TotalMilliseconds ?? 0)));
@@ -204,9 +236,12 @@ internal sealed class ImpactSession : IDisposable
 
     public void Dispose()
     {
+        var complete = !_cancelled && !FailFast.IsCancellationRequested && _expected is { Count: > 0 }
+            && _expected.All(_finished!.ContainsKey);
         if (_outcomes != null)
         {
-            var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", _outcomes.ToArray());
+            var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", _outcomes.ToArray(),
+                complete, AppContext.TargetFrameworkName);
             File.WriteAllText(Path.Combine(_shadow!, Guid.NewGuid().ToString("N") + ".receipt"),
                 JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));
         }
@@ -215,10 +250,22 @@ internal sealed class ImpactSession : IDisposable
         {
             _listener?.Dispose();
             TraceRegistry.ImpactService = null;
+            TraceRegistry.ImpactOwner = null;
+            TraceRegistry.ImpactLink = null;
+            _traces!.Flush(Add);
             AppContext.SetData("TUnit.Impact.Hit", null);
             var hits = _hits!.GroupBy(p => _parents!.TryGetValue(p.Key, out var parent) ? parent : p.Key)
                 .ToDictionary(g => g.Key, g => g.SelectMany(p => p.Value.Keys).Distinct().Order(StringComparer.Ordinal).ToArray());
-            File.WriteAllText(_record, JsonSerializer.Serialize(hits, ImpactJson.Default.DictionaryStringStringArray));
+            if (Directory.Exists(_record))
+            {
+                var recording = new ImpactRecording(1, Environment.ProcessId, Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits);
+                File.WriteAllText(Path.Combine(_record, $"{Environment.ProcessId}-{Guid.NewGuid():N}.json"),
+                    JsonSerializer.Serialize(recording, ImpactJson.Default.ImpactRecording));
+            }
+            else
+            {
+                File.WriteAllText(_record, JsonSerializer.Serialize(hits, ImpactJson.Default.DictionaryStringStringArray));
+            }
         }
     }
 }
