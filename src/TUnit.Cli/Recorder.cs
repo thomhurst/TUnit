@@ -259,6 +259,6 @@ internal static class Recorder
             }
         }
 
-        return type.FullName.Replace('/', '.') + "::" + name;
+        return type.FullName.Replace('/', '.') + "::" + SourceImpact.MemberName(name);
     }
 }

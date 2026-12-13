@@ -360,7 +360,7 @@ try
         discovered = tests.Length;
     }
 
-    var prune = semantic || coverage || mode == "aggressive";
+    var pruneSemantic = semantic || mode == "aggressive";
     semantic |= mode is "balanced" or "aggressive";
     coverage |= mode == "aggressive";
     var source = full || upstream.Count > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository);
@@ -392,7 +392,7 @@ try
         }
     }
 
-    var planner = new TestPlanner(projects, config, build, active, changes, source, coverage, prune,
+    var planner = new TestPlanner(projects, config, build, active, changes, source, coverage, pruneSemantic,
         full ? null : await ContractSignals.ReadAsync(repository, config.DiscoverServices), semantic);
     var runner = new Runner(scope, index, planner,
         build.Where(p => project == null || p.Project == project).ToArray(), repository.MergeBase);
@@ -452,7 +452,7 @@ try
         Console.WriteLine(JsonSerializer.Serialize(selected.Select(p => new
         {
             Version = 1, p.Project, p.IsTest, p.Reason, p.ExcludedComponents,
-            Confidence = full || p.Reason is "Unindexed candidate" or "Unreadable recording" ? "fallback" : prune ? "inferred" : p.ComponentOnly ? "declared" : "project",
+            Confidence = full || p.Reason is "Unindexed candidate" or "Unreadable recording" ? "fallback" : pruneSemantic || coverage ? "inferred" : p.ComponentOnly ? "declared" : "project",
             Tests = runner.Included.GetValueOrDefault(p.Project)
         }), options));
         return 0;

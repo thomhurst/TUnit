@@ -221,18 +221,50 @@ public class IntegrationTests
     (tests / "Tests.cs").write_text("""
 public class ConditionalTests
 {
+    [Test] public void ReadPrice()
+    {
+#if NET10_0
+        IPrice price = new Price();
+        _ = price.Read();
+#endif
+    }
     [Test] public void Check()
     {
 #if NET10_0
         _ = A0.Value();
+#else
+        NoOp();
 #endif
     }
+    private static void NoOp() { }
 }
 """)
+    source.write_text(source.read_text() + """
+public interface IPrice { int Read(); }
+public class Price : IPrice { int IPrice.Read() => 42; }
+""")
     run(repo, "git", "commit", "-qam", "conditional runtime reference")
+    original = source.read_text()
+    changed = original.replace("=> 42;", "=> 43;")
+    source.write_text(changed)
+    impact(repo, "index")
+    # Balanced analysis can add tests. Without recorded hits, coverage cannot remove any.
+    balanced = impact(repo, "explain", "--mode", "balanced", "--coverage")
+    if "ConditionalTests" not in balanced or "Check" not in balanced:
+        raise RuntimeError(f"Balanced mode pruned an uncovered test: {balanced}")
+    semantic = impact(repo, "explain", "--mode", "balanced", "--coverage", "--semantic")
+    if "Check" in semantic or "ReadPrice" not in semantic:
+        raise RuntimeError(f"Explicit semantic narrowing did not isolate ReadPrice: {semantic}")
+    source.write_text(original)
     impact(repo, "record")
     if "Reusing recording" not in impact(repo, "record", "--incremental"):
         raise RuntimeError("Framework-specific dependencies prevented a complete recording")
+    source.write_text(changed)
+    impact(repo, "index")
+    covered = impact(repo, "explain", "--coverage")
+    if "Observed Price::Read" not in covered or "Check" in covered:
+        raise RuntimeError(f"Incorrect explicit interface coverage selection: {covered}")
+    source.write_text(original)
     (tests / "Tests.cs").write_text("""
 public class Skips
 {

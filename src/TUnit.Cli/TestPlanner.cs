@@ -4,7 +4,7 @@ using TUnit.Engine.ImpactData;
 namespace TUnit.Cli;
 
 internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, Selection[] build,
-    HashSet<string> active, string[] changes, SourceImpact source, bool coverage, bool prune = false, HashSet<string>? contractSignals = null, bool semantic = true)
+    HashSet<string> active, string[] changes, SourceImpact source, bool coverage, bool pruneSemantic = false, HashSet<string>? contractSignals = null, bool semantic = true)
 {
     private readonly Dictionary<string, Selection> _affected = build.ToDictionary(p => p.Project, Repository.PathsComparer);
     private readonly HashSet<string> _projects = projects.Select(p => p.Path).ToHashSet(Repository.PathsComparer);
@@ -25,7 +25,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
     internal bool OnlyTestBodiesChanged(ProjectInfo project, ImpactTest[] tests)
     {
-        if (!prune || !source.Precise || !changes.All(project.Sources.Contains))
+        if (!pruneSemantic || !source.Precise || !changes.All(project.Sources.Contains))
         {
             return false;
         }
@@ -104,7 +104,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return test.Links.Count == 0 ? "Unmarked test in a linked suite" : null;
         }
 
-        if (prune && !sharedSetup && source.Precise && (reaches == false ||
+        if (!sharedSetup && source.Precise && (pruneSemantic && reaches == false ||
             coverage && canPrune && hits.Any(h => h.Contains("::", StringComparison.Ordinal))))
         {
             return null;

@@ -259,6 +259,13 @@ internal sealed class SourceImpact
                     }
                 }
 
+                // Each collection element implicitly calls Add, including multi-argument elements.
+                if (expression.Parent is InitializerExpressionSyntax initializer &&
+                    initializer.IsKind(SyntaxKind.CollectionInitializerExpression))
+                {
+                    Track(model.GetCollectionInitializerSymbolInfo(expression, token).Symbol, true);
+                }
+
                 if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or
                     IdentifierNameSyntax or ElementAccessExpressionSyntax or BinaryExpressionSyntax or
                     PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax))
@@ -266,7 +273,12 @@ internal sealed class SourceImpact
                     continue;
                 }
 
-                var referenced = model.GetSymbolInfo(expression, token).Symbol;
+                Track(model.GetSymbolInfo(expression, token).Symbol,
+                    expression is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ElementAccessExpressionSyntax);
+            }
+
+            void Track(ISymbol? referenced, bool requiresBinding)
+            {
                 if (referenced is IMethodSymbol { ReducedFrom: { } extension })
                 {
                     referenced = extension;
@@ -295,14 +307,22 @@ internal sealed class SourceImpact
                         _uncertain.Add(key);
                     }
                 }
-                else if (expression is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ElementAccessExpressionSyntax)
+                else if (requiresBinding)
                 {
                     _uncertain.Add(key);
                 }
             }
         }
 
-        static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString() + "::" + symbol.Name;
+        static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString() + "::" + MemberName(symbol.Name);
+    }
+
+    // Explicit interface implementations include the interface in metadata.
+    // Match the simple identifier used by Compare, preserving .ctor and .cctor.
+    internal static string MemberName(string name)
+    {
+        var separator = name.LastIndexOf('.');
+        return separator > 0 ? name[(separator + 1)..] : name;
     }
 
     public bool? ReachesChange(string method)

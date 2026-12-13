@@ -121,6 +121,27 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("42", "int value")]
+    [Arguments("{ 1, 42 }", "int key, int value")]
+    public async Task Semantic_Graph_Follows_Collection_Initializer_Add(string element, string parameters)
+    {
+        var before = $$"""
+            using System.Collections;
+            class Bag : IEnumerable
+            {
+                public IEnumerator GetEnumerator() => null;
+                public void Add({{parameters}}) { }
+            }
+            class Tests { void Check() { var bag = new Bag { {{element}} }; } }
+            """;
+        var after = before.Replace(") { }", ") { throw new System.Exception(); }");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Tests::Check")).IsTrue();
+    }
+
+    [Test]
     public async Task Semantic_Graph_Follows_Implicit_Conversions()
     {
         const string before = """
