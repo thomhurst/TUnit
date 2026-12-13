@@ -21,6 +21,7 @@ internal sealed class ImpactSession : IDisposable
     private readonly ConcurrentQueue<(ImpactOutcome Outcome, bool Child)>? _outcomes;
     private HashSet<string>? _excluded;
     private HashSet<string>? _expected;
+    private HashSet<string>? _placeholders;
     private readonly ConcurrentDictionary<string, byte>? _finished;
     internal CancellationToken FailFast { get; set; }
     private volatile bool _cancelled;
@@ -179,6 +180,12 @@ internal sealed class ImpactSession : IDisposable
             _expected = new HashSet<string>(tests.Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)));
         }
 
+        if (_shadow != null)
+        {
+            _placeholders = tests.OfType<DeferredEnumerationExecutableTest>()
+                .Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)).ToHashSet();
+        }
+
         if (_shadow == null || _excluded == null)
         {
             return;
@@ -240,13 +247,14 @@ internal sealed class ImpactSession : IDisposable
             Math.Max(0, elapsed?.TotalMilliseconds ?? 0)), context.ParentTestId != null));
     }
 
-    internal static ImpactOutcome[] Aggregate(IEnumerable<(ImpactOutcome Outcome, bool Child)> outcomes)
+    internal static ImpactOutcome[] Aggregate(IEnumerable<(ImpactOutcome Outcome, bool Child)> outcomes, HashSet<string>? placeholders)
     {
         return outcomes.GroupBy(item => item.Outcome.Id).Select(group =>
         {
-            // The coordinator also reports a placeholder covering the children.
-            var children = group.Any(item => item.Child);
-            var results = group.Where(item => item.Child == children).Select(item => item.Outcome);
+            // Only deferred placeholders summarize their children. A test that
+            // creates runtime variants executes a real body of its own.
+            var omitParent = placeholders?.Contains(group.Key) == true && group.Any(item => item.Child);
+            var results = group.Where(item => !omitParent || item.Child).Select(item => item.Outcome);
             return new ImpactOutcome(group.Key, group.Any(item => item.Outcome.Failed),
                 group.Any(item => item.Outcome.Excluded), results.Sum(item => item.Milliseconds),
                 results.All(item => item.Skipped) && !group.Any(item => item.Outcome.Failed));
@@ -259,7 +267,7 @@ internal sealed class ImpactSession : IDisposable
             && _expected.All(_finished!.ContainsKey);
         if (_outcomes != null)
         {
-            var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", Aggregate(_outcomes),
+            var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", Aggregate(_outcomes, _placeholders),
                 complete, AppContext.TargetFrameworkName);
             File.WriteAllText(Path.Combine(_shadow!, Guid.NewGuid().ToString("N") + ".receipt"),
                 JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));

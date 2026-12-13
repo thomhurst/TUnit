@@ -14,9 +14,12 @@ public class ImpactAnalysisTests
             (new ImpactOutcome("rows", false, true, 12), false),
             (new ImpactOutcome("rows", false, true, 3), true),
             (new ImpactOutcome("rows", true, true, 5), true),
-            (new ImpactOutcome("skip", false, false, 0, Skipped: true), false)
-        ]);
-        await Assert.That(results.Length).IsEqualTo(2);
+            (new ImpactOutcome("skip", false, false, 0, Skipped: true), false),
+            (new ImpactOutcome("variants", false, true, 12), false),
+            (new ImpactOutcome("variants", false, true, 5), true)
+        ], ["rows"]);
+        await Assert.That(results.Length).IsEqualTo(3);
+        await Assert.That(results[2].Milliseconds).IsEqualTo(17);
         await Assert.That(results[0].Failed).IsTrue();
         await Assert.That(results[0].Excluded).IsTrue();
         await Assert.That(results[0].Milliseconds).IsEqualTo(8);
