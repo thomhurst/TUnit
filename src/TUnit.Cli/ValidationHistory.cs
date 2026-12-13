@@ -46,13 +46,16 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
         var runs = new List<ValidationRun>();
         foreach (var file in Directory.EnumerateFiles(_directory, "*.json"))
         {
+            // Publication precedes lease release. Inspect the lease before opening
+            // the snapshot so we never accept a pre-publication pending entry as stale.
+            var running = IsRunning(file + ".lock");
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             var run = JsonSerializer.Deserialize<ValidationRun>(stream, Json);
             if (run is { Version: 1 })
             {
-                if (!run.Complete && IsRunning(file + ".lock"))
+                if (running)
                 {
-                    yield return run with { Running = true };
+                    yield return run with { Running = true, Complete = false };
                 }
                 else
                 {

@@ -94,6 +94,14 @@ internal sealed class ImpactSession : IDisposable
     internal async ValueTask PrepareAsync(ICommandLineOptions options, IReadOnlyCollection<AbstractExecutableTest> tests,
         CancellationToken token)
     {
+        // The execution filter may omit a deferred prerequisite that the
+        // dependency resolver adds back later. Classify before that filter.
+        if (_shadow != null)
+        {
+            _placeholders = tests.OfType<DeferredEnumerationExecutableTest>()
+                .Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)).ToHashSet();
+        }
+
         var directory = Environment.GetEnvironmentVariable("TUNIT_IMPACT_MANIFEST");
         var exclusions = Environment.GetEnvironmentVariable("TUNIT_IMPACT_EXCLUSIONS");
         var native = options.TryGetOptionArgumentList("impact", out _);
@@ -178,12 +186,6 @@ internal sealed class ImpactSession : IDisposable
         if (_finished != null)
         {
             _expected = new HashSet<string>(tests.Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)));
-        }
-
-        if (_shadow != null)
-        {
-            _placeholders = tests.OfType<DeferredEnumerationExecutableTest>()
-                .Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)).ToHashSet();
         }
 
         if (_shadow == null || _excluded == null)

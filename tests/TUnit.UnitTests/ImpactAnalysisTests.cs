@@ -260,7 +260,8 @@ public class ImpactAnalysisTests
                   build: ./src
                 services:
                   api:
-                    <<: *template
+                    <<: [*template, {build: ./ignored}]
+                    environment: {OP: '<<'}
                   worker:
                     depends_on:
                       api:
