@@ -40,9 +40,10 @@
 # Each repeat deferral of an unchanged item doubles its expiry, starting at -DeferSeconds
 # and capped at -MaxDeferSeconds. A deferral whose blocker is parked (`needs-human` or
 # `on-hold`) does not expire while that blocker stays parked. A `waiting` result names a
-# workflow run, and the item returns when that run completes. A deferral without a
-# category gets a short expiry. The next unit on a deferred item receives the earlier
-# reason, so it can start from that blocker. Every unit appends one JSON line to
+# workflow run, and the item returns when the newest run of that workflow on the same head
+# completes. A deferral without a category gets a short expiry. The deferral record keeps
+# the reason, and the next unit on the unchanged item receives it, so it can start from
+# that blocker. Any other result drops the record. Every unit appends one JSON line to
 # units.jsonl in the log directory; -Report summarizes it.
 #
 # AGENT SELECTION (-Agent auto):
@@ -61,11 +62,13 @@
 # Run several copies in separate terminals for parallel workers; Redis locks keep
 # them on different items.
 #
-# Stop:   create or touch the stop file printed at startup (checked between units), or Ctrl+C.
+# Stop:   pwsh scripts/Start-IssuePrLoop.ps1 -Stop touches the stop file (checked between units),
+#         or Ctrl+C. One touch stops every running copy; copies started after it ignore it.
 # Usage:  pwsh scripts/Start-IssuePrLoop.ps1 [-Agent auto|claude|codex] [-IdleSeconds n] [-MaxUnits n]
 #           [-DeferSeconds n] [-MaxDeferSeconds n] [-MaxOpenPrs n] [-LightEffort level] [-HeavyEffort level]
 #           [-TriageEvery n] [-TriageBatch n] [-AuditDays n] [-ParkedAuditHours n] [-DiscoveryHours n] [-DryRun]
 #         pwsh scripts/Start-IssuePrLoop.ps1 -Report [-ReportHours n]
+#         pwsh scripts/Start-IssuePrLoop.ps1 -Stop
 
 [CmdletBinding()]
 param(
@@ -111,7 +114,9 @@ param(
     [switch]$Report,
     [int]$ReportPr,
     [ValidateRange(1, 8760)]
-    [int]$ReportHours = 24
+    [int]$ReportHours = 24,
+    # Ask every running copy to stop after its current unit, and exit.
+    [switch]$Stop
 )
 
 $ErrorActionPreference = 'Stop'
@@ -230,6 +235,16 @@ $startedUtc = [datetime]::UtcNow
 function Test-StopRequested([string]$Path, [datetime]$SinceUtc) {
     $file = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
     return [bool]$file -and $file.LastWriteTimeUtc -ge $SinceUtc
+}
+
+function Request-LoopStop([string]$Path) {
+    if (Test-Path -LiteralPath $Path) { (Get-Item -LiteralPath $Path).LastWriteTimeUtc = [datetime]::UtcNow }
+    else { New-Item -ItemType File -Path $Path | Out-Null }
+}
+if ($Stop) {
+    Request-LoopStop $stopFile
+    Write-Host "issue-pr-loop: touched $stopFile; every running copy stops after its current unit"
+    exit 0
 }
 $selected = Resolve-Agent $Agent
 $agentLocks = Join-Path $repo 'scripts/AgentLocks.ps1'
@@ -384,7 +399,9 @@ function Get-IssueFingerprint($Issue) {
     $labels = @($Issue.labels.nodes | ForEach-Object { $_.name } | Sort-Object)
     $assignees = @($Issue.assignees.nodes | ForEach-Object { $_.login } | Sort-Object)
     $prs = @($Issue.closedByPullRequestsReferences.nodes | ForEach-Object { '{0}:{1}' -f $_.number, $_.state } | Sort-Object)
-    $children = '{0}/{1}' -f $Issue.subIssuesSummary.completed, $Issue.subIssuesSummary.total
+    # A child closing is no new evidence for its parent, since native sub-issue links are the
+    # only record of a parent's children. A new child, or the last open one closing, is.
+    $children = '{0}/{1}' -f $Issue.subIssuesSummary.total, ($Issue.subIssuesSummary.total -gt $Issue.subIssuesSummary.completed)
     Get-Hash ((@($Issue.lastEditedAt, ($labels -join ','), ($assignees -join ','), (Get-LatestOutsideComment $Issue.comments.nodes),
                 $children, $Issue.issueDependenciesSummary.blockedBy, ($prs -join ','))) -join '|')
 }
@@ -427,7 +444,7 @@ function Format-References([int[]]$Numbers, [hashtable]$States) {
     ($Numbers | ForEach-Object { '{0}:{1}' -f $_, $States[$_] }) -join ','
 }
 
-$prFields = 'number,state,autoMergeRequest,title,author,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,isDraft,labels,comments,reviews'
+$prFields = 'number,state,autoMergeRequest,title,author,headRefName,headRefOid,mergeable,mergeStateStatus,statusCheckRollup,isDraft,labels,comments,reviews'
 $issueNodeFields = 'number title lastEditedAt author { login __typename } labels(first: 50) { nodes { name } } ' +
     'assignees(first: 10) { nodes { login } } comments(last: 20) { totalCount nodes { createdAt body } } ' +
     'subIssuesSummary { total completed } subIssues(first: 50) { nodes { number state } } issueDependenciesSummary { blockedBy blocking } ' +
@@ -499,8 +516,12 @@ function Get-IssuePriority($Issue) {
     else { 2 }
 }
 
+# An open PR on an issue's `issue-<N>-*` branch owns that issue's work even when it delivers
+# only part of it and does not close it, so the issue is worked under the PR's lock and
+# returns to the queue when the PR ends.
 function Test-HasOpenPr($Issue) {
-    @($Issue.closedByPullRequestsReferences.nodes | Where-Object { $_.state -eq 'OPEN' }).Count -gt 0
+    @($Issue.closedByPullRequestsReferences.nodes | Where-Object { $_.state -eq 'OPEN' }).Count -gt 0 -or
+        @($script:lastPrs | Where-Object { "$($_.headRefName)" -like "issue-$($Issue.number)-*" }).Count -gt 0
 }
 
 # Local issue branches with commits that are not on origin/main, for open issues that have
@@ -765,10 +786,13 @@ function Get-Deferrals([object[]]$Items) {
 # A recorded deferral is `<fingerprint>` followed by optional `|key=value` fields:
 # `until=<unix seconds>` ends the deferral, `n=<count>` counts consecutive deferrals of
 # the same fingerprint, `refs=<n>:<state>,...` records blocker states, and `run=<id>`
-# names the workflow run a `waiting` item waits for. The Redis record outlives `until`,
-# so a repeat deferral can still read the count.
+# names the workflow run a `waiting` item waits for, `wait=review` marks a review wait keyed
+# on the narrower -ReviewWait fingerprint, and a final `reason=<text>` keeps the unit's
+# result for the next unit. The Redis record outlives `until`, so a repeat deferral can
+# still read the count.
 function Split-Deferral([string]$Recorded) {
-    $fingerprint, $fields = $Recorded -split '\|'
+    $head, $reason = $Recorded -split '\|reason=', 2
+    $fingerprint, $fields = $head -split '\|'
     $values = @{}
     foreach ($field in @($fields)) {
         $key, $value = $field -split '=', 2
@@ -784,19 +808,32 @@ function Split-Deferral([string]$Recorded) {
         Count       = if ($values['n']) { [int]$values['n'] } else { 1 }
         Run         = $values['run']
         Wait        = $values['wait']
+        Reason      = $reason
     }
 }
 
 # Caches run id -> completed for one survey, so several items waiting on one run cost one call.
 $runCompleted = @{}
 
+# Arming auto-merge cancels the run a unit reported, and a later run of the same workflow on
+# the same head supersedes it, so a wait follows the newest such run. A push changes the
+# item's fingerprint, which ends the wait on its own.
 function Test-RunCompleted([string]$RunId) {
     if (-not $runCompleted.ContainsKey($RunId)) {
-        $status = gh run view $RunId --repo $repoSlug --json status --jq .status 2>$null
+        $run = gh run view $RunId --repo $repoSlug --json headSha,workflowDatabaseId 2>$null | ConvertFrom-Json
+        $newest = if ($LASTEXITCODE -eq 0 -and $run) {
+            gh run list --repo $repoSlug --commit $run.headSha --workflow $run.workflowDatabaseId --limit 1 --json status 2>$null | ConvertFrom-Json
+        }
         # A run that cannot be read cannot be waited on; let the item return.
-        $runCompleted[$RunId] = $LASTEXITCODE -ne 0 -or ([string]$status).Trim() -eq 'completed'
+        $runCompleted[$RunId] = $LASTEXITCODE -ne 0 -or -not $newest -or @($newest)[0].status -eq 'completed'
     }
     return $runCompleted[$RunId]
+}
+
+# A unit result that waits only for a reviewer's verdict on the current head. The skill's
+# result grammar gives this state one form.
+function Test-ReviewWait([string]$Result) {
+    $Result -match '^waiting #\d+: review$'
 }
 
 function Test-Deferred($Item, [hashtable]$Deferrals, $States) {
@@ -836,31 +873,76 @@ function Select-Item {
             continue
         }
         $null = $script:promoted.Remove($item.Number)
+        # A deferral reason describes the state it was recorded in; a changed item gets none.
         $previous = Split-Deferral $deferrals[$item.LockName]
-        if ($previous.Fingerprint -and $previous.Fingerprint -in $item.Fingerprint, $item.ReviewFingerprint) {
-            $item | Add-Member -NotePropertyName PreviousReason -NotePropertyValue (Get-DeferralNote $item.LockName) -Force
+        if ($previous.Reason -and $previous.Fingerprint -in $item.Fingerprint, $item.ReviewFingerprint) {
+            $item | Add-Member -NotePropertyName PreviousReason -NotePropertyValue $previous.Reason -Force
         }
         return $item
     }
     return $null
 }
 
-# The last deferral reason for an item, stored next to its deferral record, so the next
-# unit can start from that blocker instead of rediscovering it.
-function Get-DeferralNote([string]$LockName) {
-    try {
-        $r = Invoke-Locks @('deferred', '-LockName', "note-$LockName")
-        if ($r.ExitCode -ne 0 -or -not $r.Output) { return '' }
-        return (($r.Output -split "`n")[0] -split '=', 2)[1]
-    }
-    catch { return '' }
+# `deferred #N [category]: reason`. A deferral without an allowed category names no
+# blocker that an agent cannot remove, so the item comes back soon.
+function Get-DeferCategory([string]$Result) {
+    if ($Result -match '^deferred\s+(#\d+|main)\s*\[([a-z-]+)\]') { $Matches[2] } else { '' }
 }
 
-function Set-DeferralNote([string]$LockName, [string]$Reason, [long]$Seconds) {
-    # The note is plain text in a Redis value; keep it on one line and bounded.
-    $text = ($Reason -replace '\s+', ' ' -replace '"', "'").Trim()
-    if ($text.Length -gt 400) { $text = $text.Substring(0, 397) + '...' }
-    $null = Invoke-Locks @('defer', '-LockName', "note-$LockName", '-Fingerprint', $text, '-DeferSeconds', [Math]::Min(604800, [Math]::Max(60, $Seconds)))
+# Records what a unit's result means for its item. A deferral (deferred, failed, waiting,
+# or no result) keeps an unchanged item out of the queue and keeps the reason for the next
+# unit. Any other result is progress, which makes the record and its reason stale: drop it.
+function Save-UnitOutcome($Item, [string]$Result) {
+    if ($Item.Kind -in 'triage', 'discovery') { return }
+    if ($Result -and $Result -notmatch '^(deferred|failed|waiting)\b') {
+        if ($Item.Kind -ne 'recovery') {
+            $null = Invoke-Locks @('undefer', '-LockName', $Item.LockName)
+            return
+        }
+        # A published branch snapshot is acknowledged by its local ref instead.
+        if ($Item.Branch) { return }
+    }
+    $uncategorized = $Result -match '^deferred\b' -and (Get-DeferCategory $Result) -notin $deferCategories
+    $waitRun = if ($Result -match '^waiting\b' -and $Result -match '\brun\s+(\d{6,})') { $Matches[1] } else { '' }
+    $reviewWait = $Item.Kind -eq 'pr' -and (Test-ReviewWait $Result)
+    $fingerprint = if ($Item.Kind -eq 'recovery') { $Item.Fingerprint } else { Get-CurrentFingerprint $Item -ReviewWait:$reviewWait }
+    if (-not $fingerprint) { return }
+    # Each repeat deferral of an unchanged item doubles its expiry. A crash says nothing
+    # about the item, so it neither counts nor waits long. A wait ends when its run
+    # completes, so it neither counts nor needs a short expiry.
+    $previous = try { (Get-Deferrals @($Item))[$Item.LockName] } catch { $null }
+    $previous = if ($previous) { Split-Deferral $previous } else { $null }
+    $count = if ($previous -and $previous.Fingerprint -eq $fingerprint) { $previous.Count } else { 0 }
+    if ($Result -and -not $waitRun) { $count++ }
+    $seconds = if (-not $Result -or $uncategorized) { [Math]::Min($DeferSeconds, 3600) }
+    elseif ($waitRun) { $MaxDeferSeconds }
+    else { [Math]::Min([double]$MaxDeferSeconds, $DeferSeconds * [Math]::Pow(2, [Math]::Min($count - 1, 20))) }
+    $until = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + [long]$seconds
+    $record = '{0}|until={1}|n={2}' -f $fingerprint, $until, [Math]::Max($count, 1)
+    if ($waitRun) { $record += "|run=$waitRun" }
+    if ($reviewWait) { $record += '|wait=review' }
+    $refs = if ($Item.Kind -ne 'recovery') { Get-ReasonReferences $Result $Item.Number } else { @() }
+    if ($refs.Count -gt 0) {
+        $refStates = Get-ReferenceStates $refs
+        if ($refStates) {
+            $record += '|refs=' + (Format-References $refs $refStates)
+            # Work the open blockers next. Parked ones wait for a person.
+            foreach ($n in $refs) { if ($refStates[$n] -eq 'OPEN') { $null = $script:promoted.Add($n) } }
+        }
+    }
+    # A crash says nothing about the item, so an unchanged item keeps the earlier reason.
+    $reason = if ($Result) { ($Result -replace '\s+', ' ' -replace '"', "'").Trim() } elseif ($count -gt 0) { $previous.Reason }
+    if ($reason) {
+        # The record is one line of plain text in Redis; keep the reason on one line and bounded.
+        if ($reason.Length -gt 400) { $reason = $reason.Substring(0, 397) + '...' }
+        $record += "|reason=$reason"
+    }
+    # The record outlives `until` so the next deferral can read the count.
+    $ttl = [Math]::Min(604800, [long]$seconds + $MaxDeferSeconds)
+    $null = Invoke-Locks @('defer', '-LockName', $Item.LockName, '-Fingerprint', $record, '-DeferSeconds', $ttl)
+    if ($waitRun) { Write-Host "issue-pr-loop: $($Item.Label) waits for run $waitRun" }
+    elseif ($uncategorized) { Write-Host "issue-pr-loop: $($Item.Label) deferred without an allowed category ($($deferCategories -join '|')); next look in 1 h" }
+    elseif ($Result) { Write-Host ('issue-pr-loop: {0} deferred {1} time(s) unchanged; next look in {2:N1} h' -f $Item.Label, $count, ($seconds / 3600)) }
 }
 
 # Builds a triage unit: open issues and parked PRs that no unit audited in -AuditDays,
@@ -919,14 +1001,19 @@ function Get-TriageItem {
 function Save-TriageAudits($Items, [string]$Result) {
     # Only a complete, unambiguous partition of the assignment can advance audits.
     $done = @()
+    $skipped = @()
     if ($Result -match '; audited (?<done>none|#\d+(?: #\d+)*); skipped (?<skip>none|#\d+(?: #\d+)*)$') {
         $ids = @([regex]::Matches("$($Matches.done) $($Matches.skip)", '\d+') | ForEach-Object Value)
         if (($ids | Sort-Object) -join ',' -eq (($Items.Number | ForEach-Object { "$_" } | Sort-Object) -join ',')) {
             $done = @([regex]::Matches($Matches.done, '\d+') | ForEach-Object Value)
+            $skipped = @([regex]::Matches($Matches.skip, '\d+') | ForEach-Object Value)
         }
     }
     $script:auditCount = $done.Count
     foreach ($audited in $Items) {
+        # A unit skips an item whose lock another worker holds. Leaving its record alone
+        # keeps it due, and Select-FreeAuditItems offers it again once the lock is released.
+        if ([string]$audited.Number -in $skipped) { continue }
         if ([string]$audited.Number -notin $done) {
             # Inspection was unconfirmed. Retry briefly without advancing the audit interval.
             $until = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 300
@@ -1154,7 +1241,9 @@ function Write-UnitRecord([string]$RunId, $Item, [string]$Result, [string]$Categ
         closingIssue = if ($Result -match 'closing #(\d+)') { [int]$Matches[1] }
         workflowRun = if ($Result -match '^waiting .*?run (\d+)') { $Matches[1] }
         surveyedHead = $assigned.headRefOid
-        claudeEntries = if ($assigned) { @(@($assigned.reviews) + @($assigned.comments) | Where-Object { $_.author.login -eq 'claude[bot]' }).Count }
+        # Every review or comment from an automated reviewer is a round: Claude posts as
+        # `github-actions`, Codex as `chatgpt-codex-connector` (`gh --json` drops `[bot]`).
+        reviewRounds = if ($assigned) { @(@($assigned.reviews) + @($assigned.comments) | Where-Object { $_.author.login -in 'github-actions', 'chatgpt-codex-connector' }).Count }
         pushReason = if ($Result -match '^pushed fixes to #\d+: (.+)') { $Matches[1] }
         usage = $run.Usage
         audited = if ($Item.Kind -eq 'triage') { $script:auditCount }
@@ -1176,7 +1265,7 @@ function Write-UnitRecord([string]$RunId, $Item, [string]$Result, [string]$Categ
 
 Write-Host "issue-pr-loop: agent=$selected repo=$repo"
 Write-Host "issue-pr-loop: logs in $LogDirectory"
-Write-Host "issue-pr-loop: create or touch $stopFile to stop all running copies after their current unit"
+Write-Host "issue-pr-loop: run with -Stop (or touch $stopFile) to stop all running copies after their current unit"
 
 # A nested `claude -p` refuses to start when it inherits CLAUDECODE from a parent session.
 Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue
@@ -1278,50 +1367,8 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
         $null = Invoke-Locks @('defer', '-LockName', 'discovery-ran', '-Fingerprint', [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds(), '-DeferSeconds', $wait)
     }
 
-    # `deferred #N [category]: reason`. A deferral without an allowed category names no
-    # blocker that an agent cannot remove, so the item comes back soon.
-    $category = if ($result -match '^deferred\s+(#\d+|main)\s*\[([a-z-]+)\]') { $Matches[2] } else { '' }
-    $uncategorized = $result -match '^deferred\b' -and $category -notin $deferCategories
-    $waitRun = if ($result -match '^waiting\b' -and $result -match '\brun\s+(\d{6,})') { $Matches[1] } else { '' }
-    $reviewWait = $item.Kind -eq 'pr' -and -not $waitRun -and $result -match '^waiting\s+#\d+:.*\breview\b'
-
-    # Remember an unchanged blocker so later units do not re-examine it.
-    if ($item.Kind -notin 'triage', 'discovery' -and (-not $result -or $result -match '^(deferred|failed|waiting)\b' -or ($item.Kind -eq 'recovery' -and -not $item.Branch))) {
-        $fingerprint = if ($item.Kind -eq 'recovery') { $item.Fingerprint } else { Get-CurrentFingerprint $item -ReviewWait:$reviewWait }
-        if ($fingerprint) {
-            # Each repeat deferral of an unchanged item doubles its expiry. A crash says
-            # nothing about the item, so it neither counts nor waits long. A wait ends when
-            # its run completes, so it neither counts nor needs a short expiry.
-            $previous = try { (Get-Deferrals @($item))[$item.LockName] } catch { $null }
-            $previous = if ($previous) { Split-Deferral $previous } else { $null }
-            $count = if ($previous -and $previous.Fingerprint -eq $fingerprint) { $previous.Count } else { 0 }
-            if ($result -and -not $waitRun) { $count++ }
-            $seconds = if (-not $result) { [Math]::Min($DeferSeconds, 3600) }
-            elseif ($waitRun) { $MaxDeferSeconds }
-            elseif ($uncategorized) { [Math]::Min($DeferSeconds, 3600) }
-            else { [Math]::Min([double]$MaxDeferSeconds, $DeferSeconds * [Math]::Pow(2, [Math]::Min($count - 1, 20))) }
-            $until = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + [long]$seconds
-            $record = '{0}|until={1}|n={2}' -f $fingerprint, $until, [Math]::Max($count, 1)
-            if ($waitRun) { $record += "|run=$waitRun" }
-            if ($reviewWait) { $record += '|wait=review' }
-            $refs = if ($item.Kind -ne 'recovery') { Get-ReasonReferences $result $item.Number } else { @() }
-            if ($refs.Count -gt 0) {
-                $refStates = Get-ReferenceStates $refs
-                if ($refStates) {
-                    $record += '|refs=' + (Format-References $refs $refStates)
-                    # Work the open blockers next. Parked ones wait for a person.
-                    foreach ($n in $refs) { if ($refStates[$n] -eq 'OPEN') { $null = $script:promoted.Add($n) } }
-                }
-            }
-            # The record outlives `until` so the next deferral can read the count.
-            $ttl = [Math]::Min(604800, [long]$seconds + $MaxDeferSeconds)
-            $null = Invoke-Locks @('defer', '-LockName', $item.LockName, '-Fingerprint', $record, '-DeferSeconds', $ttl)
-            if ($result) { Set-DeferralNote $item.LockName $result $ttl }
-            if ($waitRun) { Write-Host "issue-pr-loop: $($item.Label) waits for run $waitRun" }
-            elseif ($uncategorized) { Write-Host "issue-pr-loop: $($item.Label) deferred without an allowed category ($($deferCategories -join '|')); next look in 1 h" }
-            elseif ($result) { Write-Host ('issue-pr-loop: {0} deferred {1} time(s) unchanged; next look in {2:N1} h' -f $item.Label, $count, ($seconds / 3600)) }
-        }
-    }
+    $category = Get-DeferCategory $result
+    Save-UnitOutcome $item $result
 
     Write-UnitRecord $runId $item $result $category $exitCode $agentSeconds
 

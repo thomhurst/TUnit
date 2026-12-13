@@ -12,7 +12,7 @@ For each item, acquire its lock (`issue-<N>` or `pr-<N>`) and skip it when `acqu
 
 - Close an issue that `origin/main` already implements, or that another issue or PR supersedes. Name the commit, PR, or issue in the closing comment.
 - Rewrite the body of an issue that no longer matches the code, so that it describes only the remaining work and has acceptance criteria.
-- Add missing native sub-issue and `blocked_by` links; remove links to closed or unrelated items.
+- Add missing native sub-issue and `blocked_by` links; remove links to closed or unrelated items. Native sub-issue links are the only record of a parent's children: never copy a remaining-work or child list into its body, so a child closing needs no parent edit.
 - When open issues overlap or touch similar functionality, name the others as `#N` in each issue body (`Bundle with #N: <shared code or cause>`), so the unit that claims one can deliver them in one PR. Use `blocked_by` only for a real prerequisite. Close true duplicates instead.
 - Remove `on-hold` when its condition is met (the release shipped, the run completed). Remove `in-progress` when no open PR, lock holder, or branch backs it.
 - For `needs-human`, check whether a comment since the label was added answers the question. When it does, apply the answer, remove the label, and say so.

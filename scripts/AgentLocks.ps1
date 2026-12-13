@@ -43,6 +43,7 @@
 #   defer    -LockName pr-1234 -Fingerprint <text> [-DeferSeconds n]
 #              exit 0                    -> records that the item was deferred while its
 #                                           GitHub state matched <text>; expires after n s
+#   undefer  -LockName pr-1234            -> drops the item's deferral record; exit 0
 #   held -LockName pr-1234[,issue-56,...] -> occupied names only
 #   deferred -LockName pr-1234[,issue-56,...]
 #              stdout = one `<lock name>=<fingerprint>` line per recorded deferral; exit 0
@@ -78,7 +79,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('acquire', 'release', 'renew', 'status', 'ping', 'defer', 'deferred', 'held')]
+    [ValidateSet('acquire', 'release', 'renew', 'status', 'ping', 'defer', 'undefer', 'deferred', 'held')]
     [string]$Verb,
 
     [string]$LockName = '',
@@ -298,6 +299,11 @@ switch ($Verb) {
     'defer' {
         if (-not $Fingerprint) { Die 2 'defer requires -Fingerprint' }
         if ((Redis SET $deferKey $Fingerprint EX $DeferSeconds) -ne 'OK') { Die 1 "could not record deferral for $LockName" }
+        exit 0
+    }
+
+    'undefer' {
+        $null = Redis DEL $deferKey
         exit 0
     }
 

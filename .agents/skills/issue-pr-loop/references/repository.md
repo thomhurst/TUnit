@@ -29,9 +29,16 @@ Required reviewers are Claude Code Review and Codex. CodeRabbit and Greptile are
 - **Claude:** `.github/workflows/claude-code-review.yml` (job `claude-review`) runs on `opened`, `synchronize`, `ready_for_review`, and `reopened`, drafts included. It posts its review as a `github-actions[bot]` PR conversation comment with no head marker; the `claude-review` check on the current head ties the review to that head. Marking ready re-runs it, so after `gh pr ready` wait for that run to pass and read its comment before arming. When a head has no review (a failed or cancelled run), dispatch it once: `gh workflow run claude-code-review.yml -f pr_number=<N>`. The workflow runs on `pull_request_target`, so it always uses `main`'s workflow file.
 - **Codex:** `chatgpt-codex-connector[bot]` reviews automatically when a PR opens ready or leaves draft, and on drafts only on request. Its mutable `<!-- codex-pull-request-review-summary -->` conversation comment carries `<!-- codex-review-state:v1 {...} -->`; a positive verdict has `code_review.commit_sha` equal to the full current head, `status: completed`, and `has_any_findings: false`. Its `<!-- codex-review-receipt:v1 -->` reviews name the reviewed commit. A thumbs-up from `chatgpt-codex-connector[bot]` on this head's request (verify the author through `issues/comments/<id>/reactions`) also counts. Re-read the summary on each visit; never infer the reviewed commit from timing.
 
-Automated review rounds (rework budget): `gh api --paginate "repos/{owner}/{repo}/issues/<N>/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .id' | wc -l`.
+Automated review rounds (rework budget): every review and PR conversation comment from Claude (`github-actions[bot]`) or Codex (`chatgpt-codex-connector[bot]`); either can post a round either way:
+
+```bash
+{ gh api --paginate "repos/{owner}/{repo}/pulls/<N>/reviews" --jq '.[] | select(.user.login | IN("github-actions[bot]", "chatgpt-codex-connector[bot]")) | .id'
+  gh api --paginate "repos/{owner}/{repo}/issues/<N>/comments" --jq '.[] | select(.user.login | IN("github-actions[bot]", "chatgpt-codex-connector[bot]")) | .id'; } | wc -l
+```
 
 Draft CI: since #7345, the `.NET`, `AOT`, and other PR workflows skip draft PRs and run when a PR is marked ready, so a draft head shows skipped checks and gets its first CI results on promotion. `claude-review` still runs on drafts.
+
+Parity ports: before porting behavior between the source-generated and reflection modes (or between other sibling implementations), list every case, option and state the source handles in the PR body, and check each off in the target before the first push.
 
 ## Merge gate
 
