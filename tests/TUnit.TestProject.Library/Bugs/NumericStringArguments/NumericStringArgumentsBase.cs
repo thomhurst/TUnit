@@ -35,6 +35,36 @@ public abstract class NumericStringArgumentsBase
     }
 
     [Test]
+    [Arguments("1e2")]
+    public void DecimalExponentFromString(decimal value)
+    {
+        if (value != 100m)
+        {
+            throw new InvalidOperationException($"Expected 100 but got {value}");
+        }
+    }
+
+    [Test]
+    [Arguments("1.5")]
+    public void NullableDecimalFromString(decimal? value)
+    {
+        if (value != 1.5m)
+        {
+            throw new InvalidOperationException($"Expected 1.5 but got {value}");
+        }
+    }
+
+    [Test]
+    [Arguments("1e2")]
+    public void NullableDecimalExponentFromString(decimal? value)
+    {
+        if (value != 100m)
+        {
+            throw new InvalidOperationException($"Expected 100 but got {value}");
+        }
+    }
+
+    [Test]
     [Arguments("a")]
     public void CharFromString(char value)
     {

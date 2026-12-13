@@ -12,11 +12,14 @@ public static class DecimalParsingHelper
     /// </summary>
     public static decimal ParseDecimalWithCultureFallback(string value)
     {
-        if (decimal.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var result))
+        if (TryParseInvariant(value, out var result))
         {
             return result;
         }
 
         throw new FormatException($"Could not parse '{value}' as a decimal value using the invariant culture.");
     }
+
+    internal static bool TryParseInvariant(string value, out decimal result)
+        => decimal.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out result);
 }

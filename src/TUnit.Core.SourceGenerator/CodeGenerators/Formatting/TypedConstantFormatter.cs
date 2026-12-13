@@ -320,12 +320,13 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
     }
 
     // char is here too: its IParsable Parse(string, IFormatProvider) is an explicit interface member,
-    // so the Parse fallback would not compile.
-    private static bool KeepsStringsForRuntimeConversion(ITypeSymbol type) => type.SpecialType is SpecialType.System_Char
-        or SpecialType.System_Byte
-        or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
-        or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single
-        or SpecialType.System_Double or SpecialType.System_Decimal;
+    // so the Parse fallback would not compile. Unwrap Nullable<T> so nullable parameters stay strings too.
+    private static bool KeepsStringsForRuntimeConversion(ITypeSymbol type)
+        => (type.GetNullableUnderlyingType() ?? type).SpecialType is SpecialType.System_Char
+            or SpecialType.System_Byte
+            or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
+            or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single
+            or SpecialType.System_Double or SpecialType.System_Decimal;
 
     private static string FormatPrimitive(object? value)
     {
