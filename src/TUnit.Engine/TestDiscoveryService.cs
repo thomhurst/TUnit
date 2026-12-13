@@ -97,6 +97,15 @@ internal sealed class TestDiscoveryService : IDataProducer
 
         if (isForExecution)
         {
+            // Apply Impact before expanding dependencies so prerequisites still run.
+            var excluded = Environment.GetEnvironmentVariable("TUNIT_IMPACT_EXCLUDED_COMPONENTS");
+            if (!string.IsNullOrEmpty(excluded))
+            {
+                var inactive = new HashSet<string>(excluded.Split(';'), StringComparer.OrdinalIgnoreCase);
+                filteredTests = filteredTests.Where(test =>
+                    ImpactFilter.Include(test.Context.Metadata.TestDetails.CustomPropertiesIfCreated, inactive)).ToArray();
+            }
+
             var testsToInclude = new HashSet<AbstractExecutableTest>(filteredTests);
             var queue = new Queue<AbstractExecutableTest>(filteredTests);
 

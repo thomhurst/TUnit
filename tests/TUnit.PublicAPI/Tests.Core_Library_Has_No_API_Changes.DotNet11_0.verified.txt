@@ -434,6 +434,12 @@ namespace
         public virtual string GetStandardOutput() { }
         public void RestoreExecutionContext() { }
     }
+    [(.Assembly | .Class | .Method, AllowMultiple=true)]
+    [.("TUNITEXP002")]
+    public sealed class CoversComponentAttribute : .PropertyAttribute
+    {
+        public CoversComponentAttribute(string component) { }
+    }
     public class CultureExecutor : .DedicatedThreadExecutor
     {
         public CultureExecutor(.CultureInfo cultureInfo) { }

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PackageVersion">
+  <PropertyGroup>
+    <!-- Standalone process. This code never runs inside the compiler or MSBuild. -->
+    <TUnitSkipInternalAnalyzers>true</TUnitSkipInternalAnalyzers>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RollForward>LatestMajor</RollForward>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>dotnet-tunit</ToolCommandName>
+    <PackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)-beta</PackageVersion>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)-beta</PackageVersion>
+    <Description>TUnit Impact (experimental). Select test projects and integration tests from Git changes. Commands and configuration may change based on feedback.</Description>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Build" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Locator" />
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
+  </ItemGroup>
+</Project>

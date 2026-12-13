@@ -9,6 +9,10 @@
     <Import Project="..\..\eng\TestProject.props" />
 
     <ItemGroup>
+        <!-- Exercise the planner without loading the CLI's SDK-specific MSBuild assemblies. -->
+        <Compile Include="../../src/TUnit.Cli/Impact.cs" Link="Impact/Impact.cs" />
+        <Compile Include="../../src/TUnit.Cli/Repository.cs" Link="Impact/Repository.cs" />
+        <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
         <PackageReference Include="AutoFixture" />
         <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
         <PackageReference Include="NSubstitute" />

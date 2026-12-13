@@ -1,0 +1,185 @@
+using Microsoft.Extensions.FileSystemGlobbing;
+
+namespace TUnit.Cli;
+
+internal sealed record ProjectInfo(string Path)
+{
+    public bool IsTest { get; set; }
+    public HashSet<string> Inputs { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> References { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed record Component
+{
+    public string[] Projects { get; init; } = [];
+    public string[] Files { get; init; } = [];
+    public string[] DependsOn { get; init; } = [];
+    public string[] Tests { get; init; } = [];
+}
+
+internal sealed record ImpactConfig
+{
+    public const string FileName = "tunit.impact.json";
+    public Dictionary<string, Component> Components { get; init; } = [];
+}
+
+internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents);
+
+internal static class Impact
+{
+    public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes)
+    {
+        var byPath = projects.ToDictionary(p => p.Path, StringComparer.OrdinalIgnoreCase);
+        var dependents = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var reasons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new Queue<string>();
+        var links = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var patterns = new Dictionary<string, Matcher>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var project in projects)
+        {
+            foreach (var reference in project.References)
+            {
+                Link(reference, project.Path);
+            }
+        }
+
+        foreach (var (name, component) in config.Components)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')))
+            {
+                throw new InvalidDataException($"Invalid component name '{name}'.");
+            }
+
+            if (component is null || (component.Projects.Length == 0 && component.Files.Length == 0 && component.DependsOn.Length == 0))
+            {
+                throw new InvalidDataException($"Component '{name}' needs projects, files or dependencies.");
+            }
+
+            var key = ComponentKey(name);
+            foreach (var path in component.Projects)
+            {
+                Link(RequireProject(path).Path, key);
+            }
+
+            foreach (var dependency in component.DependsOn)
+            {
+                if (!config.Components.ContainsKey(dependency))
+                {
+                    throw new InvalidDataException($"Unknown component '{dependency}' in '{name}'.");
+                }
+
+                Link(ComponentKey(dependency), key);
+            }
+
+            foreach (var path in component.Tests)
+            {
+                var test = RequireProject(path);
+                test.IsTest = true;
+                if (!links.TryGetValue(test.Path, out var names))
+                {
+                    links[test.Path] = names = [];
+                }
+
+                names.Add(name);
+            }
+
+            var matcher = new Matcher();
+            foreach (var pattern in component.Files)
+            {
+                if (string.IsNullOrWhiteSpace(pattern) || Path.IsPathRooted(pattern) || pattern.Split('/').Contains(".."))
+                {
+                    throw new InvalidDataException($"Expected a repository-relative glob in '{name}'.");
+                }
+
+                matcher.AddInclude(pattern);
+            }
+
+            patterns.Add(key, matcher);
+        }
+
+        foreach (var file in changes)
+        {
+            var matched = false;
+            foreach (var project in projects)
+            {
+                if (project.Inputs.Contains(file) || project.Path.Equals(file, StringComparison.OrdinalIgnoreCase))
+                {
+                    Select(project.Path, file);
+                    matched = true;
+                }
+            }
+
+            foreach (var (key, matcher) in patterns)
+            {
+                if (matcher.Match(file).HasMatches)
+                {
+                    Select(key, file);
+                    matched = true;
+                }
+            }
+
+            // A changed graph or unowned file can invalidate otherwise precise links.
+            if (!matched || file == ImpactConfig.FileName || Repository.IsProject(file) ||
+                Path.GetExtension(file).ToLowerInvariant() is ".props" or ".targets" ||
+                Path.GetFileName(file).ToLowerInvariant() is "global.json" or "nuget.config")
+            {
+                return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run ({file})", [])).ToArray();
+            }
+        }
+
+        while (pending.TryDequeue(out var node))
+        {
+            if (dependents.TryGetValue(node, out var consumers))
+            {
+                foreach (var consumer in consumers)
+                {
+                    Select(consumer, $"{reasons[node]} -> {node}");
+                }
+            }
+        }
+
+        var result = new List<Selection>();
+        foreach (var project in projects)
+        {
+            // An ordinary build dependency or a change to the tests always wins over a partial selection.
+            if (reasons.TryGetValue(project.Path, out var reason))
+            {
+                result.Add(new Selection(project.Path, project.IsTest, reason, []));
+            }
+            else if (links.TryGetValue(project.Path, out var names))
+            {
+                var active = names.Where(n => reasons.ContainsKey(ComponentKey(n))).ToArray();
+                if (active.Length > 0)
+                {
+                    var explanation = string.Join(", ", active.Select(n => $"{reasons[ComponentKey(n)]} -> component {n}"));
+                    result.Add(new Selection(project.Path, true, explanation, names.Except(active, StringComparer.OrdinalIgnoreCase).ToArray()));
+                }
+            }
+        }
+
+        return result.ToArray();
+
+        static string ComponentKey(string name) => $"component:{name}";
+        ProjectInfo RequireProject(string path) => byPath.TryGetValue(path, out var project)
+            ? project : throw new InvalidDataException($"Unknown project '{path}' in {ImpactConfig.FileName}.");
+
+        void Link(string from, string to)
+        {
+            if (!dependents.TryGetValue(from, out var children))
+            {
+                dependents[from] = children = [];
+            }
+
+            children.Add(to);
+        }
+
+        void Select(string node, string reason)
+        {
+            if (reasons.TryAdd(node, reason))
+            {
+                pending.Enqueue(node);
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@
   <!-- Core framework packages -->
   <Folder Name="/Core/">
     <Project Path="src/TUnit/TUnit.csproj" />
+    <Project Path="src/TUnit.Cli/TUnit.Cli.csproj" />
     <Project Path="src/TUnit.Core/TUnit.Core.csproj" />
     <Project Path="src/TUnit.Engine/TUnit.Engine.csproj" />
     <Project Path="src/TUnit.Assertions/TUnit.Assertions.csproj" />
