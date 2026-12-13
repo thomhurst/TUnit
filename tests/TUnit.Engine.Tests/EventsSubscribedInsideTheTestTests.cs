@@ -13,7 +13,8 @@ public class EventsSubscribedInsideTheTestTests(TestMode testMode) : InvokableTe
     [Test]
     public async Task Handlers_Added_Inside_A_Test_Run_For_That_Test_Only()
     {
-        var disposedPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var disposedDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(disposedDirectory);
         try
         {
             await RunTestsWithFilter("/*/TUnit.TestProject.EventsSubscribedInsideTheTest/*/*",
@@ -22,7 +23,12 @@ public class EventsSubscribedInsideTheTestTests(TestMode testMode) : InvokableTe
                 result => result.ResultSummary.Counters.Total.ShouldBe(7),
                 result => result.ResultSummary.Counters.Passed.ShouldBe(7),
                 result => result.ResultSummary.Counters.Failed.ShouldBe(0),
-            ], new RunOptions().WithEnvironmentVariable("TUNIT_EVENTS_INSIDE_TEST_DISPOSED_PATH", disposedPath));
+            ], new RunOptions().WithEnvironmentVariable("TUNIT_EVENTS_INSIDE_TEST_DISPOSED_PATH", disposedDirectory));
+
+            // InvokableTestBase may relaunch the test app on exit 137 with the same environment. Each launch writes
+            // disposed-{ProcessId}.txt so labels from a killed attempt do not accumulate into the successful run.
+            var disposedPath = Directory.EnumerateFiles(disposedDirectory, "disposed-*.txt")
+                .MaxBy(path => new FileInfo(path).LastWriteTimeUtc);
 
             File.ReadAllLines(disposedPath).OrderBy(x => x, StringComparer.Ordinal).ShouldBe(
             [
@@ -33,7 +39,7 @@ public class EventsSubscribedInsideTheTestTests(TestMode testMode) : InvokableTe
         }
         finally
         {
-            File.Delete(disposedPath);
+            Directory.Delete(disposedDirectory, recursive: true);
         }
     }
 }

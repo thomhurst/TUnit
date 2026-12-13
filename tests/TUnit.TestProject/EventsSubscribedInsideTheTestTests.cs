@@ -23,8 +23,10 @@ internal static class Subscriptions
 
         events.OnDispose?.Add((_, _) =>
         {
-            if (Environment.GetEnvironmentVariable("TUNIT_EVENTS_INSIDE_TEST_DISPOSED_PATH") is { Length: > 0 } path)
+            if (Environment.GetEnvironmentVariable("TUNIT_EVENTS_INSIDE_TEST_DISPOSED_PATH") is { Length: > 0 } directory)
             {
+                Directory.CreateDirectory(directory);
+                var path = Path.Combine(directory, $"disposed-{Environment.ProcessId}.txt");
                 lock (DisposedFileLock)
                 {
                     File.AppendAllText(path, label + Environment.NewLine);
