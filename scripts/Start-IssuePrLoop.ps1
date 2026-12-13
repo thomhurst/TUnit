@@ -7,7 +7,7 @@
 # The script, not the agent, does the cheap deterministic work of each unit:
 #   1. Checks that the lock Redis answers. When it does not (for example Docker is
 #      down), it backs off without starting an agent.
-#   2. Runs the merged-worktree sweep and surveys open PRs and issues with `gh`. When
+#   2. Schedules shared maintenance and surveys open PRs and issues with `gh`. When
 #      the latest push CI run of any workflow on main failed, fixing main comes first.
 #   3. Includes draft PRs for review processing. Skips `needs-human` and `on-hold`
 #      items, PRs whose checks are still running (unless they conflict, have unresolved
@@ -109,6 +109,7 @@ param(
     [switch]$DryRun,
     # Summarize units.jsonl for this repository over the last -ReportHours, and exit.
     [switch]$Report,
+    [int]$ReportPr,
     [ValidateRange(1, 8760)]
     [int]$ReportHours = 24
 )
@@ -128,7 +129,7 @@ function Resolve-Agent([string]$Requested) {
 
 # Appends one stream-json line to the log, prints a progress line for each tool call,
 # and returns the final answer text from the `result` event.
-function Write-ClaudeEvent([string]$Line, [string]$Log) {
+function Write-ClaudeEvent([string]$Line, [string]$Log, [hashtable]$Usage = @{}) {
     Add-Content -LiteralPath $Log -Value $Line
     try { $streamEvent = $Line | ConvertFrom-Json -ErrorAction Stop }
     catch {
@@ -136,7 +137,7 @@ function Write-ClaudeEvent([string]$Line, [string]$Log) {
         if ($Line.Trim()) { Write-Host "  $Line" }
         return
     }
-    if ($streamEvent.type -eq 'result') { return [string]$streamEvent.result }
+    if ($streamEvent.type -eq 'result') { $Usage.Value = $streamEvent.usage; return [string]$streamEvent.result }
     if ($streamEvent.type -ne 'assistant') { return }
     foreach ($block in @($streamEvent.message.content)) {
         if ($block.type -ne 'tool_use') { continue }
@@ -155,14 +156,56 @@ if ($LASTEXITCODE -ne 0 -or -not $repo) { throw 'Start-IssuePrLoop.ps1 must run 
 $repo = $repo.Trim()
 $unitsFile = Join-Path $LogDirectory 'units.jsonl'
 
-if ($Report) {
+function Get-DeliveryReport($Slug, $Number, $Records) {
+    $pr = gh pr view $Number --repo $Slug --json state,headRefOid,mergedAt,createdAt,closingIssuesReferences | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw "Cannot read PR #$Number" }
+    $units = @($Records | Where-Object { $_.deliveryPr -eq $Number })
+    $worker = [double]($units | Measure-Object seconds -Sum).Sum
+    Write-Host "#$Number $($pr.state) merged=$($pr.mergedAt) head=$($pr.headRefOid) issues=$($pr.closingIssuesReferences.number -join ',') windowWorkerSeconds=$worker"
+    $runs = @($units.workflowRun | Where-Object { $_ } | Sort-Object -Unique)
+    foreach ($id in $runs) {
+        $jobs = @(gh api "repos/$Slug/actions/runs/$id/jobs?filter=all&per_page=100" --paginate --jq '.jobs[] | select(.started_at and .completed_at and .conclusion != "skipped") | {started_at,completed_at,labels}' |
+            ForEach-Object { $_ | ConvertFrom-Json })
+        if ($LASTEXITCODE -ne 0) { throw "Cannot read run $id" }
+        if (-not $jobs.Count) { Write-Host "Run $id has no completed jobs"; continue }
+        $cpu = 0.0
+        $unknown = 0
+        foreach ($job in $jobs) {
+            if (($job.labels -join ' ') -match '\bubicloud-standard-(\d+)\b') {
+                $cpu += [int]$Matches[1] * ([datetime]$job.completed_at - [datetime]$job.started_at).TotalMinutes
+            } else { $unknown++ }
+        }
+        $span = ([datetime]@($jobs.completed_at | Sort-Object)[-1] - [datetime]@($jobs.started_at | Sort-Object)[0]).TotalMinutes
+        Write-Host ('Recorded run {0}: job span {1:N1} min, known vCPU-minutes {2:N1}, unknown runner jobs {3}' -f $id,$span,$cpu,$unknown)
+    }
+}
+
+function Get-LoopRecords($File) {
+    if (-not (Test-Path -LiteralPath $File)) { return }
+    Get-Content -LiteralPath $File | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
+        Where-Object { $_.repo -eq $reportSlug -and [datetime]$_.endedAt -ge $since }
+}
+
+function Write-LoopRecord($File, $Record) {
+    try { Add-Content -LiteralPath $File -Value ($Record | ConvertTo-Json -Depth 8 -Compress) }
+    catch { Write-Warning "Cannot append to ${File}: $_" }
+}
+
+if ($Report -or $ReportPr) {
     Push-Location $repo
     try { $reportSlug = gh repo view --json nameWithOwner --jq .nameWithOwner }
     finally { Pop-Location }
-    if (-not (Test-Path -LiteralPath $unitsFile)) { Write-Host "issue-pr-loop: no unit records in $unitsFile"; exit 0 }
-    $since = (Get-Date).ToUniversalTime().AddHours(-$ReportHours)
-    $records = @(Get-Content -LiteralPath $unitsFile | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } |
-            Where-Object { $_ -and $_.repo -eq ([string]$reportSlug).Trim() -and [DateTime]$_.endedAt -ge $since })
+    $since = [datetime]::UtcNow.AddHours(-$ReportHours)
+    $records = @(Get-LoopRecords $unitsFile)
+    if ($ReportPr) { Get-DeliveryReport $reportSlug $ReportPr $records }
+    foreach ($file in 'surveys','maintenance') {
+        $source = Join-Path $LogDirectory "$file.jsonl"
+        if (-not (Test-Path -LiteralPath $source)) { continue }
+        $rows = @(Get-LoopRecords $source)
+        if ($file -eq 'surveys') {
+            Write-Host "Surveys $($rows.Count), idle $(@($rows | Where-Object idle).Count), preflight seconds $(($rows | Measure-Object preflightSeconds -Sum).Sum), survey seconds $(($rows | Measure-Object surveySeconds -Sum).Sum)"
+        } else { Write-Host "Background sweeps $($rows.Count), seconds $(($rows | Measure-Object sweepSeconds -Sum).Sum)" }
+    }
     $total = [Math]::Max(1, ($records | Measure-Object seconds -Sum).Sum)
     Write-Host "issue-pr-loop: $($records.Count) unit(s) for $reportSlug in the last $ReportHours h"
     $records | Group-Object outcome | Sort-Object Count -Descending | ForEach-Object {
@@ -177,7 +220,9 @@ if ($Report) {
     exit 0
 }
 
-$stopFile = Join-Path (git -C $repo rev-parse --path-format=absolute --git-common-dir) 'issue-pr-loop.stop'
+$commonDir = git -C $repo rev-parse --path-format=absolute --git-common-dir
+if ($LASTEXITCODE -ne 0 -or -not $commonDir) { throw 'Cannot locate shared checkout state' }
+$stopFile = Join-Path $commonDir 'issue-pr-loop.stop'
 $startedUtc = [datetime]::UtcNow
 
 # Concurrent copies share one stop file, so no copy deletes it: a request is any write
@@ -619,6 +664,7 @@ function Get-Candidates {
     # Every open PR is another chance of a conflict, so finish existing work before
     # starting more once enough PRs are in flight.
     $atPrLimit = $MaxOpenPrs -gt 0 -and $inFlight -ge $MaxOpenPrs
+    foreach ($snapshot in $script:recoveryItems) { $candidates.Add($snapshot) }
     $stranded = Get-StrandedBranches $openIssues
     foreach ($number in @($stranded.Keys | Sort-Object)) {
         $s = $stranded[$number]
@@ -819,6 +865,15 @@ function Set-DeferralNote([string]$LockName, [string]$Reason, [long]$Seconds) {
 
 # Builds a triage unit: open issues and parked PRs that no unit audited in -AuditDays,
 # parked and blocked items first because nothing else looks at them.
+function Select-FreeAuditItems($Due) {
+    if (-not $Due) { return }
+    $names = @($Due | ForEach-Object { "$($_.Kind)-$($_.Number)" })
+    $busy = Invoke-Locks @('held', '-LockName', ($names -join ','))
+    if ($busy.ExitCode -ne 0) { throw 'Cannot inspect triage ownership' }
+    $held = [Collections.Generic.HashSet[string]]::new([string[]]($busy.Output -split '\r?\n'))
+    $Due | Where-Object { -not $held.Contains("$($_.Kind)-$($_.Number)") } | Select-Object -First $TriageBatch
+}
+
 function Get-TriageItem {
     if ($null -eq $script:lastIssues -and -not $script:lastPrs) { return $null }
     $prs = @($script:lastPrs | Where-Object { @($_.labels | Where-Object { $_.name -in $parkedLabels }).Count -gt 0 })
@@ -843,7 +898,8 @@ function Get-TriageItem {
             if ($previous.Fingerprint -ne $_.Fingerprint) { return $true }
             $_.Count = $previous.Count
             return $now -ge $previous.Until
-        } | Sort-Object Order, Number | Select-Object -First $TriageBatch)
+        } | Sort-Object Order, Number)
+    $due = @(Select-FreeAuditItems $due)
     if ($due.Count -eq 0) { return $null }
     $r = Invoke-Locks @('acquire', '-LockName', 'triage')
     if ($r.ExitCode -ne 0) { return $null }
@@ -861,17 +917,25 @@ function Get-TriageItem {
 }
 
 function Save-TriageAudits($Items, [string]$Result) {
-    $skipped = if ($Result -match '; skipped (?<ids>(?:#\d+[ ,]*)+)$') { [regex]::Matches($Matches.ids, '\d+').Value }
+    # Only a complete, unambiguous partition of the assignment can advance audits.
+    $done = @()
+    if ($Result -match '; audited (?<done>none|#\d+(?: #\d+)*); skipped (?<skip>none|#\d+(?: #\d+)*)$') {
+        $ids = @([regex]::Matches("$($Matches.done) $($Matches.skip)", '\d+') | ForEach-Object Value)
+        if (($ids | Sort-Object) -join ',' -eq (($Items.Number | ForEach-Object { "$_" } | Sort-Object) -join ',')) {
+            $done = @([regex]::Matches($Matches.done, '\d+') | ForEach-Object Value)
+        }
+    }
+    $script:auditCount = $done.Count
     foreach ($audited in $Items) {
-        if ([string]$audited.Number -in $skipped) {
-            # A busy peer prevented inspection. Retry briefly without advancing the audit interval.
+        if ([string]$audited.Number -notin $done) {
+            # Inspection was unconfirmed. Retry briefly without advancing the audit interval.
             $until = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 300
             $record = "$($audited.Fingerprint)|until=$until|n=$($audited.Count)"
             $saved = Invoke-Locks @('defer', '-LockName', $audited.LockName, '-Fingerprint', $record, '-DeferSeconds', 86400)
             if ($saved.ExitCode -ne 0) { throw "Could not record contention on #$($audited.Number)." }
             continue
         }
-        if ($Result -match "#$($audited.Number)\b") {
+        if (($Result -split '; audited ')[0] -match "#$($audited.Number)\b") {
             $fingerprint = Get-CurrentFingerprint $audited -ReviewWait
             if (-not $fingerprint) { continue }
             if ($fingerprint -ne $audited.Fingerprint) { $audited.Count = 0; $audited.Fingerprint = $fingerprint }
@@ -923,25 +987,69 @@ function Write-HumanDigest {
 }
 
 # A preserved worktree with new source may hold unpublished work worth recovering.
-function Get-RecoveryItem([string[]]$SweepOutput) {
-    $lines = @($SweepOutput | Where-Object { $_ -match '^Preserving worktree .*\(new source' } | Sort-Object)
-    if ($lines.Count -eq 0) { return $null }
-    $item = [pscustomobject]@{
-        Kind        = 'recovery'
-        Number      = 0
-        LockName    = 'recovery-survey'
-        Label       = 'worktree recovery'
-        Rank        = 5
-        Fingerprint = Get-Hash ($lines -join "`n")
-        Light       = $false
-        Lines       = $lines
+function Get-RecoveryItems {
+    $pending = Join-Path $commonDir 'issue-pr-loop.recovery'
+    if (Test-Path -LiteralPath $pending) {
+        foreach ($line in Get-Content -LiteralPath $pending) {
+            $id = Get-Hash $line
+            $item = New-Candidate 'recovery' 0 4 $id $false $line
+            $item.LockName = "recovery-$id"
+            $item.Label = 'preserved worktree'
+            $item
+        }
     }
-    if (Test-Deferred $item (Get-Deferrals @($item))) { return $null }
-    return $item
+    $refs = git -C $repo for-each-ref --format='%(objectname) %(refname)' 'refs/heads/retained-worktrees/*-wip-*' refs/loop-reviewed
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect retained work' }
+    $reviewed = @{}
+    foreach ($line in $refs) {
+        if ($line -match '^(\w+) refs/loop-reviewed/') { $reviewed[$Matches[1]] = $true }
+    }
+    foreach ($line in $refs) {
+        $oid, $branch = $line -split ' ', 2
+        if ($reviewed[$oid]) { continue }
+        $branch = $branch -replace '^refs/heads/', ''
+        $item = New-Candidate 'recovery' 0 4 $oid $false '' $branch
+        $item.LockName = "recovery-$oid"
+        $item.Label = "recover $branch"
+        $item
+    }
+}
+
+# The OS closes this checkout-wide handle on process exit. Item locks stay independent.
+function Invoke-LoopMaintenance($Directory, $Sweep, $Log, $Slug) {
+    $marker = Join-Path $Directory 'issue-pr-loop.maintenance'
+    try { $handle = [IO.File]::Open($marker, 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch [IO.IOException] { return }
+    try {
+        if ($handle.Length -and [IO.File]::GetLastWriteTimeUtc($marker) -gt [datetime]::UtcNow.AddMinutes(-15)) { return }
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $output = @(& pwsh -NoProfile -WorkingDirectory (Split-Path (Split-Path $Sweep)) -File $Sweep 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+        $output | Set-Content -LiteralPath $Log
+        $ok = $code -eq 0 -and [bool]($output -match '^sweep: removed .*worktree')
+        if ($ok) {
+            # Publish only complete scans. Keep the previous handoff if the scan fails.
+            $pending = Join-Path $Directory 'issue-pr-loop.recovery'
+            $dirty = [string[]]@($output -match '^Preserving (dirty )?worktree .*\((new source|uncommitted work)')
+            [IO.File]::WriteAllLines("$pending.tmp", $dirty)
+            [IO.File]::Move("$pending.tmp", $pending, $true)
+        }
+        $handle.WriteByte(1)
+        try { @{repo=$Slug; sweepSeconds=$watch.Elapsed.TotalSeconds; endedAt=[datetime]::UtcNow; success=$ok; log=$Log} |
+            ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path (Split-Path $Log) 'maintenance.jsonl') }
+        catch { Write-Warning "Maintenance reporting failed: $_" }
+        if (-not $ok) { Write-Warning "Incomplete sweep, see $Log" }
+    } finally { $handle.Dispose() }
 }
 
 function Get-Prompt($Item) {
     $head = "Read $skill and follow the issue-pr-loop skill in single-unit mode for an assigned item."
+    $references = [IO.Path]::Combine((Split-Path $skill), 'references')
+    if ($Item.Kind -eq 'triage') {
+        $head = "Single assigned unit. Read $references/queue-units.md (Triage), $references/repository.md and $skill section Isolation and ownership."
+    } elseif ($Item.Kind -eq 'pr' -and ($Item.Light -or $Item.Rank -eq 3)) {
+        $head = "Single assigned PR. Read $skill sections Single-unit mode, Rework budget and Isolation and ownership, and $references/repository.md for review and merge policy. Inspect via pwsh scripts/Read-PrFeedback.ps1 -Pr $($Item.Number). Load the full skill for implementation or conflict work."
+    }
     # An earlier deferral reason lets this unit start from the blocker it named.
     if ($Item.PSObject.Properties['PreviousReason'] -and $Item.PreviousReason) {
         $head += " An earlier unit deferred this item with the reason: `"$($Item.PreviousReason)`". Check whether that blocker still holds, and try every route in Resolve, do not defer before you defer it again."
@@ -949,39 +1057,45 @@ function Get-Prompt($Item) {
     switch ($Item.Kind) {
         'pr' {
             $hint = if ($Item.Hint) { " $($Item.Hint)" } else { '' }
-            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock pr-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Start from PR #$($Item.Number); act on linked items under their own locks when the skill allows it. Release every lock and print the RESULT line."
+            return "$head The loop driver already surveyed the queue, and it holds lock pr-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Start from PR #$($Item.Number). Include the reason in RESULT: pushed fixes to #$($Item.Number): <reason>. Append (armed) after a run ID when you armed auto-merge. Act on linked items under their own locks when the skill allows it. Release every lock and print the RESULT line."
         }
         'discovery' {
             return "$head This is a discovery unit. The loop driver holds lock discovery for you through `$env:$ownerVariable. Skip the sweep and the survey. Nothing is actionable and every open item was audited recently, so follow the discovery procedure in the skill. The queue has $($Item.Queueable) issue(s) that a unit can claim now. Release every lock and print the RESULT line."
         }
         'triage' {
             $list = ($Item.Items | ForEach-Object { if ($_.Kind -eq 'pr') { "PR #$($_.Number)" } else { "#$($_.Number)" } }) -join ', '
-            return "$head This is a triage unit. The loop driver holds lock triage for you through `$env:$ownerVariable. Skip the sweep and the survey. Follow the triage procedure in the skill for these items: $list. The queue has $($Item.Queueable) issue(s) that a unit can claim now. Release every lock and print the RESULT line."
+            return "$head This is a triage unit. The loop driver holds lock triage for you through `$env:$ownerVariable. Skip the sweep and the survey. Follow the triage procedure in the skill for these items: $list. The queue has $($Item.Queueable) issue(s) that a unit can claim now. Release only the item locks you acquired. The driver releases triage after recording progress. Print RESULT: triaged: <summary>; audited #12 #15; skipped #18 with every assigned ID exactly once. Use none for an empty group."
         }
         'issue' {
             $hint = if ($Item.Hint) { " $($Item.Hint)" } else { '' }
-            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Re-check and claim issue #$($Item.Number). Before branching, inspect closing PRs and search the open issues for ones that overlap it or touch similar functionality. Bundle those into the same PR as Related issues in the skill describes: claim each under its own lock and validate every included issue together. Release every lock and print the RESULT line."
+            return "$head The loop driver already surveyed the queue, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire.$hint Re-check and claim issue #$($Item.Number). Before branching, inspect closing PRs and search the open issues for ones that overlap it or touch similar functionality. Bundle those into the same PR as Related issues in the skill describes: claim each under its own lock and validate every included issue together. Release every lock and print the RESULT line."
         }
         'stranded' {
-            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire. $($Item.Hint) Release the lock and print the RESULT line."
+            return "$head The loop driver already surveyed the queue, and it holds lock issue-$($Item.Number) for you through `$env:$ownerVariable. Skip the sweep, the survey and the acquire. $($Item.Hint) Release the lock and print the RESULT line."
         }
         'main' {
-            return "$head The loop driver already ran the worktree sweep and the survey, and it holds lock main-ci for you through `$env:$ownerVariable. Skip the sweep and the survey. $($Item.Hint) Follow the red-main procedure in the skill, release every lock, and print the RESULT line."
+            return "$head The loop driver already surveyed the queue, and it holds lock main-ci for you through `$env:$ownerVariable. Skip the sweep and the survey. $($Item.Hint) Follow the red-main procedure in the skill, release every lock, and print the RESULT line."
         }
         default {
-            $list = $Item.Lines -join '; '
-            return "$head The loop driver found no actionable PR or issue. The worktree sweep preserved these worktrees with new source: $list. Run the recovery procedure for the first one you can lock, release every lock, and print the RESULT line. Print RESULT: queue-empty when none needs recovery."
+            return "$head The driver holds $($Item.LockName). Skip the sweep and survey. Follow the recovery procedure for $($Item.Branch) $($Item.Hint) under the original item lock. Verify the source against the current checkout and main first. Report queue-empty only after confirming no work remains."
         }
     }
 }
 
 # Runs one agent unit and returns its exit code and final answer text.
 function Invoke-Agent([string]$Prompt, [string]$Effort, [string]$Log) {
+    $usage = @{}
     $finalText = $null
     if ($selected -eq 'codex') {
         $effortArgs = if ($Effort) { @('-c', "model_reasoning_effort=$Effort") } else { @() }
-        # Out-Host keeps Codex progress on the console instead of in this function's output.
-        codex exec --dangerously-bypass-approvals-and-sandbox @effortArgs -C $repo -o $Log $Prompt | Out-Host
+        codex exec --json --dangerously-bypass-approvals-and-sandbox @effortArgs -C $repo -o $Log $Prompt |
+            ForEach-Object {
+                try { $eventData = $_ | ConvertFrom-Json }
+                catch { Write-Host $_; return }
+                if ($eventData.type -eq 'turn.completed') { $usage.Value = $eventData.usage }
+                elseif ($eventData.type -eq 'item.completed') { Write-Host "  $($eventData.item.type) $($eventData.item.status)" }
+                elseif ($eventData.type -in 'error','turn.failed') { Write-Warning $_ }
+            }
         $exitCode = $LASTEXITCODE
         if (Test-Path -LiteralPath $Log) { $finalText = Get-Content -LiteralPath $Log -Raw }
     }
@@ -991,12 +1105,12 @@ function Invoke-Agent([string]$Prompt, [string]$Effort, [string]$Log) {
         try {
             # The empty pipe closes stdin; otherwise claude waits 3 s for piped input.
             $finalText = @() | claude -p $Prompt --dangerously-skip-permissions @effortArgs --output-format stream-json --verbose 2>&1 |
-                ForEach-Object { Write-ClaudeEvent -Line "$_" -Log $Log }
+                ForEach-Object { Write-ClaudeEvent -Line "$_" -Log $Log -Usage $usage }
             $exitCode = $LASTEXITCODE
         }
         finally { Pop-Location }
     }
-    return [pscustomobject]@{ ExitCode = $exitCode; Text = ($finalText -join "`n") }
+    return [pscustomobject]@{ ExitCode = $exitCode; Text = ($finalText -join "`n"); Usage = $usage.Value }
 }
 
 function Wait-Backoff([string]$Reason) {
@@ -1034,7 +1148,17 @@ function Remove-CodexMarketplaceStaging([int]$MinutesOld = 10) {
 # record names its repository.
 function Write-UnitRecord([string]$RunId, $Item, [string]$Result, [string]$Category, [int]$ExitCode, [double]$Seconds) {
     $outcome = if ($Result -match '^([a-z-]+)') { $Matches[1] } else { 'no-result' }
+    $assigned = $script:lastPrs | Where-Object number -eq $Item.Number | Select-Object -First 1
     $record = [ordered]@{
+        deliveryPr = if ($Result -match '^(?:opened|merged|pushed fixes to) #(\d+)') { [int]$Matches[1] } elseif ($Item.Kind -eq 'pr') { $Item.Number }
+        closingIssue = if ($Result -match 'closing #(\d+)') { [int]$Matches[1] }
+        workflowRun = if ($Result -match '^waiting .*?run (\d+)') { $Matches[1] }
+        surveyedHead = $assigned.headRefOid
+        claudeEntries = if ($assigned) { @(@($assigned.reviews) + @($assigned.comments) | Where-Object { $_.author.login -eq 'claude[bot]' }).Count }
+        pushReason = if ($Result -match '^pushed fixes to #\d+: (.+)') { $Matches[1] }
+        usage = $run.Usage
+        audited = if ($Item.Kind -eq 'triage') { $script:auditCount }
+        unconfirmed = if ($Item.Kind -eq 'triage') { $Item.Items.Count - $script:auditCount }
         runId    = $RunId
         repo     = $repoSlug
         agent    = $selected
@@ -1047,8 +1171,7 @@ function Write-UnitRecord([string]$RunId, $Item, [string]$Result, [string]$Categ
         seconds  = [Math]::Round($Seconds)
         endedAt  = (Get-Date).ToUniversalTime().ToString('o')
     }
-    try { Add-Content -LiteralPath $unitsFile -Value ($record | ConvertTo-Json -Compress) }
-    catch { Write-Host "issue-pr-loop: could not append to ${unitsFile}: $($_.Exception.Message)" }
+    Write-LoopRecord $unitsFile $record
 }
 
 Write-Host "issue-pr-loop: agent=$selected repo=$repo"
@@ -1058,6 +1181,7 @@ Write-Host "issue-pr-loop: create or touch $stopFile to stop all running copies 
 # A nested `claude -p` refuses to start when it inherits CLAUDECODE from a parent session.
 Remove-Item Env:CLAUDECODE -ErrorAction SilentlyContinue
 
+$maintenance = $null
 $units = 0
 $sinceTriage = 0
 # Item numbers that a deferral named as open blockers; the next survey ranks them first.
@@ -1066,6 +1190,7 @@ $script:lastIssues = $null
 while (-not (Test-StopRequested $stopFile $startedUtc)) {
     if ($MaxUnits -gt 0 -and $units -ge $MaxUnits) { break }
 
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     $runId = '{0:yyyyMMdd-HHmmss}-{1}' -f (Get-Date), ([guid]::NewGuid().ToString('N').Substring(0, 8))
     $log = Join-Path $LogDirectory "$runId.log"
     Set-Item -Path "Env:$ownerVariable" -Value "issue-pr-loop-$runId"
@@ -1077,15 +1202,22 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
         continue
     }
 
-    $sweep = @(& pwsh -NoProfile -WorkingDirectory $repo -File $sweepScript 2>&1 | ForEach-Object { $_.ToString() })
-    $sweep | Set-Content -LiteralPath (Join-Path $LogDirectory "$runId.sweep.log")
+    if ($maintenance -and $maintenance.State -in 'Completed','Failed','Stopped') {
+        Receive-Job $maintenance -Wait -AutoRemoveJob -ErrorAction Continue
+        $maintenance = $null
+    }
+    if (-not $maintenance -and -not $DryRun) {
+        $maintenance = Start-ThreadJob -ScriptBlock ${function:Invoke-LoopMaintenance} -ArgumentList $commonDir,$sweepScript,(Join-Path $LogDirectory "$runId.sweep.log"),$repoSlug
+    }
+    $preflight = $clock.Elapsed.TotalSeconds
+    $clock.Restart()
 
     try {
+        $script:recoveryItems = @(Get-RecoveryItems)
         # A periodic triage unit keeps issue state current while work is queued. It uses
         # the previous survey's issue list, which is at most one unit old.
         $item = if ($TriageEvery -gt 0 -and $sinceTriage -ge $TriageEvery) { Get-TriageItem } else { $null }
         if (-not $item) { $item = Select-Item }
-        if (-not $item) { $item = Get-RecoveryItem $sweep }
         # Idle time goes to triage instead of sleep.
         if (-not $item) { $item = Get-TriageItem }
         # With every item audited, look for new work before sleeping.
@@ -1095,6 +1227,7 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
         Wait-Backoff "survey failed: $($_.Exception.Message)"
         continue
     }
+    Write-LoopRecord (Join-Path $LogDirectory 'surveys.jsonl') @{runId=$runId; repo=$repoSlug; preflightSeconds=$preflight; surveySeconds=$clock.Elapsed.TotalSeconds; idle=(-not $item); endedAt=[datetime]::UtcNow}
     if (-not $item) {
         Write-Host "issue-pr-loop: nothing actionable ($(Format-SurveyStats))"
         Write-HumanDigest
@@ -1105,37 +1238,38 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
         continue
     }
 
-    if ($DryRun) {
-        Write-Host "issue-pr-loop: dry run would start $($item.Label) (light=$($item.Light))"
-        Write-Host (Get-Prompt $item)
-        if ($item.Kind -ne 'recovery') { $null = Invoke-Locks @('release', '-LockName', $item.LockName) }
-        break
-    }
-
-    $units++
-    if ($item.Kind -in 'triage', 'discovery') { $sinceTriage = 0 } else { $sinceTriage++ }
-    $effort = if ($item.Light) { $LightEffort } else { $HeavyEffort }
-    Write-Host "issue-pr-loop: unit $units ($runId) $($item.Label)$(if ($effort) { " effort=$effort" })"
-    $started = Get-Date
-    $run = Invoke-Agent (Get-Prompt $item) $effort $log
-    $exitCode = $run.ExitCode
-    $result = [regex]::Matches([string]$run.Text, '(?m)^\s*RESULT:\s*(.+)$') |
-        Select-Object -Last 1 |
-        ForEach-Object { $_.Groups[1].Value.Trim() }
-
     try {
-        if ($item.Kind -eq 'triage' -and $result -match '^triaged:') {
-            Save-TriageAudits $item.Items $result
+        if ($DryRun) {
+            Write-Host "issue-pr-loop: dry run would start $($item.Label) (light=$($item.Light))"
+            Write-Host (Get-Prompt $item)
+            break
         }
-    }
-    catch {
-        Write-Warning "Could not save triage progress. The next survey will retry unrecorded items. $($_.Exception.Message)"
-    }
-    finally {
-        if ($item.Kind -ne 'recovery') {
-            $status = Invoke-Locks @('status', '-LockName', $item.LockName)
-            if ($status.Output -eq 'HELD-BY-ME') { $null = Invoke-Locks @('release', '-LockName', $item.LockName) }
+
+        $units++
+        if ($item.Kind -in 'triage', 'discovery') { $sinceTriage = 0 } else { $sinceTriage++ }
+        $effort = if ($item.Light) { $LightEffort } else { $HeavyEffort }
+        Write-Host "issue-pr-loop: unit $units ($runId) $($item.Label)$(if ($effort) { " effort=$effort" })"
+        $script:auditCount = 0
+        $started = Get-Date
+        $run = Invoke-Agent (Get-Prompt $item) $effort $log
+        $agentSeconds = ((Get-Date) - $started).TotalSeconds
+        $exitCode = $run.ExitCode
+        $result = [regex]::Matches([string]$run.Text, '(?m)^\s*RESULT:\s*(.+)$') |
+            Select-Object -Last 1 |
+            ForEach-Object { $_.Groups[1].Value.Trim() }
+
+        if ($item.Kind -eq 'recovery' -and $item.Branch -and $exitCode -eq 0 -and $result -match '^(queue-empty$|opened #\d+ closing #\d+|pushed fixes to #\d+\b)') {
+            # Acknowledge the immutable snapshot locally without moving its backup.
+            git -C $repo update-ref "refs/loop-reviewed/$($item.Fingerprint)" $item.Fingerprint
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Could not acknowledge $($item.Branch)" }
         }
+
+        try {
+            if ($item.Kind -eq 'triage' -and $exitCode -eq 0 -and $result -match '^triaged:') { Save-TriageAudits $item.Items $result }
+        } catch { Write-Warning "Could not save triage progress: $_" }
+    } finally {
+        $status = Invoke-Locks @('status', '-LockName', $item.LockName)
+        if ($status.Output -eq 'HELD-BY-ME') { $null = Invoke-Locks @('release', '-LockName', $item.LockName) }
     }
     # A discovery unit ran, whatever it found; the next one waits -DiscoveryHours. A crash
     # still waits an hour, so a broken unit cannot spin.
@@ -1152,7 +1286,7 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
     $reviewWait = $item.Kind -eq 'pr' -and -not $waitRun -and $result -match '^waiting\s+#\d+:.*\breview\b'
 
     # Remember an unchanged blocker so later units do not re-examine it.
-    if ($item.Kind -notin 'triage', 'discovery' -and (-not $result -or $result -match '^(deferred|failed|waiting)\b' -or ($item.Kind -eq 'recovery' -and $result -eq 'queue-empty'))) {
+    if ($item.Kind -notin 'triage', 'discovery' -and (-not $result -or $result -match '^(deferred|failed|waiting)\b' -or ($item.Kind -eq 'recovery' -and -not $item.Branch))) {
         $fingerprint = if ($item.Kind -eq 'recovery') { $item.Fingerprint } else { Get-CurrentFingerprint $item -ReviewWait:$reviewWait }
         if ($fingerprint) {
             # Each repeat deferral of an unchanged item doubles its expiry. A crash says
@@ -1189,7 +1323,7 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
         }
     }
 
-    Write-UnitRecord $runId $item $result $category $exitCode ((Get-Date) - $started).TotalSeconds
+    Write-UnitRecord $runId $item $result $category $exitCode $agentSeconds
 
     if (-not $result) {
         # A crashed or misconfigured agent must not spin; back off before retrying.
@@ -1201,4 +1335,5 @@ while (-not (Test-StopRequested $stopFile $startedUtc)) {
 }
 
 Remove-Item -Path "Env:$ownerVariable" -ErrorAction SilentlyContinue
+if ($maintenance) { Receive-Job $maintenance -Wait -AutoRemoveJob -ErrorAction Continue }
 Write-Host "issue-pr-loop: stopped after $units unit(s)"

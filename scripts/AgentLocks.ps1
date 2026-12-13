@@ -43,6 +43,7 @@
 #   defer    -LockName pr-1234 -Fingerprint <text> [-DeferSeconds n]
 #              exit 0                    -> records that the item was deferred while its
 #                                           GitHub state matched <text>; expires after n s
+#   held -LockName pr-1234[,issue-56,...] -> occupied names only
 #   deferred -LockName pr-1234[,issue-56,...]
 #              stdout = one `<lock name>=<fingerprint>` line per recorded deferral; exit 0
 #   Deferral records are advisory. Start-IssuePrLoop.ps1 skips an item while its current
@@ -77,7 +78,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('acquire', 'release', 'renew', 'status', 'ping', 'defer', 'deferred')]
+    [ValidateSet('acquire', 'release', 'renew', 'status', 'ping', 'defer', 'deferred', 'held')]
     [string]$Verb,
 
     [string]$LockName = '',
@@ -300,6 +301,14 @@ switch ($Verb) {
         exit 0
     }
 
+    'held' {
+        # Read only occupancy, never ownership tokens.
+        $names = @($LockName -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if (-not $names.Count) { exit 0 }
+        $keys = @($names | ForEach-Object { "tunit:agent-lock:$_" })
+        Redis EVAL "local r = {}; for i,k in ipairs(KEYS) do if redis.call('EXISTS',k)==1 then r[#r+1]=ARGV[i] end end return r" $keys.Count @keys @names
+        exit 0
+    }
     'deferred' {
         # Accepts a comma-separated list so a survey checks every candidate in one call.
         # Prints one `<lock name>=<fingerprint>` line per recorded deferral.

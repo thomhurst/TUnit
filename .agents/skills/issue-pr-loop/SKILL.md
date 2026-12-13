@@ -9,7 +9,7 @@ Read the root agent instructions and [repository guidance](references/repository
 
 ## Loop and completion
 
-Run unattended. At each iteration, run `pwsh scripts/Remove-MergedWorktrees.ps1` from the shared checkout, survey the queue, then complete one unit in priority order:
+Run unattended. The driver schedules shared maintenance in the background. Without a driver, run `pwsh scripts/Remove-MergedWorktrees.ps1` from the shared checkout at startup. At each iteration survey the queue, then complete one unit in priority order:
 
 1. Fix a red `main` ([Red main](#red-main)).
 2. Merge an eligible PR.
@@ -71,7 +71,7 @@ Follow [references/queue-units.md](references/queue-units.md) § Red main, under
 When the invocation asks for single-unit mode ("run once", "single unit"), it overrides the loop. Run the cleanup script, survey, and complete exactly one unit in priority order. Release every lock you hold and stop owned services. Print one final line and stop:
 
 ```text
-RESULT: merged #N | pushed fixes to #N | opened #N closing #M[, #K...] | pushed <sha> to main[ closing #M, #K...] | reran main run <id> | waiting #N: run <id> | waiting #N: review | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary | queue-empty
+RESULT: merged #N | pushed fixes to #N: <reason> | opened #N closing #M[, #K...] | pushed <sha> to main[ closing #M, #K...] | reran main run <id> | waiting #N: run <id> | waiting #N: review | deferred #N [category]: reason | deferred main [category]: reason | failed #N: reason | triaged: summary; audited #12 #15; skipped #18 | queue-empty
 ```
 
 Do not survey again, start a second item, or wait for CI or reviews. When the survey finds nothing actionable now, including when only pending CI or reviews remain, run a triage unit instead; print `RESULT: queue-empty` only when triage finds every item current and audited. Record anything a later run needs, such as a defer reason, on the issue or PR, not in agent memory. `scripts/Start-IssuePrLoop.ps1` runs this mode repeatedly, with a fresh agent process per unit.
@@ -80,7 +80,11 @@ A lock held by another owner is not a unit: when `acquire` exits 3, try the next
 
 When the invocation assigns an item and says the driver holds its lock, skip the cleanup script, the survey, and `acquire`; the lock belongs to the owner variable the driver set. The assigned item is where the unit starts, not a limit: when moving it needs action on a linked item (a blocker, a replacement or superseded PR, a duplicate, its parent or children), acquire that item's lock and act on it in this unit. Before branching, look for issues to bundle with it ([Related issues](#related-issues)). Keep unrelated work separate. Re-check state before acting, because the driver's survey is mechanical. After a `deferred` or `failed` result the driver skips the item until its GitHub state changes, but a clear blocker comment is still required, because the driver's record is not visible to people.
 
+For reporting, `pwsh scripts/Start-IssuePrLoop.ps1 -Report -ReportHours 24` separates agent execution, idle surveys, preflight and background maintenance. Add `-ReportPr <N>` for current delivery state and recorded workflow runs. The report computes vCPU-minutes for recorded jobs labelled `ubicloud-standard-N` and counts other runners as unknown. Overlapping workers and background tasks are concurrent. Raw unit records include provider usage when emitted, assignment, delivery, surveyed head, Claude review and comment count, push reason and triage counts.
+
 ### Related issues
+
+Before implementing a broad assignment, identify all remaining independently shippable parts once. If they need distinct review or validation, follow [the split procedure](references/pick-an-issue.md) before opening the first PR. Record the full remaining inventory as native children or siblings with acceptance criteria, dependencies and ownership boundaries. Reuse existing issues. Hand off the parent to the queue, claim the first eligible part and use its branch identity. Never repeatedly rediscover one more slice from the same umbrella. Keep a single root-cause change together.
 
 Prefer one PR that closes several overlapping issues over one PR per issue. Each PR pays for its own review cycle and CI run, and PRs that change the same code conflict with each other.
 
@@ -152,6 +156,8 @@ Survey with `gh pr list --author @me --state open --json number,title,headRefNam
 Follow the PR review lifecycle that [repository guidance](references/repository.md) names. It owns draft use, reviewer requests, current-head evidence, promotion, and review recovery for ordinary work and this loop. After requesting reviews, use this skill's scheduling and single-unit completion rules.
 
 ### Rework budget
+
+At the third automated review round with unresolved work, or earlier when findings expand into another feature, compare the outstanding findings with the original acceptance criteria and prior dispositions. Identify repeated mechanisms, independent scope and missing prerequisites. Fix one shared cause across its callers, work a prerequisite first, or move independently shippable work to native issues before the next push. Preserve all blocking fixes and the small-fix rule. Record the decision in the existing PR scope explanation. Reassess when the scope changes.
 
 Keep working a PR until it merges, but a PR that keeps getting new heads may never converge, since each push needs a new review and disposition. Before working a PR, count its automated review rounds (the counting command is in [repository guidance](references/repository.md)) and its force-pushes (`head_ref_force_pushed` events in `issues/<N>/timeline`). It is over budget when either holds:
 

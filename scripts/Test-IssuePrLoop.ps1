@@ -205,7 +205,13 @@ function Invoke-Locks($Arguments) {
 $entries = @(foreach ($id in 1..3) {
     [pscustomobject]@{ Number = $id; LockName = "audit-$id"; Fingerprint = 'same'; Count = 3; Order = [int]($id -eq 3) }
 })
-Save-TriageAudits $entries 'triaged: no changes; skipped #2'
+foreach ($suffix in 'skipped #2 (locked)', 'audited #1; skipped #2', 'audited #1 #1; skipped #3', 'audited #1 #2; skipped #99') {
+    Save-TriageAudits $entries "triaged: no changes; $suffix"
+    foreach ($entry in $entries) {
+        if ((Split-Deferral $script:records[$entry.LockName][4]).Count -ne 3) { throw "Unconfirmed audit advanced for $suffix" }
+    }
+}
+Save-TriageAudits $entries 'triaged: no changes; audited #1 #3; skipped #2'
 if ($script:records['audit-1'][-1] -ne 8 * 86400) { throw 'The weekly parked audit needs a day of retention beyond its due date.' }
 if ((Split-Deferral $script:records['audit-2'][4]).Count -ne 3) { throw 'Peer contention cannot count as a completed audit.' }
 if ($script:records['audit-3'][-1] -ne 91 * 86400) { throw 'A 90-day audit needs 91 days of retention.' }
@@ -251,3 +257,55 @@ if (((Get-ReasonReferences 'blocked by #12; run #45983690868' 7) -join ',') -ne 
 }
 
 Write-Host 'Issue/PR loop survey and fingerprint tests passed.'
+
+function Invoke-Locks($Arguments) { @{ ExitCode = 0; Output = $script:busy } }
+$TriageBatch = 1
+$pool = @(@{Kind='pr'; Number=1}, @{Kind='issue'; Number=2})
+$script:busy = "pr-1`nissue-2"
+Assert-Equal @(Select-FreeAuditItems $pool).Count 0 'No worker for a busy batch'
+$script:busy = 'pr-1'
+Assert-Equal (Select-FreeAuditItems $pool).Number 2 'Replace busy items before limiting the batch'
+
+$repoSlug = 'test/repo'
+# A live driver owns the file only for the duration of its scan. Simulate
+# interruption before the success marker and then a second driver's arrival.
+$fixture = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')))
+try {
+    $unitsFile = Join-Path $fixture 'units.jsonl'
+    $reportSlug = $repoSlug
+    $since = [datetime]::MinValue
+    $run = @{ Usage = @{ input_tokens = 30 } }
+    $script:lastPrs = @()
+    $issue = New-Candidate 'issue' 123 6 'abc' $false
+    Write-UnitRecord 'a' $issue 'opened #50 closing #45' '' 0 24
+    Write-UnitRecord 'b' $issue 'waiting #123: run 12345678' '' 0 11
+    $rows = @(Get-LoopRecords $unitsFile)
+    Assert-Equal $rows[0].number 123 'Keep the assignment separate from delivery'
+    Assert-Equal $rows[0].deliveryPr 50 'Identify the delivered PR'
+    Assert-Equal $rows[0].closingIssue 45 'Identify the actual child'
+    Assert-Equal $rows[0].usage.input_tokens 30 'Preserve provider usage'
+    Assert-Equal $rows[1].deliveryPr $null 'An issue waiting on a workflow is not a PR'
+    $scriptDir = New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts')
+    $sweep = Join-Path $scriptDir 'sweep.ps1'
+    $log = Join-Path $fixture 'sweep.log'
+    $notice = 'Preserving dirty worktree issue-1 : /fixture (uncommitted work)'
+    Set-Content $sweep @("Write-Host '$notice'", 'Write-Host "sweep: removed 0 registered worktrees"')
+    $failed = New-Item -ItemType Directory -Path (Join-Path $fixture 'failed')
+    $broken = Join-Path $scriptDir 'broken.ps1'
+    Set-Content $broken 'exit 1'
+    Invoke-LoopMaintenance $failed $broken (Join-Path $failed 'first.log') 'test/repo' 3>$null
+    Invoke-LoopMaintenance $failed $sweep (Join-Path $failed 'second.log') 'test/repo'
+    Assert-Equal @(Get-Content (Join-Path $failed 'maintenance.jsonl')).Count 1 'A completed failure also consumes one maintenance interval'
+    $active = [IO.File]::Open((Join-Path $fixture 'issue-pr-loop.maintenance'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        Invoke-LoopMaintenance $fixture $sweep $log 'test/repo'
+        Assert-Equal (Test-Path $log) $false 'A concurrent driver must yield to ongoing maintenance'
+    } finally { $active.Dispose() }
+    $job = Start-ThreadJob -ScriptBlock ${function:Invoke-LoopMaintenance} -ArgumentList $fixture.FullName,$sweep,$log,'test/repo'
+    Receive-Job $job -Wait -AutoRemoveJob
+    Assert-Equal (Test-Path $log) $true 'A dropped handle permits immediate recovery'
+    if (-not (Test-Path (Join-Path $fixture 'issue-pr-loop.recovery'))) { throw "Incomplete sweep: $(Get-Content $log)" }
+    Assert-Equal (Get-Content (Join-Path $fixture 'issue-pr-loop.recovery')) $notice 'Publish preserved work for the next survey'
+    Invoke-LoopMaintenance $fixture $sweep $log 'test/repo'
+    Assert-Equal @(Get-Content (Join-Path $fixture 'maintenance.jsonl')).Count 1 'Share a completed scan across drivers'
+} finally { Remove-Item -LiteralPath $fixture -Recurse -Force }

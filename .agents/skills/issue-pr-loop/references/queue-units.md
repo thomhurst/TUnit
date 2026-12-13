@@ -6,7 +6,7 @@ Read when the driver assigns a triage, discovery, or red-main unit, or when the 
 
 A triage unit keeps the queue accurate, so other units spend their time on real work. The driver runs one when nothing is actionable, and also every few units. It names a batch of items that no unit audited recently, parked and blocked items first. Without the driver, pick the oldest open issues that carry `needs-human`, `on-hold`, or open `blocked_by` dependencies, then the rest.
 
-Changed evidence makes an item eligible again. Unchanged parked items return at increasing intervals, up to one week. End the triage result with `; skipped #N, #M` for items whose lock a peer held. The driver retries those items without counting them as audited.
+Changed evidence makes an item eligible again. Unchanged parked items return at increasing intervals, up to one week.
 
 For each item, acquire its lock (`issue-<N>` or `pr-<N>`) and skip it when `acquire` exits 3. Check it against fresh `origin/main` and its linked issues and PRs:
 
@@ -25,7 +25,7 @@ Make only changes the evidence supports, and keep comments short. Do not impleme
 
 When the prompt says fewer than five issues can be claimed now, also file up to three new issues using the discovery sources below.
 
-Report `RESULT: triaged: <summary>`, for example `triaged: closed #12 #15, updated #18, filed #40`, or `triaged: no changes` when every item was current.
+End a driver triage unit with `RESULT: triaged: <summary>; audited #12 #15; skipped #18`. List every assigned ID exactly once in the two groups, separated by spaces. Use `none` for an empty group. Include edited IDs and skip reasons in the summary. Only explicitly confirmed audits advance. A missing, malformed or contradictory partition confirms none. An unchanged external hold needs no status-only comment or dated edit.
 
 ## Discovery
 

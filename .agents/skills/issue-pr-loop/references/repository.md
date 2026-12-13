@@ -1,5 +1,7 @@
 # TUnit
 
+Under the PR lock run `pwsh scripts/Read-PrFeedback.ps1 -Pr <N>` for paginated review bodies, inline comments, PR conversation, thread state and the head. A failed read leaves inspection incomplete. Read every finding and apply this repository’s reviewer, evidence and disposition rules. A snapshot identifies feedback and conveys no approval.
+
 Read [AGENTS.md](../../../../AGENTS.md) first; it is canon for validation, snapshots, AOT, and git workflow. Build and test commands: [workflows](../../../../.claude/docs/workflows.md). The mechanics this loop defers to:
 
 | Need | Owner |
