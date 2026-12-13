@@ -210,10 +210,6 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
                     {
                         return $"{dec.ToString("G29", CultureInfo.InvariantCulture)}m";
                     }
-                    if (value is string s)
-                    {
-                        return $"global::TUnit.Core.Helpers.DecimalParsingHelper.ParseDecimalWithCultureFallback({SymbolDisplay.FormatLiteral(s, quote: true)})";
-                    }
                     if (value is double d)
                     {
                         return $"{d.ToString("G17", CultureInfo.InvariantCulture)}m";
@@ -324,12 +320,12 @@ public class TypedConstantFormatter(Compilation? compilation = null) : ITypedCon
     }
 
     // char is here too: its IParsable Parse(string, IFormatProvider) is an explicit interface member,
-    // so the Parse fallback below would not compile. decimal has its own string branch.
+    // so the Parse fallback would not compile.
     private static bool KeepsStringsForRuntimeConversion(ITypeSymbol type) => type.SpecialType is SpecialType.System_Char
         or SpecialType.System_Byte
         or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
         or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single
-        or SpecialType.System_Double;
+        or SpecialType.System_Double or SpecialType.System_Decimal;
 
     private static string FormatPrimitive(object? value)
     {

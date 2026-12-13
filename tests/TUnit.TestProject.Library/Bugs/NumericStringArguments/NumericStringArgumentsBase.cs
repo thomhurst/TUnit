@@ -25,6 +25,16 @@ public abstract class NumericStringArgumentsBase
     }
 
     [Test]
+    [Arguments("1.5")]
+    public void DecimalFromString(decimal value)
+    {
+        if (value != 1.5m)
+        {
+            throw new InvalidOperationException($"Expected 1.5 but got {value}");
+        }
+    }
+
+    [Test]
     [Arguments("a")]
     public void CharFromString(char value)
     {

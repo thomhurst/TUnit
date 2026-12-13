@@ -26,6 +26,22 @@ public class CastHelperCultureTests
     }
 
     [Test]
+    public async Task String_To_Decimal_Ignores_Decimal_Comma_Culture()
+    {
+        var result = WithCulture(DecimalCommaCulture(), () => CastHelper.Cast(typeof(decimal), "1.5"));
+
+        await Assert.That(result).IsEqualTo(1.5m);
+    }
+
+    [Test]
+    public async Task DecimalParsingHelper_Ignores_Decimal_Comma_Culture()
+    {
+        var result = WithCulture(DecimalCommaCulture(), () => DecimalParsingHelper.ParseDecimalWithCultureFallback("1.5"));
+
+        await Assert.That(result).IsEqualTo(1.5m);
+    }
+
+    [Test]
     public async Task String_Array_To_Double_Array_Ignores_Decimal_Comma_Culture()
     {
         var result = WithCulture(DecimalCommaCulture(), () => (double[]?)CastHelper.Cast(typeof(double[]), new[] { "1.5", "2.25" }));
@@ -52,6 +68,9 @@ public class CastHelperCultureTests
         var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
         culture.NumberFormat.NumberDecimalSeparator = ",";
         culture.NumberFormat.NumberGroupSeparator = ".";
+        // NumberStyles.Any also accepts currency separators when parsing decimal arguments.
+        culture.NumberFormat.CurrencyDecimalSeparator = ",";
+        culture.NumberFormat.CurrencyGroupSeparator = ".";
         return culture;
     }
 
