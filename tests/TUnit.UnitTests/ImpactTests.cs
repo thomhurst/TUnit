@@ -123,6 +123,26 @@ public class ImpactTests
     }
 
     [Test]
+    public async Task Build_Input_Only_Fixture_Selects_Its_Harness_Without_Becoming_A_Test_Host()
+    {
+        var fixture = new ProjectInfo("Fixture.csproj") { BuildInputOnly = true, Inputs = { "Fixture.cs" } };
+        var harness = new ProjectInfo("Harness.csproj") { IsTest = true, References = { fixture.Path } };
+        ProjectInfo[] projects = [fixture, harness];
+        GraphStore.MergeBaseline(projects, [new(fixture.Path) { IsTest = true }]);
+        var config = new ImpactConfig
+        {
+            Components = { ["service"] = new Component { Files = ["service/**"], Tests = [fixture.Path] } }
+        };
+
+        var selected = Impact.Analyze(projects, config, ["Fixture.cs"]);
+
+        await Assert.That(selected.Single(s => s.Project == fixture.Path).IsTest).IsFalse();
+        await Assert.That(selected.Single(s => s.Project == harness.Path).IsTest).IsTrue();
+        await Assert.That(Impact.Analyze(projects, config, ["service/schema.json"])).IsEmpty();
+        await Assert.That(fixture.IsTest).IsFalse();
+    }
+
+    [Test]
     [Arguments("[CoversProject(\"src/Api/Api.csproj\")]", true)]
     [Arguments("[CoversProject", true)]
     [Arguments("using Link = TUnit.Core.CoversProjectAttribute;", true)]
@@ -133,6 +153,16 @@ public class ImpactTests
     [Arguments("[CoversComponent /* service */", true)]
     [Arguments("    CoversAttribute   ", true)]
     [Arguments("[Test, AlwaysRun]", true)]
+    [Arguments("[TUnit.Core.AlwaysRun()]", true)]
+    [Arguments("[<AlwaysRun; Test>]", true)]
+    [Arguments("[<TUnit.Core.AlwaysRun;", true)]
+    [Arguments("<AlwaysRun>", true)]
+    [Arguments("var flag = assignment.AlwaysRun;", false)]
+    [Arguments("    AlwaysRun // next line closes the list", true)]
+    [Arguments("using Link = TUnit.Core.AlwaysRunAttribute;", true)]
+    [Arguments("var assignment = new { AlwaysRun = true };", false)]
+    [Arguments("await Assert.That(assignment.AlwaysRun).IsTrue();", false)]
+    [Arguments("public bool AlwaysRun { get; set; }", false)]
     [Arguments("[assembly: CoversFiles(\"contracts/**\")]", true)]
     [Arguments("[Covers<OrderService>]", true)]
     [Arguments("    [CoversComponentAttribute(\"orders\")]", true)]

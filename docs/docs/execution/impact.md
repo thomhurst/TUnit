@@ -43,6 +43,8 @@ The default base is `origin/main`. Use `--base HEAD` to check local edits only. 
 
 Impact evaluates C#, F# and Visual Basic projects across the repository for each declared target framework. It follows project references from a changed project to its consumers. For example, changing a domain class selects its API and any unit test projects referencing that API. This works without a configuration file.
 
+If a harness launches a test executable as a fixture, set `<TUnitImpactBuildOnly>true</TUnitImpactBuildOnly>` in an unconditional `PropertyGroup` in the fixture project. Keep the harness's `ProjectReference` to the fixture, even when it uses `ReferenceOutputAssembly="false"`. Fixture edits still select the harness. Impact lists the fixture with `isTest: false` and omits it from standalone test runs and the GitHub test matrix. This setting applies to all target frameworks and takes precedence over component test links.
+
 By default `run` starts one `dotnet test --project` at a time and stops on the first failure. An empty selection runs nothing.
 
 ## Build once and run shards
