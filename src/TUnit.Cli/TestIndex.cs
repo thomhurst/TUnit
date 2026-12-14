@@ -12,6 +12,9 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
     private readonly Dictionary<string, ProjectInfo> _projects = graph.ToDictionary(p => p.Path, Repository.PathsComparer);
     private readonly Dictionary<string, string> _fingerprints = new(Repository.PathsComparer);
 
+    // Test projects whose discovery wrote no Impact manifest at all, such as xUnit or MSTest projects.
+    internal HashSet<string> WithoutMetadata { get; } = new(Repository.PathsComparer);
+
     // Attribute arguments can come from constants in any referenced project.
     // Keep coverage's test-only fingerprint separate so edits to application
     // code do not invalidate the very observations used to select its tests.
@@ -56,7 +59,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         // inputs that control them instead of volatile SDK and intermediate files.
         hash.AppendData(typeof(TestIndex).Assembly.ManifestModule.ModuleVersionId.ToByteArray());
         // Environment properties can change DefineConstants without changing any input files.
-        hash.AppendData(Encoding.UTF8.GetBytes(GraphStore.EnvironmentFingerprint));
+        hash.AppendData(Encoding.UTF8.GetBytes(EnvironmentDigest.Compute(project.Imports.Append(project.Path))));
         // Builds rewrite generated sources under obj, such as assembly info, and analyzer
         // assemblies under bin after this runs for discovery. They derive from the hashed
         // project inputs, so leave them out.
@@ -159,6 +162,11 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
             start.Environment["TUNIT_IMPACT_MANIFEST"] = temp.FullName;
             await ExecuteAsync(start, capture: true);
             var manifests = temp.GetFiles("*.json").Select(f => Read(f.FullName)).ToArray();
+            if (manifests.Length == 0)
+            {
+                WithoutMetadata.Add(project.Path);
+            }
+
             if (manifests.Length < Math.Max(1, project.Outputs.Count) || manifests.Any(m => !project.Assemblies.Contains(m.Assembly)))
             {
                 Console.Error.WriteLine($"No Impact metadata from {project.Path}. Falling back to project selection.");

@@ -192,9 +192,7 @@ internal static class Recorder
             return false;
         }
 
-        var get = module.ImportReference(typeof(AppContext).GetMethod(nameof(AppContext.GetData), [typeof(string)])!);
-        var action = module.ImportReference(typeof(Action<string>));
-        var invoke = module.ImportReference(typeof(Action<string>).GetMethod(nameof(Action<string>.Invoke))!);
+        var (get, action, invoke) = HitReferences(module);
         var stateMachines = new Dictionary<string, string>();
         foreach (var owner in module.GetTypes().SelectMany(t => t.Methods))
         {
@@ -244,6 +242,24 @@ internal static class Recorder
 
         File.WriteAllBytes(path, rewritten.ToArray());
         return true;
+    }
+
+    // Resolve the callback types through the module's own core library. Importing them from
+    // this process would reference the CLI's System.Private.CoreLib, which an application
+    // that targets an older runtime or .NET Framework cannot load.
+    internal static (MethodReference Get, TypeReference Action, MethodReference Invoke) HitReferences(ModuleDefinition module)
+    {
+        var types = module.TypeSystem;
+        var appContext = new TypeReference("System", "AppContext", module, types.CoreLibrary);
+        var get = new MethodReference("GetData", types.Object, appContext);
+        get.Parameters.Add(new ParameterDefinition(types.String));
+        var open = new TypeReference("System", "Action`1", module, types.CoreLibrary);
+        open.GenericParameters.Add(new GenericParameter("T", open));
+        var action = new GenericInstanceType(open);
+        action.GenericArguments.Add(types.String);
+        var invoke = new MethodReference("Invoke", types.Void, action) { HasThis = true };
+        invoke.Parameters.Add(new ParameterDefinition(open.GenericParameters[0]));
+        return (module.ImportReference(get), module.ImportReference(action), module.ImportReference(invoke));
     }
 
     private static string MethodName(MethodDefinition method)

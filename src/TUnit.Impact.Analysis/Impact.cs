@@ -33,6 +33,10 @@ internal sealed record Component
     public string[] Signals { get; init; } = [];
     public string[] Repositories { get; init; } = [];
     public string[] Tests { get; init; } = [];
+    // A Compose build context at the repository root can copy any file into the image.
+    // A change there activates the component, but does not count as owning the file,
+    // so unowned files still force a full run and ignore globs still apply.
+    internal bool BuildsFromRoot { get; init; }
 }
 
 internal sealed record ImpactConfig
@@ -76,6 +80,7 @@ internal static class Impact
         var pending = new Queue<string>();
         var links = new Dictionary<string, List<string>>(Repository.PathsComparer);
         var patterns = new Dictionary<string, Matcher>(StringComparer.OrdinalIgnoreCase);
+        var rootContexts = new List<string>();
 
         foreach (var project in projects)
         {
@@ -92,7 +97,8 @@ internal static class Impact
                 throw new InvalidDataException($"Invalid component name '{name}'.");
             }
 
-            if (component is null || (component.Projects.Length == 0 && component.Files.Length == 0 && component.DependsOn.Length == 0 && component.Repositories.Length == 0))
+            if (component is null || (component.Projects.Length == 0 && component.Files.Length == 0 && component.DependsOn.Length == 0 &&
+                component.Repositories.Length == 0 && !component.BuildsFromRoot))
             {
                 throw new InvalidDataException($"Component '{name}' needs projects, files or dependencies.");
             }
@@ -126,6 +132,10 @@ internal static class Impact
             }
 
             patterns.Add(key, CreateMatcher(component.Files, name));
+            if (component.BuildsFromRoot)
+            {
+                rootContexts.Add(key);
+            }
         }
 
         foreach (var repository in upstream ?? [])
@@ -171,6 +181,11 @@ internal static class Impact
                     Select(key, file);
                     matched = true;
                 }
+            }
+
+            foreach (var key in rootContexts)
+            {
+                Select(key, file);
             }
 
             // A changed graph or unowned file can invalidate otherwise precise links.

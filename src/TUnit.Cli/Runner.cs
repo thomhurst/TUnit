@@ -157,7 +157,13 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
                     }
                 }
 
-                if (shadow)
+                if (shadow && index.WithoutMetadata.Contains(project.Path))
+                {
+                    // Without Impact metadata the project writes no receipt. The plan always
+                    // selects such a project in full, so it cannot hide a missed failure.
+                    Console.Error.WriteLine($"Shadow validation skipped {project.Path}: no Impact metadata.");
+                }
+                else if (shadow)
                 {
                     Complete &= _excluded.ContainsKey(project.Path);
                     var receipts = temp.GetFiles("*.receipt");

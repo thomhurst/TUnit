@@ -799,4 +799,82 @@ public class ImpactAnalysisTests
         var graph = Outputs.Graph([new("</script><script>alert(1)</script>")], new(), []);
         await Assert.That(graph).DoesNotContain("<script>alert(1)");
     }
+    [Test]
+    public async Task Root_Compose_Build_Context_Activates_The_Service_Without_Owning_Every_File()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "compose.yaml"), """
+                services:
+                  api:
+                    build: .
+                """);
+            var config = new ImpactConfig { ComposeFiles = ["compose.yaml"], Ignore = ["docs/**"] };
+            Compose.AddResources(config, directory.FullName);
+            await Assert.That(config.Components["api"].Files).DoesNotContain("**/*");
+
+            var api = new ProjectInfo("src/Api/Api.csproj") { Inputs = { "src/Api/Program.cs" } };
+            var tests = new ProjectInfo("tests/E2E/E2E.csproj") { IsTest = true };
+            HashSet<string> active = [];
+            var selected = Impact.Analyze([api, tests], config, ["src/Api/Program.cs"], active);
+            await Assert.That(active).IsEquivalentTo(["api"]);
+            await Assert.That(selected.Select(s => s.Project)).Contains("src/Api/Api.csproj");
+
+            // Nothing owns a workflow file, so it still forces a full run.
+            var unowned = Impact.Analyze([api, tests], config, [".github/workflows/ci.yml"]);
+            await Assert.That(unowned).Count().IsEqualTo(2);
+            await Assert.That(unowned.All(s => s.Reason.StartsWith("Full run", StringComparison.Ordinal))).IsTrue();
+
+            // The root context does not stop an ignore glob from dropping a file.
+            active.Clear();
+            await Assert.That(Impact.Analyze([api, tests], config, ["docs/readme.md"], active)).IsEmpty();
+            await Assert.That(active).IsEmpty();
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Environment_Digest_Only_Hashes_Variables_That_Build_Files_Reference()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var props = Path.Combine(directory.FullName, "Directory.Build.props");
+            await File.WriteAllTextAsync(props, """
+                <Project>
+                  <PropertyGroup Condition="'$(CI)' == 'true'">
+                    <DefineConstants>$(DefineConstants);CI;$([System.Environment]::GetEnvironmentVariable('BUILD_FLAVOR'))</DefineConstants>
+                  </PropertyGroup>
+                </Project>
+                """);
+            System.Collections.Hashtable Env(params (string Name, string Value)[] values)
+            {
+                var table = new System.Collections.Hashtable();
+                foreach (var (name, value) in values)
+                {
+                    table[name] = value;
+                }
+
+                return table;
+            }
+
+            var baseline = EnvironmentDigest.Compute([props], Env(("CI", "true"), ("PWD", "/a"), ("SHLVL", "1")));
+            // Shell, session and dotnet host variables do not change the digest.
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "true"), ("PWD", "/b"), ("SHLVL", "2"),
+                ("DOTNET_HOST_PATH", "/usr/bin/dotnet"), ("MSBuildSDKsPath", "/sdk")))).IsEqualTo(baseline);
+            // Referenced variables do, including ones read through GetEnvironmentVariable.
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "false")))).IsNotEqualTo(baseline);
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "true"), ("BUILD_FLAVOR", "x")))).IsNotEqualTo(baseline);
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "true"), ("MSBUILDDISABLEFEATURESFROMVERSION", "17.10"))))
+                .IsNotEqualTo(baseline);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
 }

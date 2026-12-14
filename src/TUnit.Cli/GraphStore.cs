@@ -7,18 +7,12 @@ internal sealed class GraphStore(string root, Repository repository, string conf
 {
     internal bool BaselineUnavailable { get; private set; }
 
-    private sealed record Snapshot(string Key, ProjectInfo[] Projects, Dictionary<string, string> Imports);
+    // Environment is the digest of the variables that the imported build files reference.
+    private sealed record Snapshot(string Key, ProjectInfo[] Projects, Dictionary<string, string> Imports, string Environment = "");
 
     private readonly string _variant = CacheFile.Digest(string.Join("\n", repository.Root, configuration, runtime,
         Environment.OSVersion, Environment.Version, typeof(GraphStore).Assembly.ManifestModule.ModuleVersionId,
-        typeof(ProjectInfo).Assembly.ManifestModule.ModuleVersionId, EnvironmentFingerprint));
-
-    // MSBuild imports environment variables as initial properties. Only the
-    // digest may reach disk, since the environment can contain credentials.
-    internal static string EnvironmentFingerprint { get; } = CacheFile.Digest(
-        System.Text.Json.JsonSerializer.Serialize(Environment.GetEnvironmentVariables()
-            .Cast<System.Collections.DictionaryEntry>().OrderBy(e => (string)e.Key, StringComparer.Ordinal)
-            .Select(e => new[] { (string)e.Key, (string?)e.Value })));
+        typeof(ProjectInfo).Assembly.ManifestModule.ModuleVersionId));
 
     private static string HashFile(string file)
     {
@@ -40,7 +34,8 @@ internal sealed class GraphStore(string root, Repository repository, string conf
         var key = CacheFile.Digest(string.Join("\0", repository.Files) + "\0" +
             string.Join("\0", repository.Projects.Select(p => File.Exists(Path.Combine(
                 Path.GetDirectoryName(p)!, "obj", "project.assets.json")))));
-        var reusable = snapshot?.Key == key;
+        // MSBuild imports environment variables as initial properties.
+        var reusable = snapshot?.Key == key && snapshot.Environment == EnvironmentDigest.Compute(snapshot.Imports.Keys);
         var changed = new HashSet<string>(Repository.PathsComparer);
         if (reusable)
         {
@@ -75,24 +70,26 @@ internal sealed class GraphStore(string root, Repository repository, string conf
             ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, token);
             var imports = result.SelectMany(p => p.Imports.Append(p.Path)).Distinct(Repository.PathsComparer)
                 .ToDictionary(f => f, HashFile, Repository.PathsComparer);
-            snapshot = new Snapshot(key, result, imports);
+            snapshot = new Snapshot(key, result, imports, EnvironmentDigest.Compute(imports.Keys));
             await CacheFile.WriteAsync(graph, snapshot, token);
         }
 
+        // The merge base imports the same SDK, so key it by the current environment digest.
+        var baselinePath = BaselinePath(snapshot?.Environment ?? "");
         if (repository.Changes.Length == 0)
         {
             // A clean checkout can serve as the previous graph for the next branch.
-            await CacheFile.WriteAsync(BaselinePath(), snapshot, token);
+            await CacheFile.WriteAsync(baselinePath, snapshot, token);
         }
         else if (compare)
         {
-            var baseline = await CacheFile.ReadAsync<Snapshot>(BaselinePath(), token);
+            var baseline = await CacheFile.ReadAsync<Snapshot>(baselinePath, token);
             if (baseline == null)
             {
                 try
                 {
                     baseline = await EvaluateBaselineAsync(workers, token);
-                    await CacheFile.WriteAsync(BaselinePath(), baseline, token);
+                    await CacheFile.WriteAsync(baselinePath, baseline, token);
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
@@ -133,7 +130,8 @@ internal sealed class GraphStore(string root, Repository repository, string conf
         }
     }
 
-    private string BaselinePath() => Path.Combine(root, $"baseline-{_variant}-{repository.MergeBase}.bin");
+    private string BaselinePath(string environment) =>
+        Path.Combine(root, $"baseline-{_variant}-{environment[..Math.Min(16, environment.Length)]}-{repository.MergeBase}.bin");
 
     internal static void MergeBaseline(ProjectInfo[] projects, ProjectInfo[] previous)
     {

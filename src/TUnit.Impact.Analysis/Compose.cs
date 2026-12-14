@@ -33,6 +33,7 @@ internal static class Compose
                 };
 
                 var files = new HashSet<string>(component.Files) { file };
+                var buildsFromRoot = component.BuildsFromRoot;
                 if (Get(service, "build") is { } build)
                 {
                     var context = build is YamlMappingNode map ? Get(map, "context")?.ToString() ?? "." : build.ToString();
@@ -43,7 +44,16 @@ internal static class Compose
 
                     var folder = Path.GetFullPath(context, directory);
                     var relative = Relative(folder);
-                    files.Add(relative == "." ? "**/*" : relative + "/**/*");
+                    // A context that contains the whole repository would claim every file.
+                    if (relative == "." || relative == ".." || relative.StartsWith("../", StringComparison.Ordinal))
+                    {
+                        buildsFromRoot = true;
+                    }
+                    else
+                    {
+                        files.Add(relative + "/**/*");
+                    }
+
                     if (build is YamlMappingNode options && Get(options, "dockerfile") is { } dockerfile)
                     {
                         files.Add(Relative(Path.GetFullPath(dockerfile.ToString(), folder)));
@@ -53,6 +63,7 @@ internal static class Compose
                 config.Components[name] = component with
                 {
                     Files = files.ToArray(),
+                    BuildsFromRoot = buildsFromRoot,
                     DependsOn = component.DependsOn.Union(dependencies).ToArray()
                 };
             }
