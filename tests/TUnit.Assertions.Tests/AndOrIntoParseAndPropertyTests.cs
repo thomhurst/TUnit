@@ -72,12 +72,12 @@ public class AndOrIntoParseAndPropertyTests
     public async Task Built_In_Maps_After_WhenParsedInto_Combine_With_The_Previous_Assertion()
     {
         await Assert.That(Text).IsEmpty().Or.WhenParsedInto<int>().IsTypeOf<int>();
-        await Assert.That("2020-01-02").IsEmpty().Or.WhenParsedInto<DateTime>().HasProperty(x => x.Year).IsEqualTo(2020);
+        await Assert.That("2.1").IsEmpty().Or.WhenParsedInto<Version>().HasProperty(x => x.Major).IsEqualTo(2);
 
         await Assert.That(async () => await Assert.That(Text).IsEmpty().And.WhenParsedInto<int>().IsTypeOf<int>())
             .Throws<AssertionException>()
             .And.HasMessageContaining("to be empty");
-        await Assert.That(async () => await Assert.That("2020-01-02").IsEmpty().And.WhenParsedInto<DateTime>().HasProperty(x => x.Year).IsEqualTo(2020))
+        await Assert.That(async () => await Assert.That("2.1").IsEmpty().And.WhenParsedInto<Version>().HasProperty(x => x.Major).IsEqualTo(2))
             .Throws<AssertionException>()
             .And.HasMessageContaining("to be empty");
     }
