@@ -25,7 +25,7 @@ internal class ShardCommandProvider(IExtension extension) : ICommandLineOptionsP
     {
         return
         [
-            new CommandLineOption(Shard, "Run shard i/n of the filtered tests (1 <= i <= n)", ArgumentArity.ExactlyOne, false)
+            new CommandLineOption(Shard, "Experimental. Run shard i/n of the filtered tests (1 <= i <= n)", ArgumentArity.ExactlyOne, false)
         ];
     }
 

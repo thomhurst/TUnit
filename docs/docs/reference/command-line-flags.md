@@ -135,7 +135,7 @@ Please note that for the coverage and trx report, you need to install [additiona
         The name of the generated TRX report
 
     --shard
-        Run one shard of the filtered tests. Use i/n, starting at 1.
+        Experimental. Run one shard of the filtered tests. Use i/n, starting at 1.
 
     --test-parameter
         Custom parameters to pass to TUnit
@@ -178,6 +178,8 @@ Please note that for the coverage and trx report, you need to install [additiona
 </pre>
 
 ## Split a test run across CI machines
+
+**`--shard` is experimental.**
 
 Run the same build with the same filters on every machine. Give each machine a different
 one-based index. For example, run one of these commands on each of two machines.
