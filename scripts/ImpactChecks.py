@@ -227,6 +227,9 @@ public class IntegrationTests
     # The net11.0 host must not need a DLL referenced only on net10.0.
     project_file = tests / "Integration.csproj"
     project_file.write_text(project_file.read_text().replace("</Project>", """
+        <PropertyGroup Condition="'$(ImpactFlavor)'=='new-recording'">
+          <DefineConstants>$(DefineConstants);NEW_RECORDING</DefineConstants>
+        </PropertyGroup>
         <ItemGroup Condition="'$(TargetFramework)'=='net10.0'">
           <ProjectReference Include="../0/P0.csproj" />
         </ItemGroup></Project>"""))
@@ -271,6 +274,9 @@ public class Price : IPrice { int IPrice.Read() => 42; }
     impact(repo, "record")
     if "Reusing recording" not in impact(repo, "record", "--incremental"):
         raise RuntimeError("Framework-specific dependencies prevented a complete recording")
+    with patch.dict(os.environ, ImpactUnrelated="another-session"):
+        if "Reusing recording" not in impact(repo, "record", "--incremental"):
+            raise RuntimeError("Unrelated environment change invalidated recording")
     with patch.dict(os.environ, ImpactFlavor="new-recording"):
         if "Reusing recording" in impact(repo, "record", "--incremental"):
             raise RuntimeError("Reused recording after changing the build environment")
@@ -340,6 +346,66 @@ public class SuiteTests
     print("Selected only added tests and built a project whose tests were only removed.", flush=True)
 
 
+def parallel_suites(temp):
+    repo = temp / "parallel"
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    project(repo, 0)
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    for name in ("Alpha", "Beta"):
+        suite = repo / name
+        suite.mkdir()
+        (suite / f"{name}.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+            '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+            '</PropertyGroup><ItemGroup><ProjectReference Include="../0/P0.csproj"/></ItemGroup>'
+            f'{imports}</Project>')
+        (suite / "Tests.cs").write_text("""
+public class Suite
+{
+    [Test, Category("Smoke")] public void Smoke() => Mark("Smoke");
+    [Test] public void Other() => Mark("Other");
+    private static void Mark(string method)
+    {
+        var marker = typeof(Suite).Assembly.GetName().Name + method;
+        File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("MARKERS")!, marker), "ran");
+    }
+}
+""")
+    commit(repo)
+    markers = temp / "markers"
+    markers.mkdir()
+    report = temp / "parallel.json"
+    with patch.dict(os.environ, MARKERS=str(markers), TUNIT_IMPACT_HISTORY=str(temp / "parallel-history")):
+        impact(repo, "run", "--parallel", "0", expected=2)
+        shard = ["--treenode-filter", "/*/*/*/*[Category=Smoke]"]
+        impact(repo, "run", "--shadow", *shard, expected=2)
+        code = repo / "Alpha/Tests.cs"
+        original = code.read_text()
+        code.write_text(original + "// Alpha only")
+        impact(repo, "build")
+        if not (repo / "Alpha/bin/Debug/net10.0/Alpha.dll").exists() or (repo / "Beta/bin").exists():
+            raise RuntimeError("Build did not isolate the affected suite")
+        impact(repo, "run", "--no-build", *shard)
+        if {p.name for p in markers.iterdir()} != {"AlphaSmoke"}:
+            raise RuntimeError("Expected only the selected project's Smoke category")
+        impact(repo, "run", "--parallel", "2", "--shadow", "--report", str(report))
+        result = json.loads(report.read_text())
+        if (not result["complete"] or result["tests"] != 4 or result["selected"] != 2
+                or result["executionWallMs"] < 0 or result["estimatedAvoidableWallMs"] < 0):
+            raise RuntimeError(result)
+        code.write_text(original)
+        # A serial run with an empty plan can skip its entire host schedule.
+        impact(repo, "run", "--no-build", "--shadow", "--report", str(report))
+        result = json.loads(report.read_text())
+        if result["selected"] or not result["complete"] or result["estimatedAvoidableWallMs"] > result["executionWallMs"]:
+            raise RuntimeError(result)
+    print("Verified affected builds, parallel receipts, wall time and category intersections.", flush=True)
+
+
 def deletions(temp):
     # Deleted inputs stay bounded by the merge-base graph, and ignored files never widen selection.
     repo = temp / "deletion-check"
@@ -352,8 +418,22 @@ def deletions(temp):
     (repo / "1/B.cs").write_text("public static class B1 { }")
     (repo / "docs").mkdir()
     (repo / "docs/guide.md").write_text("# Guide")
-    (repo / "tunit.impact.json").write_text('{ "ignore": ["docs/**"] }')
+    (repo / "tunit.impact.json").write_text('{"ignore":["docs/**"],"inputItems":["ContractFile"]}')
+    for i, item in [(1, "RepositoryInput"), (2, "ContractFile")]:
+        path = repo / f"{i}/P{i}.csproj"
+        path.write_text(path.read_text().replace("</Project>",
+                        f'<ItemGroup><{item} Include="../docs/{i}*.txt"/></ItemGroup></Project>'))
+        (repo / f"docs/{i}.txt").write_text("baseline")
     commit(repo)
+    for i in [1, 2]:
+        document = repo / f"docs/{i}.txt"
+        document.write_text("changed")
+        if impact(repo, "list").splitlines() != [f"{i}/P{i}.csproj"]:
+            raise RuntimeError(f"File input {document} ignored or mapped to wrong project")
+        document.unlink()
+        if impact(repo, "list").splitlines() != [f"{i}/P{i}.csproj"]:
+            raise RuntimeError(f"Deleted file input {document} lost its owner")
+        document.write_text("baseline")
     (repo / "1/B.cs").unlink()
     (repo / "docs/guide.md").unlink()
     selected = sorted(impact(repo, "list").splitlines())
@@ -426,6 +506,7 @@ if __name__ == "__main__":
         else:
             branches(Path(directory))
             build_variants(Path(directory))
+            parallel_suites(Path(directory))
             mutations(Path(directory))
             deletions(Path(directory))
             test_edits(Path(directory))

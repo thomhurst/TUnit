@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using System.Xml.Linq;
 using TUnit.Engine.ImpactData;
 
 namespace TUnit.Cli;
@@ -102,93 +104,180 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
         return selections.Values.OrderBy(s => s.Project, StringComparer.Ordinal).ToArray();
     }
 
-    public async Task<int> RunAsync(Selection[] selections, bool shadow, bool fallback)
+    internal double ExecutionWallMs { get; private set; }
+    internal double EstimatedAvoidableWallMs { get; private set; }
+
+    // One solution build lets MSBuild schedule shared references exactly once before test hosts start.
+    internal static async Task<int> BuildAsync(IEnumerable<string> paths)
     {
-        var exit = 0;
-        foreach (var project in projects.Where(p => p.IsTest))
+        var roots = paths.Distinct(Repository.PathsComparer).Select(Path.GetFullPath).ToArray();
+        if (roots.Length == 0)
         {
-            var selection = selections.FirstOrDefault(p => p.Project == project.Path);
-            if (selection == null && !shadow && !fallback)
+            return 0;
+        }
+
+        // The SDK does not support --runtime for a solution build.
+        if (roots.Length == 1 || TestIndex.Runtime != null)
+        {
+            foreach (var root in roots)
             {
-                continue;
-            }
-
-            if (selection is { BuildOnly: true } && !shadow && !fallback)
-            {
-                var built = await TestIndex.ExecuteAsync(TestIndex.Dotnet("build", Path.GetFullPath(project.Path)), allowFailure: true);
-                if (built != 0)
-                {
-                    exit = built;
-                    Console.Error.WriteLine($"dotnet build failed for {project.Path} (exit {built}).");
-                    break;
-                }
-
-                continue;
-            }
-
-            var temp = Directory.CreateTempSubdirectory("impact-run-");
-            try
-            {
-                var start = TestIndex.Dotnet("test", "--project", Path.GetFullPath(project.Path));
-                if (!fallback && _excluded.TryGetValue(project.Path, out var excluded))
-                {
-                    var file = Path.Combine(temp.FullName, "excluded.json");
-                    await File.WriteAllTextAsync(file, JsonSerializer.Serialize(excluded));
-                    start.Environment["TUNIT_IMPACT_EXCLUSIONS"] = file;
-                }
-                else if (!fallback && !shadow && selection != null)
-                {
-                    start.Environment["TUNIT_IMPACT_EXCLUDED_COMPONENTS"] = string.Join(';', selection.ExcludedComponents);
-                }
-
-                if (shadow)
-                {
-                    start.Environment["TUNIT_IMPACT_SHADOW"] = temp.FullName;
-                }
-
-                var code = await TestIndex.ExecuteAsync(start, allowFailure: true);
+                var code = await TestIndex.ExecuteAsync(TestIndex.Dotnet("build", root), allowFailure: true);
                 if (code != 0)
                 {
-                    exit = code;
-                    Console.Error.WriteLine($"dotnet test failed for {project.Path} (exit {code}).");
-                    if (!shadow)
-                    {
-                        break;
-                    }
-                }
-
-                if (shadow && index.WithoutMetadata.Contains(project.Path))
-                {
-                    // Without Impact metadata the project writes no receipt. The plan always
-                    // selects such a project in full, so it cannot hide a missed failure.
-                    Console.Error.WriteLine($"Shadow validation skipped {project.Path}: no Impact metadata.");
-                }
-                else if (shadow)
-                {
-                    Complete &= _excluded.ContainsKey(project.Path);
-                    var receipts = temp.GetFiles("*.receipt");
-                    var count = Outcomes.Count;
-                    var matched = new HashSet<(string, string?)>();
-                    foreach (var file in receipts)
-                    {
-                        var receipt = JsonSerializer.Deserialize(await File.ReadAllTextAsync(file.FullName), ImpactJson.Default.ImpactReceipt)!;
-                        if (project.Assemblies.Contains(receipt.Assembly))
-                        {
-                            Complete &= receipt.Complete && receipt.Outcomes.Length > 0 &&
-                                matched.Add((receipt.Assembly, receipt.Framework));
-                            Outcomes.AddRange(receipt.Outcomes.Select(o => o with { Id = project.Path + " / " + o.Id, Excluded = selection == null || o.Excluded }));
-                        }
-                    }
-
-                    Complete &= matched.Count == Math.Max(1, project.Outputs.Count) && Outcomes.Count > count && (code == 0 || Outcomes.Skip(count).Any(o => o.Failed));
+                    return code;
                 }
             }
-            finally
+
+            return 0;
+        }
+
+        var temp = Directory.CreateTempSubdirectory("impact-build-");
+        try
+        {
+            var solution = Path.Combine(temp.FullName, "Impact.slnx");
+            new XElement("Solution", roots.Select(path =>
+                new XElement("Project", new XAttribute("Path", Path.GetRelativePath(temp.FullName, path))))).Save(solution);
+            return await TestIndex.ExecuteAsync(TestIndex.Dotnet("build", solution), allowFailure: true);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    public async Task<int> RunAsync(Selection[] selections, bool shadow, bool fallback, int parallel, string? filter)
+    {
+        var plan = selections.ToDictionary(s => s.Project, Repository.PathsComparer);
+        var targets = projects.Where(p => p.IsTest && (shadow || fallback || plan.ContainsKey(p.Path))).ToArray();
+        var prebuild = parallel > 1 && !TestIndex.NoBuild;
+        if (prebuild)
+        {
+            var code = await BuildAsync(targets.Select(p => p.Path));
+            if (code != 0)
             {
-                temp.Delete(true);
+                Complete = false;
+                return code;
             }
         }
 
+        var exit = 0;
+        var durations = new (double Milliseconds, bool Selected)[targets.Length];
+        var timer = Stopwatch.StartNew();
+        var options = new ParallelOptions { MaxDegreeOfParallelism = parallel, CancellationToken = TestIndex.Token };
+        await Parallel.ForEachAsync(Enumerable.Range(0, targets.Length), options, async (i, _) =>
+        {
+            if (!shadow && Volatile.Read(ref exit) != 0)
+            {
+                return;
+            }
+
+            var project = targets[i];
+            var selection = plan.GetValueOrDefault(project.Path);
+            int code;
+            var start = Stopwatch.GetTimestamp();
+            if (!shadow && !fallback && selection is { BuildOnly: true })
+            {
+                code = prebuild || TestIndex.NoBuild ? 0 : await BuildAsync([project.Path]);
+            }
+            else
+            {
+                code = await RunProjectAsync(project, selection, shadow, fallback, prebuild, filter);
+            }
+
+            durations[i] = (Stopwatch.GetElapsedTime(start).TotalMilliseconds, selection != null);
+            if (code != 0)
+            {
+                Interlocked.CompareExchange(ref exit, code, 0);
+            }
+        });
+        ExecutionWallMs = timer.Elapsed.TotalMilliseconds;
+        if (shadow)
+        {
+            EstimatedAvoidableWallMs = ImpactSchedule.EstimateSavings(durations, parallel);
+        }
+
         return exit;
+    }
+
+    private async Task<int> RunProjectAsync(ProjectInfo project, Selection? selection, bool shadow, bool fallback,
+        bool prebuilt, string? filter)
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-run-");
+        try
+        {
+            var start = TestIndex.Dotnet("test", "--project", Path.GetFullPath(project.Path));
+            if (prebuilt)
+            {
+                start.ArgumentList.Add("--no-build");
+            }
+
+            if (!fallback && _excluded.TryGetValue(project.Path, out var excluded))
+            {
+                var file = Path.Combine(temp.FullName, "excluded.json");
+                await File.WriteAllTextAsync(file, JsonSerializer.Serialize(excluded));
+                start.Environment["TUNIT_IMPACT_EXCLUSIONS"] = file;
+            }
+            else if (!fallback && !shadow && selection != null)
+            {
+                start.Environment["TUNIT_IMPACT_EXCLUDED_COMPONENTS"] = string.Join(';', selection.ExcludedComponents);
+            }
+
+            if (shadow)
+            {
+                start.Environment["TUNIT_IMPACT_SHADOW"] = temp.FullName;
+            }
+
+            if (filter != null)
+            {
+                start.ArgumentList.Add("--treenode-filter");
+                start.ArgumentList.Add(filter);
+                // A valid shard may have no tests left after applying the impact plan.
+                start.ArgumentList.Add("--ignore-exit-code");
+                start.ArgumentList.Add("8");
+            }
+
+            var code = await TestIndex.ExecuteAsync(start, allowFailure: true);
+            if (code != 0)
+            {
+                Console.Error.WriteLine($"dotnet test failed for {project.Path} (exit {code}).");
+            }
+
+            if (shadow && index.WithoutMetadata.Contains(project.Path))
+            {
+                // Without Impact metadata the project writes no receipt. The plan always
+                // selects such a project in full, so it cannot hide a missed failure.
+                Console.Error.WriteLine($"Shadow validation skipped {project.Path}: no Impact metadata.");
+            }
+            else if (shadow)
+            {
+                var complete = _excluded.ContainsKey(project.Path);
+                var receipts = temp.GetFiles("*.receipt");
+                var outcomes = new List<ImpactOutcome>();
+                var matched = new HashSet<(string, string?)>();
+                foreach (var file in receipts)
+                {
+                    var receipt = JsonSerializer.Deserialize(await File.ReadAllTextAsync(file.FullName), ImpactJson.Default.ImpactReceipt)!;
+                    if (project.Assemblies.Contains(receipt.Assembly))
+                    {
+                        complete &= receipt.Complete && receipt.Outcomes.Length > 0 &&
+                            matched.Add((receipt.Assembly, receipt.Framework));
+                        outcomes.AddRange(receipt.Outcomes.Select(o => o with { Id = project.Path + " / " + o.Id, Excluded = selection == null || o.Excluded }));
+                    }
+                }
+
+                complete &= matched.Count == Math.Max(1, project.Outputs.Count) && outcomes.Count > 0 && (code == 0 || outcomes.Any(o => o.Failed));
+                lock (Outcomes)
+                {
+                    Complete &= complete;
+                    Outcomes.AddRange(outcomes);
+                }
+            }
+
+            return code;
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
     }
 }

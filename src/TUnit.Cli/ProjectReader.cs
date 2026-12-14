@@ -6,13 +6,15 @@ internal static class ProjectReader
 {
     private static readonly HashSet<string> InputItems = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles", "Analyzer", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
+        "RepositoryInput", "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles", "Analyzer", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
     };
 
     // Called only after MSBuildLocator registers the SDK. Evaluate without executing build targets.
     internal static void Evaluate(Repository repository, ProjectInfo[] result, List<int> pending,
-        string configuration, string? runtime, int workers, CancellationToken token)
+        string configuration, string? runtime, int workers, string[] inputItems, CancellationToken token)
     {
+        var fileItems = new HashSet<string>(InputItems, StringComparer.OrdinalIgnoreCase);
+        fileItems.UnionWith(inputItems);
         var settings = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = token };
         Parallel.ForEach(pending, settings, () => new ProjectCollection(), (index, _, collection) =>
         {
@@ -78,7 +80,7 @@ internal static class ProjectReader
                             }
                         }
                     }
-                    else if (InputItems.Contains(item.ItemType))
+                    else if (fileItems.Contains(item.ItemType))
                     {
                         info.Inputs.Add(Relative(item.GetMetadataValue("FullPath")));
                     }

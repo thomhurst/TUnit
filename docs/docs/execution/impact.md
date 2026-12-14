@@ -20,7 +20,24 @@ The default base is `origin/main`. Use `--base HEAD` to check local edits only. 
 
 Impact evaluates C#, F# and Visual Basic projects across the repository for each declared target framework. It follows project references from a changed project to its consumers. For example, changing a domain class selects its API and any unit test projects referencing that API. This works without a configuration file.
 
-`run` starts `dotnet test --project` for each selected test project, in order, stopping on the first failure. For this command, set `test.runner` to `Microsoft.Testing.Platform` in `global.json`. The CLI never runs tests for an empty selection.
+Set `test.runner` to `Microsoft.Testing.Platform` in `global.json`. By default `run` starts one `dotnet test --project` at a time and stops on the first failure. An empty selection runs nothing.
+
+## Build once and run shards
+
+```bash
+dotnet tunit impact build --base origin/main --configuration Release
+dotnet tunit impact run --base origin/main --configuration Release --no-build --parallel 2 --treenode-filter "/*/*/*/*[Category=Smoke]"
+```
+
+`build` compiles the selected projects, including build-only checks, and their project references. Multiple roots share a temporary solution. With an explicit runtime the SDK requires individual builds. Use `--no-build` only when all required outputs already exist for the same commit, configuration and runtime. This also skips builds during discovery and build-only checks. Build the entire scope before using it with shadow validation.
+
+`--parallel` accepts 1 to 32 simultaneous test projects. Above one, Impact builds the test projects together before starting hosts unless you supplied `--no-build`. On failure it stops scheduling new projects and waits for active hosts. Shadow runs finish every project. Allow for concurrency inside each test host when choosing the limit. Keep suites that share fixed ports or other exclusive resources in separate jobs.
+
+`--treenode-filter` intersects the normal TUnit filter with the Impact selection. The engine still includes prerequisites. An empty intersection is successful. Filtered runs cannot use `--shadow` because a shard cannot verify the whole selection.
+
+## Declare file inputs
+
+Impact follows MSBuild `RepositoryInput` items automatically. For example, put `<RepositoryInput Include="../contracts/**/*.json" />` in an item group in the project that reads those files. For other file-based item names, add `"inputItems": ["ContractFile", "FixtureFile"]` to `tunit.impact.json`. Impact evaluates the items at both revisions. Use items available during evaluation, since build targets have not run yet.
 
 ## Link an integration suite
 
@@ -204,11 +221,11 @@ dotnet tunit impact why Checkout --mode balanced
 dotnet tunit impact watch --base HEAD
 ```
 
-The versioned report counts each selectable test ID once per target framework. Deferred cases share their parent ID. A failed case marks that ID failed. The report includes selected, total and skipped counts, missed failures, failure recall and total and avoidable test durations. Durations sum test time, so parallel runs can have much shorter wall time. Recall is null if nothing failed. Review the suggested links against the actual cause of each failure.
+The versioned report counts each selectable test ID once per target framework. Deferred cases share their parent ID. A failed case marks that ID failed. The report includes selected, total and skipped counts, missed failures, failure recall and total and avoidable test durations. Durations sum test time, so parallel runs can have much shorter wall time. `executionWallMs` measures the host phase, excluding planning, discovery and any separate prebuild. `estimatedAvoidableWallMs` replays the same project durations at the configured concurrency with and without omitted projects. It gives no credit for individual tests skipped inside retained projects. Host contention and scheduling can change actual savings. Recall is null if nothing failed. Review the suggested links against the actual cause of each failure.
 
 Set `minimumVerifiedRuns` to require consecutive complete shadow runs without a missed failure. A miss or incomplete result forces a full selection until validation succeeds again, even with the default threshold of zero. The CLI writes an incomplete entry before discovery. Fail-fast termination, cancellation, missing framework receipts or missing outcomes keep it incomplete. Test projects without Impact metadata, such as xUnit or MSTest projects, still run in full but do not count toward completeness. Ordinary skips are distinct from cancellation. While a shadow run is active, selection stays conservative. Overlapping validations are ordered by completion time. The engine and CLI must be upgraded together.
 
-History defaults to the Git worktree and is separated by configuration, operating system, runtime, policy and project scope. Set `TUNIT_IMPACT_HISTORY` to a dedicated absolute directory outside the checkout to reuse validation across jobs. Restore this directory before selection and save it even on failure. Use a trusted cache scoped to the repository and branch. Archive isolated suites under separate keys to avoid concurrent jobs overwriting one another. A fresh checkout without a restored cache starts with no history. Keep running shadow validation independently of the selection gate.
+Set `TUNIT_IMPACT_CACHE` to a dedicated trusted directory to relocate the cache, including default history. Each checkout path has its own subdirectory. Otherwise history defaults to the Git worktree and is separated by configuration, operating system, runtime, policy and project scope. Set `TUNIT_IMPACT_HISTORY` to a dedicated absolute directory outside the checkout to reuse validation across jobs. Restore this directory before selection and save it even on failure. Use a trusted cache scoped to the repository and branch. Archive isolated suites under separate keys to avoid concurrent jobs overwriting one another. A fresh checkout without a restored cache starts with no history. Keep running shadow validation independently of the selection gate.
 
 Use `cache stats`, `cache clear`, `cache export ../hits.br` and `cache import ../hits.br` after `impact`. Import multiple trusted recordings to union positive observations. The archive contains no validation history. Export replaces an existing archive only after compression finishes. Binary entries expire after `retentionDays` (default 30). Clearing entries keeps validation history. Use `--verbose` for graph diagnostics. Invalid syntax returns 2, analysis errors return 1 and cancellation returns 130. Test runs propagate a failing child exit code.
 
@@ -222,13 +239,13 @@ dotnet tunit impact benchmark --project tests/Checkout.Tests/Checkout.Tests.cspr
 
 The offline explorer filters projects, test IDs and selection reasons. Expand a project to inspect included and excluded tests. A scoped explorer can invoke discovery. Run `index` first for a repository-wide view of per-test choices. The history panel summarizes the last 100 runs, including missed tests and cumulative test durations. In the TUnit repository, VS Code's Run Task menu includes **TUnit Impact: Explore selection** and **TUnit Impact: Watch changes**.
 
-The benchmark measures repository graph evaluation, fresh discovery of the specified test project and semantic indexing of its dependency closure. It emits JSON with times in milliseconds and counts of projects, tests and indexed symbols. Run twice in the same checkout to compare cache behavior. Discovery runs hooks and data sources. Benchmark results depend on SDKs, hardware and the project's dependency graph.
+The benchmark measures repository graph evaluation, fresh discovery of the specified test project and semantic indexing of its dependency closure. It emits JSON with times in milliseconds and counts of projects, tests and indexed symbols. Compare `cacheHits` and `cacheMisses` across two runs in the same checkout. A hit reuses a validated call index and skips method body diagnostics. Roslyn still loads the workspace and checks generated and source inputs. Discovery runs hooks and data sources. Benchmark results depend on SDKs, hardware and the project's dependency graph.
 
 ## CI examples
 
 Only evaluate trusted checkouts. MSBuild, analyzers, discovery and tests can execute repository code. Use read-only credentials, fetch full history and keep cache archives outside the checkout. Do not share trusted cache storage with untrusted builds.
 
-In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. The action emits `matrix`, `projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Each matrix entry has `project` and `buildOnly`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
+In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. Set the action input `parallel` to limit concurrent shadow projects. Shadow outputs include `execution-wall-ms` and `estimated-avoidable-wall-ms`. The action emits `matrix`, `projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Each matrix entry has `project` and `buildOnly`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
 
 ```yaml
 permissions:

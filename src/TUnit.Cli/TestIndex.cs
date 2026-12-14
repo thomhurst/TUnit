@@ -43,6 +43,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
     }
 
     internal static CancellationToken Token { get; set; }
+    internal static bool NoBuild { get; set; }
     internal static string Configuration { get; set; } = "Debug";
     internal static string? Runtime { get; set; }
 
@@ -209,6 +210,11 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         foreach (var argument in args)
         {
             start.ArgumentList.Add(argument);
+        }
+
+        if (args[0] == "test" && NoBuild)
+        {
+            start.ArgumentList.Add("--no-build");
         }
 
         if (args[0] is "test" or "build")

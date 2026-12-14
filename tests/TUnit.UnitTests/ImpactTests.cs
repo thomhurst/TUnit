@@ -5,6 +5,16 @@ namespace TUnit.UnitTests;
 
 public class ImpactTests
 {
+    [Test]
+    public async Task Wall_time_estimate_accounts_for_overlapping_projects_and_rescheduling()
+    {
+        await Assert.That(ImpactSchedule.EstimateSavings([(10, true), (8, false)], 2)).IsEqualTo(0d);
+        await Assert.That(ImpactSchedule.EstimateSavings([(10, true), (8, false)], 1)).IsEqualTo(8d);
+        await Assert.That(ImpactSchedule.EstimateSavings([(10, true), (8, false), (6, true)], 2)).IsEqualTo(4d);
+        await Assert.That(ImpactSchedule.EstimateSavings([(5, false), (8, false)], 2)).IsEqualTo(8d);
+        await Assert.That(ImpactSchedule.EstimateSavings([], 2)).IsEqualTo(0d);
+    }
+
     private const string Suite = "tests/Integration.csproj";
 
     private static Selection[] Plan(params string[] changes)

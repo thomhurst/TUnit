@@ -4,7 +4,8 @@ namespace TUnit.Cli;
 
 internal sealed record ValidationRun(int Version, DateTimeOffset Timestamp, string Baseline, string Mode,
     bool Complete, int Tests, int Selected, int Failures, string[] Missed, double TotalTestMs,
-    double AvoidableTestMs, string[] Changes, string[] Components, int Skipped = 0)
+    double AvoidableTestMs, string[] Changes, string[] Components, int Skipped = 0,
+    double? ExecutionWallMs = null, double? EstimatedAvoidableWallMs = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Running { get; init; }
@@ -104,7 +105,7 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
         var run = new ValidationRun(1, default, repo.MergeBase, mode, runner.Complete && tests.Count > 0,
             tests.Count, tests.Count(t => !t.Excluded), tests.Count(t => t.Failed), missed,
             tests.Sum(t => t.Milliseconds), tests.Where(t => t.Excluded).Sum(t => t.Milliseconds),
-            repo.Changes, active.ToArray(), tests.Count(t => t.Skipped));
+            repo.Changes, active.ToArray(), tests.Count(t => t.Skipped), runner.ExecutionWallMs, runner.EstimatedAvoidableWallMs);
         Directory.CreateDirectory(_directory);
         string json;
         using (var publication = await HistoryPublication.AcquireAsync(root, TimeProvider.System, TestIndex.Token))
@@ -126,6 +127,7 @@ internal sealed class ValidationHistory(string root, string mode, string? projec
         var failures = verified.Sum(r => r.Failures);
         var recall = failures == 0 ? "no failing tests" : $"{failures - verified.Sum(r => r.Missed.Length)}/{failures} failures selected";
         var summary = $"Impact selected {run.Selected} of {run.Tests} tests. {run.Failures} failed, {missed.Length} missed. " +
+            $"Execution wall time: {run.ExecutionWallMs / 1000:F2}s. Estimated wall time saved by skipping whole projects: {run.EstimatedAvoidableWallMs / 1000:F2}s. " +
             $"Consecutive verified runs: {Read().TakeWhile(r => r.Complete && r.Missed.Length == 0).Count()}. " +
             $"Last {window.Length} runs: {verified.Length} complete, {recall}, {verified.Sum(r => r.AvoidableTestMs) / 1000:F2}s avoidable test time.";
         Console.WriteLine(summary);

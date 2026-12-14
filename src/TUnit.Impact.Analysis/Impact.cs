@@ -51,6 +51,7 @@ internal sealed record ImpactConfig
     public string[] ComposeFiles { get; init; } = [];
     public string? AspireManifest { get; init; }
     public Dictionary<string, string[]> Deployments { get; init; } = [];
+    public string[] InputItems { get; init; } = [];
     // Globs for files that never affect tests, such as docs or a website. They only cover
     // files that no project input, component glob or test declaration claims.
     public string[] Ignore { get; init; } = [];

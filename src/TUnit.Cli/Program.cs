@@ -6,7 +6,8 @@ using TUnit.Cli;
 const string usage = """
     TUnit Impact (experimental beta, subject to breaking changes)
     dotnet tunit impact [list|explain|run|deploy] [--base <revision>] [--semantic] [--coverage]
-    dotnet tunit impact run [--shadow]
+    dotnet tunit impact build [--base <revision>]
+    dotnet tunit impact run [--parallel <1-32>] [--no-build] [--shadow | --treenode-filter <expression>]
     dotnet tunit impact list [--json|--format github-matrix|--solution <solution>]
     dotnet tunit impact graph [--html] [--base <revision>]
     dotnet tunit impact validate|generate|index|record [--project <repository-relative path>]
@@ -44,6 +45,9 @@ string? exchange = null;
 string? why = null;
 var open = false;
 var shadow = false;
+var parallel = 1;
+var noBuild = false;
+string? filter = null;
 var incremental = false;
 var upstream = new List<string>();
 var mode = "conservative";
@@ -86,7 +90,7 @@ try
                 }
 
                 break;
-            case "list" or "explain" or "run" or "validate" or "graph" or "generate" or "index" or "deploy" or "record" or "select" when i == 1:
+            case "build" or "list" or "explain" or "run" or "validate" or "graph" or "generate" or "index" or "deploy" or "record" or "select" when i == 1:
                 command = args[i];
                 break;
             case "--base" when i + 1 < args.Length:
@@ -122,6 +126,16 @@ try
                 break;
             case "--runtime" when i + 1 < args.Length:
                 runtime = args[++i];
+                break;
+            case "--parallel" when command == "run" && i + 1 < args.Length && int.TryParse(args[i + 1], out var degree) && degree is >= 1 and <= 32:
+                parallel = degree;
+                i++;
+                break;
+            case "--no-build" when command == "run":
+                noBuild = true;
+                break;
+            case "--treenode-filter" when command == "run" && filter == null && i + 1 < args.Length && !string.IsNullOrWhiteSpace(args[i + 1]):
+                filter = args[++i];
                 break;
             case "--workers" when i + 1 < args.Length && int.TryParse(args[i + 1], out var count) && count is >= 1 and <= 32:
                 workers = count;
@@ -166,6 +180,13 @@ catch (Exception error) when (error is ArgumentException or IOException or NotSu
 Console.Error.WriteLine("TUnit Impact is experimental. Commands and configuration may change based on feedback.");
 try
 {
+    if (shadow && filter != null)
+    {
+        Console.Error.WriteLine("A filtered shard cannot validate a full shadow run.");
+        return 2;
+    }
+
+    TestIndex.NoBuild = noBuild;
     if (command == "watch")
     {
         return await Tooling.WatchAsync(args, token);
@@ -208,7 +229,9 @@ try
     Compose.AddResources(config, repository.Root);
     TestIndex.Configuration = configuration;
     TestIndex.Runtime = runtime;
-    var cache = (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
+    var cache = Environment.GetEnvironmentVariable("TUNIT_IMPACT_CACHE") is { Length: > 0 } cacheLocation
+        ? Path.Combine(cacheLocation, CacheFile.Digest(repository.Root))
+        : (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
     var cacheRoot = Path.Combine(Path.GetFullPath(cache), "v2");
     var variant = CacheFile.Digest(configuration + "\0" + runtime + "\0" + Environment.OSVersion.Platform);
     var dataRoot = Path.Combine(cacheRoot, variant);
@@ -231,7 +254,7 @@ try
 
     Tooling.Expire(dataRoot, config.RetentionDays);
     var timer = System.Diagnostics.Stopwatch.StartNew();
-    var store = new GraphStore(dataRoot, repository, configuration, runtime);
+    var store = new GraphStore(dataRoot, repository, configuration, runtime, config.InputItems);
     var projects = await store.ReadAsync(workers, token, !inspect);
     var index = new TestIndex(dataRoot, projects);
     var graphMs = timer.Elapsed.TotalMilliseconds;
@@ -382,13 +405,14 @@ try
         }
 
         timer.Restart();
-        source = await WorkspaceAnalysis.LoadAsync(source, projects.Where(p => closure.Contains(p.Path)).ToArray(), configuration, runtime, dataRoot, token, benchmark);
+        var workspace = new WorkspaceAnalysis();
+        source = await workspace.LoadAsync(source, projects.Where(p => closure.Contains(p.Path)).ToArray(), configuration, runtime, dataRoot, token, benchmark);
         if (benchmark)
         {
             var semanticMs = timer.Elapsed.TotalMilliseconds;
             var symbols = source.Snapshot().Calls.Count;
             Console.WriteLine(JsonSerializer.Serialize(new { Version = 1, project, configuration, runtime,
-                Projects = projects.Length, discovered, symbols, graphMs, discoveryMs, semanticMs }, options));
+                Projects = projects.Length, discovered, symbols, graphMs, discoveryMs, semanticMs, workspace.CacheHits, workspace.CacheMisses }, options));
             return symbols > 0 && discovered > 0 ? 0 : 1;
         }
     }
@@ -471,12 +495,17 @@ try
         }
     }
 
+    if (command == "build")
+    {
+        return await Runner.BuildAsync(selected.Select(p => p.Project));
+    }
+
     if (command != "run")
     {
         return 0;
     }
 
-    var exit = await runner.RunAsync(selected, shadow, fallback);
+    var exit = await runner.RunAsync(selected, shadow, fallback, parallel, filter);
     if (shadow)
     {
         await history.RecordAsync(runner, repository, active, report);

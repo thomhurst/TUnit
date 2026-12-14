@@ -408,6 +408,31 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Only_the_generated_registrar_can_ignore_unknown_startup_calls()
+    {
+        const string app = "class Price { public static int Get() => 1; }";
+        const string registrar = """
+            [System.CodeDom.Compiler.GeneratedCode("TUnit", "1")]
+            file static class TUnitInfrastructure
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer]
+                public static void Initialize() => Unknown.Run();
+            }
+            """;
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        bool RequiresSuite(string startup)
+        {
+            var source = new SourceImpact();
+            source.Compare(app, app.Replace("=> 1", "=> 2"));
+            Index(source, app + startup);
+            return source.SetupMayReachChange(project, confined: false);
+        }
+
+        await Assert.That(RequiresSuite(registrar)).IsFalse();
+        await Assert.That(RequiresSuite(registrar.Replace("\"TUnit\"", "\"AnotherTool\""))).IsTrue();
+    }
+
+    [Test]
     public async Task Application_Changes_Count_Hooks_That_Make_Unresolved_Calls()
     {
         const string app = "namespace Shop { class Pricing { public static int Price() => 1; } }";

@@ -3,14 +3,14 @@ using System.Security.Cryptography;
 
 namespace TUnit.Cli;
 
-internal sealed class GraphStore(string root, Repository repository, string configuration, string? runtime)
+internal sealed class GraphStore(string root, Repository repository, string configuration, string? runtime, string[] inputItems)
 {
     internal bool BaselineUnavailable { get; private set; }
 
     // Environment is the digest of the variables that the imported build files reference.
     private sealed record Snapshot(string Key, ProjectInfo[] Projects, Dictionary<string, string> Imports, string Environment = "");
 
-    private readonly string _variant = CacheFile.Digest(string.Join("\n", repository.Root, configuration, runtime,
+    private readonly string _variant = CacheFile.Digest(string.Join("\n", repository.Root, configuration, runtime, string.Join("\0", inputItems),
         Environment.OSVersion, Environment.Version, typeof(GraphStore).Assembly.ManifestModule.ModuleVersionId,
         typeof(ProjectInfo).Assembly.ManifestModule.ModuleVersionId));
 
@@ -67,7 +67,7 @@ internal sealed class GraphStore(string root, Repository repository, string conf
 
         if (pending.Count > 0)
         {
-            ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, token);
+            ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, inputItems, token);
             var imports = result.SelectMany(p => p.Imports.Append(p.Path)).Distinct(Repository.PathsComparer)
                 .ToDictionary(f => f, HashFile, Repository.PathsComparer);
             snapshot = new Snapshot(key, result, imports, EnvironmentDigest.Compute(imports.Keys));
@@ -121,7 +121,7 @@ internal sealed class GraphStore(string root, Repository repository, string conf
             var paths = files.Where(Repository.IsProject).ToArray();
             var previous = new ProjectInfo[paths.Length];
             ProjectReader.Evaluate(new Repository(folder, paths, []), previous,
-                Enumerable.Range(0, paths.Length).ToList(), configuration, runtime, workers, token);
+                Enumerable.Range(0, paths.Length).ToList(), configuration, runtime, workers, inputItems, token);
             return new Snapshot(repository.MergeBase, previous, []);
         }
         finally

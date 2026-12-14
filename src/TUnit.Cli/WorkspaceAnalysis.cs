@@ -1,13 +1,17 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.MSBuild;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace TUnit.Cli;
 
-internal static class WorkspaceAnalysis
+internal sealed class WorkspaceAnalysis
 {
-    public static async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects,
+    internal int CacheHits { get; private set; }
+    internal int CacheMisses { get; private set; }
+
+    public async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects,
         string configuration, string? runtime, string cache, CancellationToken token, bool benchmark = false)
     {
         if (!benchmark && !source.Precise)
@@ -66,10 +70,9 @@ internal static class WorkspaceAnalysis
                 }
 
                 var compilation = await project.GetCompilationAsync(token);
-                var diagnostic = compilation?.GetDiagnostics(token).FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
-                if (compilation == null || diagnostic != null)
+                if (compilation is not CSharpCompilation cs)
                 {
-                    Console.Error.WriteLine($"Cannot resolve {project.Name}. {diagnostic} Keeping project-level selection.");
+                    Console.Error.WriteLine($"Cannot resolve {project.Name}. Keeping project-level selection.");
                     return new SourceImpact();
                 }
 
@@ -78,16 +81,34 @@ internal static class WorkspaceAnalysis
                 Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(project.FilePath!);
+                Add(cs.AssemblyName ?? "");
+                Add(cs.Options.OutputKind.ToString());
+                Add(cs.Options.OptimizationLevel.ToString());
+                Add(cs.Options.WarningLevel.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Add(cs.Options.NullableContextOptions.ToString());
+                Add(cs.Options.AllowUnsafe.ToString());
+                Add(cs.Options.CheckOverflow.ToString());
+                Add(cs.Options.Platform.ToString());
+                Add(cs.Options.GeneralDiagnosticOption.ToString());
+                foreach (var option in cs.Options.SpecificDiagnosticOptions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    Add(option.Key);
+                    Add(option.Value.ToString());
+                }
                 Add(configuration);
                 Add(runtime ?? "");
                 Add(project.OutputFilePath ?? "");
-                foreach (var dependency in graph.GetProjectsThatThisProjectDirectlyDependsOn(id))
+                foreach (var reference in project.ProjectReferences)
                 {
-                    Add(stamps[dependency]);
+                    Add(stamps[reference.ProjectId]);
+                    Add(string.Join(",", reference.Aliases));
+                    Add(reference.EmbedInteropTypes.ToString());
                 }
 
                 foreach (var reference in compilation.References.OfType<PortableExecutableReference>())
                 {
+                    Add(string.Join(",", reference.Properties.Aliases));
+                    Add(reference.Properties.EmbedInteropTypes.ToString());
                     if (reference.FilePath is { } path)
                     {
                         Add(path);
@@ -98,6 +119,7 @@ internal static class WorkspaceAnalysis
                 foreach (var tree in compilation.SyntaxTrees)
                 {
                     Add(tree.FilePath);
+                    Add(((CSharpParseOptions)tree.Options).LanguageVersion.ToString());
                     hash.AppendData(tree.GetText(token).GetChecksum().AsSpan());
                     Add(string.Join(",", tree.Options.PreprocessorSymbolNames));
                 }
@@ -107,6 +129,16 @@ internal static class WorkspaceAnalysis
                 var index = await CacheFile.ReadAsync<SourceImpact.CallIndex>(file, token);
                 if (index == null)
                 {
+                    CacheMisses++;
+                    // Binding every method body for diagnostics dwarfs reading a warm call index.
+                    // Only successful compilations can publish one, including generated trees.
+                    var diagnostic = compilation.GetDiagnostics(token).FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
+                    if (diagnostic != null)
+                    {
+                        Console.Error.WriteLine($"Cannot resolve {project.Name}. {diagnostic} Keeping project-level selection.");
+                        return new SourceImpact();
+                    }
+
                     var part = new SourceImpact();
                     foreach (var tree in compilation.SyntaxTrees)
                     {
@@ -115,6 +147,10 @@ internal static class WorkspaceAnalysis
 
                     index = part.Snapshot();
                     await CacheFile.WriteAsync(file, index, token);
+                }
+                else
+                {
+                    CacheHits++;
                 }
 
                 source.Merge(index);

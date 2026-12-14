@@ -309,6 +309,13 @@ internal sealed class SourceImpact
         attribute?.AllInterfaces.Any(i => i.ContainingNamespace.ToDisplayString().StartsWith("TUnit.Core", StringComparison.Ordinal) &&
             (i.Name is "IDataSourceAttribute" or "IClassConstructor" || i.Name.EndsWith("EventReceiver", StringComparison.Ordinal))) == true;
 
+    // The generated registrar calls external framework code in every suite. Treating it as an
+    // unresolved user hook would disable semantic selection for every application change.
+    private static bool IsGeneratedRegistrar(ISymbol member) =>
+        member is IMethodSymbol { Name: "Initialize", ContainingType: { Name: "TUnitInfrastructure", IsFileLocal: true } type } &&
+        type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.CodeDom.Compiler.GeneratedCodeAttribute" &&
+            a.ConstructorArguments is [{ Value: "TUnit" }, _]);
+
     internal void Index(SemanticModel model, CancellationToken token = default)
     {
         var root = model.SyntaxTree.GetRoot(token);
@@ -321,7 +328,7 @@ internal sealed class SourceImpact
             var bearer = attribute.Parent?.Parent is { } declaration ? model.GetDeclaredSymbol(declaration, token) : null;
             if (bearer is { ContainingType: not null } &&
                 (Hook(type) || DataSource(type) && bearer is IPropertySymbol ||
-                 type?.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute"))
+                 type?.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute" && !IsGeneratedRegistrar(bearer)))
             {
                 entries.Add(Key(bearer));
             }

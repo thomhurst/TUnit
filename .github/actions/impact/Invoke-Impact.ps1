@@ -35,11 +35,13 @@ if ($env:IMPACT_OBSERVATIONS) {
 if ($env:IMPACT_SHADOW -eq 'true') {
     $report = Join-Path $destination 'validation.json'
     $PSNativeCommandUseErrorActionPreference = $false
-    dotnet $tool impact run --shadow --report $report @options
+    dotnet $tool impact run --shadow --parallel $env:IMPACT_PARALLEL --report $report @options
     $code = $LASTEXITCODE
     if (Test-Path -LiteralPath $report) {
         $result = Get-Content -Raw $report | ConvertFrom-Json
         "report=$report" >> $env:GITHUB_OUTPUT
+        "execution-wall-ms=$($result.executionWallMs)" >> $env:GITHUB_OUTPUT
+        "estimated-avoidable-wall-ms=$($result.estimatedAvoidableWallMs)" >> $env:GITHUB_OUTPUT
         "avoided-test-ms=$($result.avoidableTestMs)" >> $env:GITHUB_OUTPUT
         if (!$result.complete) { throw 'Incomplete Impact validation.' }
     }
