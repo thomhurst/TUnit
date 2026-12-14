@@ -23,6 +23,7 @@ $matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object {
     @{
         project = $_.project
         buildOnly = [bool]$_.buildOnly
+        targetFrameworks = $_.targetFrameworks ?? @('*')
         activeComponents = $_.activeComponents ?? @()
         # Older hosts lack component details. Keep all test shards in that case.
         runAll = $_.runAll ?? (-not $_.buildOnly)

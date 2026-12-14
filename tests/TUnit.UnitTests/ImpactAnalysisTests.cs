@@ -1158,7 +1158,7 @@ public class ImpactAnalysisTests
         var config = new ImpactConfig { Components = { ["api"] = new Component { Files = [file], Tests = ["Test.csproj"] } } };
         ProjectInfo[] projects = [new("A.csproj"), new("Test.csproj"), new("Other.csproj") { Inputs = { file } }];
         HashSet<string> active = [];
-        var build = Impact.Analyze(projects, config, [file], active, packageConsumers: new() { [file] = ["A.csproj"] });
+        var build = Impact.Analyze(projects, config, [file], active, packageConsumers: new() { [file] = new(["A.csproj"], []) });
         await Assert.That(build.Select(s => s.Project)).IsEquivalentTo(["Test.csproj", "A.csproj"]);
         var planner = new TestPlanner(projects, config, build, active, [file], new(), false);
         var node = new ImpactTest("id", "Tests", "Run", new() { ["Files"] = [file] });
@@ -1327,10 +1327,44 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Framework_Scope_Requires_An_Isolated_Direct_Package_Change()
+    {
+        const string file = "Directory.Packages.props";
+        var test = new ProjectInfo("Test.csproj")
+        {
+            Packages = { "A" },
+            FrameworkPackages = { ["net10.0"] = new() { Framework = "net10.0", Packages = { "A" } } },
+            Inputs = { "Test.cs" }
+        };
+        var library = new ProjectInfo("Library.csproj");
+        var edit = new BuildInputs.PackageEdit([test.Path, library.Path], [new("a", "NET10.0")]);
+        string[] Scope(params string[] changes) => Impact.Analyze([test, library], new(), changes,
+            packageConsumers: new() { [file] = edit }).Single(s => s.Project == test.Path).TargetFrameworks;
+
+        await Assert.That(Scope(file)).IsEquivalentTo(["net10.0"]);
+        await Assert.That(Scope(file, "Test.cs")).IsEquivalentTo(["*"]);
+        test.References.Add(library.Path);
+        await Assert.That(Scope(file)).IsEquivalentTo(["*"]);
+        test.References.Clear();
+        test.FrameworkPackages.Clear();
+        await Assert.That(Scope(file)).IsEquivalentTo(["*"]);
+    }
+
+    [Test]
+    public async Task Framework_Condition_Must_Bound_The_Whole_Version_Edit()
+    {
+        const string xml = """<Project><ItemGroup Condition="'$(TargetFramework)' == 'net10.0'"><PackageVersion Include="A" Version="1"/></ItemGroup></Project>""";
+        static string? Scope(string input) => BuildInputs.ChangedPackages(input, input.Replace("Version=\"1\"", "Version=\"2\"")).Single().Framework;
+
+        await Assert.That(Scope(xml)).IsEqualTo("net10.0");
+        await Assert.That(Scope(xml.Replace("net10.0'", "net10.0' Or '$(Configuration)' == 'Debug'"))).IsNull();
+    }
+
+    [Test]
     public async Task Package_Diff_Only_Narrows_Pure_Version_Changes()
     {
         const string xml = """<Project><ItemGroup><PackageVersion Include="A" Version="1"/><PackageVersion Include="B" Version="2"/></ItemGroup></Project>""";
-        await Assert.That(BuildInputs.ChangedPackages(xml, xml.Replace("1", "3"))).IsEquivalentTo(["A"]);
+        await Assert.That(BuildInputs.ChangedPackages(xml, xml.Replace("1", "3"))).IsEquivalentTo([new BuildInputs.PackageChange("A", null)]);
         await Assert.That(BuildInputs.ChangedPackages(xml, xml.Replace("1", "3").Replace("Include", "Update"))).IsEmpty();
     }
 
