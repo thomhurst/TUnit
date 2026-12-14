@@ -1549,6 +1549,7 @@ namespace
         public . MakeCurrent() { }
         public void RegisterTrace(.ActivityTraceId traceId) { }
         public static .TestContext? GetById(string id) { }
+        public static .TestContext GetRequiredCurrent() { }
         public readonly struct ContextScope : 
         {
             public void Dispose() { }

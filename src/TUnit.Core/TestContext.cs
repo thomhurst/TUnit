@@ -128,7 +128,7 @@ public partial class TestContext : Context,
     /// [Test]
     /// public void MyTest()
     /// {
-    ///     var context = TestContext.Current!;
+    ///     var context = TestContext.GetRequiredCurrent();
     ///     context.Output.WriteLine("Running test: " + context.Metadata.TestName);
     /// }
     /// </code>
@@ -143,6 +143,13 @@ public partial class TestContext : Context,
         // Cascades to the class/assembly/session/discovery contexts in a single AsyncLocal write.
         internal set => AmbientContexts.SetTest(value);
     }
+
+    /// <summary>
+    /// Gets the current test context. Use <see cref="Current"/> when the context is optional.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No test is associated with the current async flow.</exception>
+    public static TestContext GetRequiredCurrent() =>
+        Current ?? throw new InvalidOperationException("No test is associated with the current async flow.");
 
 #if NET
     // Fallback: resolve test context from Activity.Current baggage when the AsyncLocal
