@@ -315,7 +315,7 @@ steps:
 | `dotnet Shop.Tests.dll impact` | Selected project paths, one per line |
 | `dotnet Shop.Tests.dll impact --action list --json` | Projects, reasons and indexed test selections |
 | `dotnet Shop.Tests.dll impact --action list --format github-matrix` | GitHub Actions matrix of test projects |
-| `dotnet Shop.Tests.dll impact --action list --solution Shop.sln > ../impact.slnf` | Solution filter for a solution containing the selected projects |
+| `dotnet Shop.Tests.dll impact --action list --solution Shop.sln > ../impact.slnf` | Solution filter containing only affected projects in the specified `.sln` or `.slnx` |
 | `dotnet Shop.Tests.dll impact --action graph` | JSON project references, components and deployments |
 | `dotnet Shop.Tests.dll impact --action graph --html > ../impact.html` | Offline, searchable graph with clickable inputs and consumers |
 | `dotnet Shop.Tests.dll impact --action validate` | Configuration and project link checks without test discovery |

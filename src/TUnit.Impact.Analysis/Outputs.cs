@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.Build.Construction;
 using Microsoft.CodeAnalysis.CSharp;
 
 namespace TUnit.ImpactAnalysis;
@@ -47,7 +48,14 @@ internal static class Outputs
             throw new FileNotFoundException($"Solution not found: {solution}");
         }
 
-        var projects = selected.Select(s => Path.GetRelativePath(Path.GetDirectoryName(full)!, Path.GetFullPath(s.Project)).Replace('/', '\\'));
+        var directory = Path.GetDirectoryName(full)!;
+        var members = SolutionFile.Parse(full).ProjectsInOrder
+            .Where(p => p.ProjectType != SolutionProjectType.SolutionFolder)
+            .Select(p => p.AbsolutePath)
+            .ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var projects = selected.Select(s => Path.GetFullPath(s.Project))
+            .Where(members.Contains)
+            .Select(path => Path.GetRelativePath(directory, path).Replace('/', '\\'));
         return JsonSerializer.Serialize(new { solution = new { path = full, projects } });
     }
 
