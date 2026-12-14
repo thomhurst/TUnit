@@ -22,6 +22,11 @@ internal static class ServiceDiscovery
     {
         var variables = new Dictionary<string, string>();
         var root = CSharpSyntaxTree.ParseText(source).GetRoot();
+        // Local functions can be declared after their calls. Keep lookup scoped to the
+        // declaring block (or the compilation unit for top-level statements).
+        var functions = root.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
+            .ToLookup(f => (f.Parent is GlobalStatementSyntax ? root : f.Parent, f.Identifier.ValueText));
+
         foreach (var statement in root.DescendantNodes().OfType<StatementSyntax>()
             .Where(s => s is LocalDeclarationStatementSyntax or ExpressionStatementSyntax))
         {
@@ -29,8 +34,29 @@ internal static class ServiceDiscovery
             var variable = statement.DescendantNodes().OfType<VariableDeclaratorSyntax>().FirstOrDefault();
             foreach (var invocation in statement.DescendantNodes().OfType<InvocationExpressionSyntax>().Reverse())
             {
-                if (invocation.Expression is not MemberAccessExpressionSyntax access ||
-                    invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is not { } argument)
+                if (invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is not { } argument)
+                {
+                    continue;
+                }
+
+                var resource = invocation;
+                if (invocation.Expression is IdentifierNameSyntax identifier &&
+                    invocation.ArgumentList.Arguments.Count == 1 &&
+                    argument is LiteralExpressionSyntax { Token.Value: string })
+                {
+                    var function = invocation.Ancestors()
+                        .Where(scope => scope is BlockSyntax or GlobalStatementSyntax)
+                        .SelectMany(scope => functions[(scope is GlobalStatementSyntax ? root : scope, identifier.Identifier.ValueText)])
+                        .FirstOrDefault();
+                    if (ForwardedProject(function) is not { } forwarded)
+                    {
+                        continue;
+                    }
+
+                    resource = forwarded;
+                }
+
+                if (resource.Expression is not MemberAccessExpressionSyntax access)
                 {
                     continue;
                 }
@@ -69,7 +95,7 @@ internal static class ServiceDiscovery
                 var owners = new HashSet<string>(existing.Projects, Repository.PathsComparer);
                 if (method is "AddProject" or "AddDotnetProject")
                 {
-                    if (invocation.ArgumentList.Arguments.ElementAtOrDefault(1)?.Expression is LiteralExpressionSyntax { Token.Value: string project })
+                    if (resource.ArgumentList.Arguments.ElementAtOrDefault(1)?.Expression is LiteralExpressionSyntax { Token.Value: string project })
                     {
                         var relative = Path.GetRelativePath(".", Path.Combine(Path.GetDirectoryName(path)!, project)).Replace('\\', '/');
                         owners.UnionWith(projects.Where(p => Repository.PathsComparer.Equals(p.Path, relative)).Select(p => p.Path));
@@ -106,6 +132,28 @@ internal static class ServiceDiscovery
             var component = config.Components[target];
             config.Components[target] = component with { DependsOn = component.DependsOn.Append(dependency).Distinct().ToArray() };
         }
+    }
+
+    private static InvocationExpressionSyntax? ForwardedProject(LocalFunctionStatementSyntax? function)
+    {
+        if (function?.ParameterList.Parameters is not [var parameter])
+        {
+            return null;
+        }
+
+        var expression = function.ExpressionBody?.Expression;
+        if (function.Body?.Statements is [ReturnStatementSyntax result])
+        {
+            expression = result.Expression;
+        }
+
+        return expression is InvocationExpressionSyntax
+        {
+            Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AddDotnetProject" },
+            ArgumentList.Arguments: [
+                { Expression: IdentifierNameSyntax name },
+                { Expression: LiteralExpressionSyntax { Token.Value: string } }, ..]
+        } project && name.Identifier.ValueText == parameter.Identifier.ValueText ? project : null;
     }
 
     internal static void AddSignals(HashSet<string> signals, string source)
