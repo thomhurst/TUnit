@@ -108,6 +108,35 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("$\"{1}\"")]
+    [Arguments("$\"{1}\" + $\"{2}\"")]
+    public async Task Interpolated_String_Reaches_Handler_Constructor_Helper(string expression)
+    {
+        var before = """
+            [System.Runtime.CompilerServices.InterpolatedStringHandler]
+            public ref struct Handler
+            {
+                public Handler(int literalLength, int formattedCount) { Prepare(); }
+                static void Prepare() { }
+                public void AppendFormatted(int value) { }
+            }
+            class Caller
+            {
+                void Log(Handler handler) { }
+                void Run() { Log(EXPRESSION); }
+                string Plain(int value) => $"{value}";
+            }
+            """.Replace("EXPRESSION", expression);
+        var after = before.Replace("void Prepare() { }", "void Prepare() { _ = 1; }");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.CallsReachChange("Caller::Run", project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", project)).IsFalse();
+    }
+
+    [Test]
     [Arguments("buffer?[0]", "Index")]
     [Arguments("buffer[^1]", "Length")]
     [Arguments("buffer?[^1]", "Length")]

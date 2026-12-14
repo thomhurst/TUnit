@@ -511,11 +511,18 @@ internal sealed class SourceImpact
 
                 // GetSymbolInfo returns the source expression's symbol, omitting
                 // user-defined conversions inserted by the compiler.
-                if (model.GetConversion(expression, token).MethodSymbol is { } conversion)
+                var conversion = model.GetConversion(expression, token);
+                if (conversion.IsInterpolatedStringHandler)
                 {
-                    if (conversion.Locations.Any(l => l.IsInSource))
+                    // The compiler constructs the target handler. All constructor overloads share one key.
+                    var handler = model.GetTypeInfo(expression, token).ConvertedType as INamedTypeSymbol;
+                    Track(handler?.InstanceConstructors.FirstOrDefault(), true);
+                }
+                else if (conversion.MethodSymbol is { } methodSymbol)
+                {
+                    if (methodSymbol.Locations.Any(l => l.IsInSource))
                     {
-                        calls.Add(Key(conversion));
+                        calls.Add(Key(methodSymbol));
                     }
                     else
                     {
