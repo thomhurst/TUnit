@@ -116,7 +116,7 @@ public class ObjectGraphDiscovererPreCheckTests
             ?? throw new InvalidOperationException("DiscoverNestedObjectsCore not found");
 
         var objectsByDepth = new Dictionary<int, HashSet<object>>();
-        var visited = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer.Instance) { root };
+        var visited = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance) { root };
         core.Invoke(new ObjectGraphDiscoverer(), [root, objectsByDepth, visited, 1, CancellationToken.None]);
 
         return objectsByDepth.Where(kvp => kvp.Key > 0).SelectMany(kvp => kvp.Value).ToList();

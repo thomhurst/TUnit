@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Extensions.FileSystemGlobbing;
 
 namespace TUnit.ImpactAnalysis;
@@ -18,7 +20,9 @@ internal sealed record ProjectInfo
     public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Sources { get; } = [];
     public bool TransitivePinning { get; set; }
-    public bool IsTest { get; set; }
+    public bool BuildInputOnly { get; init; }
+    // The current project opt-out wins even when the merge base identified a test host.
+    public bool IsTest { get => !BuildInputOnly && field; set; }
     public HashSet<string> Inputs { get; } = new(Repository.PathsComparer);
     public Dictionary<string, string> OutputFrameworks { get; } = new(Repository.PathsComparer);
     public Dictionary<string, HashSet<string>> FrameworkReferences { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -30,6 +34,7 @@ internal sealed record Component
 {
     public string[] Projects { get; init; } = [];
     public string[] Files { get; init; } = [];
+    public string[] FallbackFiles { get; init; } = [];
     public string[] DependsOn { get; init; } = [];
     public string[] Signals { get; init; } = [];
     public string[] Repositories { get; init; } = [];
@@ -67,7 +72,11 @@ internal sealed record ImpactConfig
 
 // BuildOnly marks a test project to build without running tests, such as after removing tests.
 internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents, bool ComponentOnly = false,
-    bool BuildOnly = false);
+    bool BuildOnly = false)
+{
+    public string[] ActiveComponents { get; init; } = [];
+    public bool RunAll => IsTest && !BuildOnly && !ComponentOnly;
+}
 
 internal static partial class Impact
 {
@@ -76,13 +85,44 @@ internal static partial class Impact
     // project without a cached index a candidate for every change. The argument list may start
     // on the next line, including after a trailing comment. Match the full attribute type
     // name on its own too, since a using alias can hide the name at every usage.
+    // Require plausible attribute punctuation after short names to ignore property
+    // initializers and reads like Assert.That(assignment.AlwaysRun). VB allows
+    // a continuation underscore followed by an optional comment. The final
+    // alternative handles F# attribute lists such as [<AlwaysRun; Test>].
     internal static bool DeclaresLink(string line)
     {
         var trimmed = line.AsSpan().TrimStart();
-        return !trimmed.StartsWith("//") && !trimmed.StartsWith("*") && LinkAttribute().IsMatch(line);
+        if (trimmed.StartsWith("//") || trimmed.StartsWith("*"))
+        {
+            return false;
+        }
+
+        // Commas and closing brackets also follow property reads in arguments,
+        // collections and indexers. Only discount a match when a complete C#
+        // statement confirms the read. A partial line can continue an attribute list.
+        StatementSyntax? statement = null;
+        foreach (var match in LinkAttribute().EnumerateMatches(line))
+        {
+            if (line[match.Index + match.Length - 1] is not (',' or ']'))
+            {
+                return true;
+            }
+
+            statement ??= SyntaxFactory.ParseStatement(line);
+            if (statement.ContainsDiagnostics ||
+                statement.FindToken(match.Index).Parent is not IdentifierNameSyntax
+                {
+                    Parent: MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
+                })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?(?:Attribute\b|\s*(?:[<(\],]|/[/*]|$))|AlwaysRun(?:Attribute)?\b)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?|AlwaysRun)(?:Attribute\b|\s+_\s*(?:'|$)|\s*(?:[<>(\],]|/[/*]|$))|(?:^|[<;])\s*(?:\w+\.)*AlwaysRun\s*;", RegexOptions.CultureInvariant)]
     private static partial Regex LinkAttribute();
 
     public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,
@@ -96,6 +136,8 @@ internal static partial class Impact
         var pending = new Queue<string>();
         var links = new Dictionary<string, List<string>>(Repository.PathsComparer);
         var patterns = new Dictionary<string, Matcher>(StringComparer.OrdinalIgnoreCase);
+        var fallbacks = new List<(string Key, Matcher Matcher)>();
+        var componentProjects = new HashSet<string>(Repository.PathsComparer);
         var rootContexts = new List<string>();
 
         foreach (var project in projects)
@@ -113,7 +155,8 @@ internal static partial class Impact
                 throw new InvalidDataException($"Invalid component name '{name}'.");
             }
 
-            if (component is null || (component.Projects.Length == 0 && component.Files.Length == 0 && component.DependsOn.Length == 0 &&
+            if (component is null || (component.Projects.Length == 0 && component.Files.Length == 0 && component.FallbackFiles.Length == 0 &&
+                component.DependsOn.Length == 0 &&
                 component.Repositories.Length == 0 && !component.BuildsFromRoot))
             {
                 throw new InvalidDataException($"Component '{name}' needs projects, files or dependencies.");
@@ -122,7 +165,9 @@ internal static partial class Impact
             var key = ComponentKey(name);
             foreach (var path in component.Projects)
             {
-                Link(RequireProject(path).Path, key);
+                var owner = RequireProject(path).Path;
+                componentProjects.Add(owner);
+                Link(owner, key);
             }
 
             foreach (var dependency in component.DependsOn)
@@ -138,6 +183,11 @@ internal static partial class Impact
             foreach (var path in component.Tests)
             {
                 var test = RequireProject(path);
+                if (test.BuildInputOnly)
+                {
+                    continue;
+                }
+
                 test.IsTest = true;
                 if (!links.TryGetValue(test.Path, out var names))
                 {
@@ -148,6 +198,11 @@ internal static partial class Impact
             }
 
             patterns.Add(key, CreateMatcher(component.Files, name));
+            if (component.FallbackFiles.Length > 0)
+            {
+                fallbacks.Add((key, CreateMatcher(component.FallbackFiles, name)));
+            }
+
             if (component.BuildsFromRoot)
             {
                 rootContexts.Add(key);
@@ -182,12 +237,14 @@ internal static partial class Impact
             var consumers = packageConsumers?.GetValueOrDefault(file);
             var matched = declaredFiles?.Contains(file) == true;
             var owned = false;
+            var componentClaimed = false;
             foreach (var project in projects)
             {
                 if (consumers?.Contains(project.Path) ?? (project.Inputs.Contains(file) || Repository.PathsComparer.Equals(project.Path, file)))
                 {
                     Select(project.Path, file);
                     matched = owned = true;
+                    componentClaimed |= componentProjects.Contains(project.Path);
                 }
             }
 
@@ -196,7 +253,20 @@ internal static partial class Impact
                 if (matcher.Match(file).HasMatches)
                 {
                     Select(key, file);
-                    matched = true;
+                    componentClaimed = matched = true;
+                }
+            }
+
+            // Resolve ownership independently for each file, before propagating dependencies.
+            if (!componentClaimed)
+            {
+                foreach (var (key, matcher) in fallbacks)
+                {
+                    if (matcher.Match(file).HasMatches)
+                    {
+                        Select(key, file);
+                        matched = true;
+                    }
                 }
             }
 
@@ -236,19 +306,19 @@ internal static partial class Impact
         var result = new List<Selection>();
         foreach (var project in projects)
         {
+            var names = links.GetValueOrDefault(project.Path);
+            var active = names?.Where(n => reasons.ContainsKey(ComponentKey(n)))
+                .Order(StringComparer.Ordinal).ToArray() ?? [];
             // An ordinary build dependency or a change to the tests always wins over a partial selection.
             if (reasons.TryGetValue(project.Path, out var reason))
             {
-                result.Add(new Selection(project.Path, project.IsTest, reason, []));
+                result.Add(new Selection(project.Path, project.IsTest, reason, []) { ActiveComponents = active });
             }
-            else if (links.TryGetValue(project.Path, out var names))
+            else if (names != null && active.Length > 0)
             {
-                var active = names.Where(n => reasons.ContainsKey(ComponentKey(n))).ToArray();
-                if (active.Length > 0)
-                {
-                    var explanation = string.Join(", ", active.Select(n => $"{reasons[ComponentKey(n)]} -> component {n}"));
-                    result.Add(new Selection(project.Path, true, explanation, names.Except(active, StringComparer.OrdinalIgnoreCase).ToArray(), ComponentOnly: true));
-                }
+                var explanation = string.Join(", ", active.Select(n => $"{reasons[ComponentKey(n)]} -> component {n}"));
+                result.Add(new Selection(project.Path, true, explanation, names.Except(active, StringComparer.OrdinalIgnoreCase).ToArray(),
+                    ComponentOnly: true) { ActiveComponents = active });
             }
         }
 
@@ -290,7 +360,7 @@ internal static partial class Impact
 
         var ignore = CreateMatcher(config.Ignore, "ignore");
         Matcher? claimed = null;
-        var globs = config.Components.Values.Where(c => c is not null).SelectMany(c => c.Files).ToArray();
+        var globs = config.Components.Values.Where(c => c is not null).SelectMany(c => c.Files.Concat(c.FallbackFiles)).ToArray();
         if (globs.Length > 0)
         {
             claimed = CreateMatcher(globs, "components");

@@ -82,9 +82,8 @@ try
     Compose.AddResources(config, repository.Root);
     TestIndex.Configuration = configuration;
     TestIndex.Runtime = runtime;
-    var cache = Environment.GetEnvironmentVariable("TUNIT_IMPACT_CACHE") is { Length: > 0 } cacheLocation
-        ? Path.Combine(cacheLocation, CacheFile.Digest(repository.Root))
-        : (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
+    var cache = CacheFile.ConfiguredDirectory(repository.Root, Environment.GetEnvironmentVariable("TUNIT_IMPACT_CACHE"))
+        ?? (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
     var cacheRoot = Path.Combine(Path.GetFullPath(cache), "v2");
     var variant = CacheFile.Digest(configuration + "\0" + runtime + "\0" + Environment.OSVersion.Platform);
     var dataRoot = Path.Combine(cacheRoot, variant);
@@ -196,6 +195,15 @@ try
 
     if (command is "validate" or "doctor")
     {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        foreach (var (name, component) in config.Components)
+        {
+            foreach (var glob in component.Files.Intersect(component.FallbackFiles, comparer))
+            {
+                Console.WriteLine($"Warning: component '{name}' lists '{glob}' in both files and fallbackFiles. The direct match takes precedence.");
+            }
+        }
+
         Console.WriteLine($"Validated {projects.Length} projects and {config.Components.Count} components.");
         return 0;
     }
@@ -326,7 +334,7 @@ try
 
     if (format == "github-matrix")
     {
-        var include = selected.Where(p => p.IsTest).Select(p => new { p.Project, p.BuildOnly });
+        var include = selected.Where(p => p.IsTest).Select(p => new { p.Project, p.BuildOnly, p.ActiveComponents, p.RunAll });
         Console.WriteLine(JsonSerializer.Serialize(new { include }, options));
         return 0;
     }
@@ -352,7 +360,7 @@ try
     {
         Console.WriteLine(JsonSerializer.Serialize(selected.Select(p => new
         {
-            Version = 1, p.Project, p.IsTest, p.Reason, p.ExcludedComponents, p.BuildOnly,
+            Version = 1, p.Project, p.IsTest, p.Reason, p.ExcludedComponents, p.BuildOnly, p.ActiveComponents, p.RunAll,
             Confidence = full || p.Reason is "Unindexed candidate" or "Unreadable recording" ? "fallback" : pruneSemantic || coverage ? "inferred" : p.ComponentOnly ? "declared" : "project",
             Tests = runner.Included.GetValueOrDefault(p.Project)
         }), options));

@@ -7,15 +7,41 @@ namespace TUnit.ImpactAnalysis;
 
 internal static class Tooling
 {
+    internal static Func<FileSystemEventArgs, bool> WatchFilter(string root, string? cacheLocation)
+    {
+        var cache = CacheFile.ConfiguredDirectory(root, cacheLocation);
+        var parent = cache == null ? null : Path.GetDirectoryName(cache);
+        var prefix = cache + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        bool IsInput(string fullPath)
+        {
+            // Creating the cache can also raise an event for its parent. Only exclude descendants
+            // of this checkout's cache, since the configured location could be the repository itself.
+            if (cache != null && (Repository.PathsComparer.Equals(fullPath, parent) ||
+                Repository.PathsComparer.Equals(fullPath, cache) ||
+                fullPath.StartsWith(prefix, comparison)))
+            {
+                return false;
+            }
+
+            var path = Path.GetRelativePath(root, fullPath);
+            return !path.Split(Path.DirectorySeparatorChar).Any(part => part is ".git" or "obj" or "bin" or "TestResults");
+        }
+
+        return change => IsInput(change.FullPath) ||
+            change is RenamedEventArgs { OldName: not null } rename && IsInput(rename.OldFullPath);
+    }
+
     internal static async Task<int> WatchAsync(ImpactRequest request, CancellationToken token)
     {
         var root = (await Repository.GitAsync(".", "rev-parse", "--show-toplevel")).TrimEnd('\r', '\n');
         var signal = Channel.CreateBounded<bool>(1);
         using var watcher = new FileSystemWatcher(root) { IncludeSubdirectories = true };
+        var shouldRefresh = WatchFilter(root, Environment.GetEnvironmentVariable("TUNIT_IMPACT_CACHE"));
         void Change(object sender, FileSystemEventArgs change)
         {
-            var path = Path.GetRelativePath(root, change.FullPath);
-            if (!path.Split(Path.DirectorySeparatorChar).Any(part => part is ".git" or "obj" or "bin" or "TestResults"))
+            if (shouldRefresh(change))
             {
                 signal.Writer.TryWrite(true);
             }

@@ -62,6 +62,57 @@ public class ImpactTests
     }
 
     [Test]
+    public async Task Fallback_Ownership_Is_Resolved_Per_File()
+    {
+        ProjectInfo[] projects = [new(Suite), new("Backend.csproj") { IsTest = true }];
+        var config = new ImpactConfig
+        {
+            Ignore = ["web/**"],
+            Components =
+            {
+                ["Shell"] = new Component { FallbackFiles = ["web/**"], Tests = [Suite] },
+                ["Chat"] = new Component { Files = ["web/chat/**"], Tests = [Suite] }
+            }
+        };
+
+        const string chat = "web/chat/message.ts";
+        const string router = "web/router.ts";
+        var specific = Impact.Analyze(projects, config, [chat]).Single();
+        await Assert.That(specific.ActiveComponents).IsEquivalentTo(["Chat"]);
+        await Assert.That(specific.ExcludedComponents).IsEquivalentTo(["Shell"]);
+        var shared = Impact.Analyze(projects, config, [router]).Single();
+        await Assert.That(shared.ActiveComponents).IsEquivalentTo(["Shell"]);
+        await Assert.That(shared.ExcludedComponents).IsEquivalentTo(["Chat"]);
+        var combined = Impact.Analyze(projects, config, [chat, router]).Single();
+        await Assert.That(combined.ActiveComponents.SequenceEqual(["Chat", "Shell"])).IsTrue();
+        await Assert.That(combined.RunAll).IsFalse();
+    }
+
+    [Test]
+    public async Task Aspire_Project_Ownership_Precedes_Fallback_And_Survives_A_Suite_Edit()
+    {
+        ProjectInfo[] projects = [new(Suite) { Inputs = { "tests/Setup.cs" } }, new("Api.csproj") { Inputs = { "Api.cs" } }];
+        var config = new ImpactConfig
+        {
+            Components =
+            {
+                ["orders"] = new Component { Tests = [Suite] },
+                ["shared"] = new Component { FallbackFiles = ["Api*"], Tests = [Suite] }
+            }
+        };
+        ServiceDiscovery.AddHost(config, projects, "Host/AppHost.cs", """
+            builder.AddProject<Projects.Api>("orders");
+            """);
+
+        var linked = Impact.Analyze(projects, config, ["Api.cs"]).Single(p => p.Project == Suite);
+        await Assert.That(linked.ActiveComponents).IsEquivalentTo(["orders"]);
+        await Assert.That(linked.RunAll).IsFalse();
+        var mixed = Impact.Analyze(projects, config, ["Api.cs", "tests/Setup.cs"]).Single(p => p.Project == Suite);
+        await Assert.That(mixed.ActiveComponents).IsEquivalentTo(["orders"]);
+        await Assert.That(mixed.RunAll).IsTrue();
+    }
+
+    [Test]
     [Arguments("contracts/payment.json")]
     [Arguments("tests/Setup.cs")]
     public async Task Combining_Changes_Widens_Selection(string file)
@@ -123,6 +174,26 @@ public class ImpactTests
     }
 
     [Test]
+    public async Task Build_Input_Only_Fixture_Selects_Its_Harness_Without_Becoming_A_Test_Host()
+    {
+        var fixture = new ProjectInfo("Fixture.csproj") { BuildInputOnly = true, Inputs = { "Fixture.cs" } };
+        var harness = new ProjectInfo("Harness.csproj") { IsTest = true, References = { fixture.Path } };
+        ProjectInfo[] projects = [fixture, harness];
+        GraphStore.MergeBaseline(projects, [new(fixture.Path) { IsTest = true }]);
+        var config = new ImpactConfig
+        {
+            Components = { ["service"] = new Component { Files = ["service/**"], Tests = [fixture.Path] } }
+        };
+
+        var selected = Impact.Analyze(projects, config, ["Fixture.cs"]);
+
+        await Assert.That(selected.Single(s => s.Project == fixture.Path).IsTest).IsFalse();
+        await Assert.That(selected.Single(s => s.Project == harness.Path).IsTest).IsTrue();
+        await Assert.That(Impact.Analyze(projects, config, ["service/schema.json"])).IsEmpty();
+        await Assert.That(fixture.IsTest).IsFalse();
+    }
+
+    [Test]
     [Arguments("[CoversProject(\"src/Api/Api.csproj\")]", true)]
     [Arguments("[CoversProject", true)]
     [Arguments("using Link = TUnit.Core.CoversProjectAttribute;", true)]
@@ -133,6 +204,30 @@ public class ImpactTests
     [Arguments("[CoversComponent /* service */", true)]
     [Arguments("    CoversAttribute   ", true)]
     [Arguments("[Test, AlwaysRun]", true)]
+    [Arguments("[Test, global::TUnit.Core.AlwaysRun]", true)]
+    [Arguments("    TUnit.Core.AlwaysRun,", true)]
+    [Arguments("    Test, AlwaysRun]", true)]
+    [Arguments("[Category(Name = \"slow\"), AlwaysRun]", true)]
+    [Arguments("void M([AlwaysRun] int value)", true)]
+    [Arguments("    Category(Name = \"slow\"), AlwaysRun]", true)]
+    [Arguments("var flags = new[] { assignment.AlwaysRun, false };", false)]
+    [Arguments("var flag = flags[assignment.AlwaysRun];", false)]
+    [Arguments("bool[] flags = [false, assignment.AlwaysRun];", false)]
+    [Arguments("Check(false, assignment.AlwaysRun, true);", false)]
+    [Arguments("[TUnit.Core.AlwaysRun()]", true)]
+    [Arguments("[<AlwaysRun; Test>]", true)]
+    [Arguments("[<TUnit.Core.AlwaysRun;", true)]
+    [Arguments("<AlwaysRun>", true)]
+    [Arguments("<AlwaysRun _", true)]
+    [Arguments("<TUnit.Core.CoversProject _ ' arguments follow", true)]
+    [Arguments("<AlwaysRun_Other>", false)]
+    [Arguments("AlwaysRun _flag;", false)]
+    [Arguments("var flag = assignment.AlwaysRun;", false)]
+    [Arguments("    AlwaysRun // next line closes the list", true)]
+    [Arguments("using Link = TUnit.Core.AlwaysRunAttribute;", true)]
+    [Arguments("var assignment = new { AlwaysRun = true };", false)]
+    [Arguments("await Assert.That(assignment.AlwaysRun).IsTrue();", false)]
+    [Arguments("public bool AlwaysRun { get; set; }", false)]
     [Arguments("[assembly: CoversFiles(\"contracts/**\")]", true)]
     [Arguments("[Covers<OrderService>]", true)]
     [Arguments("    [CoversComponentAttribute(\"orders\")]", true)]

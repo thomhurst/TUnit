@@ -167,7 +167,7 @@ internal class TestFilterService(TUnitFrameworkLogger logger, TestArgumentRegist
         if (registeredReceivers.Length > 0)
         {
             registeredContext = CreateTestRegisteredContext(test.Context);
-            invokedReceivers = new HashSet<ITestRegisteredEventReceiver>(Core.Helpers.ReferenceEqualityComparer.Instance);
+            invokedReceivers = new HashSet<ITestRegisteredEventReceiver>(Core.Helpers.ReferenceEqualityComparer<object>.Instance);
 
             await InvokeTestRegisteredReceivers(registeredReceivers, registeredContext, invokedReceivers).ConfigureAwait(false);
         }
@@ -249,7 +249,7 @@ internal class TestFilterService(TUnitFrameworkLogger logger, TestArgumentRegist
                 test.Context.Metadata.TestDetails.TestClassInjectedPropertyArguments.Count > 0)
             {
                 registeredContext ??= CreateTestRegisteredContext(test.Context);
-                invokedReceivers ??= new HashSet<ITestRegisteredEventReceiver>(Core.Helpers.ReferenceEqualityComparer.Instance);
+                invokedReceivers ??= new HashSet<ITestRegisteredEventReceiver>(Core.Helpers.ReferenceEqualityComparer<object>.Instance);
 
                 await InvokeTestRegisteredReceivers(test.Context.GetTestRegisteredReceivers(), registeredContext, invokedReceivers).ConfigureAwait(false);
             }
