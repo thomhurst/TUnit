@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Extensions.FileSystemGlobbing;
 
 namespace TUnit.ImpactAnalysis;
@@ -84,7 +86,34 @@ internal static partial class Impact
     internal static bool DeclaresLink(string line)
     {
         var trimmed = line.AsSpan().TrimStart();
-        return !trimmed.StartsWith("//") && !trimmed.StartsWith("*") && LinkAttribute().IsMatch(line);
+        if (trimmed.StartsWith("//") || trimmed.StartsWith("*"))
+        {
+            return false;
+        }
+
+        // Commas and closing brackets also follow property reads in arguments,
+        // collections and indexers. Only discount a match when a complete C#
+        // statement confirms the read. A partial line can continue an attribute list.
+        StatementSyntax? statement = null;
+        foreach (var match in LinkAttribute().EnumerateMatches(line))
+        {
+            if (line[match.Index + match.Length - 1] is not (',' or ']'))
+            {
+                return true;
+            }
+
+            statement ??= SyntaxFactory.ParseStatement(line);
+            if (statement.ContainsDiagnostics ||
+                statement.FindToken(match.Index).Parent is not IdentifierNameSyntax
+                {
+                    Parent: MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
+                })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?|AlwaysRun)(?:Attribute\b|\s*(?:[<>(\],]|/[/*]|$))|(?:^|[<;])\s*(?:\w+\.)*AlwaysRun\s*;", RegexOptions.CultureInvariant)]
