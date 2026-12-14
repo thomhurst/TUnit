@@ -265,6 +265,32 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("(Wrapped, int) source = (default, 0); (int, int) target = source;", "Unwrap")]
+    [Arguments("Wrapped value = default; value += 1;", "Wrap")]
+    [Arguments("(Wrapped, int) source = (default, 0); var target = ((long, int))source;", "ToLong")]
+    [Arguments("(Wrapped, int) source = (default, 0); var target = checked(((long, int))source);", "CheckedLong")]
+    public async Task Compiler_Inserted_Conversions_Keep_Project_Selection(string statement, string helper)
+    {
+        var before = Suite.Replace("Helper();", statement) + """
+            struct Wrapped
+            {
+                public static implicit operator int(Wrapped value) => Unwrap();
+                public static implicit operator Wrapped(int value) => Wrap();
+                public static int operator +(Wrapped value, int amount) => amount;
+                public static explicit operator long(Wrapped value) => ToLong();
+                public static explicit operator checked long(Wrapped value) => CheckedLong();
+                static int Unwrap() => default;
+                static Wrapped Wrap() => default;
+                static long ToLong() => default;
+                static long CheckedLong() => default;
+            }
+            """;
+        var after = before.Replace($"{helper}() => default", $"{helper}() => throw new System.Exception()");
+        var (_, selected) = PlanSuite(before, after);
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
     [Arguments("IsTrue")]
     [Arguments("IsFalse")]
     public async Task Truth_Operator_Reaching_A_Change_Is_Shared_Setup(string helper)

@@ -40,6 +40,8 @@ internal sealed class SourceImpact
         "ThenBy", "ThenByDescending", "Cast", "Slice", "GetPinnableReference", "AppendLiteral", "AppendFormatted",
         // Tuple comparisons invoke element operators without separate comparison expressions.
         "op_Equality", "op_Inequality",
+        // Tuple conversions and compound assignments can insert conversions without a source expression.
+        "op_Implicit", "op_Explicit", "op_CheckedExplicit",
         "op_True", "op_False", "Invoke", "Main", "Finalize", "ToString", "Equals", "GetHashCode"
     };
 
