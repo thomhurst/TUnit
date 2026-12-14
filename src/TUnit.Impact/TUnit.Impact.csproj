@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PackageVersion">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <IncludeSymbols>false</IncludeSymbols>
+    <TUnitSkipInternalAnalyzers>true</TUnitSkipInternalAnalyzers>
+    <Description>Experimental Git-based test selection for TUnit with Microsoft.Testing.Platform.</Description>
+    <PackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)-beta</PackageVersion>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)-beta</PackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TUnit.Cli/TUnit.Cli.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="TUnit.Impact.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+
+  <!-- Publish the same selector as the standalone tool, including Roslyn's MSBuild build hosts. -->
+  <Target Name="PackImpactSelector" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_SelectorDir>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)$(Configuration)/selector/</_SelectorDir>
+    </PropertyGroup>
+    <MSBuild Projects="../TUnit.Cli/TUnit.Cli.csproj" Targets="Publish"
+             Properties="TargetFramework=net10.0;PublishDir=$(_SelectorDir);UseAppHost=false" />
+    <ItemGroup>
+      <None Include="$(_SelectorDir)**/*" Pack="true" PackagePath="tools/net10.0/%(RecursiveDir)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -3,12 +3,33 @@
 TUnit Impact finds projects and tests that a Git change can affect. It follows MSBuild project references and lets you link integration tests to services they call over HTTP, databases they query or contracts they consume.
 
 :::warning Experimental
-The CLI, configuration format and attributes may change or be removed based on feedback, including in minor releases. Keep a regular full test run while evaluating selection in CI.
+The packages, command-line options, configuration format and attributes may change or be removed based on feedback, including in minor releases. Keep a regular full test run while evaluating selection in CI.
 :::
 
 ## Try it on a branch
 
 Use a trusted Git checkout with the .NET 10 or later SDK. Restore your projects first so MSBuild can see package imports. Fetch your base branch and enough history to find its common ancestor with the current commit.
+
+Set `test.runner` to `Microsoft.Testing.Platform` in `global.json`. In a TUnit test project targeting .NET 8 or later, add the matching beta package. It bundles the analyzer, so you can use `dotnet test` without installing a .NET tool.
+
+```bash
+dotnet add package TUnit.Impact --prerelease
+dotnet test --impact --base origin/main --impact-explain
+dotnet test --impact --base origin/main --impact-shadow
+```
+
+- `--impact` runs selected tests and their prerequisites. Use `--base HEAD` to check local edits only.
+- `--impact-explain` shows selection reasons before normal filters and prerequisites. Combine it with `--list-tests` to inspect the plan without executing tests.
+- `--impact-shadow` runs the full project and reports failures selection would have missed. It keeps the normal test exit code. Use the repository CLI for persistent validation history.
+- `--impact-semantic` enables the same C# call analysis as the CLI's `--semantic`.
+
+Each test host discovers tests and sends their IDs, links, build configuration and runtime identifier to a separate analyzer process. Run inside the Git checkout. If build configuration metadata is missing, the host runs all matching tests. For a solution run, add the package to each participating test project.
+
+Impact works with source-generated and reflection discovery. For Native AOT, publish the test project inside the checkout and run the published executable with `--impact`. Native AOT uses source-generated discovery. Keep the published `TUnit.Impact` directory beside the executable. The analyzer still needs Git and the .NET SDK. Running `dotnet test --impact` alone does not publish a native executable.
+
+## Select projects before building
+
+The optional CLI can skip building and launching unaffected test projects. It also supports repository reports, coverage recording and CI matrices.
 
 ```bash
 dotnet tool install --global TUnit.Cli --prerelease
@@ -20,7 +41,7 @@ The default base is `origin/main`. Use `--base HEAD` to check local edits only. 
 
 Impact evaluates C#, F# and Visual Basic projects across the repository for each declared target framework. It follows project references from a changed project to its consumers. For example, changing a domain class selects its API and any unit test projects referencing that API. This works without a configuration file.
 
-Set `test.runner` to `Microsoft.Testing.Platform` in `global.json`. By default `run` starts one `dotnet test --project` at a time and stops on the first failure. An empty selection runs nothing.
+By default `run` starts one `dotnet test --project` at a time and stops on the first failure. An empty selection runs nothing.
 
 ## Build once and run shards
 
@@ -121,14 +142,6 @@ dotnet tunit impact run --shadow --base origin/main
 `run` automatically discovers candidate projects when it sees link attributes in source. Without an index, `list` and `explain` can include an entire candidate project. Index projects explicitly for generated attributes or links from another assembly. Keep configuration links for dependencies the CLI cannot see. Discovery and selection by ID require an Impact-aware TUnit engine on .NET 8 or later.
 
 Shadow mode executes the whole suite, reports failures that would have been skipped and returns a failing exit code if any tests failed. Use it before enabling selection in CI.
-
-For an individual project, the installed CLI also works through the test host.
-
-```bash
-dotnet test --project tests/Checkout.Tests/Checkout.Tests.csproj --impact --base origin/main
-```
-
-This discovers the project's tests first and passes their IDs, links, build configuration and runtime identifier to the CLI. If the build omitted configuration metadata, the host runs all tests matching the other filters. The test host must run inside the Git checkout. Use `impact run` to avoid starting unselected test hosts and to handle an empty plan without the platform's zero-test exit code.
 
 ## Try method analysis and historical coverage
 

@@ -25,10 +25,6 @@ internal class ReflectionModeCommandProvider(IExtension extension) : ICommandLin
     {
         return
         [
-#if NET
-            new CommandLineOption("impact", "Experimental. Select tests with the installed TUnit.Cli tool", ArgumentArity.Zero, false),
-            new CommandLineOption("base", "Git revision for --impact (default origin/main)", ArgumentArity.ExactlyOne, false),
-#endif
             new CommandLineOption(ReflectionMode, "Enable reflection mode for test discovery and execution (defaults to AOT-optimized mode)", ArgumentArity.Zero, false)
         ];
     }

@@ -1,0 +1,9 @@
+<Project>
+  <!-- Keep the selector and its dependencies out of the test application's assembly graph. -->
+  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp'">
+    <None Include="$(MSBuildThisFileDirectory)../tools/net10.0/**/*"
+          Link="TUnit.Impact/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+</Project>

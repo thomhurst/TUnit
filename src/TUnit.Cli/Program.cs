@@ -45,6 +45,7 @@ string? exchange = null;
 string? why = null;
 var open = false;
 var shadow = false;
+var explainSelection = false;
 var parallel = 1;
 var noBuild = false;
 string? filter = null;
@@ -95,6 +96,9 @@ try
                 break;
             case "--base" when i + 1 < args.Length:
                 baseline = args[++i];
+                break;
+            case "--explain" when command == "select":
+                explainSelection = true;
                 break;
             case "--manifest" when command == "select" && i + 1 < args.Length:
                 manifest = Path.GetFullPath(args[++i]);
@@ -424,6 +428,17 @@ try
     var selected = await runner.SelectAsync(command, semantic, coverage, manifest, shadow);
     if (command == "select")
     {
+        if (manifest != null && explainSelection)
+        {
+            var lines = runner.Included.SelectMany(p => p.Value.Select(t => $"  {t.Key} <- {t.Value}"));
+            var count = runner.Included.Sum(p => p.Value.Count);
+            var total = count + runner.Excluded.Sum(p => p.Value.Length);
+            var summary = runner.Included.Count == 0
+                ? "Impact could not narrow the selection. Running all matching tests."
+                : $"Impact selected {count} of {total} tests before filters and prerequisites.";
+            await File.WriteAllLinesAsync(manifest + ".explanation", lines.Prepend(summary));
+        }
+
         return manifest == null ? 2 : 0;
     }
 

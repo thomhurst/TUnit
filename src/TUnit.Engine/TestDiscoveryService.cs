@@ -35,7 +35,6 @@ internal sealed class TestDiscoveryService : IDataProducer
 
 #if NET
     internal ImpactSession Impact { get; set; } = null!;
-    internal Microsoft.Testing.Platform.CommandLine.ICommandLineOptions Options { get; set; } = null!;
 #endif
 
     public string Uid => "TUnit";
@@ -88,7 +87,7 @@ internal sealed class TestDiscoveryService : IDataProducer
         await InvokePostResolutionEventsInParallelAsync(allTests).ConfigureAwait(false);
 
 #if NET
-        await Impact.PrepareAsync(Options, allTests, cancellationToken).ConfigureAwait(false);
+        await Impact.PrepareAsync(allTests, cancellationToken).ConfigureAwait(false);
 #endif
         // Apply the filter during discovery too — not just execution — so `--list-tests
         // --treenode-filter X` lists exactly the tests a run with X would execute. Only filter

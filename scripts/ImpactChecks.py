@@ -7,9 +7,10 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from unittest.mock import patch
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "src/TUnit.Cli/bin/Release/net10.0/TUnit.Cli.dll"
@@ -64,6 +65,11 @@ def benchmark(temp):
 
 
 def build_variants(temp):
+    # A unique version prevents NuGet reusing a package from a previous run.
+    version = "1.0.0-check." + uuid.uuid4().hex
+    feed = temp / "feed"
+    run(ROOT, "dotnet", "pack", "src/TUnit.Impact", "-c", "Release", "-o", str(feed),
+        f"-p:PackageVersion={version}")
     repo = (temp / "variants").resolve()
     repo.mkdir()
     for file in ("global.json", "Directory.Packages.props"):
@@ -82,10 +88,12 @@ def build_variants(temp):
         <PropertyGroup>
           <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
           <EnableWindowsTargeting>true</EnableWindowsTargeting>
+          <RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources>
           <DefineConstants Condition="'$(ImpactAlwaysRun)' == 'true'">$(DefineConstants);IMPACT_ALWAYS</DefineConstants>
           <ImplicitUsings>enable</ImplicitUsings>
         </PropertyGroup>
         <ItemGroup>
+          <PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta" />
           <ProjectReference Include="../0/P0.csproj" />
           <ProjectReference Include="../1/P1.csproj"
             Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' != ''" />
@@ -103,6 +111,8 @@ public class Checks
     {
         if (Environment.GetEnvironmentVariable("IMPACT_MARKER") is { } marker)
             File.WriteAllText(marker, "ran");
+        if (Environment.GetEnvironmentVariable("IMPACT_FAIL_CONDITIONAL") == "true")
+            throw new InvalidOperationException("Expected shadow failure");
     }
 }
 """)
@@ -128,24 +138,21 @@ public class Checks
     if not result["complete"] or result["tests"] != 4 or result["selected"] != 2:
         raise RuntimeError(result)
 
-    # Use the built CLI as a dotnet subcommand without installing a global tool.
-    tool = temp / "tool"
-    shutil.copytree(CLI.parent, tool)
-    suffix = ".exe" if os.name == "nt" else ""
-    (tool / ("TUnit.Cli" + suffix)).rename(tool / ("dotnet-tunit" + suffix))
     rid = run(repo, "dotnet", "msbuild", "0/P0.csproj", "-getProperty:NETCoreSdkRuntimeIdentifier").strip()
-    previous = os.environ["PATH"]
-    try:
-        os.environ["PATH"] = str(tool) + os.pathsep + previous
-        os.environ["IMPACT_MARKER"] = str(marker)
-        run(repo, "dotnet", "test", "--project", str(csproj), "-f", "net10.0", "--no-build", "--impact", "--base", "HEAD")
-        if marker.exists():
-            raise RuntimeError("Debug host included a Release-only dependency")
-        run(repo, "dotnet", "test", "--project", str(csproj), "-f", "net10.0", "-c", "Release",
-            "--runtime", rid, "--impact", "--base", "HEAD")
-    finally:
-        os.environ["PATH"] = previous
-        os.environ.pop("IMPACT_MARKER")
+    with patch.dict(os.environ, IMPACT_MARKER=str(marker)):
+        host = ("dotnet", "test", "--project", str(csproj), "-f", "net10.0", "--impact", "--base", "HEAD")
+        explanation = run(repo, *host, "--no-build", "--impact-explain", "--impact-semantic")
+        if marker.exists() or "Linked" not in explanation or "Impact selected 1 of 2" not in explanation:
+            raise RuntimeError(f"Expected only the linked test in Debug: {explanation}")
+        shadow = run(repo, *host, "--no-build", "--impact-shadow", "--reflection")
+        if not marker.exists() or "1 of 2 tests outside selection" not in shadow:
+            raise RuntimeError(f"Expected shadow execution of the excluded test: {shadow}")
+        with patch.dict(os.environ, IMPACT_FAIL_CONDITIONAL="true"):
+            failure = run(repo, *host, "--no-build", "--impact-shadow", expected=2)
+            if "Impact would have missed failure" not in failure or "Conditional" not in failure:
+                raise RuntimeError(f"Missing shadow failure diagnostic: {failure}")
+        marker.unlink()
+        run(repo, *host, "-c", "Release", "--runtime", rid)
     if not marker.exists():
         raise RuntimeError("Host ignored a Release and runtime conditional project reference")
     print("Verified referenced declarations, platform-specific receipts and test host build settings.", flush=True)

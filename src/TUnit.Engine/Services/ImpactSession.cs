@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Testing.Platform.CommandLine;
 using TUnit.Core;
 using TUnit.Engine.ImpactData;
+using TUnit.Engine.Logging;
 
 namespace TUnit.Engine.Services;
 
@@ -26,14 +27,20 @@ internal sealed class ImpactSession : IDisposable
     internal CancellationToken FailFast { get; set; }
     private volatile bool _cancelled;
 
-    internal ImpactSession()
+    private readonly ICommandLineOptions _options;
+    private readonly ISessionMessageLogger _logger;
+
+    internal ImpactSession(ICommandLineOptions options, ISessionMessageLogger logger)
     {
-        if (_shadow != null || _record != null)
+        _options = options;
+        _logger = logger;
+        var shadow = _shadow != null || options.TryGetOptionArgumentList("impact-shadow", out _);
+        if (shadow || _record != null)
         {
             _finished = new();
         }
 
-        if (_shadow != null)
+        if (shadow)
         {
             _outcomes = new();
         }
@@ -95,12 +102,12 @@ internal sealed class ImpactSession : IDisposable
         Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "TUnit.Impact." + name)?.Value;
 
-    internal async ValueTask PrepareAsync(ICommandLineOptions options, IReadOnlyCollection<AbstractExecutableTest> tests,
+    internal async ValueTask PrepareAsync(IReadOnlyCollection<AbstractExecutableTest> tests,
         CancellationToken token)
     {
         // The execution filter may omit a deferred prerequisite that the
         // dependency resolver adds back later. Classify before that filter.
-        if (_shadow != null)
+        if (_outcomes != null)
         {
             _placeholders = tests.OfType<DeferredEnumerationExecutableTest>()
                 .Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)).ToHashSet();
@@ -108,7 +115,7 @@ internal sealed class ImpactSession : IDisposable
 
         var directory = Environment.GetEnvironmentVariable("TUNIT_IMPACT_MANIFEST");
         var exclusions = Environment.GetEnvironmentVariable("TUNIT_IMPACT_EXCLUSIONS");
-        var native = options.TryGetOptionArgumentList("impact", out _);
+        var native = _options.TryGetOptionArgumentList("impact", out _);
         if (directory == null && !native && exclusions == null)
         {
             return;
@@ -137,54 +144,7 @@ internal sealed class ImpactSession : IDisposable
 
                 if (native)
                 {
-                    if (OperatingSystem.IsBrowser())
-                    {
-                        throw new PlatformNotSupportedException("Impact requires a local .NET SDK.");
-                    }
-
-                    var baseline = options.TryGetOptionArgumentList("base", out var values) ? values[0] : "origin/main";
-                    var start = new ProcessStartInfo("dotnet")
-                    {
-                        UseShellExecute = false,
-                        ArgumentList = { "tunit", "impact", "select", "--base", baseline, "--manifest", file }
-                    };
-                    if (BuildMetadata("Configuration") is not { Length: > 0 } configuration)
-                    {
-                        // Without the build variant, a conditional dependency could be missed.
-                        Console.Error.WriteLine("Impact build metadata unavailable. Running all matching tests.");
-                        return;
-                    }
-
-                    start.ArgumentList.Add("--configuration");
-                    start.ArgumentList.Add(configuration);
-                    if (BuildMetadata("Runtime") is { Length: > 0 } runtime)
-                    {
-                        start.ArgumentList.Add("--runtime");
-                        start.ArgumentList.Add(runtime);
-                    }
-
-                    using var process = Process.Start(start)!;
-                    try
-                    {
-                        await process.WaitForExitAsync(token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        if (!process.HasExited)
-                        {
-                            process.Kill(entireProcessTree: true);
-                        }
-
-                        await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-                        throw;
-                    }
-
-                    if (process.ExitCode != 0)
-                    {
-                        throw new InvalidOperationException($"dotnet tunit impact select exited {process.ExitCode}. Install the matching TUnit.Cli beta and check the Git baseline.");
-                    }
-
-                    exclusions = file + ".excluded";
+                    exclusions = await SelectAsync(file, token).ConfigureAwait(false);
                 }
             }
 
@@ -200,6 +160,89 @@ internal sealed class ImpactSession : IDisposable
         }
     }
 
+    private async Task<string?> SelectAsync(string file, CancellationToken token)
+    {
+        if (OperatingSystem.IsBrowser())
+        {
+            throw new PlatformNotSupportedException("Impact requires a local .NET SDK.");
+        }
+
+        var selector = Path.Combine(AppContext.BaseDirectory, "TUnit.Impact", "TUnit.Cli.dll");
+        if (!File.Exists(selector))
+        {
+            throw new InvalidOperationException("Add the TUnit.Impact NuGet package to the test project and rebuild before using --impact.");
+        }
+
+        var baseline = _options.TryGetOptionArgumentList("base", out var values) ? values[0] : "origin/main";
+        var start = new ProcessStartInfo("dotnet")
+        {
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            ArgumentList = { selector, "impact", "select", "--base", baseline, "--manifest", file }
+        };
+        if (_options.TryGetOptionArgumentList("impact-semantic", out _))
+        {
+            start.ArgumentList.Add("--semantic");
+        }
+
+        var explain = _options.TryGetOptionArgumentList("impact-explain", out _);
+        if (explain)
+        {
+            start.ArgumentList.Add("--explain");
+        }
+
+        if (BuildMetadata("Configuration") is not { Length: > 0 } configuration)
+        {
+            // Without the build variant, a conditional dependency could be missed.
+            _logger.LogSessionMessage("Impact build metadata unavailable. Running all matching tests.");
+            return null;
+        }
+
+        start.ArgumentList.Add("--configuration");
+        start.ArgumentList.Add(configuration);
+        if (BuildMetadata("Runtime") is { Length: > 0 } runtime)
+        {
+            start.ArgumentList.Add("--runtime");
+            start.ArgumentList.Add(runtime);
+        }
+
+        using var process = Process.Start(start)!;
+        var readError = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.WaitForExitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            await readError.ConfigureAwait(false);
+            throw;
+        }
+
+        var diagnostic = (await readError.ConfigureAwait(false)).Trim();
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"Impact selection exited {process.ExitCode}. {diagnostic}");
+        }
+
+        if (diagnostic.Length > 0)
+        {
+            _logger.LogSessionMessage(diagnostic);
+        }
+
+        if (explain)
+        {
+            _logger.LogSessionMessage(await File.ReadAllTextAsync(file + ".explanation", token).ConfigureAwait(false));
+        }
+
+        return file + ".excluded";
+    }
+
     internal void IncludePrerequisites(IReadOnlyCollection<AbstractExecutableTest> tests)
     {
         if (_finished != null)
@@ -207,7 +250,7 @@ internal sealed class ImpactSession : IDisposable
             _expected = new HashSet<string>(tests.Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)));
         }
 
-        if (_shadow == null || _excluded == null)
+        if (_outcomes == null || _excluded == null)
         {
             return;
         }
@@ -225,7 +268,7 @@ internal sealed class ImpactSession : IDisposable
         }
     }
 
-    internal bool IsFiltering => _excluded != null && _shadow == null;
+    internal bool IsFiltering => _excluded != null && _outcomes == null;
     internal bool Include(AbstractExecutableTest test) => !_excluded!.Contains(NormalizeId(test.Context.Metadata.TestDetails.TestId));
 
     internal void Skipped(TestContext context, bool cancelled)
@@ -290,8 +333,22 @@ internal sealed class ImpactSession : IDisposable
         {
             var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", Aggregate(_outcomes, _placeholders),
                 complete, BuildMetadata("Framework") ?? AppContext.TargetFrameworkName);
-            File.WriteAllText(Path.Combine(_shadow!, Guid.NewGuid().ToString("N") + ".receipt"),
-                JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));
+            if (_shadow != null)
+            {
+                File.WriteAllText(Path.Combine(_shadow, Guid.NewGuid().ToString("N") + ".receipt"),
+                    JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));
+            }
+            else
+            {
+                var excluded = receipt.Outcomes.Where(t => t.Excluded).ToArray();
+                foreach (var failure in excluded.Where(t => t.Failed))
+                {
+                    _logger.LogSessionMessage($"Impact would have missed failure in {failure.Id}.");
+                }
+
+                _logger.LogSessionMessage($"Impact shadow ({receipt.Assembly}): {excluded.Length} of {receipt.Outcomes.Length} tests outside selection, " +
+                    $"{excluded.Count(t => t.Failed)} failed. Complete: {complete}.");
+            }
         }
 
         if (_record != null)
