@@ -2,6 +2,7 @@ extern alias analysis;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using TUnit.Core.Enums;
 using analysis::TUnit.ImpactAnalysis;
 using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
 using ImpactOutcome = TUnit.Engine.ImpactData.ImpactOutcome;
@@ -10,6 +11,16 @@ namespace TUnit.UnitTests;
 
 public class ImpactAnalysisTests
 {
+    [Test]
+    [RunOn(OS.Windows)]
+    [Arguments(@"D:\repo\Tests\Tests.csproj", false)]
+    [Arguments(@"D:\other\Library.csproj", true)]
+    [Arguments(@"C:\other\Library.csproj", true)]
+    public async Task Semantic_Workspace_Recognizes_External_Projects_Across_Drives(string project, bool external)
+    {
+        await Assert.That(WorkspaceAnalysis.IsExternalProject(@"D:\repo", project)).IsEqualTo(external);
+    }
+
     [Test]
     public async Task Semantic_Test_Edit_Loads_Dependent_Suites_And_Their_Transitive_References()
     {
