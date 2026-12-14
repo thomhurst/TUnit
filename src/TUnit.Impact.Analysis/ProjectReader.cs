@@ -1,6 +1,6 @@
 using Microsoft.Build.Evaluation;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class ProjectReader
 {

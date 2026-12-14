@@ -2,7 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 // Only for trusted local cache entries. The digest detects truncation and bit rot,
 // not a malicious writer. CI imports are positive evidence only.
@@ -71,7 +71,7 @@ internal static class CacheFile
     internal static async Task PublishAsync(string temp, string path, CancellationToken token)
     {
         // Windows can transiently deny replacement during a concurrent rename,
-        // including from another CLI process. Keep serialization outside the gate.
+        // including from another Impact worker. Keep serialization outside the gate.
         await Publication.WaitAsync(token);
         try
         {

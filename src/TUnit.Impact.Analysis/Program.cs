@@ -1,63 +1,35 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Build.Locator;
-using TUnit.Cli;
+using TUnit.Engine.ImpactData;
+using TUnit.ImpactAnalysis;
 
-const string usage = """
-    TUnit Impact (experimental beta, subject to breaking changes)
-    dotnet tunit impact [list|explain|run|deploy] [--base <revision>] [--semantic] [--coverage]
-    dotnet tunit impact build [--base <revision>]
-    dotnet tunit impact run [--parallel <1-32>] [--no-build] [--shadow | --treenode-filter <expression>]
-    dotnet tunit impact list [--json|--format github-matrix|--solution <solution>]
-    dotnet tunit impact graph [--html] [--base <revision>]
-    dotnet tunit impact validate|generate|index|record [--project <repository-relative path>]
-    dotnet tunit impact init|doctor|watch|history|suggest
-    dotnet tunit impact benchmark --project <test.csproj>
-    dotnet tunit impact explore [--report <file.html>] [--open]
-    dotnet tunit impact why <test-name> [--base <revision>]
-    dotnet tunit impact cache stats|clear|import <file>|export <file>
-    Options: --mode conservative|balanced|aggressive --configuration <name> --runtime <rid>
-             --workers <1-32> --report <shadow.json> --verbose --signing-key <snk> --incremental --upstream <repository>
-    The default base is origin/main. Local changes and untracked files are included.
-    Index discovers tests. Record executes tests. Only run against trusted checkouts.
-    """;
-
-if (args is ["--help"] or ["-h"] or ["impact", "--help"] or ["impact", "-h"])
-{
-    Console.WriteLine(usage);
-    return 0;
-}
-
-if (args is not ["impact", ..])
-{
-    Console.Error.WriteLine(usage);
-    return 2;
-}
-
-var command = "list";
-var baseline = "origin/main";
-var format = "text";
-string? solution = null;
-string? manifest = null;
-string? project = null;
-string? cacheCommand = null;
-string? exchange = null;
-string? why = null;
-var open = false;
-var shadow = false;
-var explainSelection = false;
-var parallel = 1;
-var noBuild = false;
-string? filter = null;
-var incremental = false;
-var upstream = new List<string>();
-var mode = "conservative";
-var configuration = "Debug";
-string? runtime = null;
-var workers = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
-var verbose = false;
-string? report = null;
-string? signingKey = null;
+var request = await JsonSerializer.DeserializeAsync(Console.OpenStandardInput(), ImpactRequestJson.Default.ImpactRequest)
+    ?? throw new InvalidDataException("Missing Impact request.");
+var command = request.Action;
+var baseline = request.Value("base") ?? "origin/main";
+var format = request.Has("json") ? "json" : request.Has("html") ? "html" : request.Value("format") ?? "text";
+var manifest = request.Manifest;
+var project = request.Value("project");
+var cacheCommand = request.Value("cache");
+var why = request.Value("why");
+var open = request.Has("open");
+var shadow = request.Has("shadow");
+var explainSelection = request.Has("explain");
+var parallel = int.Parse(request.Value("parallel") ?? "1", System.Globalization.CultureInfo.InvariantCulture);
+var filter = request.Value("treenode-filter");
+var incremental = request.Has("incremental");
+var upstream = request.Options.GetValueOrDefault("upstream") ?? [];
+var mode = request.Value("mode") ?? "conservative";
+var configuration = request.Value("configuration") ?? "Debug";
+var runtime = request.Value("runtime");
+var workers = request.Value("workers") is { } countText
+    ? int.Parse(countText, System.Globalization.CultureInfo.InvariantCulture)
+    : Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+var verbose = request.Has("verbose");
+var semantic = request.Has("semantic");
+var coverage = request.Has("coverage");
+string? FullPath(string key) => request.Value(key) is { } value ? Path.GetFullPath(value) : null;
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) =>
 {
@@ -67,133 +39,16 @@ Console.CancelKeyPress += (_, eventArgs) =>
 var token = cancellation.Token;
 TestIndex.Token = token;
 Repository.Token = token;
-var semantic = false;
-var coverage = false;
 try
 {
-    for (var i = 1; i < args.Length; i++)
-    {
-        switch (args[i])
-        {
-            case "benchmark" or "explore" or "watch" or "doctor" or "init" or "history" or "suggest" when i == 1:
-                command = args[i];
-                break;
-            case "why" when i == 1 && args.Length > 2:
-                command = "explain";
-                why = args[++i];
-                break;
-            case "cache" when i == 1 && args.Length > 2:
-                command = "cache";
-                cacheCommand = args[++i];
-                if (cacheCommand is "export" or "import" && i + 1 < args.Length)
-                {
-                    exchange = Path.GetFullPath(args[++i]);
-                }
-
-                break;
-            case "build" or "list" or "explain" or "run" or "validate" or "graph" or "generate" or "index" or "deploy" or "record" or "select" when i == 1:
-                command = args[i];
-                break;
-            case "--base" when i + 1 < args.Length:
-                baseline = args[++i];
-                break;
-            case "--explain" when command == "select":
-                explainSelection = true;
-                break;
-            case "--manifest" when command == "select" && i + 1 < args.Length:
-                manifest = Path.GetFullPath(args[++i]);
-                break;
-            case "--project" when i + 1 < args.Length:
-                project = args[++i];
-                break;
-            case "--solution" when command == "list" && i + 1 < args.Length:
-                solution = Path.GetFullPath(args[++i]);
-                break;
-            case "--json" when command is "list" or "explain" or "deploy":
-                format = "json";
-                break;
-            case "--html" when command == "graph":
-                format = "html";
-                break;
-            case "--format" when command == "list" && i + 1 < args.Length && args[i + 1] == "github-matrix":
-                format = args[++i];
-                break;
-            case "--shadow" when i == 1 || command == "run":
-                command = "run";
-                shadow = true;
-                break;
-            case "--mode" when i + 1 < args.Length && args[i + 1] is "conservative" or "balanced" or "aggressive":
-                mode = args[++i];
-                break;
-            case "--configuration" when i + 1 < args.Length:
-                configuration = args[++i];
-                break;
-            case "--runtime" when i + 1 < args.Length:
-                runtime = args[++i];
-                break;
-            case "--parallel" when command == "run" && i + 1 < args.Length && int.TryParse(args[i + 1], out var degree) && degree is >= 1 and <= 32:
-                parallel = degree;
-                i++;
-                break;
-            case "--no-build" when command == "run":
-                noBuild = true;
-                break;
-            case "--treenode-filter" when command == "run" && filter == null && i + 1 < args.Length && !string.IsNullOrWhiteSpace(args[i + 1]):
-                filter = args[++i];
-                break;
-            case "--workers" when i + 1 < args.Length && int.TryParse(args[i + 1], out var count) && count is >= 1 and <= 32:
-                workers = count;
-                i++;
-                break;
-            case "--signing-key" when i + 1 < args.Length && command == "record":
-                signingKey = Path.GetFullPath(args[++i]);
-                break;
-            case "--incremental" when command == "record":
-                incremental = true;
-                break;
-            case "--upstream" when i + 1 < args.Length:
-                upstream.Add(args[++i]);
-                break;
-            case "--verbose":
-                verbose = true;
-                break;
-            case "--open" when command == "explore":
-                open = true;
-                break;
-            case "--report" when i + 1 < args.Length:
-                report = Path.GetFullPath(args[++i]);
-                break;
-            case "--semantic":
-                semantic = true;
-                break;
-            case "--coverage":
-                coverage = true;
-                break;
-            default:
-                Console.Error.WriteLine(usage);
-                return 2;
-        }
-    }
-}
-catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
-{
-    Console.Error.WriteLine($"Invalid path argument. {error.Message}");
-    return 2;
-}
-
-Console.Error.WriteLine("TUnit Impact is experimental. Commands and configuration may change based on feedback.");
-try
-{
-    if (shadow && filter != null)
-    {
-        Console.Error.WriteLine("A filtered shard cannot validate a full shadow run.");
-        return 2;
-    }
-
-    TestIndex.NoBuild = noBuild;
+    var solution = FullPath("solution");
+    var exchange = FullPath("archive");
+    var report = FullPath("report");
+    var signingKey = FullPath("signing-key");
+    TestIndex.NoBuild = request.Has("no-build");
     if (command == "watch")
     {
-        return await Tooling.WatchAsync(args, token);
+        return await Tooling.WatchAsync(request, token);
     }
 
     if (command == "init")
@@ -201,12 +56,6 @@ try
         Directory.SetCurrentDirectory((await Repository.GitAsync(".", "rev-parse", "--show-toplevel")).TrimEnd('\r', '\n'));
         await Tooling.InitAsync();
         return 0;
-    }
-
-    if (command == "benchmark" && project == null)
-    {
-        Console.Error.WriteLine("Benchmark requires --project to scope discovery.");
-        return 2;
     }
 
     var inspect = command is "benchmark" or "cache" or "history" or "suggest" or "doctor" or "validate" or "generate" or "index" or "record" || command == "graph" && format != "html";
@@ -391,7 +240,7 @@ try
     var pruneSemantic = semantic || mode == "aggressive";
     semantic |= mode is "balanced" or "aggressive";
     coverage |= mode == "aggressive";
-    var source = full || upstream.Count > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes);
+    var source = full || upstream.Length > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes);
     if (benchmark || (semantic || coverage) && source.Precise)
     {
         var closure = new HashSet<string>(scope.Where(p => p.IsTest).Select(p => p.Path), Repository.PathsComparer);

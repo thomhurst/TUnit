@@ -3,7 +3,7 @@
 TUnit Impact finds projects and tests that a Git change can affect. It follows MSBuild project references and lets you link integration tests to services they call over HTTP, databases they query or contracts they consume.
 
 :::warning Experimental
-The packages, command-line options, configuration format and attributes may change or be removed based on feedback, including in minor releases. Keep a regular full test run while evaluating selection in CI.
+The package, command-line options, configuration format and attributes may change or be removed based on feedback, including in minor releases. Keep a regular full test run while evaluating selection in CI.
 :::
 
 ## Try it on a branch
@@ -20,8 +20,8 @@ dotnet test --impact --base origin/main --impact-shadow
 
 - `--impact` runs selected tests and their prerequisites. Use `--base HEAD` to check local edits only.
 - `--impact-explain` shows selection reasons before normal filters and prerequisites. Combine it with `--list-tests` to inspect the plan without executing tests.
-- `--impact-shadow` runs the full project and reports failures selection would have missed. It keeps the normal test exit code. Use the repository CLI for persistent validation history.
-- `--impact-semantic` enables the same C# call analysis as the CLI's `--semantic`.
+- `--impact-shadow` runs the full project and reports failures selection would have missed. It keeps the normal test exit code. Use the repository MTP tool for persistent validation history.
+- `--impact-semantic` enables the same C# call analysis as the MTP tool's `--semantic`.
 
 Each test host discovers tests and sends their IDs, links, build configuration and runtime identifier to a separate analyzer process. Run inside the Git checkout. If build configuration metadata is missing, the host runs all matching tests. For a solution run, add the package to each participating test project.
 
@@ -29,12 +29,14 @@ Impact works with source-generated and reflection discovery. For Native AOT, pub
 
 ## Select projects before building
 
-The optional CLI can skip building and launching unaffected test projects. It also supports repository reports, coverage recording and CI matrices.
+The same package registers an experimental Microsoft.Testing.Platform tool named `impact`. Invoke it on **one built test DLL** from the repository root. Replace `Shop.Tests.dll` below with the path to that DLL. MTP dispatches the tool without running the host's tests. Only actions that request discovery or execution start test sessions. Use a separate output directory for the host if the action rebuilds that project.
+
+The tool can skip building and launching unaffected projects. It also supports repository reports, coverage recording and CI matrices.
 
 ```bash
-dotnet tool install --global TUnit.Cli --prerelease
-dotnet tunit impact explain --base origin/main
-dotnet tunit impact run --base origin/main
+dotnet Shop.Tests.dll impact --help
+dotnet Shop.Tests.dll impact --action explain --base origin/main
+dotnet Shop.Tests.dll impact --action run --base origin/main
 ```
 
 The default base is `origin/main`. Use `--base HEAD` to check local edits only. Impact compares the working tree with the merge base, including staged, unstaged and untracked files that Git does not ignore. Renames count as both paths.
@@ -46,8 +48,8 @@ By default `run` starts one `dotnet test --project` at a time and stops on the f
 ## Build once and run shards
 
 ```bash
-dotnet tunit impact build --base origin/main --configuration Release
-dotnet tunit impact run --base origin/main --configuration Release --no-build --parallel 2 --treenode-filter "/*/*/*/*[Category=Smoke]"
+dotnet Shop.Tests.dll impact --action build --base origin/main --configuration Release
+dotnet Shop.Tests.dll impact --action run --base origin/main --configuration Release --no-build --parallel 2 --treenode-filter "/*/*/*/*[Category=Smoke]"
 ```
 
 `build` compiles the selected projects, including build-only checks, and their project references. Multiple roots share a temporary solution. With an explicit runtime the SDK requires individual builds. Use `--no-build` only when all required outputs already exist for the same commit, configuration and runtime. This also skips builds during discovery and build-only checks. Build the entire scope before using it with shadow validation.
@@ -85,11 +87,11 @@ Suppose `Checkout.Tests` makes HTTP requests to Orders and Payments. It has no p
 }
 ```
 
-Use repository-relative paths with forward slashes. Give each component a unique name using letters, digits, dots, underscores or hyphens. Any matching project, file glob or component dependency activates the component. List every integration test project in `tests` for each component it exercises. This link lets the CLI select a project before starting its test host.
+Use repository-relative paths with forward slashes. Give each component a unique name using letters, digits, dots, underscores or hyphens. Any matching project, file glob or component dependency activates the component. List every integration test project in `tests` for each component it exercises. This link lets the MTP tool select a project before starting its test host.
 
 With this configuration, editing an Orders migration runs the checkout suite. To narrow the run, add `[CoversComponent("orders")]` to an Orders test class and `[CoversComponent("payments")]` to a Payments test class. Mark tests that exercise both services with `[CoversComponent("checkout")]`. Opt in by suppressing diagnostic `TUNITEXP002` around the declarations.
 
-The migration now selects Orders and Checkout tests. A test linked only to Payments stays out. These rules apply to `impact run` with an Impact-aware TUnit engine.
+The migration now selects Orders and Checkout tests. A test linked only to Payments stays out. These rules apply to `impact --action run` with an Impact-aware TUnit engine.
 
 - Links on the assembly, class and method add together. Any active link includes the test.
 - Tests with no links or an unrecognised link in the selected suite still run. Required test dependencies are included.
@@ -98,7 +100,7 @@ The migration now selects Orders and Checkout tests. A test linked only to Payme
 
 ## Ignore files that cannot affect tests
 
-A changed file that no project, component glob or test declaration uses widens selection to the whole repository. Add `ignore` globs for files that can never affect a test, such as documentation, a website or agent instructions. `impact init` adds `**/*.md` and a glob for each of `docs`, `website`, `.agents`, `.claude`, `.codex`, `.cursor`, `.idea` and `.vscode` that exists. Remove any of them that tests read at run time, such as documentation snippets that a test project loads from disk.
+A changed file that no project, component glob or test declaration uses widens selection to the whole repository. Add `ignore` globs for files that can never affect a test, such as documentation, a website or agent instructions. `impact --action init` adds `**/*.md` and a glob for each of `docs`, `website`, `.agents`, `.claude`, `.codex`, `.cursor`, `.idea` and `.vscode` that exists. Remove any of them that tests read at run time, such as documentation snippets that a test project loads from disk.
 
 ```json
 {
@@ -124,7 +126,7 @@ Use these at assembly, class or method scope. The C# analyzer reports `TUnit0078
 To reference a project without loading its assembly, generate identifiers from the repository root.
 
 ```bash
-dotnet tunit impact generate > tests/Checkout.Tests/ImpactProjects.g.cs
+dotnet Shop.Tests.dll impact --action generate > tests/Checkout.Tests/ImpactProjects.g.cs
 ```
 
 Use `[CoversProject<TUnit.Impact.Projects.Orders_Api>]` in the test project. Regenerate after moving projects. The generator reports a collision if two paths would produce the same identifier. Generic project identifiers require a modern .NET target.
@@ -132,24 +134,24 @@ Use `[CoversProject<TUnit.Impact.Projects.Orders_Api>]` in the test project. Reg
 ## Inspect test selection
 
 ```bash
-dotnet tunit impact index --project tests/Checkout.Tests/Checkout.Tests.csproj
-dotnet tunit impact explain --base origin/main
-dotnet tunit impact run --shadow --base origin/main
+dotnet Shop.Tests.dll impact --action index --project tests/Checkout.Tests/Checkout.Tests.csproj
+dotnet Shop.Tests.dll impact --action explain --base origin/main
+dotnet Shop.Tests.dll impact --action run --shadow --base origin/main
 ```
 
 `index` runs test discovery with `--list-tests`, which can execute discovery hooks and data sources. Omit `--project` to index all test projects. Impact stores test IDs and declared links in the Git worktree's private metadata directory under `tunit-impact`. It checks a fingerprint of sources, project files and build imports for the test project and its in-repository project references before reusing the manifest. Refresh the index explicitly if the environment or dynamic test data changes.
 
-`run` automatically discovers candidate projects when it sees link attributes in source. Without an index, `list` and `explain` can include an entire candidate project. Index projects explicitly for generated attributes or links from another assembly. Keep configuration links for dependencies the CLI cannot see. Discovery and selection by ID require an Impact-aware TUnit engine on .NET 8 or later.
+`run` automatically discovers candidate projects when it sees link attributes in source. Without an index, `list` and `explain` can include an entire candidate project. Index projects explicitly for generated attributes or links from another assembly. Keep configuration links for dependencies the MTP tool cannot see. Discovery and selection by ID require an Impact-aware TUnit engine on .NET 8 or later.
 
 Shadow mode executes the whole suite, reports failures that would have been skipped and returns a failing exit code if any tests failed. Use it before enabling selection in CI.
 
 ## Try method analysis and historical coverage
 
 ```bash
-dotnet tunit impact run --semantic --shadow
-dotnet tunit impact record --project tests/Checkout.Tests/Checkout.Tests.csproj
-dotnet tunit impact explain --coverage
-dotnet tunit impact run --coverage --shadow
+dotnet Shop.Tests.dll impact --action run --semantic --shadow
+dotnet Shop.Tests.dll impact --action record --project tests/Checkout.Tests/Checkout.Tests.csproj
+dotnet Shop.Tests.dll impact --action explain --coverage
+dotnet Shop.Tests.dll impact --action run --coverage --shadow
 ```
 
 `--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
@@ -164,7 +166,7 @@ With `--semantic`, when every change is in one test project's C# files, Impact s
 
 The whole suite still runs when the framework could reach the change without a direct call: a hook, a constructor or initializer of a test class or of a type an attribute names, a data source, a virtual or interface member, a method stored as a delegate, or a member whose name appears in an attribute such as `[DependsOn]`. It also runs when an edited method is in a class with static mutable fields or uses one. Removing a hook, an override or a method from a class with a base type keeps project selection too. Removing a static method or an extension method keeps the whole suite because an unchanged call can bind to a different type through `using static` or extension lookup. Impact also keeps the suite when a removed instance method shares a name with an extension used in the current call graph.
 
-A build-only project has no tests to run. `impact run` builds it. With `dotnet test --impact`, the platform reports exit code 8 for zero tests: check `buildOnly` and build instead, or pass `--ignore-exit-code 8`. Reflection, and dynamic binding in other assemblies, can call test code without a visible call. Keep shadow validation on while you rely on this.
+A build-only project has no tests to run. `impact --action run` builds it. With `dotnet test --impact`, the platform reports exit code 8 for zero tests: check `buildOnly` and build instead, or pass `--ignore-exit-code 8`. Reflection, and dynamic binding in other assemblies, can call test code without a visible call. Keep shadow validation on while you rely on this.
 
 `record` builds and executes the selected projects. It instruments temporary copies of managed application assemblies and associates method calls with the current test. For signed assemblies supply a matching local strong-name key with `--signing-key path/to/key.snk`. Keep keys out of untrusted builds. Native images and assemblies with no matching key make the recording partial. Partial observations can only add tests. Use `record --incremental` to reuse complete recordings on a clean baseline. Across commits, reuse requires the same fingerprint for the test and its entire build dependency closure, at least one runtime dependency, no unresolved projects and no recorded service signals. Use a fresh recording after changing external services, runtime settings or dynamically supplied inputs. The copied test executable must run with `dotnet`. Tests that rely on their output directory or external files may behave differently. Run this command on a clean baseline before making edits.
 
@@ -185,7 +187,7 @@ Add these top-level settings to `tunit.impact.json` to import an existing Aspire
 
 Impact reads project resources and resource expressions such as `{orders.bindings.http.url}`. Resource names become component names. During recording, Impact observes .NET activities with service, server or messaging tags. When the TUnit OpenTelemetry receiver is enabled, it can also associate incoming service names with tests using their registered trace IDs. Match service names to components in your configuration.
 
-`dotnet tunit impact deploy --json` lists targets with an active component. Your deployment pipeline controls publishing and deployment.
+`dotnet Shop.Tests.dll impact --action deploy --json` lists targets with an active component. Your deployment pipeline controls publishing and deployment.
 
 ## Connect services across deployments
 
@@ -208,7 +210,7 @@ Use the [version 1 schema](/tunit.impact.v1.schema.json) for editor completion. 
 }
 ```
 
-Compose service names become components. Impact follows local build contexts, Dockerfiles and `depends_on` edges. A build context at the repository root activates the service for any change, but does not claim files: an unmapped file still forces a full run and `ignore` globs still apply. Supply concrete paths and declare additional dependencies explicitly for interpolated or remote builds. Trigger `impact run --upstream shop/contracts` when the other repository changes. Repeat the flag for multiple repositories. An unknown upstream forces a full plan.
+Compose service names become components. Impact follows local build contexts, Dockerfiles and `depends_on` edges. A build context at the repository root activates the service for any change, but does not claim files: an unmapped file still forces a full run and `ignore` globs still apply. Supply concrete paths and declare additional dependencies explicitly for interpolated or remote builds. Trigger `impact --action run --upstream shop/contracts` when the other repository changes. Supply multiple repository names after the same flag. An unknown upstream forces a full plan.
 
 With `discoverServices` enabled, Impact reads C# in projects referencing `Aspire.Hosting.AppHost`. It follows literal resource names, `AddProject<Projects.Api>`, `AddDotnetProject`, chained database resources, `WithReference` and `WaitFor` calls without starting the AppHost. It looks for signal names in the old and new versions of changed C# files, including queue declarations, database migrations, route mappings and hosted worker registrations. Computed names and custom wrappers can require manual links.
 
@@ -216,7 +218,7 @@ During recording, registered traces can associate tests with HTTP route template
 
 ## Roll out selection
 
-Start with `impact init` in a repository without a configuration. Run `impact doctor` to check the checkout and built hosts. Choose a policy and use the same flags when inspecting its history.
+Start with `impact --action init` in a repository without a configuration. Run `impact --action doctor` to check the checkout and built hosts. Choose a policy and use the same flags when inspecting its history.
 
 | Mode | Behavior |
 | --- | --- |
@@ -227,27 +229,27 @@ Start with `impact init` in a repository without a configuration. Run `impact do
 `--semantic` and `--coverage` independently opt into narrowing. Validate the exact policy before relying on it.
 
 ```bash
-dotnet tunit impact run --mode balanced --shadow --report ../impact.json
-dotnet tunit impact history --mode balanced
-dotnet tunit impact suggest --mode balanced
-dotnet tunit impact why Checkout --mode balanced
-dotnet tunit impact watch --base HEAD
+dotnet Shop.Tests.dll impact --action run --mode balanced --shadow --report ../impact.json
+dotnet Shop.Tests.dll impact --action history --mode balanced
+dotnet Shop.Tests.dll impact --action suggest --mode balanced
+dotnet Shop.Tests.dll impact --action explain --why Checkout --mode balanced
+dotnet Shop.Tests.dll impact --action watch --base HEAD
 ```
 
 The versioned report counts each selectable test ID once per target framework. Deferred cases share their parent ID. A failed case marks that ID failed. The report includes selected, total and skipped counts, missed failures, failure recall and total and avoidable test durations. Durations sum test time, so parallel runs can have much shorter wall time. `executionWallMs` measures the host phase, excluding planning, discovery and any separate prebuild. `estimatedAvoidableWallMs` replays the same project durations at the configured concurrency with and without omitted projects. It gives no credit for individual tests skipped inside retained projects. Host contention and scheduling can change actual savings. Recall is null if nothing failed. Review the suggested links against the actual cause of each failure.
 
-Set `minimumVerifiedRuns` to require consecutive complete shadow runs without a missed failure. A miss or incomplete result forces a full selection until validation succeeds again, even with the default threshold of zero. The CLI writes an incomplete entry before discovery. Fail-fast termination, cancellation, missing framework receipts or missing outcomes keep it incomplete. Test projects without Impact metadata, such as xUnit or MSTest projects, still run in full but do not count toward completeness. Ordinary skips are distinct from cancellation. While a shadow run is active, selection stays conservative. Overlapping validations are ordered by completion time. The engine and CLI must be upgraded together.
+Set `minimumVerifiedRuns` to require consecutive complete shadow runs without a missed failure. A miss or incomplete result forces a full selection until validation succeeds again, even with the default threshold of zero. The MTP tool writes an incomplete entry before discovery. Fail-fast termination, cancellation, missing framework receipts or missing outcomes keep it incomplete. Test projects without Impact metadata, such as xUnit or MSTest projects, still run in full but do not count toward completeness. Ordinary skips are distinct from cancellation. While a shadow run is active, selection stays conservative. Overlapping validations are ordered by completion time. The engine and MTP tool must be upgraded together.
 
 Set `TUNIT_IMPACT_CACHE` to a dedicated trusted directory to relocate the cache, including default history. Each checkout path has its own subdirectory. Otherwise history defaults to the Git worktree and is separated by configuration, operating system, runtime, policy and project scope. Set `TUNIT_IMPACT_HISTORY` to a dedicated absolute directory outside the checkout to reuse validation across jobs. Restore this directory before selection and save it even on failure. Use a trusted cache scoped to the repository and branch. Archive isolated suites under separate keys to avoid concurrent jobs overwriting one another. A fresh checkout without a restored cache starts with no history. Keep running shadow validation independently of the selection gate.
 
-Use `cache stats`, `cache clear`, `cache export ../hits.br` and `cache import ../hits.br` after `impact`. Import multiple trusted recordings to union positive observations. The archive contains no validation history. Export replaces an existing archive only after compression finishes. Binary entries expire after `retentionDays` (default 30). Clearing entries keeps validation history. Use `--verbose` for graph diagnostics. Invalid syntax returns 2, analysis errors return 1 and cancellation returns 130. Test runs propagate a failing child exit code.
+After `impact --action cache`, use `--cache stats`, `--cache clear`, `--cache export --archive ../hits.br` or `--cache import --archive ../hits.br`. Import multiple trusted recordings to union positive observations. The archive contains no validation history. Export replaces an existing archive only after compression finishes. Binary entries expire after `retentionDays` (default 30). Clearing entries keeps validation history. Use `--verbose` for graph diagnostics. MTP option validation errors return 5, analysis errors return 1 and cancellation returns 130. Test runs propagate a failing child exit code.
 
 ## Explore and measure
 
 ```bash
-dotnet tunit impact explore --project tests/Checkout.Tests/Checkout.Tests.csproj --open
-dotnet tunit impact explore --report ../impact.html
-dotnet tunit impact benchmark --project tests/Checkout.Tests/Checkout.Tests.csproj
+dotnet Shop.Tests.dll impact --action explore --project tests/Checkout.Tests/Checkout.Tests.csproj --open
+dotnet Shop.Tests.dll impact --action explore --report ../impact.html
+dotnet Shop.Tests.dll impact --action benchmark --project tests/Checkout.Tests/Checkout.Tests.csproj
 ```
 
 The offline explorer filters projects, test IDs and selection reasons. Expand a project to inspect included and excluded tests. A scoped explorer can invoke discovery. Run `index` first for a repository-wide view of per-test choices. The history panel summarizes the last 100 runs, including missed tests and cumulative test durations. In the TUnit repository, VS Code's Run Task menu includes **TUnit Impact: Explore selection** and **TUnit Impact: Watch changes**.
@@ -268,22 +270,24 @@ steps:
     with:
       fetch-depth: 0
       persist-credentials: false
+  - run: dotnet publish tests/Shop.Tests -f net10.0 -o ../impact-host
   - uses: thomhurst/TUnit/.github/actions/impact@REVIEWED_COMMIT
     id: impact
     with:
+      host: ../impact-host/Shop.Tests.dll
       base: origin/main
       shadow: 'true'
 ```
 
-For GitLab CI, install the beta CLI in the image or restore it from a local tool manifest.
+For GitLab CI, publish one test host before invoking Impact.
 
 ```yaml
 impact:
   variables:
     GIT_DEPTH: "0"
   script:
-    - dotnet tool restore
-    - dotnet tunit impact run --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --shadow --report impact.json
+    - dotnet publish tests/Shop.Tests -f net10.0 -o ../impact-host
+    - dotnet ../impact-host/Shop.Tests.dll impact --action run --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --shadow --report impact.json
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   artifacts:
@@ -297,8 +301,8 @@ For Azure Pipelines, fetch the base and keep reports in the artifact staging dir
 steps:
   - checkout: self
     fetchDepth: 0
-  - script: dotnet tool restore
-  - script: dotnet tunit impact run --base origin/main --shadow --report "$(Build.ArtifactStagingDirectory)/impact.json"
+  - script: dotnet publish tests/Shop.Tests -f net10.0 -o ../impact-host
+  - script: dotnet ../impact-host/Shop.Tests.dll impact --action run --base origin/main --shadow --report "$(Build.ArtifactStagingDirectory)/impact.json"
   - publish: $(Build.ArtifactStagingDirectory)
     condition: always()
     artifact: impact
@@ -308,13 +312,13 @@ steps:
 
 | Command | Output |
 | --- | --- |
-| `dotnet tunit impact` | Selected project paths, one per line |
-| `dotnet tunit impact list --json` | Projects, reasons and indexed test selections |
-| `dotnet tunit impact list --format github-matrix` | GitHub Actions matrix of test projects |
-| `dotnet tunit impact list --solution Shop.sln > ../impact.slnf` | Solution filter for a solution containing the selected projects |
-| `dotnet tunit impact graph` | JSON project references, components and deployments |
-| `dotnet tunit impact graph --html > ../impact.html` | Offline, searchable graph with clickable inputs and consumers |
-| `dotnet tunit impact validate` | Configuration and project link checks without test discovery |
+| `dotnet Shop.Tests.dll impact` | Selected project paths, one per line |
+| `dotnet Shop.Tests.dll impact --action list --json` | Projects, reasons and indexed test selections |
+| `dotnet Shop.Tests.dll impact --action list --format github-matrix` | GitHub Actions matrix of test projects |
+| `dotnet Shop.Tests.dll impact --action list --solution Shop.sln > ../impact.slnf` | Solution filter for a solution containing the selected projects |
+| `dotnet Shop.Tests.dll impact --action graph` | JSON project references, components and deployments |
+| `dotnet Shop.Tests.dll impact --action graph --html > ../impact.html` | Offline, searchable graph with clickable inputs and consumers |
+| `dotnet Shop.Tests.dll impact --action validate` | Configuration and project link checks without test discovery |
 
 Write generated reports and filters outside the checkout or ignore them in Git. Otherwise the next run will see them as new inputs.
 

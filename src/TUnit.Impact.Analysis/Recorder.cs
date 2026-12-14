@@ -3,7 +3,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 using TUnit.Engine.ImpactData;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class Recorder
 {
@@ -245,7 +245,7 @@ internal static class Recorder
     }
 
     // Resolve the callback types through the module's own core library. Importing them from
-    // this process would reference the CLI's System.Private.CoreLib, which an application
+    // this process would reference the worker's System.Private.CoreLib, which an application
     // that targets an older runtime or .NET Framework cannot load.
     internal static (MethodReference Get, TypeReference Action, MethodReference Invoke) HitReferences(ModuleDefinition module)
     {

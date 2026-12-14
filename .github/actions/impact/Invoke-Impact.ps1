@@ -7,19 +7,14 @@ if ((git rev-parse --is-shallow-repository) -eq 'true') {
     throw 'Use actions/checkout with fetch-depth set to 0 so Impact can compute the merge base.'
 }
 $destination = Join-Path $env:RUNNER_TEMP "impact-$([guid]::NewGuid())"
-$tool = Join-Path $destination 'TUnit.Cli.dll'
-Push-Location "$PSScriptRoot/../../.."
-try {
-    dotnet publish src/TUnit.Cli -c Release -f net10.0 -o $destination
-} finally {
-    Pop-Location
-}
+$hostDll = (Resolve-Path -LiteralPath $env:IMPACT_HOST).Path
+New-Item -ItemType Directory -Path $destination | Out-Null
 $options = @('--base', $env:IMPACT_BASE, '--mode', $env:IMPACT_MODE)
 if ($env:IMPACT_PROJECT) { $options += @('--project', $env:IMPACT_PROJECT) }
 if ($env:IMPACT_OBSERVATIONS -and (Test-Path -LiteralPath $env:IMPACT_OBSERVATIONS)) {
-    dotnet $tool impact cache import $env:IMPACT_OBSERVATIONS
+    dotnet $hostDll impact --action cache --cache import --archive $env:IMPACT_OBSERVATIONS
 }
-$plan = @(dotnet $tool impact list --json @options | ConvertFrom-Json)
+$plan = @(dotnet $hostDll impact --action list --json @options | ConvertFrom-Json)
 $projects = @($plan | Where-Object isTest | ForEach-Object project)
 $confidence = @($plan | ForEach-Object confidence | Sort-Object -Unique)
 # A build-only project has no affected tests. Build it instead of running dotnet test.
@@ -30,12 +25,12 @@ $matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object { @{ proje
 "count=$($projects.Count)" >> $env:GITHUB_OUTPUT
 "Impact selected $($projects.Count) test projects. Confidence categories include $($confidence -join ', ')." >> $env:GITHUB_STEP_SUMMARY
 if ($env:IMPACT_OBSERVATIONS) {
-    dotnet $tool impact cache export $env:IMPACT_OBSERVATIONS
+    dotnet $hostDll impact --action cache --cache export --archive $env:IMPACT_OBSERVATIONS
 }
 if ($env:IMPACT_SHADOW -eq 'true') {
     $report = Join-Path $destination 'validation.json'
     $PSNativeCommandUseErrorActionPreference = $false
-    dotnet $tool impact run --shadow --parallel $env:IMPACT_PARALLEL --report $report @options
+    dotnet $hostDll impact --action run --shadow --parallel $env:IMPACT_PARALLEL --report $report @options
     $code = $LASTEXITCODE
     if (Test-Path -LiteralPath $report) {
         $result = Get-Content -Raw $report | ConvertFrom-Json

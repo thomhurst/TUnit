@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.FileSystemGlobbing;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 [System.Text.Json.Serialization.JsonObjectCreationHandling(System.Text.Json.Serialization.JsonObjectCreationHandling.Populate)]
 internal sealed record ProjectInfo

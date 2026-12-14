@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 // Signals only add tests. A removed RPC or route can still appear in the baseline recording.
 internal static class ContractSignals

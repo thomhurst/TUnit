@@ -1,4 +1,6 @@
-using TUnit.Cli;
+extern alias analysis;
+
+using analysis::TUnit.ImpactAnalysis;
 using TUnit.Engine.Services;
 
 namespace TUnit.UnitTests;

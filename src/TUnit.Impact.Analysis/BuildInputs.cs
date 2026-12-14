@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class BuildInputs
 {

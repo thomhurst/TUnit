@@ -13,7 +13,7 @@ from unittest.mock import patch
 from xml.sax.saxutils import escape, quoteattr
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / "src/TUnit.Cli/bin/Release/net10.0/TUnit.Cli.dll"
+HOST: Path
 
 
 def run(directory, *args, expected=0):
@@ -42,8 +42,41 @@ def project(repo, index):
     (directory / "A.cs").write_text(f"public static class A{index} {{ public static int Value() => 1; }}")
 
 
-def impact(repo, *args, expected=0):
-    return run(repo, "dotnet", str(CLI), "impact", *args, "--base", "HEAD", expected=expected)
+def build_host(temp):
+    # A unique version prevents NuGet reusing a package from a previous run.
+    version = "1.0.0-check." + uuid.uuid4().hex
+    feed = temp / "feed"
+    run(ROOT, "dotnet", "pack", "src/TUnit.Impact", "-c", "Release", "-o", str(feed),
+        f"-p:PackageVersion={version}")
+    host = temp / "host"
+    host.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, host)
+    project_file = host / "Host.csproj"
+    project_file.write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFrameworks>net10.0</TargetFrameworks>
+          <RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources>
+          <ImplicitUsings>enable</ImplicitUsings>
+        </PropertyGroup>
+        <ItemGroup><PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta" /></ItemGroup>
+        <Import Project={quoteattr(str(ROOT / "eng/TestProject.props"))}/>
+        <Import Project={quoteattr(str(ROOT / "eng/TestProject.targets"))}/>
+        </Project>""")
+    (host / "Guard.cs").write_text('public class Guard { [Test] public void MustNotRun() => throw new Exception(); }')
+    run(host, "dotnet", "build", str(project_file), "-c", "Release")
+    dll = host / "bin/Release/net10.0/Host.dll"
+    help_text = run(host, "dotnet", str(dll), "impact", "--help")
+    if "--action" not in help_text or "--cache" not in help_text:
+        raise RuntimeError(f"Missing Impact tool options: {help_text}")
+    run(host, "dotnet", str(dll), "impact", "--action", "select", expected=5)
+    run(host, "dotnet", str(dll), "impact", "--action", "benchmark", expected=5)
+    run(host, "dotnet", str(dll), "impact", "--action", "cache", "--cache", "import", expected=5)
+    return dll, feed, version
+
+
+def impact(repo, action, *args, expected=0):
+    return run(repo, "dotnet", str(HOST), "impact", "--action", action, *args, "--base", "HEAD", expected=expected)
 
 
 def benchmark(temp):
@@ -64,12 +97,7 @@ def benchmark(temp):
             print(json.dumps(dict(projects=size, trial=trial, seconds=duration, warmTarget=target)), flush=True)
 
 
-def build_variants(temp):
-    # A unique version prevents NuGet reusing a package from a previous run.
-    version = "1.0.0-check." + uuid.uuid4().hex
-    feed = temp / "feed"
-    run(ROOT, "dotnet", "pack", "src/TUnit.Impact", "-c", "Release", "-o", str(feed),
-        f"-p:PackageVersion={version}")
+def build_variants(temp, feed, version):
     repo = (temp / "variants").resolve()
     repo.mkdir()
     for file in ("global.json", "Directory.Packages.props"):
@@ -219,7 +247,7 @@ public class IntegrationTests
     if not (result["complete"] and result["failures"] == 4 and result["selected"] == 4
             and len(result["missed"]) == 2 and all("IncorrectLink" in test for test in result["missed"])):
         raise RuntimeError(result)
-    why = json.loads(impact(repo, "why", "IncorrectLink", "--json"))
+    why = json.loads(impact(repo, "explain", "--why", "IncorrectLink", "--json"))
     if len(why) != 1 or not why[0]["tests"] or any("IncorrectLink" not in name for name in why[0]["tests"]):
         raise RuntimeError(why)
     plan = json.loads(impact(repo, "list", "--json"))
@@ -398,9 +426,9 @@ public class Suite
     markers.mkdir()
     report = temp / "parallel.json"
     with patch.dict(os.environ, MARKERS=str(markers), TUNIT_IMPACT_HISTORY=str(temp / "parallel-history")):
-        impact(repo, "run", "--parallel", "0", expected=2)
+        impact(repo, "run", "--parallel", "0", expected=5)
         shard = ["--treenode-filter", "/*/*/*/*[Category=Smoke]"]
-        impact(repo, "run", "--shadow", *shard, expected=2)
+        impact(repo, "run", "--shadow", *shard, expected=5)
         code = repo / "Alpha/Tests.cs"
         original = code.read_text()
         code.write_text(original + "// Alpha only")
@@ -500,7 +528,7 @@ def init_config(temp):
     (repo / "docs").mkdir()
     (repo / "docs/guide.md").write_text("# Guide")
     commit(repo)
-    run(repo, "dotnet", str(CLI), "impact", "init")
+    run(repo, "dotnet", str(HOST), "impact", "--action", "init")
     ignore = json.loads((repo / "tunit.impact.json").read_text())["ignore"]
     if ignore != ["docs/**", "**/*.md"]:
         raise RuntimeError(f"init seeded {ignore}")
@@ -524,7 +552,7 @@ def branches(temp):
     reference.write_text(reference.read_text().replace("ProjectReference", "None"))
     run(repo, "git", "commit", "-qam", "remove reference")
     changed = run(repo, "git", "rev-parse", "HEAD").strip()
-    graph = json.loads(run(repo, "dotnet", str(CLI), "impact", "graph", "--base", original, "--html")
+    graph = json.loads(run(repo, "dotnet", str(HOST), "impact", "--action", "graph", "--base", original, "--html")
                        .split("const nodes =")[1].split(";const active")[0])
     if not any(p["id"] == "1/P1.csproj" and "0/P0.csproj" in p["edges"] for p in graph):
         raise RuntimeError("Cold merge-base graph missed a removed reference")
@@ -559,7 +587,7 @@ def branches(temp):
                 plan = impact(repo, "list", "--runtime", "linux-x64")
             if len(plan.splitlines()) != expected:
                 raise RuntimeError(f"Wrong plan for {expression} with {flavor}: {plan}")
-    impact(repo, "explore", "--report", "", expected=2)
+    impact(repo, "explore", "--report", "", expected=5)
     print("Verified configuration, runtime and environment cache isolation.", flush=True)
 
 
@@ -567,13 +595,18 @@ def branches(temp):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--build-host", type=Path, help="Build a packaged MTP test host for CI")
     args = parser.parse_args()
+    if args.build_host:
+        print(build_host(args.build_host.resolve())[0])
+        raise SystemExit
     with tempfile.TemporaryDirectory(prefix="impact-checks-") as directory:
+        HOST, feed, version = build_host(Path(directory))
         if args.benchmark:
             benchmark(Path(directory))
         else:
             branches(Path(directory))
-            build_variants(Path(directory))
+            build_variants(Path(directory), feed, version)
             parallel_suites(Path(directory))
             mutations(Path(directory))
             deletions(Path(directory))

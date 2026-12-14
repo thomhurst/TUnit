@@ -1,13 +1,13 @@
-using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Threading.Channels;
+using TUnit.Engine.ImpactData;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class Tooling
 {
-    internal static async Task<int> WatchAsync(string[] args, CancellationToken token)
+    internal static async Task<int> WatchAsync(ImpactRequest request, CancellationToken token)
     {
         var root = (await Repository.GitAsync(".", "rev-parse", "--show-toplevel")).TrimEnd('\r', '\n');
         var signal = Channel.CreateBounded<bool>(1);
@@ -49,20 +49,10 @@ internal static class Tooling
         signal.Writer.TryWrite(true);
         await foreach (var _ in signal.Reader.ReadAllAsync(token))
         {
-            var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };
-            start.ArgumentList.Add(typeof(Tooling).Assembly.Location);
-            start.ArgumentList.Add("impact");
-            start.ArgumentList.Add("explain");
-            foreach (var argument in args.Skip(2))
+            var exit = await (request with { Action = "explain" }).RunAsync(token, worker: typeof(Tooling).Assembly.Location);
+            if (exit != 0)
             {
-                start.ArgumentList.Add(argument);
-            }
-
-            using var process = Process.Start(start)!;
-            await Repository.WaitAsync(process, token);
-            if (process.ExitCode != 0)
-            {
-                Console.Error.WriteLine($"Impact refresh exited {process.ExitCode}.");
+                Console.Error.WriteLine($"Impact refresh exited {exit}.");
             }
         }
 
@@ -176,7 +166,7 @@ internal static class Tooling
 
                 break;
             default:
-                throw new ArgumentException("Expected cache stats, clear, export <file> or import <file>.");
+                throw new ArgumentException("Use --cache stats|clear or --cache import|export --archive <file>.");
         }
     }
 

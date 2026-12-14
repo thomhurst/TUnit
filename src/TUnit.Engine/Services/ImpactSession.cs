@@ -162,33 +162,21 @@ internal sealed class ImpactSession : IDisposable
 
     private async Task<string?> SelectAsync(string file, CancellationToken token)
     {
-        if (OperatingSystem.IsBrowser())
+        var options = new Dictionary<string, string[]>();
+        if (_options.TryGetOptionArgumentList("base", out var values))
         {
-            throw new PlatformNotSupportedException("Impact requires a local .NET SDK.");
+            options["base"] = values;
         }
 
-        var selector = Path.Combine(AppContext.BaseDirectory, "TUnit.Impact", "TUnit.Cli.dll");
-        if (!File.Exists(selector))
-        {
-            throw new InvalidOperationException("Add the TUnit.Impact NuGet package to the test project and rebuild before using --impact.");
-        }
-
-        var baseline = _options.TryGetOptionArgumentList("base", out var values) ? values[0] : "origin/main";
-        var start = new ProcessStartInfo("dotnet")
-        {
-            UseShellExecute = false,
-            RedirectStandardError = true,
-            ArgumentList = { selector, "impact", "select", "--base", baseline, "--manifest", file }
-        };
         if (_options.TryGetOptionArgumentList("impact-semantic", out _))
         {
-            start.ArgumentList.Add("--semantic");
+            options["semantic"] = [];
         }
 
         var explain = _options.TryGetOptionArgumentList("impact-explain", out _);
         if (explain)
         {
-            start.ArgumentList.Add("--explain");
+            options["explain"] = [];
         }
 
         if (BuildMetadata("Configuration") is not { Length: > 0 } configuration)
@@ -198,42 +186,13 @@ internal sealed class ImpactSession : IDisposable
             return null;
         }
 
-        start.ArgumentList.Add("--configuration");
-        start.ArgumentList.Add(configuration);
+        options["configuration"] = [configuration];
         if (BuildMetadata("Runtime") is { Length: > 0 } runtime)
         {
-            start.ArgumentList.Add("--runtime");
-            start.ArgumentList.Add(runtime);
+            options["runtime"] = [runtime];
         }
 
-        using var process = Process.Start(start)!;
-        var readError = process.StandardError.ReadToEndAsync();
-        try
-        {
-            await process.WaitForExitAsync(token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await readError.ConfigureAwait(false);
-            throw;
-        }
-
-        var diagnostic = (await readError.ConfigureAwait(false)).Trim();
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"Impact selection exited {process.ExitCode}. {diagnostic}");
-        }
-
-        if (diagnostic.Length > 0)
-        {
-            _logger.LogSessionMessage(diagnostic);
-        }
+        await new ImpactRequest("select", options, file).RunAsync(token, message => _logger.LogSessionMessage(message)).ConfigureAwait(false);
 
         if (explain)
         {

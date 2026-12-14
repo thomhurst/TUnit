@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal sealed class GraphStore(string root, Repository repository, string configuration, string? runtime, string[] inputItems)
 {

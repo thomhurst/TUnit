@@ -1,6 +1,9 @@
 name: TUnit Impact (experimental)
 description: Plan affected test projects and optionally validate the plan in a trusted checkout
 inputs:
+  host:
+    description: Path to a built TUnit test DLL with the TUnit.Impact package
+    required: true
   base:
     description: Git revision with a reachable merge base
     default: origin/main
@@ -50,6 +53,7 @@ runs:
     - id: plan
       shell: pwsh
       env:
+        IMPACT_HOST: ${{ inputs.host }}
         IMPACT_BASE: ${{ inputs.base }}
         IMPACT_MODE: ${{ inputs.mode }}
         IMPACT_PROJECT: ${{ inputs.project }}

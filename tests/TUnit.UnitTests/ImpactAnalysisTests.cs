@@ -1,7 +1,10 @@
+extern alias analysis;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using TUnit.Cli;
-using TUnit.Engine.ImpactData;
+using analysis::TUnit.ImpactAnalysis;
+using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
+using ImpactOutcome = TUnit.Engine.ImpactData.ImpactOutcome;
 
 namespace TUnit.UnitTests;
 

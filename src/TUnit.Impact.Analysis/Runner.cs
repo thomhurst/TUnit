@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using TUnit.Engine.ImpactData;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanner planner, Selection[] build, string baseline)
 {

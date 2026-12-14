@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal sealed record Repository(string Root, string[] Projects, string[] Changes)
 {

@@ -24,7 +24,6 @@ public class PackTUnitFilesModule : Module<List<PackedProject>>
     private static readonly HashSet<string> BetaPackages =
     [
         "TUnit.Assertions.Should",
-        "TUnit.Cli",
         "TUnit.Impact"
     ];
 
@@ -63,7 +62,7 @@ public class PackTUnitFilesModule : Module<List<PackedProject>>
                         Configuration = "Release",
                         // Standalone tools have no upstream test module to build them.
                         // They are unsigned, so pack can safely build them here.
-                        NoBuild = projectName is not ("TUnit.Reporting.Tool" or "TUnit.Cli" or "TUnit.Impact"),
+                        NoBuild = projectName is not ("TUnit.Reporting.Tool" or "TUnit.Impact"),
                     }, new CommandExecutionOptions
                     {
                         Logging = new CommandLoggingOptions

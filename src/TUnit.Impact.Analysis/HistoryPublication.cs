@@ -1,6 +1,6 @@
 using System.Buffers.Binary;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 // Project and repository validations compare timestamps across scopes. Keep one
 // clock for both and hold its exclusive handle until the snapshot is published.

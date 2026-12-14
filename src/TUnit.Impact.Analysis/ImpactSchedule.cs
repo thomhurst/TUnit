@@ -1,4 +1,4 @@
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class ImpactSchedule
 {

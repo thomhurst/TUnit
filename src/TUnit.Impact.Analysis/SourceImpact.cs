@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 // Use symbols for body edits and for added or removed members and types. Signature edits,
 // directives, generic types, risky removals and unsupported languages retain the enclosing

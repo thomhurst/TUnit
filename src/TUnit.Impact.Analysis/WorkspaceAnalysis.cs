@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.MSBuild;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal sealed class WorkspaceAnalysis
 {

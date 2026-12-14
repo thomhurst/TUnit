@@ -2,12 +2,21 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0</TargetFrameworks>
     <IsPackable>false</IsPackable>
-    <!-- Runtime analysis library, never loaded by the compiler. -->
+    <!-- Private worker isolates MSBuild and Roslyn from the test application's dependencies. -->
+    <OutputType>Exe</OutputType>
+    <RollForward>LatestMajor</RollForward>
     <TUnitSkipInternalAnalyzers>true</TUnitSkipInternalAnalyzers>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="TUnit.Cli" />
+    <Compile Include="../TUnit.Engine/Services/ImpactRequest.cs" Link="ImpactRequest.cs" />
+    <Compile Include="../TUnit.Engine/Services/ImpactManifest.cs" Link="ImpactManifest.cs" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" Publish="true" VersionOverride="5.0.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" PrivateAssets="all" Publish="true" VersionOverride="5.0.0" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" Publish="true" VersionOverride="18.3.3" ExcludeAssets="runtime" />
+    <PackageReference Include="Mono.Cecil" PrivateAssets="all" Publish="true" />
+    <PackageReference Include="Microsoft.Build" PrivateAssets="all" Publish="true" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Locator" PrivateAssets="all" Publish="true" />
     <InternalsVisibleTo Include="TUnit.UnitTests" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.0.0" />
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />

@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.CodeAnalysis.CSharp;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class Outputs
 {

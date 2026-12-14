@@ -30,8 +30,16 @@ jobs:
           path: ${{ runner.temp }}/impact-history
           key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: impact-v1-${{ matrix.suite }}-
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: Build an MTP host with the Impact package
+        run: |
+          host=$(python scripts/ImpactChecks.py --build-host "$RUNNER_TEMP/impact-host")
+          echo "IMPACT_TEST_HOST=$host" >> "$GITHUB_ENV"
       - uses: ./.github/actions/impact
         with:
+          host: ${{ env.IMPACT_TEST_HOST }}
           base: ${{ github.event.pull_request.base.sha || 'origin/main' }}
           project: tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj
           shadow: 'true'
@@ -65,7 +73,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.x'
-      - run: dotnet build src/TUnit.Cli -c Release
       - run: python scripts/ImpactChecks.py
       - if: runner.os == 'Linux'
         run: python scripts/ImpactChecks.py --benchmark
@@ -73,8 +80,9 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          host=$(python scripts/ImpactChecks.py --build-host "$RUNNER_TEMP/impact-host")
           for trial in first repeat; do
-            dotnet src/TUnit.Cli/bin/Release/net10.0/TUnit.Cli.dll impact benchmark \
+            dotnet "$host" impact --action benchmark \
               --configuration Release --project tests/TUnit.Mocks.Logging.Tests/TUnit.Mocks.Logging.Tests.csproj \
               > "$RUNNER_TEMP/$trial.json"
             echo "### Impact benchmark ($trial)" >> "$GITHUB_STEP_SUMMARY"

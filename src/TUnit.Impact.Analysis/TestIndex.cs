@@ -5,7 +5,7 @@ using System.Text.Json;
 using TUnit.Engine.ImpactData;
 using Microsoft.Extensions.FileSystemGlobbing;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal sealed class TestIndex(string root, ProjectInfo[] graph)
 {
@@ -187,7 +187,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
     public static ImpactManifest Read(string path)
     {
         var data = JsonSerializer.Deserialize(File.ReadAllText(path), ImpactJson.Default.ImpactManifest);
-        return data is { Version: 1 } ? data : throw new InvalidDataException($"Unsupported test manifest in {path}. Update the engine and CLI together.");
+        return data is { Version: 1 } ? data : throw new InvalidDataException($"Unsupported test manifest in {path}. Update the engine and TUnit.Impact package together.");
     }
 
     public static async Task SaveAsync(string path, string content)

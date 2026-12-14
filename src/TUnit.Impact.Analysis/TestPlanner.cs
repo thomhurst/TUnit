@@ -1,7 +1,7 @@
 using Microsoft.Extensions.FileSystemGlobbing;
 using TUnit.Engine.ImpactData;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, Selection[] build,
     HashSet<string> active, string[] changes, SourceImpact source, bool coverage, bool pruneSemantic = false, HashSet<string>? contractSignals = null, bool semantic = true)

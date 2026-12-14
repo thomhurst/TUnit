@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal sealed record ValidationRun(int Version, DateTimeOffset Timestamp, string Baseline, string Mode,
     bool Complete, int Tests, int Selected, int Failures, string[] Missed, double TotalTestMs,

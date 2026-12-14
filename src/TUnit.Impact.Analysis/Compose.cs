@@ -1,6 +1,6 @@
 using YamlDotNet.RepresentationModel;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class Compose
 {

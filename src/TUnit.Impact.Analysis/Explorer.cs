@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 internal static class Explorer
 {

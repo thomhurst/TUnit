@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 // MSBuild turns every environment variable into a property, but a variable can only change
 // evaluation where a build file reads it. Hash only the variables that the given build files

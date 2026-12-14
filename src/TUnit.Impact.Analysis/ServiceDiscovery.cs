@@ -1,7 +1,7 @@
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace TUnit.Cli;
+namespace TUnit.ImpactAnalysis;
 
 // Inspect literal resource names without executing an AppHost or loading credentials.
 // Inferred signals can add tests. They are never evidence for pruning.
