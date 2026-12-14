@@ -45,16 +45,7 @@ public class NotNullAssertion<TValue> : Assertion<TValue>
         return this;
     }
 
-    public new TaskAwaiter<TValue> GetAwaiter()
-    {
-        return GetNonNullValueAsync().GetAwaiter();
-    }
-
-    private async Task<TValue> GetNonNullValueAsync()
-    {
-        var value = await AssertAsync();
-        return value!;
-    }
+    public new TaskAwaiter<TValue> GetAwaiter() => AssertAsync().GetAwaiter()!;
 }
 
 /// <summary>

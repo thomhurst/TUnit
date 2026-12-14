@@ -191,6 +191,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         }
 
         return new AssertionExtensionData(
+            SymbolEqualityComparer.Default.Equals(classSymbol.ContainingAssembly, assertionBaseType.ContainingAssembly),
             classSymbol.Name,
             NamespaceHelper.GetNamespaceOrNull(classSymbol.ContainingNamespace),
             methodName!,
@@ -551,30 +552,38 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         sourceBuilder.AppendLine();
         sourceBuilder.AppendLine("    {");
 
-        // Build expression string for error messages
-        // Only include parameters that were actually provided (non-null expressions)
-        sourceBuilder.Append($"        source.Context.ExpressionBuilder.Append(\".{methodName}(\");");
-        if (additionalParams.Count == 1)
+        // Consumer assemblies only have access to the public builder.
+        if (data.IsBuiltIn && additionalParams.Count <= 2)
         {
-            sourceBuilder.AppendLine();
-            sourceBuilder.AppendLine($"        source.Context.ExpressionBuilder.Append({additionalParams[0].Name}Expression);");
+            var arguments = string.Concat(additionalParams.Select(p => $", {p.Name}Expression"));
+            sourceBuilder.AppendLine($"        source.Context.AppendCall(\"{methodName}\"{arguments});");
         }
-        else if (additionalParams.Count > 0)
+        else
         {
-            sourceBuilder.AppendLine();
-            sourceBuilder.AppendLine("        var added = false;");
-            foreach (var param in additionalParams)
+            // Build expression string for error messages
+            // Only include parameters that were actually provided (non-null expressions)
+            sourceBuilder.Append($"        source.Context.ExpressionBuilder.Append(\".{methodName}(\");");
+            if (additionalParams.Count == 1)
             {
-                sourceBuilder.AppendLine($"        if ({param.Name}Expression != null)");
-                sourceBuilder.AppendLine("        {");
-                sourceBuilder.AppendLine("            source.Context.ExpressionBuilder.Append(added ? \", \" : \"\");");
-                sourceBuilder.AppendLine($"            source.Context.ExpressionBuilder.Append({param.Name}Expression);");
-                sourceBuilder.AppendLine($"            added = true;");
-                sourceBuilder.AppendLine("        }");
-
+                sourceBuilder.AppendLine();
+                sourceBuilder.AppendLine($"        source.Context.ExpressionBuilder.Append({additionalParams[0].Name}Expression);");
             }
+            else if (additionalParams.Count > 0)
+            {
+                sourceBuilder.AppendLine();
+                sourceBuilder.AppendLine("        var added = false;");
+                foreach (var param in additionalParams)
+                {
+                    sourceBuilder.AppendLine($"        if ({param.Name}Expression != null)");
+                    sourceBuilder.AppendLine("        {");
+                    sourceBuilder.AppendLine("            source.Context.ExpressionBuilder.Append(added ? \", \" : \"\");");
+                    sourceBuilder.AppendLine($"            source.Context.ExpressionBuilder.Append({param.Name}Expression);");
+                    sourceBuilder.AppendLine($"            added = true;");
+                    sourceBuilder.AppendLine("        }");
+                }
+            }
+            sourceBuilder.AppendLine("        source.Context.ExpressionBuilder.Append(\")\");");
         }
-        sourceBuilder.AppendLine("        source.Context.ExpressionBuilder.Append(\")\");");
 
         // Construct and return the assertion
         sourceBuilder.Append($"        return new {data.ClassName}");
@@ -611,6 +620,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
     /// it compares by value across compilations and never roots a compilation.
     /// </summary>
     private sealed record AssertionExtensionData(
+        bool IsBuiltIn,
         string ClassName,
         string? ClassNamespace,
         string MethodName,

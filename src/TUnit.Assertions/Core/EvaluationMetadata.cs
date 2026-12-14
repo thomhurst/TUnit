@@ -21,18 +21,28 @@ public readonly struct EvaluationMetadata<TValue>
     /// <summary>
     /// The time when evaluation started.
     /// </summary>
-    public DateTimeOffset StartTime { get; }
+    public DateTimeOffset StartTime => _immediate?.GetTiming().Start ?? _startTime;
 
     /// <summary>
     /// The time when evaluation completed.
     /// </summary>
-    public DateTimeOffset EndTime { get; }
+    public DateTimeOffset EndTime => _immediate?.GetTiming().End ?? _endTime;
+
+    private readonly DateTimeOffset _startTime;
+    private readonly DateTimeOffset _endTime;
+    private readonly EvaluationContext<TValue>? _immediate;
+
+    internal EvaluationMetadata(TValue? value, EvaluationContext<TValue> immediate)
+    {
+        Value = value;
+        _immediate = immediate;
+    }
 
     /// <summary>
     /// The duration of the evaluation.
     /// Computed as EndTime - StartTime.
     /// </summary>
-    public TimeSpan Duration => EndTime - StartTime;
+    public TimeSpan Duration => _endTime - _startTime;
 
     /// <summary>
     /// Creates evaluation metadata from an evaluation result and timing information.
@@ -45,7 +55,7 @@ public readonly struct EvaluationMetadata<TValue>
     {
         Value = value;
         Exception = exception;
-        StartTime = startTime;
-        EndTime = endTime;
+        _startTime = startTime;
+        _endTime = endTime;
     }
 }
