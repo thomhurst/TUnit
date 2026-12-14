@@ -4,6 +4,10 @@ using TUnit.Core;
 
 namespace TUnit.Performance.Tests;
 
+/// <summary>
+/// Compares reflection scans with enumeration and filtering of metadata prepared in setup.
+/// Ratios exclude metadata creation and do not measure end-to-end discovery speedups.
+/// </summary>
 [MemoryDiagnoser]
 [JsonExporterAttribute.Full]
 public class TestDiscoveryBenchmarks
