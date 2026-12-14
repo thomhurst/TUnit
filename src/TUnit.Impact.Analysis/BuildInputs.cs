@@ -47,13 +47,13 @@ internal static partial class BuildInputs
         var frameworks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var change in changes.Where(c => project.Packages.Contains(c.Id)))
         {
-            if (change.Framework == null || !project.FrameworkPackages.TryGetValue(change.Framework, out var packages) ||
-                !packages.Contains(change.Id, StringComparer.OrdinalIgnoreCase))
+            if (change.Framework == null || !project.FrameworkPackages.TryGetValue(change.Framework, out var references) ||
+                !references.Packages.Contains(change.Id))
             {
                 return null;
             }
 
-            frameworks.Add(change.Framework);
+            frameworks.Add(references.Framework);
         }
 
         return frameworks.Count == 0 ? null : frameworks.Order(StringComparer.Ordinal).ToArray();
@@ -98,6 +98,8 @@ internal static partial class BuildInputs
             if (a[i].Attribute("Version") is { } oldVersion && b[i].Attribute("Version") is { } version &&
                 oldVersion.Value != version.Value && b[i].Attribute("Include") is { } name)
             {
+                // Keep every changed PackageVersion, even if another entry wins during
+                // evaluation. This can select extra frameworks but cannot omit a changed one.
                 changes.Add(new(name.Value, FrameworkOf(b[i])));
                 oldVersion.Value = version.Value;
             }

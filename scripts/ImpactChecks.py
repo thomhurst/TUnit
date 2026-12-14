@@ -105,7 +105,7 @@ def package_frameworks(temp):
     baseline = """<Project>
       <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
       <ItemGroup>
-        <PackageVersion Include="A" Version="1.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="A" Version="1.0.0" Condition="'$(TargetFramework)' == 'NET10.0'" />
         <PackageVersion Include="A" Version="2.0.0" Condition="'$(TargetFramework)' == 'net11.0'" />
         <PackageVersion Include="B" Version="3.0.0" Condition="'$(Configuration)' == 'Debug'" />
       </ItemGroup>

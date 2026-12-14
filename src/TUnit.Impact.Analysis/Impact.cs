@@ -4,6 +4,13 @@ using Microsoft.Extensions.FileSystemGlobbing;
 namespace TUnit.ImpactAnalysis;
 
 [System.Text.Json.Serialization.JsonObjectCreationHandling(System.Text.Json.Serialization.JsonObjectCreationHandling.Populate)]
+internal sealed class FrameworkPackageReferences
+{
+    public required string Framework { get; init; }
+    public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+[System.Text.Json.Serialization.JsonObjectCreationHandling(System.Text.Json.Serialization.JsonObjectCreationHandling.Populate)]
 internal sealed record ProjectInfo
 {
     public string Path { get; init; } = "";
@@ -15,7 +22,7 @@ internal sealed record ProjectInfo
     public HashSet<string> Imports { get; } = new(Repository.PathsComparer);
     public HashSet<string> Assemblies { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Outputs { get; } = [];
-    public Dictionary<string, string[]> FrameworkPackages { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, FrameworkPackageReferences> FrameworkPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Sources { get; } = [];
     public bool TransitivePinning { get; set; }

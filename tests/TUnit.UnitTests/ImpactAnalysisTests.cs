@@ -1180,10 +1180,12 @@ public class ImpactAnalysisTests
         const string file = "Directory.Packages.props";
         var test = new ProjectInfo("Test.csproj")
         {
-            Packages = { "A" }, FrameworkPackages = { ["net10.0"] = ["A"] }, Inputs = { "Test.cs" }
+            Packages = { "A" },
+            FrameworkPackages = { ["net10.0"] = new() { Framework = "net10.0", Packages = { "A" } } },
+            Inputs = { "Test.cs" }
         };
         var library = new ProjectInfo("Library.csproj");
-        var edit = new BuildInputs.PackageEdit([test.Path, library.Path], [new("a", "net10.0")]);
+        var edit = new BuildInputs.PackageEdit([test.Path, library.Path], [new("a", "NET10.0")]);
         string[] Scope(params string[] changes) => Impact.Analyze([test, library], new(), changes,
             packageConsumers: new() { [file] = edit }).Single(s => s.Project == test.Path).TargetFrameworks;
 
