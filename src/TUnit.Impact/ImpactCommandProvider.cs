@@ -1,21 +1,20 @@
-#if NET
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions;
 using Microsoft.Testing.Platform.Extensions.CommandLine;
 
-namespace TUnit.Engine.CommandLineProviders;
+namespace TUnit.Impact;
 
-internal sealed class ImpactCommandProvider(IExtension extension) : ICommandLineOptionsProvider
+internal sealed class ImpactCommandProvider : ICommandLineOptionsProvider
 {
-    public Task<bool> IsEnabledAsync() => extension.IsEnabledAsync();
-    public string Uid => extension.Uid;
-    public string Version => extension.Version;
-    public string DisplayName => extension.DisplayName;
-    public string Description => extension.Description;
+    public Task<bool> IsEnabledAsync() => Task.FromResult(true);
+    public string Uid => "TUnit.Impact";
+    public string Version => typeof(ImpactCommandProvider).Assembly.GetName().Version?.ToString() ?? "1.0.0";
+    public string DisplayName => "TUnit Impact";
+    public string Description => "Select TUnit tests from Git changes";
 
     public IReadOnlyCollection<CommandLineOption> GetCommandLineOptions() =>
     [
-        new CommandLineOption("impact", "Select tests from Git changes with the TUnit.Impact package (experimental)", ArgumentArity.Zero, false),
+        new CommandLineOption("impact", "Select tests from Git changes (experimental)", ArgumentArity.Zero, false),
         new CommandLineOption("base", "Git revision for --impact (default origin/main)", ArgumentArity.ExactlyOne, false),
         new CommandLineOption("impact-semantic", "Analyze C# calls for --impact", ArgumentArity.Zero, false),
         new CommandLineOption("impact-explain", "Show why --impact selected each test", ArgumentArity.Zero, false),
@@ -45,4 +44,3 @@ internal sealed class ImpactCommandProvider(IExtension extension) : ICommandLine
         return ValidationResult.ValidTask;
     }
 }
-#endif

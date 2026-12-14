@@ -1,16 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PackageVersion">
   <PropertyGroup>
-    <TargetFrameworks>net10.0</TargetFrameworks>
-    <IncludeBuildOutput>false</IncludeBuildOutput>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-    <IncludeSymbols>false</IncludeSymbols>
+    <TargetFrameworks>net8.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
     <TUnitSkipInternalAnalyzers>true</TUnitSkipInternalAnalyzers>
     <Description>Experimental Git-based test selection for TUnit with Microsoft.Testing.Platform.</Description>
     <PackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)-beta</PackageVersion>
     <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)-beta</PackageVersion>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../TUnit.Cli/TUnit.Cli.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Testing.Platform" />
+    <ProjectReference Include="../TUnit.Cli/TUnit.Cli.csproj" ReferenceOutputAssembly="false" PrivateAssets="all"
+                      SkipGetTargetFrameworkProperties="true" SetTargetFramework="TargetFramework=net10.0" />
     <None Include="TUnit.Impact.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 

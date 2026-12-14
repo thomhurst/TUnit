@@ -93,7 +93,8 @@ def build_variants(temp):
           <ImplicitUsings>enable</ImplicitUsings>
         </PropertyGroup>
         <ItemGroup>
-          <PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta" />
+          <PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta"
+            Condition="'$(WithoutImpact)' != 'true'" />
           <ProjectReference Include="../0/P0.csproj" />
           <ProjectReference Include="../1/P1.csproj"
             Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' != ''" />
@@ -120,6 +121,16 @@ public class Checks
     (repo / "tunit.impact.json").write_text(json.dumps({"components": {
         "old": {"files": ["old/**"]}, "new": {"projects": ["1/P1.csproj"]}}}))
     commit(repo)
+    # Invoke the host directly so SDK help cannot hide an incorrectly registered extension.
+    host_help = ("dotnet", "run", "--project", str(csproj), "-f", "net10.0")
+    options = ("--impact", "--base", "--impact-explain", "--impact-shadow", "--impact-semantic")
+    plain = run(repo, *host_help, "-p:WithoutImpact=true", "--", "--help")
+    if "--reflection" not in plain or any(option in plain for option in options):
+        raise RuntimeError(f"Unexpected TUnit options without the Impact package: {plain}")
+    enabled = run(repo, *host_help, "--", "--help")
+    if not all(option in enabled for option in options):
+        raise RuntimeError(f"Missing Impact options with the package installed: {enabled}")
+
     # Only an environment property changes. The same source now declares AlwaysRun.
     with patch.dict(os.environ, ImpactAlwaysRun="false"):
         impact(repo, "index")

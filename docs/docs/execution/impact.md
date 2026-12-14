@@ -10,7 +10,7 @@ The packages, command-line options, configuration format and attributes may chan
 
 Use a trusted Git checkout with the .NET 10 or later SDK. Restore your projects first so MSBuild can see package imports. Fetch your base branch and enough history to find its common ancestor with the current commit.
 
-Set `test.runner` to `Microsoft.Testing.Platform` in `global.json`. In a TUnit test project targeting .NET 8 or later, add the matching beta package. It bundles the analyzer, so you can use `dotnet test` without installing a .NET tool.
+Set `test.runner` to `Microsoft.Testing.Platform` in `global.json`. In a TUnit test project targeting .NET 8 or later, add the matching beta package. The package registers the Impact options with Microsoft.Testing.Platform and bundles the analyzer. After a rebuild, only test projects that reference the package show these options in `--help`. No .NET tool installation is required.
 
 ```bash
 dotnet add package TUnit.Impact --prerelease
