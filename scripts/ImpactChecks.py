@@ -87,8 +87,8 @@ def component_plan(temp):
     project(repo, 1)
     suite = "0/P0.csproj"
     (repo / "tunit.impact.json").write_text(json.dumps({"components": {
-        "Chat": {"files": ["web/chat/**"], "tests": [suite]},
-        "Shell": {"fallbackFiles": ["web/**"], "tests": [suite]}}}))
+        "Shell": {"fallbackFiles": ["web/**"], "tests": [suite]},
+        "Chat": {"files": ["web/chat/**"], "tests": [suite]}}}))
     (repo / "web/chat").mkdir(parents=True)
     chat = repo / "web/chat/message.ts"
     chat.write_text("initial")
@@ -127,6 +127,14 @@ def component_plan(temp):
         rows = json.loads(impact(repo, "list", "--json"))
         if matrix["include"] != [entry] or {key: rows[0][key] for key in entry} != entry:
             raise RuntimeError((matrix, rows))
+
+    config = repo / "tunit.impact.json"
+    data = json.loads(config.read_text())
+    data["components"]["Chat"]["fallbackFiles"] = ["web/chat/**"]
+    config.write_text(json.dumps(data))
+    validation = impact(repo, "validate")
+    if "component 'Chat' lists 'web/chat/**' in both files and fallbackFiles" not in validation:
+        raise RuntimeError(validation)
 
 
 def benchmark(temp):

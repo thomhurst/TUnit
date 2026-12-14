@@ -84,7 +84,7 @@ public class ImpactTests
         await Assert.That(shared.ActiveComponents).IsEquivalentTo(["Shell"]);
         await Assert.That(shared.ExcludedComponents).IsEquivalentTo(["Chat"]);
         var combined = Impact.Analyze(projects, config, [chat, router]).Single();
-        await Assert.That(combined.ActiveComponents).IsEquivalentTo(["Shell", "Chat"]);
+        await Assert.That(combined.ActiveComponents.SequenceEqual(["Chat", "Shell"])).IsTrue();
         await Assert.That(combined.RunAll).IsFalse();
     }
 

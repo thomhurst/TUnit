@@ -185,6 +185,15 @@ try
 
     if (command is "validate" or "doctor")
     {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        foreach (var (name, component) in config.Components)
+        {
+            foreach (var glob in component.Files.Intersect(component.FallbackFiles, comparer))
+            {
+                Console.WriteLine($"Warning: component '{name}' lists '{glob}' in both files and fallbackFiles. The direct match takes precedence.");
+            }
+        }
+
         Console.WriteLine($"Validated {projects.Length} projects and {config.Components.Count} components.");
         return 0;
     }

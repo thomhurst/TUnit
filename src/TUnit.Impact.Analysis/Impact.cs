@@ -267,7 +267,8 @@ internal static partial class Impact
         foreach (var project in projects)
         {
             var names = links.GetValueOrDefault(project.Path);
-            var active = names?.Where(n => reasons.ContainsKey(ComponentKey(n))).ToArray() ?? [];
+            var active = names?.Where(n => reasons.ContainsKey(ComponentKey(n)))
+                .Order(StringComparer.Ordinal).ToArray() ?? [];
             // An ordinary build dependency or a change to the tests always wins over a partial selection.
             if (reasons.TryGetValue(project.Path, out var reason))
             {
