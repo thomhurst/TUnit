@@ -38,8 +38,7 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
                 continue;
             }
 
-            var hasLinks = project.Sources.Where(File.Exists).Any(f => File.ReadLines(f).Any(line =>
-                line.Contains("Covers", StringComparison.Ordinal) || line.Contains("AlwaysRun", StringComparison.Ordinal)));
+            var hasLinks = project.Sources.Where(File.Exists).Any(f => File.ReadLines(f).Any(Impact.DeclaresLink));
             var candidate = hasLinks || recorded || semantic || coverage || shadow;
             var discover = command == "run" && candidate || command == "explore" && projects.Length == 1;
             var tests = native?.Tests ?? await index.LoadAsync(project, discover, false);

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.FileSystemGlobbing;
 
 namespace TUnit.Cli;
@@ -68,8 +69,20 @@ internal sealed record ImpactConfig
 internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents, bool ComponentOnly = false,
     bool BuildOnly = false);
 
-internal static class Impact
+internal static partial class Impact
 {
+    // Matches an attribute use such as [CoversProject(...)], [Covers<T>] or [Test, AlwaysRun], not prose
+    // such as "/// Covers reconnects" or identifiers such as RecoversAsync. A false match makes a test
+    // project without a cached index a candidate for every change.
+    internal static bool DeclaresLink(string line)
+    {
+        var trimmed = line.AsSpan().TrimStart();
+        return !trimmed.StartsWith("//") && !trimmed.StartsWith("*") && LinkAttribute().IsMatch(line);
+    }
+
+    [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?(?:Attribute)?\s*[<(\],]|AlwaysRun(?:Attribute)?\b)", RegexOptions.CultureInvariant)]
+    private static partial Regex LinkAttribute();
+
     public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,
         IReadOnlyCollection<string>? deletedFiles = null, HashSet<string>? declaredFiles = null,
         Dictionary<string, HashSet<string>>? packageConsumers = null, IEnumerable<string>? upstream = null)
@@ -166,12 +179,13 @@ internal static class Impact
         {
             var consumers = packageConsumers?.GetValueOrDefault(file);
             var matched = declaredFiles?.Contains(file) == true;
+            var owned = false;
             foreach (var project in projects)
             {
                 if (consumers?.Contains(project.Path) ?? (project.Inputs.Contains(file) || Repository.PathsComparer.Equals(project.Path, file)))
                 {
                     Select(project.Path, file);
-                    matched = true;
+                    matched = owned = true;
                 }
             }
 
@@ -189,10 +203,13 @@ internal static class Impact
                 Select(key, file);
             }
 
-            // A changed graph or unowned file can invalidate otherwise precise links.
-            if (!matched || file == ImpactConfig.FileName || Repository.IsProject(file) ||
-                (consumers == null && Path.GetExtension(file).ToLowerInvariant() is ".props" or ".targets") ||
-                Path.GetFileName(file).ToLowerInvariant() is "global.json" or "nuget.config")
+            // An unowned file can invalidate otherwise precise links. A project file or an imported
+            // .props/.targets only reaches the projects that evaluate it, at the merge base or now:
+            // the merged graph lists both, and their dependents follow. A build file that no
+            // evaluated project lists, such as one imported under another configuration, still
+            // selects everything, and so do SDK selection, feeds and the Impact configuration.
+            if (!matched || AffectsBuild(file) && !owned ||
+                file == ImpactConfig.FileName || Path.GetFileName(file).ToLowerInvariant() is "global.json" or "nuget.config")
             {
                 return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run ({file})", [])).ToArray();
             }

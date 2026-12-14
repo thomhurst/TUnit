@@ -71,12 +71,24 @@ internal static class Tooling
 
     internal static async Task InitAsync()
     {
+        var ignore = InitialIgnore(Directory.GetCurrentDirectory());
         await using var file = new FileStream(ImpactConfig.FileName, FileMode.CreateNew, FileAccess.Write);
         await JsonSerializer.SerializeAsync(file, new { version = 1, minimumVerifiedRuns = 0, retentionDays = 30,
-            ignore = Array.Empty<string>(), components = new Dictionary<string, Component>(), deployments = new Dictionary<string, string[]>() },
+            ignore, components = new Dictionary<string, Component>(), deployments = new Dictionary<string, string[]>() },
             new JsonSerializerOptions { WriteIndented = true });
         Console.WriteLine($"Created {ImpactConfig.FileName}.");
+        // Without these, every documentation or agent-instruction edit selects the whole repository.
+        Console.WriteLine($"Ignoring {string.Join(", ", ignore)}. Remove any path that tests read at run time, or declare it with [CoversFiles].");
     }
+
+    // Folders that hold documentation, a website or editor and agent settings. An ignore glob only drops
+    // files that no project input, component glob or test declaration claims, so a packed README still
+    // selects its project. CI configuration is left out: a workflow change usually needs the full suite.
+    private static readonly string[] IgnoreCandidates = ["docs", "website", ".agents", ".claude", ".codex", ".cursor", ".idea", ".vscode"];
+
+    internal static string[] InitialIgnore(string root) =>
+        IgnoreCandidates.Where(name => Directory.Exists(Path.Combine(root, name))).Select(name => name + "/**")
+            .Append("**/*.md").ToArray();
 
     internal static void Expire(string dataRoot, int days)
     {

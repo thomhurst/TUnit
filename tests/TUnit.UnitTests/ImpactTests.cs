@@ -72,12 +72,67 @@ public class ImpactTests
     [Arguments("unknown")]
     [Arguments("Directory.Build.props")]
     [Arguments("tunit.impact.json")]
-    [Arguments("Domain.csproj")]
+    [Arguments("global.json")]
+    [Arguments("nuget.config")]
     public async Task Uncertain_Changes_Select_Everything(string file)
     {
         var selected = Plan(file);
         await Assert.That(selected.Length).IsEqualTo(5);
         await Assert.That(selected.SelectMany(p => p.ExcludedComponents)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Project_File_Selects_The_Project_And_Its_Dependents()
+    {
+        var selected = Plan("Domain.csproj");
+        await Assert.That(selected.Select(p => p.Project)).IsEquivalentTo(["Domain.csproj", "Api.csproj", "Unit.csproj", Suite]);
+        await Assert.That(selected.Any(p => p.Reason.StartsWith("Full run (", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(Plan("tests/Integration.csproj").Select(p => p.Project)).IsEquivalentTo([Suite]);
+    }
+
+    [Test]
+    [Arguments("tests/Directory.Build.targets")]
+    [Arguments("tests/Focused.props")]
+    public async Task Imported_Build_File_Selects_Only_Its_Importers(string file)
+    {
+        ProjectInfo[] projects =
+        [
+            new("src/Domain.csproj") { Inputs = { "Directory.Build.props" } },
+            new("tests/Unit.csproj") { References = { "src/Domain.csproj" }, IsTest = true, Inputs = { "Directory.Build.props", file } },
+            new("tests/Other.csproj") { IsTest = true, Inputs = { "Directory.Build.props" } }
+        ];
+
+        var selected = Impact.Analyze(projects, new ImpactConfig(), [file]);
+
+        await Assert.That(selected.Select(p => p.Project)).IsEquivalentTo(["tests/Unit.csproj"]);
+        await Assert.That(Impact.Analyze(projects, new ImpactConfig(), ["Directory.Build.props"]).Length).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Build_File_Claimed_Only_By_A_Glob_Selects_Everything()
+    {
+        ProjectInfo[] projects = [new("src/Domain.csproj"), new("tests/Unit.csproj") { IsTest = true }];
+        var config = new ImpactConfig { Components = { ["build"] = new Component { Files = ["eng/**"], Tests = ["tests/Unit.csproj"] } } };
+
+        var selected = Impact.Analyze(projects, config, ["eng/Unused.targets"]);
+
+        await Assert.That(selected.Length).IsEqualTo(2);
+        await Assert.That(selected.All(p => p.Reason.StartsWith("Full run (", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
+    [Arguments("[CoversProject(\"src/Api/Api.csproj\")]", true)]
+    [Arguments("[Test, AlwaysRun]", true)]
+    [Arguments("[assembly: CoversFiles(\"contracts/**\")]", true)]
+    [Arguments("[Covers<OrderService>]", true)]
+    [Arguments("    [CoversComponentAttribute(\"orders\")]", true)]
+    [Arguments("/// <summary>Covers background connection of clients.</summary>", false)]
+    [Arguments("// AlwaysRun is not used here", false)]
+    [Arguments("public Task RecoversAsync() => Task.CompletedTask;", false)]
+    [Arguments("var discoversCovers = true;", false)]
+    public async Task Link_Detection_Ignores_Prose_And_Other_Identifiers(string line, bool expected)
+    {
+        await Assert.That(Impact.DeclaresLink(line)).IsEqualTo(expected);
     }
 
     [Test]

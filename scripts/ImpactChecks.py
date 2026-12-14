@@ -445,6 +445,55 @@ def deletions(temp):
         raise RuntimeError(f"Unowned file selected {selected}, expected every project")
 
 
+def build_files(temp):
+    # A project file or an imported .props/.targets reaches its evaluating projects and their dependents.
+    repo = temp / "build-file-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    for index in range(3):
+        project(repo, index)
+    standalone = repo / "2/P2.csproj"
+    standalone.write_text(standalone.read_text()
+                          .replace('<ItemGroup><ProjectReference Include="../1/P1.csproj"/></ItemGroup>',
+                                   '<Import Project="../eng/Release.targets" Condition="\'$(Configuration)\' == \'Release\'"/>'))
+    (repo / "eng").mkdir()
+    (repo / "eng/Release.targets").write_text("<Project />")
+    (repo / "1/Directory.Build.targets").write_text("<Project />")
+    commit(repo)
+    for path, expected in [("0/P0.csproj", ["0/P0.csproj", "1/P1.csproj"]),
+                           ("2/P2.csproj", ["2/P2.csproj"]),
+                           ("1/Directory.Build.targets", ["1/P1.csproj"]),
+                           ("eng/Release.targets", ["0/P0.csproj", "1/P1.csproj", "2/P2.csproj"])]:
+        file = repo / path
+        file.write_text(file.read_text().replace("<Project", "<Project TreatAsLocalProperty=\"Edited\"", 1))
+        selected = sorted(impact(repo, "list").splitlines())
+        run(repo, "git", "checkout", "-q", "--", path)
+        if selected != expected:
+            raise RuntimeError(f"Changing {path} selected {selected}, expected {expected}")
+    print("Verified project file and import changes select their evaluating projects and dependents.", flush=True)
+
+
+def init_config(temp):
+    # init seeds ignore globs for documentation folders, and a seeded glob keeps doc edits out of selection.
+    repo = temp / "init-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    (repo / "docs").mkdir()
+    (repo / "docs/guide.md").write_text("# Guide")
+    commit(repo)
+    run(repo, "dotnet", str(CLI), "impact", "init")
+    ignore = json.loads((repo / "tunit.impact.json").read_text())["ignore"]
+    if ignore != ["docs/**", "**/*.md"]:
+        raise RuntimeError(f"init seeded {ignore}")
+    run(repo, "git", "add", "tunit.impact.json")
+    run(repo, "git", "commit", "-qm", "configure")
+    (repo / "docs/guide.md").write_text("# Changed")
+    if impact(repo, "list").strip():
+        raise RuntimeError("A seeded ignore glob still selected projects")
+    print("Verified init seeds documentation ignore globs.", flush=True)
+
+
 def branches(temp):
     repo = temp / "branch-check"
     repo.mkdir()
@@ -510,4 +559,6 @@ if __name__ == "__main__":
             parallel_suites(Path(directory))
             mutations(Path(directory))
             deletions(Path(directory))
+            build_files(Path(directory))
+            init_config(Path(directory))
             test_edits(Path(directory))
