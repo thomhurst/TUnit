@@ -629,6 +629,12 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
         {
             await InitializeCoreAsync();
         }
+        catch (ObjectDisposedException ex) when (RunCancellationToken.IsCancellationRequested)
+        {
+            // The abort teardown disposed the application while startup was still using it.
+            // Report the abort that caused the disposal, not the secondary read failure.
+            throw new OperationCanceledException("Aspire application startup was cancelled.", ex, RunCancellationToken);
+        }
         catch (Exception ex) when (ShouldAutoDumpStartupDiagnostics(ex))
         {
             // Self-document a failed boot to the progress log (stderr) when the caller opted into
@@ -698,10 +704,11 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
         LogProgress($"Builder created in {sw.Elapsed.TotalSeconds:0.0}s");
 
         LogProgress("Building application...");
-        _app = await builder.BuildAsync(RunCancellationToken);
+        var app = await builder.BuildAsync(RunCancellationToken);
+        await PublishAppAsync(app);
         LogProgress($"Application built in {sw.Elapsed.TotalSeconds:0.0}s");
 
-        var model = _app.Services.GetRequiredService<DistributedApplicationModel>();
+        var model = app.Services.GetRequiredService<DistributedApplicationModel>();
         var resourceList = string.Join(", ", model.Resources.Select(r => r.Name));
         LogProgress($"Starting application with resources: [{resourceList}]");
 
@@ -709,7 +716,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
         // StartAsync throw/hang, so a post-start subscribe would never run and miss the crash logs.
         // WatchAsync replays the backlog, so the earliest lines are still delivered. Covers both
         // live forwarding and the retained buffer (self-guards when neither is enabled).
-        StartResourceLogPumps(_app, model, Options);
+        StartResourceLogPumps(app, model, Options);
 
         // Monitor resource state changes in the background, covering BOTH startup and the
         // resource-wait phase, so the captured timeline includes health-check-wait hangs.
@@ -717,8 +724,8 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
         // errors, etc. that would otherwise be invisible until a timeout fires.
         _timelineClock = Stopwatch.StartNew();
         using var monitorCts = new CancellationTokenSource();
-        var monitorTask = MonitorResourceEventsAsync(_app, monitorCts.Token);
-        var notificationService = _app.Services.GetRequiredService<ResourceNotificationService>();
+        var monitorTask = MonitorResourceEventsAsync(app, monitorCts.Token);
+        var notificationService = app.Services.GetRequiredService<ResourceNotificationService>();
 
         // Linked to the run-abort token so an abort interrupts startup promptly; the timeout
         // is layered on top via CancelAfter.
@@ -728,7 +735,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
         {
             try
             {
-                await _app.StartAsync(startCts.Token);
+                await app.StartAsync(startCts.Token);
             }
             catch (OperationCanceledException) when (RunCancellationToken.IsCancellationRequested)
             {
@@ -739,7 +746,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
             {
                 var headline = $"Timed out after {ResourceTimeout.TotalSeconds:0}s waiting for the Aspire application to start.";
                 throw new TimeoutException(
-                    await BuildDiagnosticsAndAttachAsync(_app, notificationService, headline,
+                    await BuildDiagnosticsAndAttachAsync(app, notificationService, headline,
                         model.Resources.Select(r => r.Name).ToList()));
             }
 
@@ -751,7 +758,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
 
                 try
                 {
-                    await WaitForResourcesAsync(_app, cts.Token);
+                    await WaitForResourcesAsync(app, cts.Token);
                     LogProgress("All resources ready.");
                 }
                 catch (OperationCanceledException) when (RunCancellationToken.IsCancellationRequested)
@@ -765,7 +772,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
                     // fail-fast helper (which throws its own rich TimeoutException first).
                     var headline = $"Timed out after {ResourceTimeout.TotalSeconds:0}s waiting for Aspire resources to be ready (wait behavior: {WaitBehavior}).";
                     throw new TimeoutException(
-                        await BuildDiagnosticsAndAttachAsync(_app, notificationService, headline,
+                        await BuildDiagnosticsAndAttachAsync(app, notificationService, headline,
                             model.Resources.Select(r => r.Name).ToList()));
                 }
             }
@@ -774,6 +781,28 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
         {
             await StopMonitorAsync(monitorCts, monitorTask);
         }
+    }
+
+    /// <summary>
+    /// Hands the built application to teardown. Startup owns it until then and works on its own
+    /// reference afterwards, because the abort teardown clears <c>_app</c> from another thread.
+    /// Publishing under the teardown gate means a teardown that began during <c>BuildAsync</c>
+    /// cannot miss the application: startup disposes it instead.
+    /// </summary>
+    private async Task PublishAppAsync(DistributedApplication app)
+    {
+        lock (_teardownGate)
+        {
+            if (_teardownTask is null)
+            {
+                _app = app;
+                return;
+            }
+        }
+
+        await app.DisposeAsync();
+        RunCancellationToken.ThrowIfCancellationRequested();
+        throw new ObjectDisposedException(GetType().Name);
     }
 
     private void RemoveResources(IDistributedApplicationTestingBuilder builder)
