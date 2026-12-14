@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -22,10 +23,13 @@ internal static class ServiceDiscovery
     {
         var variables = new Dictionary<string, string>();
         var root = CSharpSyntaxTree.ParseText(source).GetRoot();
-        // Local functions can be declared after their calls. Keep lookup scoped to the
-        // declaring block (or the compilation unit for top-level statements).
+        // Top-level statements share a compilation unit and case sections share a switch.
+        static SyntaxNode? Scope(SyntaxNode? node) =>
+            node is GlobalStatementSyntax or SwitchSectionSyntax ? node.Parent : node;
+
+        // Local functions can be declared after their calls.
         var functions = root.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
-            .ToLookup(f => (f.Parent is GlobalStatementSyntax ? root : f.Parent, f.Identifier.ValueText));
+            .ToLookup(f => (Scope(f.Parent), f.Identifier.ValueText));
 
         foreach (var statement in root.DescendantNodes().OfType<StatementSyntax>()
             .Where(s => s is LocalDeclarationStatementSyntax or ExpressionStatementSyntax))
@@ -45,8 +49,8 @@ internal static class ServiceDiscovery
                     argument is LiteralExpressionSyntax { Token.Value: string })
                 {
                     var function = invocation.Ancestors()
-                        .Where(scope => scope is BlockSyntax or GlobalStatementSyntax)
-                        .SelectMany(scope => functions[(scope is GlobalStatementSyntax ? root : scope, identifier.Identifier.ValueText)])
+                        .Where(scope => scope is BlockSyntax or GlobalStatementSyntax or SwitchSectionSyntax)
+                        .SelectMany(scope => functions[(Scope(scope), identifier.Identifier.ValueText)])
                         .FirstOrDefault();
                     if (ForwardedProject(function) is not { } forwarded)
                     {

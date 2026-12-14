@@ -988,6 +988,28 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Aspire_Local_Function_Declared_Under_A_Case_Is_Visible_Throughout_The_Switch()
+    {
+        var config = new ImpactConfig();
+        ServiceDiscovery.AddHost(config, [new("Api.csproj")], "Host.cs", """
+            switch (mode)
+            {
+                case "api":
+                    Role("api");
+                    break;
+                default:
+                    Resource Role(string id) => builder.AddDotnetProject(id, "Api.csproj");
+                    Role("worker");
+                    break;
+            }
+            Role("outside");
+            """);
+
+        await Assert.That(config.Components.Keys).IsEquivalentTo(["api", "worker"]);
+        await Assert.That(config.Components["worker"].Projects).IsEquivalentTo(["Api.csproj"]);
+    }
+
+    [Test]
     public async Task Aspire_Local_Functions_Require_A_Visible_Forwarder_And_Literal_Inputs()
     {
         var config = new ImpactConfig();
