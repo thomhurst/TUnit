@@ -1,3 +1,4 @@
+using Aspire.Hosting;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -5,9 +6,8 @@ using TUnit.Core;
 namespace TUnit.Aspire.Tests;
 
 /// <summary>
-/// Regression test for https://github.com/thomhurst/TUnit/issues/8022: the run-abort teardown
-/// disposes the application on another thread, so startup must not re-read the fixture's shared
-/// application field after teardown clears it.
+/// Regression tests for https://github.com/thomhurst/TUnit/issues/8022. Teardown can run
+/// on either side of the point where startup hands it ownership of the application.
 /// </summary>
 [Category("Integration")]
 public class AbortedStartupTests
@@ -16,33 +16,44 @@ public class AbortedStartupTests
     public async Task AbortTeardownDuringStartup_SurfacesAsCancellation()
     {
         using var abort = new CancellationTokenSource();
-        var fixture = new AbortDuringStartupFixture(abort);
-        try
-        {
-            await Assert.That(fixture.InitializeAsync).Throws<OperationCanceledException>();
-            await Assert.That(fixture.TeardownFinished.Task.IsCompletedSuccessfully).IsTrue();
-        }
-        finally
-        {
-            await fixture.DisposeAsync();
-        }
+        await using var fixture = new AbortDuringStartupFixture(abort);
+
+        await Assert.That(fixture.InitializeAsync).Throws<OperationCanceledException>();
+        await Assert.That(fixture.TeardownFinished.Task.IsCompletedSuccessfully).IsTrue();
     }
 
-    /// <summary>
-    /// Aborts the run once the application is built and holds startup until the abort teardown
-    /// has disposed it, which forces the interleaving that loaded machines hit by chance.
-    /// </summary>
-    private sealed class AbortDuringStartupFixture(CancellationTokenSource abort)
-        : AspireFixture<Projects.TUnit_Aspire_Tests_AppHost>
+    [Test]
+    public async Task TeardownBeforePublication_StartupDisposesLateApplication()
+    {
+        await using var fixture = new LatePublicationFixture();
+
+        await Assert.That(fixture.InitializeAsync).Throws<ObjectDisposedException>();
+        await Assert.That(() => fixture.Services.GetService(typeof(IServiceProvider)))
+            .Throws<ObjectDisposedException>();
+        await Assert.That(() => fixture.App).Throws<InvalidOperationException>();
+    }
+
+    private abstract class StartupFixture : AspireFixture<Projects.TUnit_Aspire_Tests_AppHost>
+    {
+        protected override bool EnableTelemetryCollection => false;
+
+        // Startup never reaches DCP, so no resource needs Docker, a project build, or a parameter value.
+        protected override IEnumerable<string> ResourcesToRemove() => ["nginx-no-healthcheck", "api-service", "my-secret"];
+    }
+
+    private sealed class AbortDuringStartupFixture(CancellationTokenSource abort) : StartupFixture
     {
         public TaskCompletionSource TeardownFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override CancellationToken RunCancellationToken => abort.Token;
 
-        protected override bool EnableTelemetryCollection => false;
-
-        // Startup never reaches DCP, so no resource needs Docker, a project build, or a parameter value.
-        protected override IEnumerable<string> ResourcesToRemove() => ["nginx-no-healthcheck", "api-service", "my-secret"];
+        internal override async Task PublishAppAsync(DistributedApplication app)
+        {
+            await base.PublishAppAsync(app);
+            abort.Cancel();
+            // Resume startup only after the abort callback has cleared the shared application field.
+            await TeardownFinished.Task.WaitAsync(TimeSpan.FromMinutes(5));
+        }
 
         protected override void LogProgress(string message)
         {
@@ -51,13 +62,19 @@ public class AbortedStartupTests
             {
                 TeardownFinished.TrySetResult();
             }
-            else if (message.StartsWith("Starting application with resources", StringComparison.Ordinal))
-            {
-                abort.Cancel();
-                // Startup runs synchronously here; the abort teardown runs on the thread pool. The bound
-                // only stops a hang: the test then fails on the teardown assertion instead.
-                TeardownFinished.Task.Wait(TimeSpan.FromMinutes(2));
-            }
+        }
+    }
+
+    private sealed class LatePublicationFixture : StartupFixture
+    {
+        public IServiceProvider Services { get; private set; } = null!;
+
+        internal override async Task PublishAppAsync(DistributedApplication app)
+        {
+            Services = app.Services;
+            // Teardown sees no published application, so startup still owns disposal.
+            await DisposeAsync();
+            await base.PublishAppAsync(app);
         }
     }
 }

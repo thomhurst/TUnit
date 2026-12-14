@@ -789,7 +789,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
     /// Publishing under the teardown gate means a teardown that began during <c>BuildAsync</c>
     /// cannot miss the application: startup disposes it instead.
     /// </summary>
-    private async Task PublishAppAsync(DistributedApplication app)
+    internal virtual async Task PublishAppAsync(DistributedApplication app)
     {
         lock (_teardownGate)
         {
