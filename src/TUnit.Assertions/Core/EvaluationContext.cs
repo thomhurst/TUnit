@@ -30,7 +30,25 @@ public sealed class EvaluationContext<TValue>
     {
         _value = value;
         _evaluated = true;
-        _startTime = _endTime = DateTimeOffset.Now;
+    }
+
+    internal bool TryGetCompleted(out (TValue? Value, Exception? Exception) result)
+    {
+        if (!_evaluated)
+        {
+            result = default;
+            return false;
+        }
+
+        result = (_value, _exception);
+        return true;
+    }
+
+    internal EvaluationMetadata<TValue> CreateMetadata(TValue? value, Exception? exception)
+    {
+        return _evaluator is null
+            ? new EvaluationMetadata<TValue>(value, this)
+            : new EvaluationMetadata<TValue>(value, exception, _startTime, _endTime);
     }
 
     /// <summary>
@@ -146,5 +164,14 @@ public sealed class EvaluationContext<TValue>
     /// Gets the timing information for this evaluation.
     /// Only meaningful after evaluation has occurred.
     /// </summary>
-    public (DateTimeOffset Start, DateTimeOffset End) GetTiming() => (_startTime, _endTime);
+    public (DateTimeOffset Start, DateTimeOffset End) GetTiming()
+    {
+        // Immediate values have zero duration. Only sample the clock if someone reads the timestamp.
+        if (_evaluator is null && _startTime == default)
+        {
+            _startTime = _endTime = DateTimeOffset.Now;
+        }
+
+        return (_startTime, _endTime);
+    }
 }

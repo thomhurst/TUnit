@@ -19,7 +19,61 @@ public sealed class AssertionContext<TValue>
     /// Builds the assertion chain expression for error messages.
     /// Mutated as assertions are chained together.
     /// </summary>
-    public StringBuilder ExpressionBuilder { get; }
+    public StringBuilder ExpressionBuilder => _builder ??= BuildExpression();
+
+    private StringBuilder? _builder;
+    private readonly string? _expression;
+    private string? _method;
+    private string? _argument;
+    private string? _secondArgument;
+
+    internal AssertionContext(TValue? value, string? expression)
+    {
+        Evaluation = new EvaluationContext<TValue>(value);
+        _expression = expression;
+    }
+
+    // Keep the first call inline. Once a chain or custom assertion asks for the mutable
+    // builder, all further writes must go directly to that same instance.
+    internal void AppendCall(string method, string? argument = null, string? secondArgument = null)
+    {
+        if (_builder == null && _method == null)
+        {
+            _method = method;
+            _argument = argument;
+            _secondArgument = secondArgument;
+            return;
+        }
+
+        AppendCallTo(ExpressionBuilder, method, argument, secondArgument);
+    }
+
+    private StringBuilder BuildExpression()
+    {
+        var builder = Sources.AssertionExpressionBuilder.Create(_expression, extraCapacity: 32);
+        if (_method != null)
+        {
+            AppendCallTo(builder, _method, _argument, _secondArgument);
+        }
+
+        return builder;
+    }
+
+    private static void AppendCallTo(StringBuilder builder, string method, string? argument, string? secondArgument)
+    {
+        builder.Append('.').Append(method).Append('(').Append(argument);
+        if (secondArgument != null)
+        {
+            if (argument != null)
+            {
+                builder.Append(", ");
+            }
+
+            builder.Append(secondArgument);
+        }
+
+        builder.Append(')');
+    }
 
     /// <summary>
     /// Creates a new assertion context with the given evaluation context and expression builder.
@@ -27,7 +81,7 @@ public sealed class AssertionContext<TValue>
     public AssertionContext(EvaluationContext<TValue> evaluation, StringBuilder expressionBuilder)
     {
         Evaluation = evaluation ?? throw new ArgumentNullException(nameof(evaluation));
-        ExpressionBuilder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
+        _builder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
     }
 
     /// <summary>
@@ -36,7 +90,7 @@ public sealed class AssertionContext<TValue>
     public AssertionContext(TValue? value, StringBuilder expressionBuilder)
     {
         Evaluation = new EvaluationContext<TValue>(value);
-        ExpressionBuilder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
+        _builder = expressionBuilder ?? throw new ArgumentNullException(nameof(expressionBuilder));
     }
 
     /// <summary>

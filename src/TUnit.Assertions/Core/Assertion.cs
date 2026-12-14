@@ -112,20 +112,24 @@ public abstract class Assertion<TValue> : IAssertion
     /// and throws if the assertion fails (or adds to AssertionScope if within Assert.Multiple).
     /// If this assertion is part of an And/Or chain, delegates to the wrapper.
     /// </summary>
-    public virtual async Task<TValue?> AssertAsync()
+    public virtual Task<TValue?> AssertAsync()
+    {
+        if (Context.PendingPreWork != null)
+        {
+            return ExecuteWithPreWorkAsync();
+        }
+
+        return _wrappedExecution?.AssertAsync() ?? ExecuteCoreAsync();
+    }
+
+    private async Task<TValue?> ExecuteWithPreWorkAsync()
     {
         if (!await Context.ExecutePendingPreWorkAsync())
         {
             return default;
         }
 
-        // If part of an And/Or chain, delegate to the wrapper
-        if (_wrappedExecution != null)
-        {
-            return await _wrappedExecution.AssertAsync();
-        }
-
-        return await ExecuteCoreAsync();
+        return await (_wrappedExecution?.AssertAsync() ?? ExecuteCoreAsync());
     }
 
     /// <summary>
@@ -134,7 +138,7 @@ public abstract class Assertion<TValue> : IAssertion
     /// </summary>
     internal async Task<TValue?> ExecuteCoreAsync()
     {
-        if (!await Context.ExecutePendingPreWorkAsync())
+        if (Context.PendingPreWork != null && !await Context.ExecutePendingPreWorkAsync())
         {
             return default;
         }
@@ -146,7 +150,11 @@ public abstract class Assertion<TValue> : IAssertion
         }
 
         // Normal single-assertion execution (never delegates to wrapper)
-        var contextResult = await Context.GetAsync();
+        if (!Context.Evaluation.TryGetCompleted(out var contextResult))
+        {
+            contextResult = await Context.GetAsync();
+        }
+
         var result = await CreateMetadataAndCheckAsync(contextResult.Value, contextResult.Exception);
 
         if (!result.IsPassed)
@@ -161,9 +169,7 @@ public abstract class Assertion<TValue> : IAssertion
     //  DateTimeOffset fields in the state machine
     private Task<AssertionResult> CreateMetadataAndCheckAsync(TValue? value, Exception? exception)
     {
-        var (startTime, endTime) = Context.GetTiming();
-
-        var metadata = new EvaluationMetadata<TValue>(value, exception, startTime, endTime);
+        var metadata = Context.Evaluation.CreateMetadata(value, exception);
         var scope = AssertionScope.GetCurrentAssertionScope();
         return scope is null ? CheckAsync(metadata) : CheckCollectingFailureAsync(scope, metadata);
     }
