@@ -64,6 +64,7 @@
 - [Cancelling a Test](/docs/execution/cancellation.md): Call TestContext.Execution.Cancel() to request cooperative cancellation of the current test without affecting other tests or the test session:
 - [CI/CD Reporting](/docs/execution/ci-cd-reporting.md): TUnit provides built-in integration with continuous integration and deployment platforms, automatically detecting and adapting to various CI environments.
 - [Engine Modes](/docs/execution/engine-modes.md): TUnit supports two execution modes, providing flexibility for different development and deployment scenarios.
+- [TUnit Impact (beta)](/docs/execution/impact.md): TUnit Impact finds projects and tests that a Git change can affect. It follows MSBuild project references and lets you link integration tests to services they call over HTTP, databases they query or contracts they consume.
 - [Controlling Parallelism](/docs/execution/parallelism.md): TUnit runs all tests in parallel by default. This page covers three attributes that give you fine-grained control when you need it.
 - [Test Parameters](/docs/execution/parameters.md): TUnit allows you to pass custom key-value parameters to your tests at runtime using the --test-parameter command-line option. These parameters are accessible via TestContext.Parameters.
 - [Repeating](/docs/execution/repeating.md): If you want to repeat a test, add a [Repeat] attribute onto your test method or class. This takes an int of how many extra times the test should run. Each repeat appears in the test explorer as a separate test instance.
