@@ -1,8 +1,9 @@
 name: AOT
 
 # The engine tests, and the native AOT publishes: the test app with the AOT-mode engine tests that
-# run against it, and the NugetTester against freshly packed packages. UploadToNuGetModule waits for
-# this workflow to pass on the commit before it publishes.
+# run against it, and the NugetTester against freshly packed packages. Publishing a release runs this
+# workflow on the release's commit, and UploadToNuGetModule waits for it to pass before it pushes the
+# packages. Pushes to main do not run it: pull requests already did, and the runs held up the runners.
 #
 # Inside the .NET matrix the publishes competed with the test modules for CPUs, and the test-app
 # publish was the critical path on every OS (12-25 minutes). Here they need no full solution build:
@@ -13,8 +14,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: ["main"]
-  push:
-    branches: ["main"]
+  # The release gate: UploadToNuGetModule fails the release unless a run passes on its commit.
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       analyze_windows_dump_run:
@@ -29,10 +31,10 @@ on:
 permissions:
   contents: read
 
-# Push runs are grouped by commit, not by ref: UploadToNuGetModule requires a passing run on the
-# exact commit it publishes, so a newer push to main must not cancel the run for an older one.
+# Only a newer push to the same pull request cancels a run. Release and manual runs each get their own
+# group, so nothing cancels the run a release waits for.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -42,8 +44,8 @@ jobs:
     strategy:
       matrix:
         # macOS runners are the scarcest, so pull requests leave them out: their macOS job is the
-        # dotnet.yml pipeline, which also runs the Reflection-mode engine tests. Pushes to main
-        # and manual runs keep macOS, so UploadToNuGetModule still waits for it before publishing.
+        # dotnet.yml pipeline, which also runs the Reflection-mode engine tests. Release and
+        # manual runs keep macOS, so UploadToNuGetModule still waits for it before publishing.
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
       fail-fast: false
     runs-on: ${{ matrix.os }}
@@ -83,40 +85,9 @@ jobs:
           New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -PropertyType DWORD -Force
         shell: pwsh
 
-      - name: Install GitVersion
-        uses: gittools/actions/gitversion/setup@v5.0.0
-        with:
-          versionSpec: '7.0.x'
-
-      - name: Determine Version
-        id: gitversion
-        uses: gittools/actions/gitversion/execute@v5.0.0
-
-      # See the matching step in dotnet.yml's modularpipeline job (issue #5622).
-      - name: Export version env vars
-        shell: bash
-        # Passed through env, not expanded into the script: InformationalVersion carries the branch
-        # name, which a workflow_dispatch run takes from whatever branch was selected. The GV_ prefix
-        # matters: Windows environment names are case-insensitive, so GITVERSION_SEMVER would merge
-        # with the action's own GitVersion_SemVer and bash would see only that spelling.
-        env:
-          GV_SEMVER: ${{ steps.gitversion.outputs.semVer }}
-          GV_ASSEMBLYSEMVER: ${{ steps.gitversion.outputs.assemblySemVer }}
-          GV_ASSEMBLYSEMFILEVER: ${{ steps.gitversion.outputs.assemblySemFileVer }}
-          GV_INFORMATIONALVERSION: ${{ steps.gitversion.outputs.informationalVersion }}
-          GV_FULLSEMVER: ${{ steps.gitversion.outputs.fullSemVer }}
-        run: |
-          if [ -z "$GV_SEMVER" ]; then
-            echo "::error::GitVersion produced no semVer; Version would be empty."
-            exit 1
-          fi
-          {
-            echo "Version=$GV_SEMVER"
-            echo "AssemblyVersion=$GV_ASSEMBLYSEMVER"
-            echo "FileVersion=$GV_ASSEMBLYSEMFILEVER"
-            echo "InformationalVersion=$GV_INFORMATIONALVERSION"
-            echo "PackageVersion=$GV_FULLSEMVER"
-          } >> "$GITHUB_ENV"
+      # GitVersion, or the release's tag when a release is published, as in dotnet.yml.
+      - name: Resolve version
+        uses: ./.github/actions/resolve-version
 
       # Every library project (packing reads the Roslyn variants from their own bin folders), the
       # engine tests with the test projects they launch, and the pipeline itself.

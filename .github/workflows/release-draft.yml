@@ -9,7 +9,8 @@ name: Release Draft
 # keep a tag you set if it is higher than the suggestion; set it back to the suggestion (or lower)
 # to return to the default. Publishing
 # creates the tag on the draft's commit and runs dotnet.yml, which tests and packs that commit with
-# the tag's version and pushes the packages to NuGet.
+# the tag's version, waits for the aot.yml run that publishing also starts, and pushes the packages
+# to NuGet.
 #
 # Every push to main rewrites the draft's commit and notes, so edits to the notes are lost if main
 # moves before it is published. The draft this workflow owns carries DRAFT_MARKER, a hidden comment in its notes: keep
