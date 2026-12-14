@@ -351,9 +351,10 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         CancellationToken cancellationToken,
         bool includeNestedObjects = true)
     {
-        if (includeNestedObjects)
+        if (includeNestedObjects && ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
         {
-            await InitializeNestedObjectsForExecutionAsync(obj, cancellationToken);
+            var graph = _objectGraphDiscoveryService.DiscoverTestInstanceGraph(obj, cancellationToken);
+            await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
         }
 
 #if NET
@@ -666,13 +667,18 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         return InitializeNestedObjectsCoreAsync(rootObject, initializer, cancellationToken);
     }
 
-    private async Task InitializeNestedObjectsCoreAsync(
+    private Task InitializeNestedObjectsCoreAsync(
         object rootObject,
         Func<object?, CancellationToken, ValueTask> initializer,
         CancellationToken cancellationToken)
     {
         var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, cancellationToken);
+        return InitializeGraphAsync(graph, initializer, cancellationToken);
+    }
 
+    private static async Task InitializeGraphAsync(ObjectGraph graph,
+        Func<object?, CancellationToken, ValueTask> initializer, CancellationToken cancellationToken)
+    {
         // Initialize from deepest to shallowest (skip depth 0 which is the root itself)
         foreach (var depth in graph.GetDepthsDescending())
         {

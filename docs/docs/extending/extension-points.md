@@ -125,6 +125,10 @@ This capability covers the **test-class instance**. It does not move discovery, 
 
 Each retry re-enters construction and follows TUnit's normal instance lifecycle. Native class constructors retain responsibility for the instances they return. A test skipped before construction does not enter this lifecycle. Existing failure and cancellation semantics are preserved, including the existing handling of exceptions from instance disposal; implementing this interface does not change the final-result policy.
 
+### Dependency getters on the fixture
+
+The assignment callback controls setters. During execution, TUnit can also read a fixture property to discover dependencies before initialization. The getter may return a different object from the value that was assigned. TUnit skips this read for injected strings, primitives, enums, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan` and `Guid`.
+
 Dependency graph traversal may read injected property getters outside these callbacks. A getter that itself accesses a thread-bound UI object is therefore outside this contract; the property-assignment callback controls setters. The interface does not marshal every access the engine makes to the instance or its object graph.
 
 ### Resources spanning the complete test

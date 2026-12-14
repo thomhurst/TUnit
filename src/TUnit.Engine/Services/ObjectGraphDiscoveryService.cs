@@ -42,4 +42,11 @@ internal sealed class ObjectGraphDiscoveryService
     {
         return _discoverer.DiscoverNestedObjectGraph(rootObject, cancellationToken);
     }
+
+    public ObjectGraph DiscoverTestInstanceGraph(object instance, CancellationToken cancellationToken)
+    {
+        return _discoverer is ObjectGraphDiscoverer discoverer
+            ? discoverer.DiscoverTestInstanceGraph(instance, cancellationToken)
+            : _discoverer.DiscoverNestedObjectGraph(instance, cancellationToken);
+    }
 }
