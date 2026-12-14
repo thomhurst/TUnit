@@ -81,7 +81,8 @@ internal static partial class Impact
     // on the next line, including after a trailing comment. Match the full attribute type
     // name on its own too, since a using alias can hide the name at every usage.
     // Require plausible attribute punctuation after short names to ignore property
-    // initializers and reads like Assert.That(assignment.AlwaysRun). The final
+    // initializers and reads like Assert.That(assignment.AlwaysRun). VB allows
+    // a continuation underscore followed by an optional comment. The final
     // alternative handles F# attribute lists such as [<AlwaysRun; Test>].
     internal static bool DeclaresLink(string line)
     {
@@ -116,7 +117,7 @@ internal static partial class Impact
         return false;
     }
 
-    [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?|AlwaysRun)(?:Attribute\b|\s*(?:[<>(\],]|/[/*]|$))|(?:^|[<;])\s*(?:\w+\.)*AlwaysRun\s*;", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?|AlwaysRun)(?:Attribute\b|\s+_\s*(?:'|$)|\s*(?:[<>(\],]|/[/*]|$))|(?:^|[<;])\s*(?:\w+\.)*AlwaysRun\s*;", RegexOptions.CultureInvariant)]
     private static partial Regex LinkAttribute();
 
     public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,
