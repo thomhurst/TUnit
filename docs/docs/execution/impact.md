@@ -160,7 +160,7 @@ With `--semantic`, when every change is in one test project's C# files, Impact s
 
 - An edited or added test runs. So does every test whose direct calls reach an edited or added method.
 - Removing only ordinary instance tests or unused instance helpers can leave no tests to run. The project is still built, so a removed member that is still in use fails the run. `list --json` and the GitHub matrix mark such a project with `buildOnly`, and `explain` shows `Build check (no affected tests)`.
-- Adding or deleting a whole file of tests works the same way.
+- Adding or deleting a whole file of tests works the same way for simple test classes. Adding a type with a constructor, field, property, nested type or base list keeps the whole suite selected because the new type can shadow an imported one.
 
 The whole suite still runs when the framework could reach the change without a direct call: a hook, a constructor or initializer of a test class or of a type an attribute names, a data source, a virtual or interface member, a method stored as a delegate, or a member whose name appears in an attribute such as `[DependsOn]`. It also runs when an edited method is in a class with static mutable fields or uses one. Removing a hook, an override or a method from a class with a base type keeps project selection too. Removing a static method or an extension method keeps the whole suite because an unchanged call can bind to a different type through `using static` or extension lookup. Impact also keeps the suite when a removed instance method shares a name with an extension used in the current call graph.
 

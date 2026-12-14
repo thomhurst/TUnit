@@ -125,8 +125,9 @@ internal sealed class SourceImpact
             return false;
         }
 
-        // A partial part can add initializers or members to a type declared elsewhere.
-        if (removedTypes.Any(t => !RemovableType(t)) || addedTypes.Any(t => t.Modifiers.Any(m => m.ValueText == "partial")) ||
+        // A new type can shadow an imported type. Stripping the whole declaration is safe
+        // only when method keys cover its members. Partial types can change existing types.
+        if (removedTypes.Any(t => !RemovableType(t)) || addedTypes.Any(t => !MethodOnlyType(t)) ||
             removed.Where(m => !removedTypes.Any(t => t.Contains(m))).Any(m => !RemovableMethod(m)))
         {
             return false;
@@ -174,7 +175,7 @@ internal sealed class SourceImpact
         static bool OnlyTypes(SyntaxNode node) => node is CompilationUnitSyntax unit && unit.AttributeLists.Count == 0 &&
             unit.Usings.All(u => u.GlobalKeyword.RawKind == 0) &&
             unit.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
-                .OfType<MemberDeclarationSyntax>().All(m => m is BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax or EnumDeclarationSyntax);
+                .OfType<MemberDeclarationSyntax>().All(m => m is BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax);
 
         static bool Within(SyntaxNode node, Dictionary<string, TypeDeclarationSyntax> other) =>
             node.Ancestors().OfType<TypeDeclarationSyntax>().Any(parent => !other.ContainsKey(TypeIdentity(parent)));
@@ -231,6 +232,11 @@ internal sealed class SourceImpact
     private static bool HasAttribute(MemberDeclarationSyntax member, string name) => member.AttributeLists.SelectMany(l => l.Attributes)
         .Any(a => (a.Name is QualifiedNameSyntax q ? q.Right.Identifier.ValueText : a.Name is AliasQualifiedNameSyntax alias
             ? alias.Name.Identifier.ValueText : a.Name.ToString()) is var simple && (simple == name || simple == name + "Attribute"));
+
+    private static bool MethodOnlyType(TypeDeclarationSyntax type) =>
+        type is ClassDeclarationSyntax { ParameterList: null, BaseList: null } &&
+        !type.Modifiers.Any(SyntaxKind.PartialKeyword) &&
+        type.Members.All(member => member is MethodDeclarationSyntax);
 
     // Keep project selection for removals that can affect implicit calls or dispatch.
     private static bool RemovableMethod(MethodDeclarationSyntax method)

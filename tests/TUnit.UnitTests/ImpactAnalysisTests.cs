@@ -662,6 +662,25 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Added_Type_Shadowing_An_Imported_Constructor_Keeps_Project_Selection()
+    {
+        const string before = """
+            using External;
+            namespace External { public class Value { } }
+            class Checks { void Run() { _ = new Value(); } }
+            """;
+        const string added = """
+            class Value
+            {
+                public Value() => throw new System.Exception();
+                public void Unused() { }
+            }
+            """;
+        await Assert.That(new SourceImpact().Compare(before, before + added)).IsFalse();
+        await Assert.That(new SourceImpact().Compare(null, added)).IsFalse();
+    }
+
+    [Test]
     public async Task Added_And_Deleted_Test_Files_Are_Members()
     {
         var file = new SourceImpact();
@@ -690,6 +709,11 @@ public class ImpactAnalysisTests
     [Arguments("[assembly: System.CLSCompliant(false)]\nclass A { }")]
     [Arguments("global using System.Linq;\nclass A { }")]
     [Arguments("partial class Existing { int value = 1; }")]
+    [Arguments("enum Added { Changed } class Other { void Unused() { } }")]
+    [Arguments("class Added { int Value => 2; void Unused() { } }")]
+    [Arguments("class Added { int field = 2; void Unused() { } }")]
+    [Arguments("class Added(int value) { void Unused() { } }")]
+    [Arguments("class Outer { class Added { public Added() { } } void Unused() { } }")]
     public async Task Added_Files_That_Reach_Other_Code_Are_Imprecise(string file)
     {
         await Assert.That(new SourceImpact().Compare(null, file)).IsFalse();
