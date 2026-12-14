@@ -692,16 +692,24 @@ public class ImpactAnalysisTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task Implicit_Constructor_Rebinding_Keeps_Project_Selection(bool adding)
+    [Arguments("void Run() { _ = new Value(); }", true)]
+    [Arguments("void Run() { _ = new Value(); }", false)]
+    [Arguments("string Run() => typeof(Value).FullName;", true)]
+    [Arguments("bool Run(object item) => item is Value;", false)]
+    [Arguments("void Run(Value item) { }", true)]
+    [Arguments("void Run() { }", false, "using Alias = Value;")]
+    public async Task Type_Rebinding_Keeps_Project_Selection(string member, bool adding, string alias = "")
     {
-        const string caller = """
+        var caller = $$"""
             using External;
             namespace External { public class Value { public Value() => throw new System.Exception(); } }
-            class Checks { void Run() { _ = new Value(); } }
+            namespace Local
+            {
+                {{alias}}
+                class Checks { {{member}} }
+            }
             """;
-        const string local = "class Value { public void Unused() { } }";
+        const string local = "namespace Local { class Value { public void Unused() { } } }";
         var source = new SourceImpact();
         await Assert.That(source.Compare(adding ? null : local, adding ? local : null)).IsTrue();
         await Assert.That(source.Precise).IsTrue();

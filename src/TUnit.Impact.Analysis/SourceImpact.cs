@@ -24,12 +24,12 @@ internal sealed class SourceImpact
     // once per diff and index, independently of whether the workspace reused a cached graph.
     private readonly HashSet<string> _removedNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _extensionNames = new(StringComparer.Ordinal);
-    // Even an implicit constructor can replace an imported type's constructor or vice versa.
+    // A type added or removed in another file can change how an unchanged name binds.
     private readonly HashSet<string> _changedTypeNames = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _constructedTypes = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _referencedNames = new(StringComparer.Ordinal);
     private bool? _mayRebind;
     public bool Precise => Changed.Count > 0 && !(_mayRebind ??=
-        _removedNames.Overlaps(_extensionNames) || _changedTypeNames.Overlaps(_constructedTypes));
+        _removedNames.Overlaps(_extensionNames) || _changedTypeNames.Overlaps(_referencedNames));
 
     // Members the compiler calls through a pattern instead of an explicit invocation.
     private static readonly HashSet<string> PatternMembers = new(StringComparer.Ordinal)
@@ -272,9 +272,9 @@ internal sealed class SourceImpact
     // "unbound:" marks members with a call bound only at run time, such as a dynamic call.
     internal sealed record CallIndex(Dictionary<string, HashSet<string>> Calls, HashSet<string> Uncertain,
         Dictionary<string, HashSet<string>> Entries, HashSet<string> Static, HashSet<string> ExtensionNames,
-        HashSet<string> ConstructedTypes);
+        HashSet<string> ReferencedNames);
 
-    internal CallIndex Snapshot() => new(_calls, _uncertain, _entries, _static, _extensionNames, _constructedTypes);
+    internal CallIndex Snapshot() => new(_calls, _uncertain, _entries, _static, _extensionNames, _referencedNames);
 
     internal void Merge(CallIndex index)
     {
@@ -291,7 +291,7 @@ internal sealed class SourceImpact
         _uncertain.UnionWith(index.Uncertain);
         _static.UnionWith(index.Static);
         _extensionNames.UnionWith(index.ExtensionNames);
-        _constructedTypes.UnionWith(index.ConstructedTypes);
+        _referencedNames.UnionWith(index.ReferencedNames);
         _mayRebind = null;
         _callers = null;
         _unbound.Clear();
@@ -354,9 +354,27 @@ internal sealed class SourceImpact
         // Resolve aliases, inherited attributes and custom data sources with the
         // same compilation as the tests. Generated syntax trees participate too.
         var entries = Entries(model.Compilation.AssemblyName!);
-        foreach (var attribute in root.DescendantNodes().OfType<AttributeSyntax>())
+        foreach (var node in root.DescendantNodes())
         {
+            // Include aliases, signatures and patterns outside executable expressions.
+            // A matching name is sufficient to keep the project, even if it binds elsewhere now.
+            if (node is SimpleNameSyntax name)
+            {
+                _referencedNames.Add(name.Identifier.ValueText);
+            }
+
+            if (node is not AttributeSyntax attribute)
+            {
+                continue;
+            }
+
             var type = model.GetTypeInfo(attribute, token).Type as INamedTypeSymbol;
+            if (type != null)
+            {
+                // Attribute syntax can omit the Attribute suffix.
+                _referencedNames.Add(type.Name);
+            }
+
             var bearer = attribute.Parent?.Parent is { } declaration ? model.GetDeclaredSymbol(declaration, token) : null;
             if (bearer is { ContainingType: not null })
             {
@@ -641,7 +659,7 @@ internal sealed class SourceImpact
 
                 if (referenced is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor)
                 {
-                    _constructedTypes.Add(constructor.ContainingType.Name);
+                    _referencedNames.Add(constructor.ContainingType.Name);
                 }
 
                 if (referenced is IMethodSymbol { IsExtensionMethod: true } or IMethodSymbol { ContainingType.IsExtension: true })
