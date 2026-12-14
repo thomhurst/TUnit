@@ -211,6 +211,25 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("==", "Equal")]
+    [Arguments("!=", "Different")]
+    public async Task Tuple_Comparison_Keeps_Suite_When_Element_Operator_Helper_Changes(string comparison, string helper)
+    {
+        var before = Suite.Replace("Helper();", $"_ = (new Value(), 0) {comparison} (new Value(), 0);") + """
+            struct Value
+            {
+                public static bool operator ==(Value a, Value b) => Equal();
+                public static bool operator !=(Value a, Value b) => Different();
+                static bool Equal() => true;
+                static bool Different() => true;
+            }
+            """;
+        var after = before.Replace($"{helper}() => true", $"{helper}() => false");
+        var (_, selected) = PlanSuite(before, after);
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
     [Arguments("IsTrue")]
     [Arguments("IsFalse")]
     public async Task Truth_Operator_Reaching_A_Change_Is_Shared_Setup(string helper)

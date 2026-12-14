@@ -34,6 +34,8 @@ internal sealed class SourceImpact
         "GetAsyncEnumerator", "MoveNext", "MoveNextAsync", "Current", "Dispose", "DisposeAsync", "Deconstruct",
         "Add", "Select", "SelectMany", "Where", "Join", "GroupJoin", "GroupBy", "OrderBy", "OrderByDescending",
         "ThenBy", "ThenByDescending", "Cast", "Slice", "GetPinnableReference", "AppendLiteral", "AppendFormatted",
+        // Tuple comparisons invoke element operators without separate comparison expressions.
+        "op_Equality", "op_Inequality",
         "op_True", "op_False", "Invoke", "Main", "Finalize", "ToString", "Equals", "GetHashCode"
     };
 
