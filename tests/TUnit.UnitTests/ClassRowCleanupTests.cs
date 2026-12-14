@@ -1029,14 +1029,61 @@ public class ClassRowCleanupTests
         }
     }
 
-    private sealed class ThrowingBeforeRowSource : Attribute, IDataSourceAttribute
+    [Test]
+    public async Task ThrowingMethodSourcesFailIndependentlyAndLeaveLaterRowsRunnable()
+    {
+        var current = TestContext.Current!;
+        var builder = (ITestBuilder)current.ServiceProvider.GetService(typeof(ITestBuilder))!;
+        var source = new ThrowingClassSource { ThrowAfterRow = false };
+        var metadata = new TestMetadata<ClassRowCleanupTests>
+        {
+            TestClassType = typeof(ClassRowCleanupTests),
+            TestMethodName = nameof(ThrowingMethodSourcesFailIndependentlyAndLeaveLaterRowsRunnable),
+            TestName = "Independent method source failures",
+            FilePath = "Unknown",
+            LineNumber = 0,
+            AttributeFactory = () => [],
+            MethodMetadata = current.TestDetails.MethodMetadata,
+            DataSources = [new ThrowingBeforeRowSource("first"), new ThrowingBeforeRowSource("second"), new ArgumentsAttribute()],
+            ClassDataSources = [source],
+            PropertyDataSources = [],
+            InstanceFactory = (_, _) => new ClassRowCleanupTests(),
+            InvokeTypedTest = (_, _, _) => ValueTask.CompletedTask
+        };
+
+        var tests = (await builder.BuildTestsFromMetadataAsync(metadata, new TestBuildingContext(false, null))).ToArray();
+        try
+        {
+            await Assert.That(tests.Length).IsEqualTo(3);
+            await Assert.That(tests[0].Result!.Exception!.Message).IsEqualTo("first");
+            await Assert.That(tests[1].Result!.Exception!.Message).IsEqualTo("second");
+            await Assert.That(tests[0].Context.TestDetails.TestId).IsNotEqualTo(tests[1].Context.TestDetails.TestId);
+            await Assert.That(tests[2].Result?.Exception).IsNull();
+
+            await DisposeTestRow(tests[0].Context);
+            await DisposeTestRow(tests[1].Context);
+            await Assert.That(source.Disposals).IsEqualTo(1);
+            await DisposeTestRow(tests[2].Context);
+            await Assert.That(source.Disposals).IsEqualTo(2);
+        }
+        finally
+        {
+            foreach (var test in tests)
+            {
+                test.Context.RemoveFromRegistry();
+                test.Context.Dispose();
+            }
+        }
+    }
+
+    private sealed class ThrowingBeforeRowSource(string message = "Class iterator failure") : Attribute, IDataSourceAttribute
     {
         public bool SkipIfEmpty { get; set; }
         public bool DeferEnumeration { get; set; }
 
         public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
         {
-            await Task.FromException(new InvalidOperationException("Class iterator failure"));
+            await Task.FromException(new InvalidOperationException(message));
             yield break;
         }
     }
