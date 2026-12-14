@@ -1,4 +1,4 @@
-"""Run Impact mutation checks or report cold and warm graph timings in isolated Git repos."""
+"""Run Impact mutation checks or report cold and warm graph and semantic timings in isolated Git repos."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -80,6 +80,66 @@ def impact(repo, action, *args, expected=0):
     return run(repo, "dotnet", str(HOST), "impact", "--action", action, *args, "--base", "HEAD", expected=expected)
 
 
+def benchmark_leaf(temp, size=70):
+    # Use the packaged host with two transitive dependencies and unrelated test projects.
+    repo = temp / "leaf"
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    project(repo, 0)
+    project(repo, 1)
+    leaf = repo / "Leaf"
+    leaf.mkdir()
+    template = (temp / "host/Host.csproj").read_text()
+    (leaf / "Leaf.csproj").write_text(template.replace("</Project>",
+        '<ItemGroup><ProjectReference Include="../1/P1.csproj"/></ItemGroup></Project>'))
+    code = leaf / "Leaf.cs"
+    code.write_text("""public class LeafTests
+{
+    [Test] public void Edited() { var value = A1.Value(); Console.WriteLine(value); }
+    [Test] public void Unchanged() { }
+}
+""")
+    for i in range(3, size):
+        other = repo / str(i)
+        other.mkdir()
+        (other / f"Other{i}.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+            '<IsTestProject>true</IsTestProject></PropertyGroup></Project>')
+    commit(repo)
+    run(repo, "dotnet", "build", "Leaf/Leaf.csproj", "-c", "Release")
+    code.write_text(code.read_text().replace("var value", "int value"))
+    for trial, extra in [("project", []), ("cold", ["--impact-semantic"]), ("warm", ["--impact-semantic"])]:
+        start = time.perf_counter()
+        with patch.dict(os.environ, TUNIT_IMPACT_CACHE=str(temp / ("project" if not extra else "semantic"))):
+            result = run(repo, "dotnet", "Leaf/bin/Release/net10.0/Leaf.dll", "--impact", "--base", "HEAD",
+                         "--list-tests", "--impact-explain", *extra)
+        duration = time.perf_counter() - start
+        if not extra:
+            expected = ["Impact selected 2 of 2"]
+        else:
+            expected = [f"3 of {size} projects in scope", "workspace loads 1", "Impact selected 1 of 2", ".Edited."]
+            if trial == "cold":
+                expected.append("cache hits 0, cache misses 3")
+            elif "cache hits " not in result or "cache hits 0," in result:
+                raise RuntimeError(f"No call indexes reused: {result}")
+        if any(text not in result for text in expected) or (extra and ".Unchanged." in result):
+            raise RuntimeError(f"Unexpected {trial} leaf selection: {result}")
+        progress = [line for line in result.splitlines() if "Impact semantic analysis" in line]
+        print(json.dumps(dict(projects=size, leaf=trial, seconds=duration, progress=progress)), flush=True)
+
+    # An application edit keeps every suite eligible for repository-wide analysis.
+    # Native discovery must still limit the workspace to the calling host.
+    run(repo, "git", "restore", "Leaf/Leaf.cs")
+    library = repo / "1/A.cs"
+    library.write_text(library.read_text().replace("=> 1;", "=> 2;"))
+    result = run(repo, "dotnet", "Leaf/bin/Release/net10.0/Leaf.dll", "--impact", "--base", "HEAD",
+                 "--list-tests", "--impact-explain", "--impact-semantic")
+    if f"3 of {size} projects in scope" not in result or ".Edited." not in result:
+        raise RuntimeError(f"Unexpected native workspace for library edit: {result}")
+
+
 def component_plan(temp):
     repo = temp / "component-plan"
     repo.mkdir()
@@ -139,6 +199,7 @@ def component_plan(temp):
 
 
 def benchmark(temp):
+    benchmark_leaf(temp)
     for size, target in [(10, .25), (100, 1), (500, 3), (1000, 5)]:
         repo = temp / str(size)
         repo.mkdir()

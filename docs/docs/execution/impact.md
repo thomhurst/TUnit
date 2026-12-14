@@ -19,7 +19,7 @@ dotnet test --impact --base origin/main --impact-shadow
 ```
 
 - `--impact` runs selected tests and their prerequisites. Use `--base HEAD` to check local edits only.
-- `--impact-explain` shows selection reasons before normal filters and prerequisites. Combine it with `--list-tests` to inspect the plan without executing tests.
+- `--impact-explain` shows selection reasons before normal filters and prerequisites. With `--impact-semantic`, it also reports the repository projects in scope, workspace loads and call-index cache hits and misses. Combine it with `--list-tests` to inspect the plan without executing tests.
 - `--impact-shadow` runs all matching tests and reports failures selection would have missed. It keeps the normal test exit code. Use the repository MTP tool for persistent validation history.
 - `--impact-semantic` enables the same C# call analysis as the MTP tool's `--semantic`.
 
@@ -204,7 +204,7 @@ dotnet Shop.Tests.dll impact --action explain --coverage
 dotnet Shop.Tests.dll impact --action run --coverage --shadow
 ```
 
-`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
+`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. A test host loads its own project and transitive references. For edits confined to test sources, Impact limits semantic analysis to affected suites and their dependencies. For application edits, repository-wide plans also check suites outside the build plan for additional callers. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
 
 ### Edit, add or remove tests
 
@@ -304,7 +304,7 @@ dotnet Shop.Tests.dll impact --action benchmark --project tests/Checkout.Tests/C
 
 The offline explorer filters projects, test IDs and selection reasons. Expand a project to inspect included and excluded tests. A scoped explorer can invoke discovery. Run `index` first for a repository-wide view of per-test choices. The history panel summarizes the last 100 runs, including missed tests and cumulative test durations. In the TUnit repository, VS Code's Run Task menu includes **TUnit Impact: Explore selection** and **TUnit Impact: Watch changes**.
 
-The benchmark measures repository graph evaluation, fresh discovery of the specified test project and semantic indexing of its dependency closure. It emits JSON with times in milliseconds and counts of projects, tests and indexed symbols. Compare `cacheHits` and `cacheMisses` across two runs in the same checkout. A hit reuses a validated call index and skips method body diagnostics. Roslyn still loads the workspace and checks generated and source inputs. Discovery runs hooks and data sources. Benchmark results depend on SDKs, hardware and the project's dependency graph.
+The benchmark measures repository graph evaluation, fresh discovery of the specified test project and semantic indexing of its dependency closure. It emits JSON with times in milliseconds and counts of projects, tests and indexed symbols. Compare `scopedProjects` with the repository total (`projects`). `workspaceLoads` counts Roslyn project or solution opens. Compare `cacheHits` and `cacheMisses` across two runs in the same checkout. A hit reuses a validated call index and skips method body diagnostics. Roslyn still loads the workspace and checks generated and source inputs. Discovery runs hooks and data sources. Benchmark results depend on SDKs, hardware and the project's dependency graph.
 
 ## CI examples
 

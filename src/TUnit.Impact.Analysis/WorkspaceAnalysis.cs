@@ -3,6 +3,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.MSBuild;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml.Linq;
+using TUnit.Engine.ImpactData;
 
 namespace TUnit.ImpactAnalysis;
 
@@ -10,11 +12,42 @@ internal sealed class WorkspaceAnalysis
 {
     internal int CacheHits { get; private set; }
     internal int CacheMisses { get; private set; }
+    internal int WorkspaceLoads { get; private set; }
+
+    internal static ProjectInfo[] ProjectsInScope(ProjectInfo[] projects, ProjectInfo[] scope, Selection[] build, string[] changes)
+    {
+        var roots = scope.Where(p => p.IsTest);
+        // For edits confined to test sources, only their owners and dependents can call
+        // the edited helpers. Keep all roots for application edits: semantic analysis
+        // can add tests outside the build plan. Links and recordings run independently.
+        if (changes.Length > 0 && changes.All(file => projects.Any(p => p.IsTest && p.Inputs.Contains(file))) &&
+            !projects.Any(p => !p.IsTest && changes.Any(p.Inputs.Contains)))
+        {
+            var affected = build.Select(s => s.Project).ToHashSet(Repository.PathsComparer);
+            roots = roots.Where(p => affected.Contains(p.Path));
+        }
+
+        var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
+        var closure = roots.Select(p => p.Path).ToHashSet(Repository.PathsComparer);
+        var pending = new Queue<string>(closure);
+        while (pending.TryDequeue(out var path))
+        {
+            if (byPath.TryGetValue(path, out var dependency))
+            {
+                foreach (var reference in dependency.References.Where(closure.Add))
+                {
+                    pending.Enqueue(reference);
+                }
+            }
+        }
+
+        return projects.Where(p => closure.Contains(p.Path) && p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
 
     public async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects,
-        string configuration, string? runtime, string cache, CancellationToken token, bool benchmark = false)
+        string configuration, string? runtime, string cache, CancellationToken token, bool progress)
     {
-        if (!benchmark && !source.Precise)
+        if (projects.Length == 0)
         {
             return source;
         }
@@ -39,19 +72,42 @@ internal sealed class WorkspaceAnalysis
                 }
             });
 
-            // Load in-repository references as source even when a previous build left
-            // metadata on disk. SDK and external project references can use metadata.
-            foreach (var project in projects.Where(p => p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
-                         .OrderBy(p => p.IsTest))
+            // A single solution load shares Roslyn's build hosts across the closure.
+            // List every in-repository dependency so stale binaries cannot replace its source.
+            WorkspaceLoads++;
+            if (projects.Length == 1)
             {
-                var path = Path.GetFullPath(project.Path);
-                if (!workspace.CurrentSolution.Projects.Any(p => Repository.PathsComparer.Equals(path, p.FilePath)))
+                await workspace.OpenProjectAsync(Path.GetFullPath(projects[0].Path), cancellationToken: token);
+            }
+            else
+            {
+                var temp = Directory.CreateTempSubdirectory("impact-semantic-");
+                try
                 {
-                    await workspace.OpenProjectAsync(path, cancellationToken: token);
+                    var file = Path.Combine(temp.FullName, "Impact.slnx");
+                    new XElement("Solution", projects.Select(p =>
+                        new XElement("Project", new XAttribute("Path", Path.GetRelativePath(temp.FullName, Path.GetFullPath(p.Path)))))).Save(file);
+                    await workspace.OpenSolutionAsync(file, cancellationToken: token);
+                }
+                finally
+                {
+                    temp.Delete(true);
                 }
             }
 
             var solution = workspace.CurrentSolution;
+            var loaded = solution.Projects.Select(p => p.FilePath).ToHashSet(Repository.PathsComparer);
+            if (failed || projects.Any(p => !loaded.Contains(Path.GetFullPath(p.Path))))
+            {
+                Console.Error.WriteLine("Incomplete semantic workspace. Keeping project-level selection.");
+                return new SourceImpact();
+            }
+
+            if (progress)
+            {
+                Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} workspace loaded ({solution.ProjectIds.Count} projects including external references and target frameworks).");
+            }
+
             var graph = solution.GetProjectDependencyGraph();
             var stamps = new Dictionary<ProjectId, string>();
             foreach (var id in graph.GetTopologicallySortedProjects(token))
