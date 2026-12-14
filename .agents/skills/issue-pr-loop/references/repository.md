@@ -16,9 +16,17 @@ Read [AGENTS.md](../../../../AGENTS.md) first; it is canon for validation, snaps
 
 Lock owner variable: `TUNIT_AGENT_LOCK_OWNER_ID` (read by `scripts/AgentLocks.ps1` after `-OwnerId`, before `CODEX_THREAD_ID` and `CLAUDE_CODE_SESSION_ID`).
 
+## Work excluded from the loop
+
+Skip breaking changes and features intended for TUnit v2, even during a planned major release. This rule takes precedence over every queue action, including triage, recovery, review, and merge. Check each issue and PR before acting, including driver assignments, blockers, and potential companions.
+
+Either the `breaking` or `v2` label is enough to skip an item. Also check the milestone, description, linked issues, and proposed changes for unlabeled work. Breaking changes include incompatible changes to shipped APIs (`tests/TUnit.PublicAPI`), behavior, or supported target frameworks. Skip v2 features even when backward compatible.
+
+Leave excluded items unchanged. Do not claim, bundle, split, implement, or merge them. If the driver assigns one or you discover the exclusion after claiming it, release any claim you added and report `RESULT: deferred #N [human]: breaking change` or `RESULT: deferred #N [human]: v2 feature` without adding a label or comment.
+
 ## Owner-reserved decisions
 
-TUnit ships public NuGet packages. Defer as `[human]` with `needs-human`: a breaking change to a shipped public API (anything in the `tests/TUnit.PublicAPI` snapshots) outside a planned major release, dropping a target framework, giving up Native AOT or trimming compatibility, adding a new package, or a new dependency in a shipped package. Code that does not ship (tests, scripts, benchmarks, docs tooling) has no compatibility contract.
+For other work, defer as `[human]` with `needs-human` before giving up Native AOT or trimming compatibility, adding a new package, or adding a dependency to a shipped package. Code that does not ship (tests, scripts, benchmarks, docs tooling) has no compatibility contract.
 
 ## Draft review lifecycle
 
