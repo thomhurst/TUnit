@@ -602,9 +602,10 @@ public class AndOrAcrossMappedContextTests
     }
 
     [Test]
-    public async Task Failed_Key_Check_Without_The_Skip_Flag_Still_Runs_The_Linked_Assertion()
+    public async Task Failed_Key_Check_Skips_The_Linked_Assertion_Like_Item()
     {
-        // The .Value drill-in does not skip what follows a failed ContainsKey inside Assert.Multiple.
+        // The .Value drill-in skips what follows a failed ContainsKey inside Assert.Multiple, as .Item does after a
+        // failed HasSingleItem: there is no value to check.
         Dictionary<string, ChainWidget> none = [];
         var counter = new CheckCounter();
 
@@ -617,7 +618,7 @@ public class AndOrAcrossMappedContextTests
             }
         }).Throws<AssertionException>();
 
-        await Assert.That(counter.Checks).IsEqualTo(1);
+        await Assert.That(counter.Checks).IsEqualTo(0);
     }
 
     private static async Task AssertTwoPartChainsMatchUnmappedAsync(SizeAssertion mapped)

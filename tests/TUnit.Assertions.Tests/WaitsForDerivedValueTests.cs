@@ -1,4 +1,5 @@
 using System.Globalization;
+using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Tests;
 
@@ -237,6 +238,40 @@ public class WaitsForDerivedValueTests
                 .WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval));
 
         await Assert.That(reads).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task WaitsFor_After_ContainsKey_With_A_Comparer_Does_Not_Pass_When_The_Key_Is_Gone()
+    {
+        var reads = 0;
+
+        IReadOnlyDictionary<string, int> Read() => ++reads switch
+        {
+            1 => new Dictionary<string, int> { ["K"] = 5 },
+            < 4 => new Dictionary<string, int>(),
+            _ => new Dictionary<string, int> { ["K"] = 0 },
+        };
+
+        await Assert.That(() => new Settings(Read()))
+            .Member(settings => settings.Values, values => values.ContainsKey("k", StringComparer.OrdinalIgnoreCase).And.Value
+                .WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval));
+
+        await Assert.That(reads).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task WaitsFor_On_A_Task_Member_Does_Not_End_When_The_Delegate_Throws_Before_Its_Task()
+    {
+        var calls = 0;
+
+        Task Start() => ++calls == 2 ? throw new InvalidOperationException("not ready") : Task.CompletedTask;
+
+        // The task context of a delegate that returns a task.
+        await ((IAssertionSource<Task>)Assert.That(Start)).Member(task => task.Status, status => status.WaitsFor(
+            value => value.IsEqualTo(TaskStatus.RanToCompletion), Timeout, PollingInterval));
+
+        // The second call throws before it returns a task; that attempt fails and the third call passes.
+        await Assert.That(calls).IsEqualTo(3);
     }
 
     [Test]

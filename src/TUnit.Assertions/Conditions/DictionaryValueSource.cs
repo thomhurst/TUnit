@@ -117,6 +117,11 @@ public sealed class DictionaryContainsKeyAndContinuation<TDictionary, TKey, TVal
             Context.ExpressionBuilder.Append(".Value");
             var valueContext = Context.MapWithPendingLinkAsPreWork<TValue>(
                 dictionary => DictionaryValueLookup.Extract<TKey, TValue>(dictionary, _expectedKey, _comparer));
+
+            // Skip the value check when ContainsKey fails (inside Assert.Multiple), as HasSingleItem().And.Item
+            // does: there is no value to check, and the lookup would only report the missing key again.
+            valueContext.PreservePendingPreWorkOnMap = true;
+            valueContext.SkipAssertionOnPreWorkFailure = true;
             return new DictionaryValueSource<TValue>(valueContext);
         }
     }
@@ -153,6 +158,11 @@ public sealed class MutableDictionaryContainsKeyAndContinuation<TDictionary, TKe
             Context.ExpressionBuilder.Append(".Value");
             var valueContext = Context.MapWithPendingLinkAsPreWork<TValue>(
                 dictionary => DictionaryValueLookup.Extract<TKey, TValue>(dictionary, _expectedKey, _comparer));
+
+            // Skip the value check when ContainsKey fails (inside Assert.Multiple), as HasSingleItem().And.Item
+            // does: there is no value to check, and the lookup would only report the missing key again.
+            valueContext.PreservePendingPreWorkOnMap = true;
+            valueContext.SkipAssertionOnPreWorkFailure = true;
             return new DictionaryValueSource<TValue>(valueContext);
         }
     }
