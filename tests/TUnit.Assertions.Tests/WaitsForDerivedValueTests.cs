@@ -28,6 +28,8 @@ public class WaitsForDerivedValueTests
         };
     }
 
+    private sealed record Settings(IReadOnlyDictionary<string, int> Values);
+
     private sealed class LiveOrder
     {
         private int _reads;
@@ -212,6 +214,27 @@ public class WaitsForDerivedValueTests
 
         await Assert.That(() => Read()).IsAssignableTo<int>()
             .And.WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval);
+
+        await Assert.That(reads).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task WaitsFor_After_ContainsKey_Value_Does_Not_Pass_When_The_Key_Is_Gone()
+    {
+        var reads = 0;
+
+        // ContainsKey checks the first read once; the second and third reads lack the key, which must not give the
+        // default 0. Only the fourth read has a real 0.
+        IReadOnlyDictionary<string, int> Read() => ++reads switch
+        {
+            1 => new Dictionary<string, int> { ["k"] = 5 },
+            < 4 => new Dictionary<string, int>(),
+            _ => new Dictionary<string, int> { ["k"] = 0 },
+        };
+
+        await Assert.That(() => new Settings(Read()))
+            .Member(settings => settings.Values, values => values.ContainsKey("k").And.Value
+                .WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval));
 
         await Assert.That(reads).IsEqualTo(4);
     }
