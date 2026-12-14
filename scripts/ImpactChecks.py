@@ -618,6 +618,39 @@ def deletions(temp):
         raise RuntimeError(f"Unowned file selected {selected}, expected every project")
 
 
+def solution_filters(temp):
+    repo = (temp / "filters").resolve()
+    solutions = repo / "solutions"
+    solutions.mkdir(parents=True)
+    shutil.copy(ROOT / "global.json", repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\n")
+    for index in range(3):
+        project(repo, index)
+    for extension in ("sln", "slnx"):
+        run(solutions, "dotnet", "new", "sln", "--format", extension, "--name", "Repo")
+        run(solutions, "dotnet", "sln", f"Repo.{extension}", "add", "../0/P0.csproj", "../1/P1.csproj")
+    commit(repo)
+    (repo / "1/A.cs").write_text("public static class A1 { public static int Value() => 2; }")
+    # P0 is unaffected and P2 consumes P1 but belongs to neither solution.
+    paths = impact(repo, "list").splitlines()
+    if set(paths) != {"1/P1.csproj", "2/P2.csproj"}:
+        raise RuntimeError(f"Unexpected unfiltered selection: {paths}")
+    for extension in ("sln", "slnx"):
+        solution = solutions / f"Repo.{extension}"
+        output = impact(repo, "list", "--solution", str(solution))
+        if json.loads(output)["solution"]["projects"] != [r"..\1\P1.csproj"]:
+            raise RuntimeError(f"Invalid filter for {solution}: {output}")
+        selected = temp / "selected.slnf"
+        selected.write_text(output)
+        run(repo, "dotnet", "build", str(selected))
+
+    run(repo, "git", "restore", "1/A.cs")
+    (repo / "2/A.cs").write_text("public static class A2 { public static int Value() => 2; }")
+    output = impact(repo, "list", "--solution", "solutions/Repo.slnx")
+    if json.loads(output)["solution"]["projects"] != []:
+        raise RuntimeError(f"Expected an empty filter for an outside-only change: {output}")
+
+
 def build_files(temp):
     # A project file or an imported .props/.targets reaches its evaluating projects and their dependents.
     repo = temp / "build-file-check"
@@ -738,6 +771,7 @@ if __name__ == "__main__":
             parallel_suites(Path(directory))
             mutations(Path(directory))
             deletions(Path(directory))
+            solution_filters(Path(directory))
             build_files(Path(directory))
             init_config(Path(directory))
             test_edits(Path(directory))
