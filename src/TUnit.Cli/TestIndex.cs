@@ -55,10 +55,11 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         // Restore rewrites generated NuGet imports under obj. Hash the repository
         // inputs that control them instead of volatile SDK and intermediate files.
         hash.AppendData(typeof(TestIndex).Assembly.ManifestModule.ModuleVersionId.ToByteArray());
-        var imports = project.Inputs.Where(path => !path.StartsWith("../", StringComparison.Ordinal) &&
-            !path.Contains("/obj/", StringComparison.Ordinal) && !path.StartsWith("obj/", StringComparison.Ordinal) &&
-            !project.Sources.Contains(path));
-        foreach (var file in project.Sources.Concat(imports).Append(project.Path).Order(StringComparer.Ordinal))
+        // Builds rewrite generated sources under obj, such as assembly info, and analyzer
+        // assemblies under bin after this runs for discovery. They derive from the hashed
+        // project inputs, so leave them out.
+        var imports = project.Inputs.Where(path => Owned(path) && !project.Sources.Contains(path));
+        foreach (var file in project.Sources.Where(Owned).Concat(imports).Append(project.Path).Order(StringComparer.Ordinal))
         {
             hash.AppendData(Encoding.UTF8.GetBytes(file));
             if (File.Exists(file))
@@ -69,6 +70,10 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         }
 
         return Convert.ToHexString(hash.GetHashAndReset());
+
+        static bool Owned(string path) => !path.StartsWith("../", StringComparison.Ordinal) &&
+            !path.Contains("/obj/", StringComparison.Ordinal) && !path.StartsWith("obj/", StringComparison.Ordinal) &&
+            !path.Contains("/bin/", StringComparison.Ordinal) && !path.StartsWith("bin/", StringComparison.Ordinal);
     }
 
     public async Task<HashSet<string>> FindDeclaredFilesAsync(ProjectInfo[] projects, string[] changes,
