@@ -481,16 +481,17 @@ def branches(temp):
         plan = impact(repo, "list", "--configuration", configuration, "--runtime", runtime)
         if len(plan.splitlines()) != expected:
             raise RuntimeError(f"Wrong plan for {configuration} {runtime}: {plan}")
-    run(repo, "git", "restore", "0/A.cs")
-    reference.write_text(reference.read_text().replace("$(Configuration)", "$(ImpactFlavor)"))
-    run(repo, "git", "commit", "-qam", "environment reference")
-    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
-    for flavor, expected in [("Debug", 1), ("Release", 2), ("Debug", 1)]:
-        os.environ["ImpactFlavor"] = flavor
-        plan = impact(repo, "list", "--runtime", "linux-x64")
-        if len(plan.splitlines()) != expected:
-            raise RuntimeError(f"Wrong plan for environment {flavor}: {plan}")
-    os.environ.pop("ImpactFlavor")
+    conditional = reference.read_text()
+    for expression in ["$(ImpactFlavor)", "$([System.Environment]::GetEnvironmentVariable(&quot;ImpactFlavor&quot;))"]:
+        run(repo, "git", "restore", "0/A.cs")
+        reference.write_text(conditional.replace("$(Configuration)", expression))
+        run(repo, "git", "commit", "-qam", "environment reference")
+        source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+        for flavor, expected in [("Debug", 1), ("Release", 2), ("Debug", 1)]:
+            with patch.dict(os.environ, ImpactFlavor=flavor):
+                plan = impact(repo, "list", "--runtime", "linux-x64")
+            if len(plan.splitlines()) != expected:
+                raise RuntimeError(f"Wrong plan for {expression} with {flavor}: {plan}")
     impact(repo, "explore", "--report", "", expected=2)
     print("Verified configuration, runtime and environment cache isolation.", flush=True)
 

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace TUnit.Cli;
 
@@ -22,7 +23,7 @@ internal static partial class EnvironmentDigest
 
     private static readonly ConcurrentDictionary<string, string[]> References = new();
 
-    [GeneratedRegex(@"\$\(\s*([A-Za-z_][A-Za-z0-9_\-]*)|GetEnvironmentVariable\(\s*'([^']+)'")]
+    [GeneratedRegex("""\$\(\s*(?<name>[A-Za-z_][A-Za-z0-9_\-]*)|GetEnvironmentVariable\s*\(\s*(?<quote>['"`])(?<name>[^'"`]+)\k<quote>""", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Reference();
 
     public static string Compute(IEnumerable<string> buildFiles, IDictionary? environment = null)
@@ -59,9 +60,14 @@ internal static partial class EnvironmentDigest
         // A long-running watch can see a build file change, so key by write time too.
         return References.GetOrAdd($"{path}|{File.GetLastWriteTimeUtc(path).Ticks}", static key =>
         {
-            var text = File.ReadAllText(key[..key.LastIndexOf('|')]);
-            return Reference().Matches(text)
-                .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)
+            // MSBuild sees decoded XML values, including numeric entities and quotes in attributes.
+            var document = XDocument.Load(key[..key.LastIndexOf('|')]);
+            var values = document.Descendants().Attributes().Select(a => a.Value)
+                .Concat(document.DescendantNodes().OfType<XText>().Select(t => t.Value));
+            var reference = Reference();
+            return values.Where(value => value.Contains("$(", StringComparison.Ordinal))
+                .SelectMany(value => reference.Matches(value))
+                .Select(m => m.Groups["name"].Value)
                 .Distinct(StringComparer.Ordinal).ToArray();
         });
     }

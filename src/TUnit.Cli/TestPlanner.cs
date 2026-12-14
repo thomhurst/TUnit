@@ -7,14 +7,14 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
     HashSet<string> active, string[] changes, SourceImpact source, bool coverage, bool pruneSemantic = false, HashSet<string>? contractSignals = null, bool semantic = true)
 {
     private readonly Dictionary<string, Selection> _affected = build.ToDictionary(p => p.Project, Repository.PathsComparer);
-    private readonly HashSet<string> _projects = projects.Select(p => p.Path).ToHashSet(Repository.PathsComparer);
+    private readonly Dictionary<string, ProjectInfo> _projects = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
     private readonly bool _full = build.Any(p => p.Reason.StartsWith("Full run (", StringComparison.Ordinal));
     private readonly Dictionary<string, bool> _globs = [];
     private readonly HashSet<string> _signals = active.SelectMany(name =>
         config.Components.TryGetValue(name, out var component) ? component.Signals : Array.Empty<string>())
         .Concat(active).Concat(contractSignals ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    internal bool SetupMayReachChange(ProjectInfo project, bool confined) => source.SetupMayReachChange(project, confined);
+    internal bool SetupMayReachChange(ProjectInfo project, bool confined) => source.SetupMayReachChange(project, confined, _projects);
 
     internal bool CoversChanges(string[] instrumented) =>
         changes.Length > 0 && changes.All(file =>
@@ -70,7 +70,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             {
                 var match = kind switch
                 {
-                    "Project" => _affected.ContainsKey(value) || !_projects.Contains(value),
+                    "Project" => _affected.ContainsKey(value) || !_projects.ContainsKey(value),
                     "Files" => MatchesFiles(value),
                     "Type" => MatchesType(value.Replace('+', '.')),
                     "Component" or "Resource" => active.Contains(value) || config.InferredComponents.Contains(value) ||

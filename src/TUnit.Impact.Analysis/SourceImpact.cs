@@ -195,7 +195,7 @@ internal sealed class SourceImpact
 
     private static string Containers(SyntaxNode node) => string.Join(".", node.Ancestors().Reverse().Select(n => n switch
     {
-        BaseNamespaceDeclarationSyntax ns => ns.Name.ToString(),
+        BaseNamespaceDeclarationSyntax ns => string.Concat(ns.Name.DescendantTokens().Select(t => t.ValueText)),
         TypeDeclarationSyntax type => type.Identifier.ValueText,
         _ => null
     }).Where(n => n != null));
@@ -326,22 +326,29 @@ internal sealed class SourceImpact
         {
             var type = model.GetTypeInfo(attribute, token).Type as INamedTypeSymbol;
             var bearer = attribute.Parent?.Parent is { } declaration ? model.GetDeclaredSymbol(declaration, token) : null;
-            if (bearer is { ContainingType: not null } &&
-                (Hook(type) || DataSource(type) && bearer is IPropertySymbol ||
-                 type?.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute" && !IsGeneratedRegistrar(bearer)))
+            if (bearer is { ContainingType: not null })
             {
-                entries.Add(Key(bearer));
+                if (type?.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute" && !IsGeneratedRegistrar(bearer))
+                {
+                    // Keep these separate from test hooks so only startup code propagates to consumers.
+                    Entries("module:" + model.Compilation.AssemblyName).Add(Key(bearer));
+                    entries.Add(Key(bearer));
+                }
+                else if (Hook(type) || DataSource(type) && bearer is IPropertySymbol)
+                {
+                    entries.Add(Key(bearer));
+                }
             }
 
             // The framework creates attributes declared in source and calls their members.
             if (type is { } source && source.Locations.Any(l => l.IsInSource))
             {
-                entries.Add("type:" + source.OriginalDefinition.ToDisplayString());
+                entries.Add("type:" + source.OriginalDefinition.ToDisplayString(KeyFormat));
             }
 
             foreach (var argument in type?.TypeArguments ?? [])
             {
-                entries.Add("type:" + argument.OriginalDefinition.ToDisplayString());
+                entries.Add("type:" + argument.OriginalDefinition.ToDisplayString(KeyFormat));
             }
 
             foreach (var expression in attribute.ArgumentList?.Arguments.Select(a => a.Expression) ?? [])
@@ -352,7 +359,7 @@ internal sealed class SourceImpact
                         entries.Add("name:" + literal.Token.ValueText);
                         break;
                     case TypeOfExpressionSyntax typeOf when model.GetTypeInfo(typeOf.Type, token).Type is { } named:
-                        entries.Add("type:" + named.OriginalDefinition.ToDisplayString());
+                        entries.Add("type:" + named.OriginalDefinition.ToDisplayString(KeyFormat));
                         break;
                     default:
                         // nameof(...), constants and other expressions name a member by value.
@@ -373,7 +380,7 @@ internal sealed class SourceImpact
                 continue;
             }
 
-            var prefix = owner.OriginalDefinition.ToDisplayString() + "::";
+            var prefix = owner.OriginalDefinition.ToDisplayString(KeyFormat) + "::";
             foreach (var constructor in owner.InstanceConstructors)
             {
                 // Instantiating a type can run its static constructor, even when
@@ -408,7 +415,7 @@ internal sealed class SourceImpact
                     IPropertySymbol { IsStatic: true, SetMethod: not null })
                 {
                     _static.Add(Key(member));
-                    _static.Add("type:" + owner.OriginalDefinition.ToDisplayString());
+                    _static.Add("type:" + owner.OriginalDefinition.ToDisplayString(KeyFormat));
                 }
             }
 
@@ -419,7 +426,7 @@ internal sealed class SourceImpact
             {
                 for (var type = owner; type != null && type.Locations.Any(l => l.IsInSource); type = type.BaseType)
                 {
-                    var name = type.OriginalDefinition.ToDisplayString() + "::";
+                    var name = type.OriginalDefinition.ToDisplayString(KeyFormat) + "::";
                     entries.Add(name + ".ctor");
                     entries.Add(name + ".cctor");
                     entries.Add(name + ".initializers");
@@ -428,18 +435,23 @@ internal sealed class SourceImpact
         }
 
         foreach (var member in root.DescendantNodes().Where(m => m is BaseMethodDeclarationSyntax
-                     or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax
+                     or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax or PrimaryConstructorBaseTypeSyntax
                      or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax, Initializer: not null }))
         {
             token.ThrowIfCancellationRequested();
-            if (model.GetDeclaredSymbol(member, token) is not { ContainingType: { } type } symbol)
+            // Primary base arguments execute in the instance constructor but live in the type's base list.
+            // All constructor overloads share one key.
+            var declared = member is PrimaryConstructorBaseTypeSyntax { Parent.Parent: TypeDeclarationSyntax declaration }
+                ? model.GetDeclaredSymbol(declaration, token)?.InstanceConstructors.FirstOrDefault()
+                : model.GetDeclaredSymbol(member, token);
+            if (declared is not { ContainingType: { } type } symbol)
             {
                 continue;
             }
 
             var key = Key(symbol);
             var calls = Calls(key);
-            var ownerKey = type.OriginalDefinition.ToDisplayString() + "::";
+            var ownerKey = type.OriginalDefinition.ToDisplayString(KeyFormat) + "::";
             if (symbol is IFieldSymbol or IPropertySymbol && member is VariableDeclaratorSyntax or PropertyDeclarationSyntax { Initializer: not null })
             {
                 Calls(ownerKey + (symbol.IsStatic ? ".cctor" : ".initializers")).Add(key);
@@ -507,7 +519,7 @@ internal sealed class SourceImpact
                 }
 
                 if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or
-                    IdentifierNameSyntax or ElementAccessExpressionSyntax or BinaryExpressionSyntax or
+                    SimpleNameSyntax or ElementAccessExpressionSyntax or BinaryExpressionSyntax or
                     PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax))
                 {
                     continue;
@@ -515,7 +527,7 @@ internal sealed class SourceImpact
 
                 var target = model.GetSymbolInfo(expression, token).Symbol;
                 // A method group can be stored and invoked later, so its target can run without an explicit call.
-                if (expression is IdentifierNameSyntax identifier && target is IMethodSymbol { MethodKind: MethodKind.Ordinary } group &&
+                if (expression is SimpleNameSyntax identifier && target is IMethodSymbol { MethodKind: MethodKind.Ordinary } group &&
                     !IsInvoked(identifier) && group.Locations.Any(l => l.IsInSource))
                 {
                     entries.Add(Key(group.ReducedFrom ?? group));
@@ -576,7 +588,7 @@ internal sealed class SourceImpact
             }
         }
 
-        static bool IsInvoked(IdentifierNameSyntax identifier) => identifier.Parent switch
+        static bool IsInvoked(SimpleNameSyntax identifier) => identifier.Parent switch
         {
             InvocationExpressionSyntax invocation => invocation.Expression == identifier,
             MemberAccessExpressionSyntax access when access.Name == identifier => access.Parent is InvocationExpressionSyntax call && call.Expression == access,
@@ -585,7 +597,11 @@ internal sealed class SourceImpact
         };
     }
 
-    private static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString() + "::" + MemberName(symbol.Name);
+    // Syntax ValueText and reflection manifest names omit C# keyword escapes.
+    private static readonly SymbolDisplayFormat KeyFormat = SymbolDisplayFormat.CSharpErrorMessageFormat
+        .RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
+    private static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString(KeyFormat) + "::" + MemberName(symbol.Name);
 
     private static string TypeOf(string key) => key[..Math.Max(0, key.IndexOf("::", StringComparison.Ordinal))];
 
@@ -602,7 +618,8 @@ internal sealed class SourceImpact
     /// a framework or library can call it without a visible call, so every entry that might reach a
     /// change through an unresolved call also counts.
     /// </param>
-    internal bool SetupMayReachChange(ProjectInfo project, bool confined = true)
+    internal bool SetupMayReachChange(ProjectInfo project, bool confined = true,
+        IReadOnlyDictionary<string, ProjectInfo>? projects = null)
     {
         if (!Precise)
         {
@@ -623,6 +640,33 @@ internal sealed class SourceImpact
         if (!indexed)
         {
             return true;
+        }
+
+        if (projects != null && !confined)
+        {
+            // Loading any dependency may run its module initializer before the first explicit call.
+            var visited = new HashSet<string>(Repository.PathsComparer) { project.Path };
+            var pendingReferences = new Stack<string>(project.References);
+            while (pendingReferences.TryPop(out var path))
+            {
+                if (!visited.Add(path) || !projects.TryGetValue(path, out var dependency))
+                {
+                    continue;
+                }
+
+                foreach (var assembly in dependency.Assemblies)
+                {
+                    if (_entries.TryGetValue("module:" + assembly, out var startup))
+                    {
+                        entries.UnionWith(startup);
+                    }
+                }
+
+                foreach (var reference in dependency.References)
+                {
+                    pendingReferences.Push(reference);
+                }
+            }
         }
 
         if (Changed.Any(key => Entry(key) || _static.Contains("type:" + TypeOf(key))) ||

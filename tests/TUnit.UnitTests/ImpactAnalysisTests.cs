@@ -315,6 +315,74 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Escaped_identifiers_match_manifest_and_call_keys()
+    {
+        var before = Suite.Replace("Helper();", "global::@class.@event.@return();") +
+            "namespace @class { static class @event { public static void @return() { } } }";
+        var (source, selected) = PlanSuite(before, before.Replace("@return() { }", "@return() { _ = 1; }"));
+        await Assert.That(source.Changed).IsEquivalentTo(["class.event::return"]);
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    public async Task Generic_method_groups_are_callback_entries()
+    {
+        var before = Suite.Replace("Helper();", "System.Threading.Tasks.Task.Run(Helper<int>);")
+            .Replace("void Helper()", "static void Helper<T>()");
+        var (_, selected) = PlanSuite(before, before.Replace("Helper<T>() { }", "Helper<T>() { _ = 1; }"));
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
+    public async Task Primary_constructor_base_arguments_are_shared_setup()
+    {
+        var before = Suite.Replace("class OrderTests", "class Base(int n) { } class OrderTests() : Base(Configure())")
+            .Replace("void Helper() { }", "void Helper() { } static int Configure() => 1;");
+        var (_, selected) = PlanSuite(before, before.Replace("=> 1;", "=> 2;"));
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
+    [Arguments("+=", "add")]
+    [Arguments("-=", "remove")]
+    public async Task Custom_event_accessors_reach_their_helpers(string operation, string accessor)
+    {
+        var publisher = "class Publisher { public event System.Action Changed { add { } remove { } } void OnChange() { } }"
+            .Replace(accessor + " { }", accessor + " { OnChange(); }");
+        var before = Suite.Replace("Helper(); System.Math.Abs(1);", $"var publisher = new Publisher(); publisher.Changed {operation} () => {{ }};") + publisher;
+        var (source, selected) = PlanSuite(before, before.Replace("void OnChange() { }", "void OnChange() { _ = 1; }"));
+        await Assert.That(source.Snapshot().Calls["Shop.OrderTests::Totals"]).Contains($"Publisher::{accessor}_Changed");
+        await Assert.That(source.ReachesChange("Shop.OrderTests::Totals")).IsTrue();
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    public async Task Referenced_module_initializers_survive_index_reuse_and_transitive_references()
+    {
+        const string app = """
+            static class App
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer]
+                internal static void Boot() => Check();
+                static int Check() => 1;
+                public static int Read() => 0;
+            }
+            """;
+        var dependency = new SourceImpact();
+        Index(dependency, app, "Application");
+        var source = new SourceImpact();
+        source.Compare(app, app.Replace("=> 1;", "=> 2;"));
+        source.Merge(dependency.Snapshot());
+        Index(source, TestStubs + Suite);
+        var test = new ProjectInfo("Test.csproj") { IsTest = true, Assemblies = { "Fixture" }, References = { "Library.csproj" } };
+        var library = new ProjectInfo("Library.csproj") { References = { "App.csproj" } };
+        var application = new ProjectInfo("App.csproj") { Assemblies = { "Application" } };
+        var planner = new TestPlanner([test, library, application, SuiteProject], new(), [], [], ["App.cs"], source, false, true);
+        await Assert.That(planner.SetupMayReachChange(test, false)).IsTrue();
+        await Assert.That(planner.SetupMayReachChange(SuiteProject, false)).IsFalse();
+    }
+
+    [Test]
     public async Task Removing_An_Overload_Selects_Callers_That_Rebind()
     {
         var before = Suite.Replace("Helper();", "Helper(1);")
@@ -467,10 +535,10 @@ public class ImpactAnalysisTests
         await Assert.That(selected).IsEquivalentTo(["Totals", "Other"]);
     }
 
-    private static void Index(SourceImpact impact, string code)
+    private static void Index(SourceImpact impact, string code, string assembly = "Fixture")
     {
         var tree = CSharpSyntaxTree.ParseText(code);
-        var compilation = CSharpCompilation.Create("Fixture", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        var compilation = CSharpCompilation.Create(assembly, [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
         impact.Index(compilation.GetSemanticModel(tree));
     }
 
@@ -855,6 +923,33 @@ public class ImpactAnalysisTests
             active.Clear();
             await Assert.That(Impact.Analyze([api, tests], config, ["docs/readme.md"], active)).IsEmpty();
             await Assert.That(active).IsEmpty();
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    [Arguments("&quot;")]
+    [Arguments("&apos;")]
+    [Arguments("`")]
+    [Arguments("&#34;")]
+    public async Task Environment_reads_in_xml_attributes_invalidate_caches(string quote)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var props = Path.Combine(directory.FullName, "Directory.Build.props");
+            await File.WriteAllTextAsync(props, $"""
+                <Project>
+                  <ItemGroup Condition="$([System.Environment]::GetEnvironmentVariable({quote}BUILD_FLAVOR{quote})) == 'Release'" />
+                </Project>
+                """);
+            var environment = new System.Collections.Hashtable { ["BUILD_FLAVOR"] = "Debug" };
+            var before = EnvironmentDigest.Compute([props], environment);
+            environment["BUILD_FLAVOR"] = "Release";
+            await Assert.That(EnvironmentDigest.Compute([props], environment)).IsNotEqualTo(before);
         }
         finally
         {
