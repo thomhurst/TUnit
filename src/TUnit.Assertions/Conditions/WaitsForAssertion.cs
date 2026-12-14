@@ -46,6 +46,7 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
         var stopwatch = Stopwatch.StartNew();
         Exception? lastException = null;
         var attemptCount = 0;
+        var evaluationTimedOut = false;
 
         // Link the supplied cancellation token with an internal timeout source so the polling
         // loop honours both: external cancellation propagates as OperationCanceledException,
@@ -63,48 +64,76 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
 
             attemptCount++;
 
+            (TValue? Value, Exception? Exception) evaluation;
             try
             {
-                var (currentValue, currentException) = await Context.Evaluation.ReevaluateAsync();
-                var assertionSource = new ValueAssertion<TValue>(currentValue, "polled value");
-                var assertion = _assertionBuilder(assertionSource);
-                await assertion.AssertAsync();
-
-                return AssertionResult.Passed;
+                // A read that never completes must not hold the wait past its timeout or the caller's cancellation.
+                evaluation = await Context.Evaluation.ReevaluateAsync().WaitAsync(linkedCts.Token);
             }
-            catch (AssertionException ex)
+            catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
             {
-                lastException = ex;
+                throw;
+            }
+            catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
+            {
+                evaluationTimedOut = true;
+                break;
+            }
 
-                // Check if we've exceeded timeout before waiting
-                if (stopwatch.Elapsed + _pollingInterval >= _timeout)
-                {
-                    break;
-                }
-
+            if (evaluation.Exception is not null)
+            {
+                // A value that could not be evaluated (the delegate threw, or a mapping failed) fails this attempt.
+                // Running the nested assertion would check the default value instead.
+                lastException = evaluation.Exception;
+            }
+            else
+            {
                 try
                 {
-                    await Task.Delay(_pollingInterval, linkedCts.Token);
+                    var assertionSource = new ValueAssertion<TValue>(evaluation.Value, "polled value");
+                    var assertion = _assertionBuilder(assertionSource);
+                    await assertion.AssertAsync();
+
+                    return AssertionResult.Passed;
                 }
-                catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
+                catch (AssertionException ex)
                 {
-                    throw;
+                    lastException = ex;
                 }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+            }
+
+            // Check if we've exceeded timeout before waiting
+            if (stopwatch.Elapsed + _pollingInterval >= _timeout)
+            {
+                break;
+            }
+
+            try
+            {
+                await Task.Delay(_pollingInterval, linkedCts.Token);
+            }
+            catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                break;
             }
         }
 
         stopwatch.Stop();
 
-        var lastErrorMessage = lastException != null
-            ? $"Last error: {ExtractAssertionMessage(lastException)}"
-            : "No attempts were made";
+        var lastErrorMessage = lastException switch
+        {
+            _ when evaluationTimedOut => "Last error: the value was still being evaluated when the timeout ran out",
+            null => "No attempts were made",
+            AssertionException => $"Last error: {ExtractAssertionMessage(lastException)}",
+            _ => $"Last error: the value could not be evaluated: {lastException.GetType().Name}: {lastException.Message}",
+        };
 
-        // Inner exception is the last AssertionException (not an originating cause) — kept whole
-        // because it carries the formatted assertion message useful for debugging.
+        // Inner exception is the last AssertionException, or the exception that kept the last value from being
+        // evaluated, kept whole because it carries the message useful for debugging.
         return AssertionResult.Failed(
             $"assertion did not pass within {_timeout.TotalMilliseconds:F0}ms after {attemptCount} attempts. {lastErrorMessage}", lastException);
     }

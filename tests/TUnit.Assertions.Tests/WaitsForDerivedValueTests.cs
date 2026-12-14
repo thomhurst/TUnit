@@ -14,6 +14,17 @@ public class WaitsForDerivedValueTests
 
     public sealed record Order(string Status);
 
+    /// <summary>The value is 5 on the first read, throws on the second and third, and is a real 0 from the fourth.</summary>
+    private sealed class Gauge(int read)
+    {
+        public int Value => read switch
+        {
+            1 => 5,
+            < 4 => throw new InvalidOperationException("not ready"),
+            _ => 0,
+        };
+    }
+
     private sealed class LiveOrder
     {
         private int _reads;
@@ -131,5 +142,117 @@ public class WaitsForDerivedValueTests
 
         // One read for the type check, then one per attempt.
         await Assert.That(reads).IsEqualTo(attempts + 1);
+    }
+
+    [Test]
+    public async Task WaitsFor_After_IsTypeOf_Does_Not_Pass_On_A_Failed_Cast()
+    {
+        var reads = 0;
+
+        // The type check passes on the first read; the next two reads are not an int, so the cast fails and the
+        // mapped value is the default 0. Only the fourth read returns a real 0.
+        object Read() => ++reads switch
+        {
+            1 => 5,
+            < 4 => "starting",
+            _ => 0,
+        };
+
+        await Assert.That(() => Read()).IsTypeOf<int>()
+            .And.WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval);
+
+        await Assert.That(reads).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task WaitsFor_After_WhenParsedInto_Does_Not_Pass_On_A_Failed_Parse()
+    {
+        var reads = 0;
+
+        // The second and third reads do not parse, which leaves the default 0; only the fourth read is a real "0".
+        string Read() => ++reads switch
+        {
+            1 => "5",
+            < 4 => "starting",
+            _ => "0",
+        };
+
+        await Assert.That(() => Task.FromResult(Read())).WhenParsedInto<int>()
+            .WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval);
+
+        await Assert.That(reads).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task WaitsFor_On_A_Member_Does_Not_Pass_While_The_Member_Throws()
+    {
+        var reads = 0;
+
+        await Assert.That(() => new Gauge(++reads))
+            .Member(gauge => gauge.Value, value => value.WaitsFor(current => current.IsEqualTo(0), Timeout, PollingInterval));
+
+        await Assert.That(reads).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task WaitsFor_Does_Not_Pass_While_The_Delegate_Throws()
+    {
+        var reads = 0;
+
+        int Read() => ++reads < 3 ? throw new InvalidOperationException("not ready") : 0;
+
+        await Assert.That(() => Read()).WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval);
+
+        // The first two reads throw, so the default 0 they leave must not pass the wait.
+        await Assert.That(reads).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task WaitsFor_Names_The_Exception_When_The_Value_Never_Evaluates()
+    {
+        static int Read() => throw new InvalidOperationException("not ready");
+
+        await Assert.That(async () => await Assert.That(() => Read())
+                .WaitsFor(value => value.IsEqualTo(0), TimeSpan.FromMilliseconds(100), PollingInterval))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("Last error: the value could not be evaluated: InvalidOperationException: not ready");
+    }
+
+    [Test]
+    public async Task WaitsFor_After_IsTypeOf_Stops_At_The_Timeout_When_A_Read_Never_Completes()
+    {
+        var reads = 0;
+        var never = new TaskCompletionSource<object>();
+
+        Task<object> Read() => ++reads == 1 ? Task.FromResult<object>(1) : never.Task;
+
+        await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
+                .And.WaitsFor(value => value.IsEqualTo(2), TimeSpan.FromMilliseconds(100), PollingInterval))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("the value was still being evaluated when the timeout ran out");
+    }
+
+    [Test]
+    public async Task WaitsFor_After_IsTypeOf_Honors_Cancellation_When_A_Read_Never_Completes()
+    {
+        var reads = 0;
+        var never = new TaskCompletionSource<object>();
+        using var cancellation = new CancellationTokenSource();
+
+        Task<object> Read()
+        {
+            if (++reads == 1)
+            {
+                return Task.FromResult<object>(1);
+            }
+
+            // Cancel as the read that never completes starts, so the test does not depend on timing.
+            cancellation.Cancel();
+            return never.Task;
+        }
+
+        await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
+                .And.WaitsFor(value => value.IsEqualTo(2), Timeout, PollingInterval, cancellation.Token))
+            .Throws<OperationCanceledException>();
     }
 }
