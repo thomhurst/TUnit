@@ -479,6 +479,8 @@ namespace
         public required string TestSessionId { get; init; }
         public required . Type { get; init; }
     }
+    [("Use the DataGeneratorMetadata passed to . Th" +
+        "is type will be removed in TUnit v2.")]
     public sealed class DataSourceContext
     {
         public DataSourceContext( testClassType, .DataSourceLevel level, .MemberInfo? targetMember = null, .ParameterInfo? targetParameter = null, .<>? attributes = null, ? serviceProvider = null) { }
@@ -536,6 +538,8 @@ namespace
         [.(typeof(.DataSourceGeneratorAttribute<T1, T2, T3, T4, T5>.<GenerateDataSourcesAsync>d__1))]
         protected override .<<.<<T1, T2, T3, T4, T5>>>> GenerateDataSourcesAsync(.DataGeneratorMetadata dataGeneratorMetadata) { }
     }
+    [("Use the DataGeneratorMetadata passed to . Th" +
+        "is type will be removed in TUnit v2.")]
     public enum DataSourceLevel
     {
         Class = 0,
@@ -963,11 +967,15 @@ namespace
     {
         string Name { get; }
     }
+    [("Remove this marker interface. TUnit ignores it. This type will be removed in TUni" +
+        "t v2.")]
     public interface IRequiresImmediateInitialization { }
     public interface IScopedAttribute
     {
          ScopeType { get; }
     }
+    [("TUnit does not use this type. Remove references to it. This type will be removed " +
+        "in TUnit v2.")]
     public interface ITestDefinition { }
     public interface ITestEntrySource
     {
@@ -1509,10 +1517,14 @@ namespace
         public string? DisplayName { get; init; }
         public string? Skip { get; init; }
     }
+    [("TUnit does not use this type. Remove references to it. This type will be removed " +
+        "in TUnit v2.")]
     public class TestDefinition : .ITestDefinition
     {
         public TestDefinition() { }
     }
+    [("TUnit does not use this type. Remove references to it. This type will be removed " +
+        "in TUnit v2.")]
     public class TestDefinition<T> : .TestDefinition
         where T :  class
     {
@@ -1884,6 +1896,8 @@ namespace
 }
 namespace .AotCompatibility
 {
+    [("Remove the AotCompatible attribute and its mode setting. TUnit ignores them. This" +
+        " type will be removed in TUnit v2.")]
     public enum AotCompatibilityMode
     {
         SourceGenerated = 0,
@@ -1892,6 +1906,8 @@ namespace .AotCompatibility
         TupleInterfaceBased = 3,
     }
     [(.Method)]
+    [("Remove the AotCompatible attribute and its mode setting. TUnit ignores them. This" +
+        " type will be removed in TUnit v2.")]
     public class AotCompatibleAttribute : 
     {
         public AotCompatibleAttribute() { }
@@ -1915,6 +1931,7 @@ namespace .AotCompatibility
 namespace .Attributes
 {
     [(.Class | .Constructor | .Method | .Property)]
+    [("Remove this attribute. TUnit ignores it. This type will be removed in TUnit v2.")]
     public sealed class AotCompatibleAttribute : 
     {
         public AotCompatibleAttribute() { }
@@ -1922,6 +1939,7 @@ namespace .Attributes
         public string? Notes { get; set; }
     }
     [(.Class | .Constructor | .Method | .Property)]
+    [("Remove this attribute. TUnit ignores it. This type will be removed in TUnit v2.")]
     public sealed class RequiresReflectionAttribute : 
     {
         public RequiresReflectionAttribute(string reason) { }
@@ -1954,6 +1972,8 @@ namespace .Converters
 }
 namespace .Data
 {
+    [("Use an application-owned cache for scoped values. This type will be removed in TU" +
+        "nit v2.")]
     public class ScopedDictionary<TScope>
         where TScope :  notnull
     {
@@ -2015,6 +2035,8 @@ namespace .Enums
         Early = 0,
         Late = 1,
     }
+    [("Use . instead. Map None by name because its numeric val" +
+        "ue differs. This type will be removed in TUnit v2.")]
     public enum LogLevel
     {
         None = -1,
@@ -2058,6 +2080,8 @@ namespace .Enums
 namespace .Events
 {
     []
+    [("Use the corresponding event receiver interfaces for test lifecycle events. This t" +
+        "ype will be removed in TUnit v2.")]
     public enum EventType
     {
         Initialize = 1,
@@ -2573,6 +2597,8 @@ namespace .Hooks
 }
 namespace .Interfaces
 {
+    [("TUnit does not use this type. Implement IDataSourceAttribute for custom data sour" +
+        "ces. This type will be removed in TUnit v2.")]
     public sealed class CompileTimeResolvedData
     {
         public CompileTimeResolvedData() { }
@@ -2586,8 +2612,14 @@ namespace .Interfaces
         int MaximumLimit { get; }
         int MinimumLimit { get; }
     }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IAotCompatibleAsyncDataSource : . { }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IAotCompatibleDataSource : . { }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IAsyncDataSource
     {
         .<<object?[]>> GenerateDataFactoriesAsync(.DataSourceContext context, .CancellationToken cancellationToken = default);
@@ -2601,6 +2633,8 @@ namespace .Interfaces
     {
         .<object> Create( type, .ClassConstructorMetadata classConstructorMetadata);
     }
+    [("TUnit does not use this type. Implement IDataSourceAttribute for custom data sour" +
+        "ces. This type will be removed in TUnit v2.")]
     public interface ICompileTimeDataResolver
     {
         bool CanResolveAtCompileTime(.IDataSourceAttribute dataAttribute);
@@ -2618,6 +2652,8 @@ namespace .Interfaces
         .TextWriter OutputWriter { get; }
         . GetDefaultLogger();
     }
+    [("Implement .IDataSourceAttribute for custom data sources. This type will" +
+        " be removed in TUnit v2.")]
     public interface IDataSource
     {
         .<<object?[]>> GenerateDataFactories(.DataSourceContext context);
@@ -2630,6 +2666,8 @@ namespace .Interfaces
     {
         int Order { get; }
     }
+    [("TUnit ignores this interface. Use DependsOnAttribute for test dependencies. This " +
+        "type will be removed in TUnit v2.")]
     public interface IExecutionOrder
     {
         int Order { get; }

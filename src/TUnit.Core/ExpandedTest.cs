@@ -4,7 +4,7 @@ namespace TUnit.Core;
 
 /// <summary>
 /// Represents an expanded test with all data resolved from data sources.
-/// This is an intermediate representation between TestDefinition and DiscoveredTest.
+/// This is an intermediate representation between TestMetadata and DiscoveredTest.
 /// </summary>
 public class ExpandedTest
 {

@@ -3,6 +3,7 @@ namespace TUnit.Core.Interfaces;
 /// <summary>
 /// Defines the execution order for tests
 /// </summary>
+[Obsolete("TUnit ignores this interface. Use DependsOnAttribute for test dependencies. This type will be removed in TUnit v2.")]
 public interface IExecutionOrder
 {
     /// <summary>

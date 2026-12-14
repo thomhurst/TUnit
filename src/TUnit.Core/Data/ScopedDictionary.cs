@@ -1,5 +1,6 @@
 ﻿namespace TUnit.Core.Data;
 
+[Obsolete("Use an application-owned cache for scoped values. This type will be removed in TUnit v2.")]
 public class ScopedDictionary<TScope>
     where TScope : notnull
 {
