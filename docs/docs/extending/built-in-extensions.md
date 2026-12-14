@@ -8,7 +8,6 @@ The following extensions are **automatically included** when you install the **T
 
 - **Code Coverage** - via `Microsoft.Testing.Extensions.CodeCoverage`
 - **TRX Test Reports** - via `Microsoft.Testing.Extensions.TrxReport`
-- **Telemetry** - via `Microsoft.Testing.Extensions.Telemetry`
 
 :::tip Opting Out of Built-In Extensions
 If you don't want these extensions, you can reference `TUnit.Engine` and `TUnit.Assertions` packages separately instead of the `TUnit` meta package.
@@ -50,17 +49,23 @@ dotnet run --configuration Release --results-directory ./reports --report-trx --
 
 ---
 
+## Optional Extensions
+
+These extensions are **not** included with the TUnit package and must be installed manually if needed.
+
 ### Telemetry
 
-Telemetry is provided via the `Microsoft.Testing.Extensions.Telemetry` NuGet package.
+Earlier versions of the TUnit metapackage included Microsoft's usage telemetry extension. To avoid waiting for it to send data at process exit, TUnit now leaves it out by default.
 
-**Included automatically with the TUnit package**
+To continue sending usage metrics to Microsoft, add the extension to your test project. Choose a version compatible with your Microsoft.Testing.Platform version.
 
-This extension enables Microsoft to collect anonymous usage metrics to help improve the testing platform. No personal data or source code is collected.
+```bash
+dotnet add package Microsoft.Testing.Extensions.Telemetry
+```
 
 #### Opting Out
 
-You can disable telemetry by setting an environment variable:
+If your project already includes the extension, you can disable it with an environment variable:
 
 ```bash
 # Linux/macOS
@@ -77,16 +82,12 @@ Alternatively, you can use `DOTNET_CLI_TELEMETRY_OPTOUT=1` which also disables .
 
 ---
 
-## Optional Extensions
-
-These extensions are **not** included with the TUnit package and must be installed manually if needed.
-
-## Crash Dump
+### Crash Dump
 Crash dump is an extension to help diagnose unexplained crashes, provided via the `Microsoft.Testing.Extensions.CrashDump` NuGet package.
 
 [More information can be found here](https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-platform-extensions-diagnostics)
 
-## Hang Dump
+### Hang Dump
 Hang dump is an extension to help diagnose unexplained hanging in your test suite, provided via the `Microsoft.Testing.Extensions.HangDump` NuGet package.
 
 [More information can be found here](https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-platform-extensions-diagnostics)

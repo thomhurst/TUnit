@@ -287,7 +287,7 @@ These environment variables are provided by the underlying Microsoft Testing Pla
 
 ### TESTINGPLATFORM_TELEMETRY_OPTOUT
 
-Disables telemetry collection.
+Disables Microsoft.Testing.Platform usage reporting when the [telemetry extension](../extending/built-in-extensions.md#telemetry) is installed.
 
 ```bash
 export TESTINGPLATFORM_TELEMETRY_OPTOUT=1
