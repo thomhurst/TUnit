@@ -17,7 +17,7 @@ public sealed class AssertionContext<TValue>
 
     /// <summary>
     /// Builds the assertion chain expression for error messages.
-    /// Mutated as assertions are chained together.
+    /// Build and mutate the chain on one thread at a time. The builder is shared across calls.
     /// </summary>
     public StringBuilder ExpressionBuilder => _builder ??= BuildExpression();
 

@@ -46,6 +46,40 @@ public class PassingAssertionTests
     }
 
     [Test]
+    public async Task ConcurrentMetadataReadersShareOneImmediateTimestamp()
+    {
+        var source = new ValueAssertion<int>(42, "answer");
+        var check = new Probe(source.Context, Task.FromResult(AssertionResult.Passed));
+        await check;
+
+        var start = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readers = Enumerable.Range(0, 16).Select(async _ =>
+        {
+            var metadata = check.Metadata;
+            await start.Task;
+            return (metadata.StartTime, metadata.EndTime);
+        }).ToArray();
+
+        start.SetResult(true);
+        var results = await Task.WhenAll(readers);
+        var timestamp = source.Context.GetTiming().Start;
+        await Assert.That(timestamp).IsNotEqualTo(default(DateTimeOffset));
+        foreach (var result in results)
+        {
+            await Assert.That(result).IsEqualTo((timestamp, timestamp));
+        }
+    }
+
+    [Test]
+    public async Task DefaultMetadataHasZeroDurationAndDefaultTimestamps()
+    {
+        var metadata = default(EvaluationMetadata<int>);
+        await Assert.That(metadata.StartTime).IsEqualTo(default(DateTimeOffset));
+        await Assert.That(metadata.EndTime).IsEqualTo(default(DateTimeOffset));
+        await Assert.That(metadata.Duration).IsEqualTo(TimeSpan.Zero);
+    }
+
+    [Test]
     public async Task IncompleteCheckRunsOnceAndPropagatesFailure()
     {
         var completion = new TaskCompletionSource<AssertionResult>(TaskCreationOptions.RunContinuationsAsynchronously);

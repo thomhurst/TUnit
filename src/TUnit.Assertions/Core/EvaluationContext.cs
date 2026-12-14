@@ -14,6 +14,12 @@ public sealed class EvaluationContext<TValue>
     private bool _evaluated;
     private DateTimeOffset _startTime;
     private DateTimeOffset _endTime;
+    private ImmediateTimestamp? _immediateTimestamp;
+
+    private sealed class ImmediateTimestamp
+    {
+        public DateTimeOffset Value { get; } = DateTimeOffset.Now;
+    }
 
     /// <summary>
     /// Creates a context for lazy evaluation (delegates, funcs, tasks)
@@ -166,10 +172,11 @@ public sealed class EvaluationContext<TValue>
     /// </summary>
     public (DateTimeOffset Start, DateTimeOffset End) GetTiming()
     {
-        // Immediate values have zero duration. Only sample the clock if someone reads the timestamp.
-        if (_evaluator is null && _startTime == default)
+        if (_evaluator is null)
         {
-            _startTime = _endTime = DateTimeOffset.Now;
+            // Publish one immutable timestamp even when copies of the metadata are read concurrently.
+            var timestamp = LazyInitializer.EnsureInitialized(ref _immediateTimestamp, static () => new ImmediateTimestamp())!.Value;
+            return (timestamp, timestamp);
         }
 
         return (_startTime, _endTime);
