@@ -44,6 +44,13 @@ internal sealed class WorkspaceAnalysis
         return projects.Where(p => closure.Contains(p.Path) && p.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
+    internal static bool IsExternalProject(string root, string location)
+    {
+        var relative = Path.GetRelativePath(root, location);
+        // On Windows a path on another drive or share stays absolute.
+        return Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
     public async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects,
         string configuration, string? runtime, string cache, CancellationToken token, bool progress)
     {
@@ -113,8 +120,7 @@ internal sealed class WorkspaceAnalysis
             foreach (var id in graph.GetTopologicallySortedProjects(token))
             {
                 var project = solution.GetProject(id)!;
-                if (project.FilePath is { } location && Path.GetRelativePath(Environment.CurrentDirectory, location)
-                    .StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                if (project.FilePath is { } location && IsExternalProject(Environment.CurrentDirectory, location))
                 {
                     stamps[id] = project.Version.ToString();
                     continue;
