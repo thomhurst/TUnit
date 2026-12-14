@@ -136,8 +136,19 @@ try
         await history.BeginAsync(repository);
     }
 
-    var declaredFiles = await index.FindDeclaredFilesAsync(scope, changes, command == "run", manifest);
+    var native = manifest == null ? null : TestIndex.Read(manifest);
+    var declaredFiles = await index.FindDeclaredFilesAsync(scope, changes, command == "run", native);
     var build = Impact.Analyze(projects, config, changes, active, deleted, declaredFiles, packageConsumers, upstream);
+    if (native != null)
+    {
+        // Analyze can mark additional test projects through component configuration.
+        scope = scope.Where(p => p.Assemblies.Contains(native.Assembly)).ToArray();
+        if (scope.Length != 1 || !scope[0].IsTest)
+        {
+            throw new InvalidDataException($"Cannot identify a unique project for {native.Assembly}.");
+        }
+    }
+
     changes = Impact.Relevant(projects, config, changes, declaredFiles);
     if (store.BaselineUnavailable)
     {
@@ -249,31 +260,32 @@ try
     semantic |= mode is "balanced" or "aggressive";
     coverage |= mode == "aggressive";
     var source = full || upstream.Length > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes);
-    if (benchmark || (semantic || coverage) && source.Precise)
+    if (benchmark || semantic || coverage)
     {
-        var closure = new HashSet<string>(scope.Where(p => p.IsTest).Select(p => p.Path), Repository.PathsComparer);
-        var pending = new Queue<string>(closure);
-        var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
-        while (pending.TryDequeue(out var path))
-        {
-            if (byPath.TryGetValue(path, out var dependency))
-            {
-                foreach (var reference in dependency.References.Where(closure.Add))
-                {
-                    pending.Enqueue(reference);
-                }
-            }
-        }
-
+        var candidates = benchmark || source.Precise
+            ? WorkspaceAnalysis.ProjectsInScope(projects, scope, build, changes)
+            : [];
         timer.Restart();
         var workspace = new WorkspaceAnalysis();
-        source = await workspace.LoadAsync(source, projects.Where(p => closure.Contains(p.Path)).ToArray(), configuration, runtime, dataRoot, token, benchmark);
+        var progress = explainSelection || verbose;
+        if (progress)
+        {
+            Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} {candidates.Length} of {projects.Length} projects in scope.");
+        }
+
+        source = await workspace.LoadAsync(source, candidates, configuration, runtime, dataRoot, token, progress);
+        if (progress)
+        {
+            Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}.");
+        }
+
         if (benchmark)
         {
             var semanticMs = timer.Elapsed.TotalMilliseconds;
             var symbols = source.Snapshot().Calls.Count;
             Console.WriteLine(JsonSerializer.Serialize(new { Version = 1, project, configuration, runtime,
-                Projects = projects.Length, discovered, symbols, graphMs, discoveryMs, semanticMs, workspace.CacheHits, workspace.CacheMisses }, options));
+                Projects = projects.Length, ScopedProjects = candidates.Length, workspace.WorkspaceLoads, discovered, symbols,
+                graphMs, discoveryMs, semanticMs, workspace.CacheHits, workspace.CacheMisses }, options));
             return symbols > 0 && discovered > 0 ? 0 : 1;
         }
     }
@@ -282,7 +294,7 @@ try
         full ? null : await ContractSignals.ReadAsync(repository, config.DiscoverServices), semantic);
     var runner = new Runner(scope, index, planner,
         build.Where(p => project == null || p.Project == project).ToArray(), repository.MergeBase);
-    var selected = await runner.SelectAsync(command, semantic, coverage, manifest, shadow);
+    var selected = await runner.SelectAsync(command, semantic, coverage, manifest, native, shadow);
     if (command == "select")
     {
         if (manifest != null && explainSelection)

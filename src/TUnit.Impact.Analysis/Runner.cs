@@ -13,16 +13,10 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
     internal IReadOnlyDictionary<string, string[]> Excluded => _excluded;
     internal readonly Dictionary<string, Dictionary<string, string>> Included = [];
 
-    public async Task<Selection[]> SelectAsync(string command, bool semantic, bool coverage, string? manifest, bool shadow)
+    public async Task<Selection[]> SelectAsync(string command, bool semantic, bool coverage, string? manifest, ImpactManifest? native, bool shadow)
     {
         var selections = build.ToDictionary(p => p.Project, Repository.PathsComparer);
-        var native = manifest == null ? null : TestIndex.Read(manifest);
-        if (native != null && projects.Count(p => p.Assemblies.Contains(native.Assembly)) != 1)
-        {
-            throw new InvalidDataException($"Cannot identify a unique project for {native.Assembly}.");
-        }
-
-        foreach (var project in projects.Where(p => p.IsTest && (native == null || p.Assemblies.Contains(native.Assembly))))
+        foreach (var project in projects.Where(p => p.IsTest))
         {
             var historyFile = Path.Combine(index.DirectoryFor(project), "observations.bin");
             var recording = await CacheFile.ReadAsync<Recorder.Recording>(historyFile, TestIndex.Token);

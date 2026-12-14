@@ -83,7 +83,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
     }
 
     public async Task<HashSet<string>> FindDeclaredFilesAsync(ProjectInfo[] projects, string[] changes,
-        bool discover, string? manifest)
+        bool discover, ImpactManifest? manifest)
     {
         var unowned = changes.Where(c => !projects.Any(p => p.Inputs.Contains(c))).ToArray();
         var declared = new HashSet<string>(Repository.PathsComparer);
@@ -95,7 +95,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         var patterns = new HashSet<string>();
         if (manifest != null)
         {
-            Collect(Read(manifest).Tests);
+            Collect(manifest.Tests);
         }
 
         foreach (var project in projects.Where(p => p.IsTest))

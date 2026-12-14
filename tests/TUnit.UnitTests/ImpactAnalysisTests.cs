@@ -11,6 +11,38 @@ namespace TUnit.UnitTests;
 public class ImpactAnalysisTests
 {
     [Test]
+    public async Task Semantic_Test_Edit_Loads_Dependent_Suites_And_Their_Transitive_References()
+    {
+        var leaf = new ProjectInfo("Leaf.csproj") { IsTest = true, Inputs = { "Test.cs" }, References = { "Helper.csproj" } };
+        var consumer = new ProjectInfo("Consumer.csproj") { IsTest = true, References = { leaf.Path } };
+        var unrelated = new ProjectInfo("Other.csproj") { IsTest = true };
+        ProjectInfo[] projects = [leaf, consumer, unrelated, new("Helper.csproj") { References = { "Lib.csproj" } }, new("Lib.csproj")];
+        string[] changes = ["Test.cs"];
+        var plan = Impact.Analyze(projects, new ImpactConfig(), changes);
+
+        var all = WorkspaceAnalysis.ProjectsInScope(projects, projects, plan, changes);
+        await Assert.That(all.Select(p => p.Path)).IsEquivalentTo([leaf.Path, consumer.Path, "Helper.csproj", "Lib.csproj"]);
+        var host = WorkspaceAnalysis.ProjectsInScope(projects, [leaf], plan, changes);
+        await Assert.That(host.Select(p => p.Path)).IsEquivalentTo([leaf.Path, "Helper.csproj", "Lib.csproj"]);
+        await Assert.That(WorkspaceAnalysis.ProjectsInScope(projects, [unrelated], plan, changes)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Semantic_Shared_Application_Source_Keeps_Potential_Callers_Outside_The_Build_Plan()
+    {
+        ProjectInfo[] projects =
+        [
+            new("Tests.csproj") { IsTest = true, Inputs = { "Shared.cs" } },
+            new("App.csproj") { Inputs = { "Shared.cs" } },
+            new("Other.csproj") { IsTest = true }
+        ];
+        string[] changes = ["Shared.cs"];
+        var plan = Impact.Analyze(projects, new ImpactConfig(), changes);
+        var scope = WorkspaceAnalysis.ProjectsInScope(projects, projects, plan, changes);
+        await Assert.That(scope.Select(p => p.Path)).IsEquivalentTo(["Tests.csproj", "Other.csproj"]);
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Watch_Ignores_Cache_Publication_But_Refreshes_For_Repository_Inputs(bool absolute)
