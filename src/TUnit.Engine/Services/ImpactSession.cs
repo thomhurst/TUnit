@@ -27,12 +27,14 @@ internal sealed class ImpactSession : IDisposable
     internal CancellationToken FailFast { get; set; }
     private volatile bool _cancelled;
 
+    private readonly string? _planPath;
     private readonly ICommandLineOptions _options;
     private readonly ISessionMessageLogger _logger;
 
     internal ImpactSession(ICommandLineOptions options, ISessionMessageLogger logger)
     {
         _options = options;
+        _planPath = options.TryGetOptionArgumentList("impact-plan", out var paths) ? paths[0] : null;
         _logger = logger;
         var shadow = _shadow != null || options.TryGetOptionArgumentList("impact-shadow", out _);
         if (shadow || _record != null)
@@ -102,6 +104,10 @@ internal sealed class ImpactSession : IDisposable
         Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "TUnit.Impact." + name)?.Value;
 
+    internal bool RequiresFullDiscovery => _planPath != null || _outcomes != null;
+
+    private static string Id(AbstractExecutableTest test) => NormalizeId(test.Context.Metadata.TestDetails.TestId);
+
     internal async ValueTask PrepareAsync(IReadOnlyCollection<AbstractExecutableTest> tests,
         CancellationToken token)
     {
@@ -113,11 +119,36 @@ internal sealed class ImpactSession : IDisposable
                 .Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)).ToHashSet();
         }
 
+        if (_planPath != null)
+        {
+            try
+            {
+                var host = await ImpactPlan.CreateAsync(BuildMetadata("Framework"), tests.Select(Id), [], token).ConfigureAwait(false);
+                var (excluded, digest) = await host.ReadAsync(_planPath, token).ConfigureAwait(false);
+                _excluded = excluded;
+                _logger.LogSessionMessage($"Replaying Impact plan SHA-256 {digest}.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _excluded = null;
+                _logger.LogSessionMessage($"Impact plan unavailable ({ex.Message}). Running all matching tests.");
+            }
+
+            return;
+        }
+
         var directory = Environment.GetEnvironmentVariable("TUNIT_IMPACT_MANIFEST");
         var exclusions = Environment.GetEnvironmentVariable("TUNIT_IMPACT_EXCLUSIONS");
         var native = _options.TryGetOptionArgumentList("impact", out _);
         if (directory == null && !native && exclusions == null)
         {
+            return;
+        }
+
+        var export = _options.TryGetOptionArgumentList("impact-export", out var outputs);
+        if (export && tests.Count == 0)
+        {
+            _logger.LogSessionMessage("Impact plan not exported because discovery found no tests.");
             return;
         }
 
@@ -152,6 +183,15 @@ internal sealed class ImpactSession : IDisposable
             {
                 var data = await File.ReadAllTextAsync(exclusions, token).ConfigureAwait(false);
                 _excluded = new HashSet<string>(JsonSerializer.Deserialize(data, ImpactJson.Default.StringArray)!);
+            }
+
+            if (export)
+            {
+                var plan = await ImpactPlan.CreateAsync(BuildMetadata("Framework"), tests.Select(Id),
+                    _excluded ?? [], token).ConfigureAwait(false);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(plan, ImpactPlanJson.Default.ImpactPlan);
+                await File.WriteAllBytesAsync(outputs![0], bytes, token).ConfigureAwait(false);
+                _logger.LogSessionMessage($"Exported Impact plan SHA-256 {ImpactPlan.Digest(bytes)}.");
             }
         }
         finally
@@ -202,33 +242,31 @@ internal sealed class ImpactSession : IDisposable
         return file + ".excluded";
     }
 
-    internal void IncludePrerequisites(IReadOnlyCollection<AbstractExecutableTest> tests)
+    internal bool IsFiltering => _excluded != null && _outcomes == null;
+    internal bool Include(AbstractExecutableTest test) => _excluded == null || !_excluded.Contains(Id(test));
+
+    internal void ReportEmptyIntersection()
     {
-        if (_finished != null)
+        if (_planPath != null)
         {
-            _expected = new HashSet<string>(tests.Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)));
-        }
-
-        if (_outcomes == null || _excluded == null)
-        {
-            return;
-        }
-
-        var queue = new Queue<AbstractExecutableTest>(tests.Where(Include));
-        while (queue.TryDequeue(out var test))
-        {
-            foreach (var dependency in test.Dependencies)
-            {
-                if (_excluded.Remove(NormalizeId(dependency.Test.Context.Metadata.TestDetails.TestId)))
-                {
-                    queue.Enqueue(dependency.Test);
-                }
-            }
+            _logger.LogSessionMessage("Impact plan: empty intersection with matching tests.");
         }
     }
 
-    internal bool IsFiltering => _excluded != null && _outcomes == null;
-    internal bool Include(AbstractExecutableTest test) => !_excluded!.Contains(NormalizeId(test.Context.Metadata.TestDetails.TestId));
+    internal void Expect(IReadOnlyCollection<AbstractExecutableTest> roots, IReadOnlyCollection<AbstractExecutableTest> expanded)
+    {
+        if (_finished != null)
+        {
+            _expected = expanded.Select(Id).ToHashSet();
+        }
+
+        if (_outcomes != null && _excluded != null)
+        {
+            // A prerequisite outside the filter is only selected if a selected root needs it.
+            var selected = TestDiscoveryService.ExpandPrerequisites(roots.Where(Include));
+            _excluded = _expected!.Except(selected.Select(Id)).ToHashSet();
+        }
+    }
 
     internal void Skipped(TestContext context, bool cancelled)
     {
@@ -290,9 +328,16 @@ internal sealed class ImpactSession : IDisposable
             && _expected.All(_finished!.ContainsKey);
         if (_outcomes != null)
         {
+            if (_planPath != null && _excluded == null)
+            {
+                // No valid comparison was possible, even if the fallback run completed.
+                complete = false;
+            }
+
             var receipt = new ImpactReceipt(Assembly.GetEntryAssembly()?.GetName().Name ?? "", Aggregate(_outcomes, _placeholders),
                 complete, BuildMetadata("Framework") ?? AppContext.TargetFrameworkName);
-            if (_shadow != null)
+            var scoped = _options.TryGetOptionArgumentList("treenode-filter", out var filters);
+            if (_shadow != null && !scoped)
             {
                 File.WriteAllText(Path.Combine(_shadow, Guid.NewGuid().ToString("N") + ".receipt"),
                     JsonSerializer.Serialize(receipt, ImpactJson.Default.ImpactReceipt));
@@ -305,8 +350,10 @@ internal sealed class ImpactSession : IDisposable
                     _logger.LogSessionMessage($"Impact would have missed failure in {failure.Id}.");
                 }
 
-                _logger.LogSessionMessage($"Impact shadow ({receipt.Assembly}): {excluded.Length} of {receipt.Outcomes.Length} tests outside selection, " +
-                    $"{excluded.Count(t => t.Failed)} failed. Complete: {complete}.");
+                var scope = scoped ? $" shard [{string.Join(" ", filters!)}]" : "";
+                _logger.LogSessionMessage($"Impact shadow{scope} ({receipt.Assembly}): {excluded.Length} of {receipt.Outcomes.Length} tests outside selection, " +
+                    $"{excluded.Count(t => t.Failed)} failed. Complete: {complete}. " +
+                    $"Test time: {receipt.Outcomes.Sum(t => t.Milliseconds):F1} ms, outside selection: {excluded.Sum(t => t.Milliseconds):F1} ms.");
             }
         }
 
