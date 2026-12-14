@@ -50,7 +50,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     private const int MaxRecursionDepth = 50;
 
     // Reference equality comparer for object tracking (ignores Equals overrides)
-    private static readonly Helpers.ReferenceEqualityComparer ReferenceComparer = Helpers.ReferenceEqualityComparer.Instance;
+    private static readonly Helpers.ReferenceEqualityComparer<object> ReferenceComparer = Helpers.ReferenceEqualityComparer<object>.Instance;
 
     // Types to skip during discovery (primitives, strings, system types).
     // Frozen on net8+ for faster lookups; this set is read-many during per-test traversal.

@@ -687,7 +687,7 @@ internal sealed class PropertyInjector
 #if NETSTANDARD2_0
         return new ConcurrentDictionary<object, byte>();
 #else
-        return new ConcurrentDictionary<object, byte>(Core.Helpers.ReferenceEqualityComparer.Instance);
+        return new ConcurrentDictionary<object, byte>(Core.Helpers.ReferenceEqualityComparer<object>.Instance);
 #endif
     }
 

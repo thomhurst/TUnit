@@ -14,7 +14,7 @@ internal static class TupleArguments
         }
 
         var expanded = new List<object?>();
-        var visited = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer.Instance);
+        var visited = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
         foreach (var argument in arguments)
         {
             Add(argument, 0);

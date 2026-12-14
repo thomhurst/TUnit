@@ -15,7 +15,7 @@ internal static class TestDataContainer
     // (e.g. a dynamic test) would be handed the disposed instance (#7204). A factory can return
     // the same instance for several keys or types, so every entry holding it is recorded.
     private static readonly ConcurrentDictionary<object, KeyValuePair<InstanceKey, Lazy<object?>>[]> _entriesByInstance =
-        new(Helpers.ReferenceEqualityComparer.Instance);
+        new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     public static object? GetInstanceForClass(Type testClass, Type type, Func<Type, object> func)
     {

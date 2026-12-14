@@ -49,7 +49,7 @@ public abstract class DependencyInjectionDataSourceAttribute<TScope> : UntypedDa
                     // initializer graph, including beneath non-disposable roots, without initializing it.
                     var discoverer = new ObjectGraphDiscoverer();
                     var objectsByDepth = new SortedList<int, HashSet<object>>();
-                    var refreshed = new HashSet<object>(Helpers.ReferenceEqualityComparer.Instance);
+                    var refreshed = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
                     void RefreshOwner(object instance)
                     {
                         if (refreshed.Add(instance))
@@ -68,14 +68,14 @@ public abstract class DependencyInjectionDataSourceAttribute<TScope> : UntypedDa
                         foreach (var pair in graph)
                         {
                             if (!objectsByDepth.TryGetValue(pair.Key, out var bucket))
-                                objectsByDepth.Add(pair.Key, bucket = new(Helpers.ReferenceEqualityComparer.Instance));
+                                objectsByDepth.Add(pair.Key, bucket = new(Helpers.ReferenceEqualityComparer<object>.Instance));
                             bucket.UnionWith(pair.Value);
                             foreach (var instance in pair.Value) RefreshOwner(instance);
                         }
                     }
 
                     // As in normal tracking, release roots before their nested dependencies.
-                    var retained = new HashSet<object>(Helpers.ReferenceEqualityComparer.Instance);
+                    var retained = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
                     foreach (var bucket in objectsByDepth.Values)
                     foreach (var value in bucket)
                     {

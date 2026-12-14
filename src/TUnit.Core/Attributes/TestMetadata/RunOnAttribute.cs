@@ -1,5 +1,4 @@
-﻿using System.Runtime.InteropServices;
-using TUnit.Core.Enums;
+﻿using TUnit.Core.Enums;
 
 namespace TUnit.Core;
 
@@ -34,11 +33,11 @@ namespace TUnit.Core;
 ///     // This test will run on Windows and Linux, but not on macOS
 /// }
 ///
-/// // Run on all supported platforms
-/// [Test, RunOn(OS.Windows | OS.Linux | OS.MacOs | OS.Browser)]
-/// public void AllPlatformsTest()
+/// // Run on desktop platforms and browsers
+/// [Test, RunOn(OS.Windows | OS.Linux | OS.MacOS | OS.Browser)]
+/// public void DesktopAndBrowserTest()
 /// {
-///     // This test will run on all supported platforms
+///     // This test will run on desktop platforms and browsers
 /// }
 /// </code>
 /// </example>
@@ -48,32 +47,5 @@ public sealed class RunOnAttribute(OS OperatingSystem) : SkipAttribute($"Test is
 {
     /// <inheritdoc />
     public override Task<bool> ShouldSkip(TestRegisteredContext context)
-    {
-        if (OperatingSystem.HasFlag(OS.Windows) && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            return Task.FromResult(false);
-        }
-
-        // RuntimeInformation.IsOSPlatform is available on netstandard2.0 too, so .NET Framework
-        // test projects running under Mono on Linux or macOS must reach these checks.
-        if (OperatingSystem.HasFlag(OS.Linux) && RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-        {
-            return Task.FromResult(false);
-        }
-
-        if (OperatingSystem.HasFlag(OS.MacOs) && RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-        {
-            return Task.FromResult(false);
-        }
-
-#if NET
-        // Check for Browser platform (WebAssembly)
-        if (OperatingSystem.HasFlag(OS.Browser) && System.OperatingSystem.IsBrowser())
-        {
-            return Task.FromResult(false);
-        }
-#endif
-
-        return Task.FromResult(true);
-    }
+        => Task.FromResult(!OperatingSystem.MatchesCurrentPlatform());
 }

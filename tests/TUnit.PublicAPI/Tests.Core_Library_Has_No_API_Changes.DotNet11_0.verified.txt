@@ -2133,8 +2133,14 @@ namespace .Enums
     {
         Linux = 1,
         Windows = 2,
+        MacOS = 4,
+        [("Use  instead.")]
         MacOs = 4,
         Browser = 8,
+        Android = 16,
+        iOS = 32,
+        tvOS = 64,
+        MacCatalyst = 128,
     }
     public enum Priority
     {
@@ -2278,6 +2284,8 @@ namespace .Exceptions
     {
         public TestRunCanceledException() { }
     }
+    public class TestTimeoutException : . { }
+    [("Catch TestTimeoutException instead.")]
     public class TimeoutException : . { }
 }
 namespace .Executors
@@ -2517,6 +2525,8 @@ namespace .Helpers
         public ProcessorCountParallelLimit() { }
         public int Limit { get; }
     }
+    [("Use ..Instance on .NET 5+ or a" +
+        " custom reference comparer on older targets.")]
     public sealed class ReferenceEqualityComparer : .<object>
     {
         public static readonly . Instance;

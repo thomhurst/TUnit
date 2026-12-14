@@ -9,15 +9,11 @@ public class ExcludeOnTests
     [ExcludeOn(OS.Windows)]
     public async Task ExcludeOnWindowsOnlyTest()
     {
-        // This test will not run on Windows
-        var isSupportedPlatform = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
-                                  RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
-
-        await Assert.That(isSupportedPlatform).IsTrue();
+        await Assert.That(RuntimeInformation.IsOSPlatform(OSPlatform.Windows)).IsFalse();
     }
 
     [Test]
-    [ExcludeOn(OS.Windows | OS.Linux | OS.MacOs)]
+    [ExcludeOn(OS.Windows | OS.Linux | OS.MacOS | OS.Browser | OS.Android | OS.iOS | OS.tvOS | OS.MacCatalyst)]
     public void ExcludeOnAllPlatformsTest()
     {
         Assert.Fail("This message should never be seen.");

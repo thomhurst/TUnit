@@ -17,13 +17,13 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
 {
     // Use ReferenceEqualityComparer to prevent objects with custom Equals from sharing state
     private static readonly ConcurrentDictionary<object, Counter> s_trackedObjects =
-        new(Helpers.ReferenceEqualityComparer.Instance);
+        new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     // Each active context retains its own handles, including handles shared by cloned rows.
     // Removing one context cannot release another context's ownership.
     private readonly Dictionary<TestContext, DataRowScopeCollection.ScopeOwner[]> _externalOwners = [];
 
-    private readonly Dictionary<object, int> _sessionReferences = new(Helpers.ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, int> _sessionReferences = new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     // Keeps session ownership and global counts atomic with retirement and shared-instance holds.
     private static readonly object s_sharedInstanceLock = new();
@@ -134,7 +134,7 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
             return null;
         }
 
-        var snapshot = new HashSet<object>(Helpers.ReferenceEqualityComparer.Instance);
+        var snapshot = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
         foreach (var kvp in trackedObjects!)
         {
             foreach (var obj in kvp.Value)
@@ -162,7 +162,7 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
                 if (instance is null) return;
                 var registeredOwners = ExternalObjectOwnership.FindOwners(instance);
                 if (registeredOwners.Count > 0
-                    && (refreshed ??= new(Helpers.ReferenceEqualityComparer.Instance)).Add(instance))
+                    && (refreshed ??= new(Helpers.ReferenceEqualityComparer<object>.Instance)).Add(instance))
                 {
                     foreach (var owner in registeredOwners)
                     {
@@ -719,7 +719,7 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
     /// </summary>
     internal sealed class RegistrationHolds
     {
-        internal readonly HashSet<object> Instances = new(Helpers.ReferenceEqualityComparer.Instance);
+        internal readonly HashSet<object> Instances = new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
         internal bool Released;
     }

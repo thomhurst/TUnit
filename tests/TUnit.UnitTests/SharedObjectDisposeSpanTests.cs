@@ -250,7 +250,7 @@ public class SharedObjectDisposeSpanTests
         public SortedList<int, HashSet<object>> DiscoverAndTrackObjects(TestContext testContext, CancellationToken cancellationToken = default)
         {
             var tracked = testContext.TrackedObjects;
-            tracked[0] = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer.Instance) { obj };
+            tracked[0] = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance) { obj };
             return tracked;
         }
 
