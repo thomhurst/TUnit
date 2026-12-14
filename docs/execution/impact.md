@@ -21,13 +21,37 @@ dotnet test --impact --base origin/main --impact-shadow
 ```
 
 * `--impact` runs selected tests and their prerequisites. Use `--base HEAD` to check local edits only.
-* `--impact-explain` shows selection reasons before normal filters and prerequisites. Combine it with `--list-tests` to inspect the plan without executing tests.
-* `--impact-shadow` runs the full project and reports failures selection would have missed. It keeps the normal test exit code. Use the repository MTP tool for persistent validation history.
+* `--impact-explain` shows selection reasons before normal filters and prerequisites. With `--impact-semantic`, it also reports the repository projects in scope, workspace loads and call-index cache hits and misses. Combine it with `--list-tests` to inspect the plan without executing tests.
+* `--impact-shadow` runs all matching tests and reports failures selection would have missed. It keeps the normal test exit code. Use the repository MTP tool for persistent validation history.
 * `--impact-semantic` enables the same C# call analysis as the MTP tool's `--semantic`.
 
 Each test host discovers tests and sends their IDs, links, build configuration and runtime identifier to a separate analyzer process. Run inside the Git checkout. If build configuration metadata is missing, the host runs all matching tests. For a solution run, add the package to each participating test project.
 
 Impact works with source-generated and reflection discovery. For Native AOT, publish the test project inside the checkout and run the published executable with `--impact`. Native AOT uses source-generated discovery. Keep the published `TUnit.Impact` directory beside the executable. The analyzer still needs Git and the .NET SDK. Running `dotnet test --impact` alone does not publish a native executable.
+
+## Reuse a selection across runners[​](#reuse-a-selection-across-runners "Direct link to Reuse a selection across runners")
+
+Export once per built host and target framework, inside the build checkout. Use an unfiltered listing so the plan covers every shard. Add `--impact-semantic` here if you want C# call analysis. Set `RUNNER_TEMP` to an absolute directory outside the checkout so the plan does not become a changed input.
+
+```
+dotnet Shop.Tests.dll --impact --base origin/main --list-tests --impact-export "$RUNNER_TEMP/selection.json"
+```
+
+Copy the plan and the same test output together to each runner. For Native AOT, invoke the same published executable in both steps. Replay needs no checkout, Git, SDK or analyzer directory. A framework-dependent host still needs its .NET runtime.
+
+```
+dotnet Shop.Tests.dll --impact-plan "$RUNNER_TEMP/selection.json" --treenode-filter '/*/*/*/*[Category=Smoke]'
+```
+
+Every replay discovers the full test inventory before applying the shard filter. Allow for this discovery cost on each runner. If discovery finds no tests during export, the host logs a message and writes no plan. Use a fresh output path for each build.
+
+Export and replay both log the SHA-256 digest of the plan file. For CI gating, save the export digest separately in trusted build metadata and verify the file against it before invoking the runner. Anyone who can replace both the plan and the expected digest can change the selection.
+
+Replay checks the plan version, assembly name, SHA-256 of the host binary, target framework and discovered test IDs. Missing, unreadable or incompatible plans run the full matching shard. Use trusted artifacts from the same build and comparison base. The host cannot verify the Git diff or detect changes to external inputs on an offline runner.
+
+The host applies the selection to matching tests before adding prerequisites, including those outside the shard. When tests match the filter but the plan excludes all of them, the host prints `Impact plan: empty intersection with matching tests.` Microsoft.Testing.Platform still returns exit code 8 for zero tests. Only treat 8 as an intentional empty shard with that message. An unmatched filter or empty discovery does not produce it.
+
+Add `--impact-shadow` to either `--impact` or `--impact-plan` with a tree filter to run the whole shard. The summary names the filter, counts missed failures and reports summed test durations for the shard and for tests outside the selection. These durations can overlap for parallel tests. Both populations include their own prerequisites. Shard comparisons never count towards `minimumVerifiedRuns`.
 
 ## Select projects before building[​](#select-projects-before-building "Direct link to Select projects before building")
 
@@ -47,6 +71,8 @@ The default base is `origin/main`. Use `--base HEAD` to check local edits only. 
 
 Impact evaluates C#, F# and Visual Basic projects across the repository for each declared target framework. It follows project references from a changed project to its consumers. For example, changing a domain class selects its API and any unit test projects referencing that API. This works without a configuration file.
 
+If a harness launches a test executable as a fixture, set `<TUnitImpactBuildOnly>true</TUnitImpactBuildOnly>` in an unconditional `PropertyGroup` in the fixture project. Keep the harness's `ProjectReference` to the fixture, even when it uses `ReferenceOutputAssembly="false"`. Fixture edits still select the harness. Impact lists the fixture with `isTest: false` and omits it from standalone test runs and the GitHub test matrix. This setting applies to all target frameworks and takes precedence over component test links.
+
 By default `run` starts one `dotnet test --project` at a time and stops on the first failure. An empty selection runs nothing.
 
 ## Build once and run shards[​](#build-once-and-run-shards "Direct link to Build once and run shards")
@@ -61,7 +87,7 @@ dotnet Shop.Tests.dll impact --action run --base origin/main --configuration Rel
 
 `--parallel` accepts 1 to 32 simultaneous test projects. Above one, Impact builds the test projects together before starting hosts unless you supplied `--no-build`. On failure it stops scheduling new projects and waits for active hosts. Shadow runs finish every project. Allow for concurrency inside each test host when choosing the limit. Keep suites that share fixed ports or other exclusive resources in separate jobs.
 
-`--treenode-filter` intersects the normal TUnit filter with the Impact selection. The engine still includes prerequisites. An empty intersection is successful. Filtered runs cannot use `--shadow` because a shard cannot verify the whole selection.
+`--treenode-filter` intersects the normal TUnit filter with the Impact selection. The engine still includes prerequisites. An empty intersection is successful. Filtered repository tool runs cannot use `--shadow` because a shard cannot verify the whole selection.
 
 ## Declare file inputs[​](#declare-file-inputs "Direct link to Declare file inputs")
 
@@ -212,7 +238,7 @@ dotnet Shop.Tests.dll impact --action explain --coverage
 dotnet Shop.Tests.dll impact --action run --coverage --shadow
 ```
 
-`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
+`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. A test host loads its own project and transitive references. For edits confined to test sources, Impact limits semantic analysis to affected suites and their dependencies. For application edits, repository-wide plans also check suites outside the build plan for additional callers. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
 
 ### Edit, add or remove tests[​](#edit-add-or-remove-tests "Direct link to Edit, add or remove tests")
 
@@ -288,7 +314,7 @@ Use the [version 1 schema](/assets/files/tunit.impact.v1.schema-fe781473df3c2bf4
 
 Compose service names become components. Impact follows local build contexts, Dockerfiles and `depends_on` edges. A build context at the repository root activates the service for any change, but does not claim files: an unmapped file still forces a full run and `ignore` globs still apply. Supply concrete paths and declare additional dependencies explicitly for interpolated or remote builds. Trigger `impact --action run --upstream shop/contracts` when the other repository changes. Supply multiple repository names after the same flag. An unknown upstream forces a full plan.
 
-With `discoverServices` enabled, Impact reads C# in projects referencing `Aspire.Hosting.AppHost`. It follows literal resource names, `AddProject<Projects.Api>`, `AddDotnetProject`, chained database resources, `WithReference` and `WaitFor` calls without starting the AppHost. It looks for signal names in the old and new versions of changed C# files, including queue declarations, database migrations, route mappings and hosted worker registrations. Computed names and custom wrappers can require manual links.
+With `discoverServices` enabled, Impact reads C# in projects referencing `Aspire.Hosting.AppHost`. It follows literal resource names, `AddProject<Projects.Api>`, `AddDotnetProject`, chained database resources, `WithReference` and `WaitFor` calls without starting the AppHost. It also recognizes calls such as `AddRole("api")` when a local function directly returns `builder.AddDotnetProject(name, "../Api/Api.csproj")` with its single parameter as the name and a fixed project path. It looks for signal names in the old and new versions of changed C# files, including queue declarations, database migrations, route mappings and hosted worker registrations. Computed names and custom wrappers can require manual links.
 
 During recording, registered traces can associate tests with HTTP route templates, RPC services and methods, database namespaces and collections, queues, consumer groups and job names. Use `signals` for aliases. Propagate W3C trace context across processes or emit span links back to the test trace. Impact collects linked traces across batches and credits every registered owner, including when a queue consumer reports before the producer. Finish exporting spans before the test host exits. Separate test hosts write distinct files and uncorrelated child identities cannot exclude tests in their parent. Changes to Protobuf services, routes in OpenAPI or Swagger JSON/YAML files and simple SQL table references can add matching recorded tests. These matches are best effort. Keep explicit links for migrations, workers and requests that lose trace context. Impact does not collect raw SQL or request bodies for this matching.
 
@@ -336,13 +362,13 @@ dotnet Shop.Tests.dll impact --action benchmark --project tests/Checkout.Tests/C
 
 The offline explorer filters projects, test IDs and selection reasons. Expand a project to inspect included and excluded tests. A scoped explorer can invoke discovery. Run `index` first for a repository-wide view of per-test choices. The history panel summarizes the last 100 runs, including missed tests and cumulative test durations. In the TUnit repository, VS Code's Run Task menu includes **TUnit Impact: Explore selection** and **TUnit Impact: Watch changes**.
 
-The benchmark measures repository graph evaluation, fresh discovery of the specified test project and semantic indexing of its dependency closure. It emits JSON with times in milliseconds and counts of projects, tests and indexed symbols. Compare `cacheHits` and `cacheMisses` across two runs in the same checkout. A hit reuses a validated call index and skips method body diagnostics. Roslyn still loads the workspace and checks generated and source inputs. Discovery runs hooks and data sources. Benchmark results depend on SDKs, hardware and the project's dependency graph.
+The benchmark measures repository graph evaluation, fresh discovery of the specified test project and semantic indexing of its dependency closure. It emits JSON with times in milliseconds and counts of projects, tests and indexed symbols. Compare `scopedProjects` with the repository total (`projects`). `workspaceLoads` counts Roslyn project or solution opens. Compare `cacheHits` and `cacheMisses` across two runs in the same checkout. A hit reuses a validated call index and skips method body diagnostics. Roslyn still loads the workspace and checks generated and source inputs. Discovery runs hooks and data sources. Benchmark results depend on SDKs, hardware and the project's dependency graph.
 
 ## CI examples[​](#ci-examples "Direct link to CI examples")
 
 Only evaluate trusted checkouts. MSBuild, analyzers, discovery and tests can execute repository code. Use read-only credentials, fetch full history and keep cache archives outside the checkout. Do not share trusted cache storage with untrusted builds.
 
-In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. Set the action input `parallel` to limit concurrent shadow projects. Shadow outputs include `execution-wall-ms` and `estimated-avoidable-wall-ms`. The action emits `matrix`, `projects`, `all-projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Use the `all-projects` JSON array to check whether a library or executable needs a separate job. The `projects` array, `count` and `matrix` cover only test projects. Each matrix entry has `project`, `buildOnly`, `activeComponents` and `runAll`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
+In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. Set the action input `parallel` to limit concurrent shadow projects. Shadow outputs include `execution-wall-ms` and `estimated-avoidable-wall-ms`. The action emits `matrix`, `projects`, `all-projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Use the `all-projects` JSON array to check whether a library or executable needs a separate job. The `projects` array, `count` and `matrix` cover only test projects. Each matrix entry has `project`, `buildOnly`, `targetFrameworks`, `activeComponents` and `runAll`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
 
 ```
 permissions:
@@ -422,15 +448,19 @@ steps:
 
 ## Other outputs[​](#other-outputs "Direct link to Other outputs")
 
-| Command                                                                           | Output                                                          |
-| --------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `dotnet Shop.Tests.dll impact`                                                    | Selected project paths, one per line                            |
-| `dotnet Shop.Tests.dll impact --action list --json`                               | Projects, reasons and indexed test selections                   |
-| `dotnet Shop.Tests.dll impact --action list --format github-matrix`               | GitHub Actions matrix of test projects                          |
-| `dotnet Shop.Tests.dll impact --action list --solution Shop.sln > ../impact.slnf` | Solution filter for a solution containing the selected projects |
-| `dotnet Shop.Tests.dll impact --action graph`                                     | JSON project references, components and deployments             |
-| `dotnet Shop.Tests.dll impact --action graph --html > ../impact.html`             | Offline, searchable graph with clickable inputs and consumers   |
-| `dotnet Shop.Tests.dll impact --action validate`                                  | Configuration and project link checks without test discovery    |
+| Command                                                                           | Output                                                                               |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `dotnet Shop.Tests.dll impact`                                                    | Selected project paths, one per line                                                 |
+| `dotnet Shop.Tests.dll impact --action list --json`                               | Projects, reasons and indexed test selections                                        |
+| `dotnet Shop.Tests.dll impact --action list --format github-matrix`               | GitHub Actions matrix of test projects                                               |
+| `dotnet Shop.Tests.dll impact --action list --solution Shop.sln > ../impact.slnf` | Solution filter containing only affected projects in the specified `.sln` or `.slnx` |
+| `dotnet Shop.Tests.dll impact --action graph`                                     | JSON project references, components and deployments                                  |
+| `dotnet Shop.Tests.dll impact --action graph --html > ../impact.html`             | Offline, searchable graph with clickable inputs and consumers                        |
+| `dotnet Shop.Tests.dll impact --action validate`                                  | Configuration and project link checks without test discovery                         |
+
+Each project in `list --json` and each `--format github-matrix` entry includes `targetFrameworks`. For example, when only a central package version with `Condition="'$(TargetFramework)' == 'net10.0'"` changes, a direct consumer can report `["net10.0"]`. Impact checks the package reference in each evaluated target framework. It keeps one entry per project and combines frameworks when multiple versions change.
+
+Treat `["*"]` or a missing field from an older host as **all frameworks**. This covers complex conditions, transitive changes, mixed file edits and full runs. The field helps CI choose framework jobs. It does not change which frameworks `impact --action run` executes.
 
 Write generated reports and filters outside the checkout or ignore them in Git. Otherwise the next run will see them as new inputs.
 
