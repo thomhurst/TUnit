@@ -51,7 +51,28 @@ public sealed class TracedWebApplicationFactory<TEntryPoint> : IAsyncDisposable,
     /// settings the same way as <see cref="WebApplicationFactory{TEntryPoint}.CreateClient(WebApplicationFactoryClientOptions)"/>.
     /// </summary>
     public HttpClient CreateClient(WebApplicationFactoryClientOptions options) =>
-        TUnitHttpClientFilter.CreateClient(_inner.CreateDefaultClient, options);
+        TUnitHttpClientFilter.CreateClient(CreateClientCore, options);
+
+    private HttpClient CreateClientCore(DelegatingHandler[] handlers)
+    {
+#if NET8_0
+        if (_inner.Server is KestrelTestServer kestrel)
+        {
+            var client = kestrel.CreateNetworkClient(handlers);
+            _inner.ClientOptions.BaseAddress = client.BaseAddress!;
+            return client;
+        }
+#endif
+        var result = _inner.CreateDefaultClient(handlers);
+#if NET10_0_OR_GREATER
+        // MVC Testing runs ConfigureClient on the parent, which has a different address.
+        if (IsolatedTransport<TEntryPoint>.UsesKestrel(_inner))
+        {
+            result.BaseAddress = _inner.ClientOptions.BaseAddress;
+        }
+#endif
+        return result;
+    }
 
     /// <summary>
     /// Creates an <see cref="HttpClient"/> with the specified delegating handlers, plus
@@ -59,7 +80,7 @@ public sealed class TracedWebApplicationFactory<TEntryPoint> : IAsyncDisposable,
     /// </summary>
     public HttpClient CreateDefaultClient(params DelegatingHandler[] handlers)
     {
-        return _inner.CreateDefaultClient(TUnitHttpClientFilter.PrependPropagationHandlers(handlers));
+        return CreateClientCore(TUnitHttpClientFilter.PrependPropagationHandlers(handlers));
     }
 
     /// <summary>

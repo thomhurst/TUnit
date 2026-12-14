@@ -42,7 +42,7 @@ public abstract class TestWebApplicationFactory<TEntryPoint> : WebApplicationFac
     {
         lock (_isolationLock)
         {
-            return WithWebHostBuilder(builder =>
+            var isolated = WithWebHostBuilder(builder =>
             {
                 var configurationBuilder = new ConfigurationManager();
                 ConfigureStartupConfiguration(configurationBuilder);
@@ -91,9 +91,31 @@ public abstract class TestWebApplicationFactory<TEntryPoint> : WebApplicationFac
                 }
 
                 configureWebHostBuilder?.Invoke(builder);
+#if NET8_0
+                builder.ConfigureServices(KestrelTestServer.RecordFactoryServer);
+#endif
             });
+#if NET10_0_OR_GREATER
+            IsolatedTransport<TEntryPoint>.Apply(this, isolated);
+#endif
+            return isolated;
         }
     }
+
+#if NET10_0_OR_GREATER
+    protected override void ConfigureClient(HttpClient client)
+    {
+        // WithWebHostBuilder delegates this call to the parent even for a child client.
+        // The parent may never start. CreateClient applies the child's options afterwards.
+        if (IsolatedTransport<TEntryPoint>.UsesKestrel(this))
+        {
+            client.BaseAddress = ClientOptions.BaseAddress;
+            return;
+        }
+
+        base.ConfigureClient(client);
+    }
+#endif
 
     protected virtual void ConfigureStartupConfiguration(IConfigurationBuilder configurationBuilder)
     {
@@ -123,6 +145,9 @@ public abstract class TestWebApplicationFactory<TEntryPoint> : WebApplicationFac
 
         builder.ConfigureServices(services =>
         {
+#if NET8_0
+            KestrelTestServer.RecordApplicationServer(services);
+#endif
             services.AddSingleton<IStartupFilter, PropagatorAlignmentStartupFilter>();
             services.AddSingleton<IStartupFilter>(_ => new FactoryScopeStartupFilter(_correlationScope));
             services.AddCorrelatedTUnitLogging();
@@ -172,6 +197,11 @@ public abstract class TestWebApplicationFactory<TEntryPoint> : WebApplicationFac
     {
         builder.ConfigureServices(services =>
         {
+#if NET10_0_OR_GREATER
+            IsolatedTransport<TEntryPoint>.ConfigureServer(services);
+#else
+            KestrelTestServer.ConfigureServer(services, ConfigureClient);
+#endif
             // The application entry point and WebApplicationFactory share this host.
             // Coordinate stop and disposal before either path can dispose its service provider.
             var descriptor = services.LastOrDefault(service => service.ServiceType == typeof(IHost));
