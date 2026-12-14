@@ -129,7 +129,9 @@ Each retry re-enters construction and follows TUnit's normal instance lifecycle.
 
 The assignment callback controls setters. During execution, TUnit can also read a fixture property to discover dependencies before initialization. The getter may return a different object from the value that was assigned. TUnit skips this read for injected strings, primitives, enums, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan` and `Guid`.
 
-Dependency graph traversal may read injected property getters outside these callbacks. A getter that itself accesses a thread-bound UI object is therefore outside this contract; the property-assignment callback controls setters. The interface does not marshal every access the engine makes to the instance or its object graph.
+If a getter needs the fixture's dispatcher, implement `ITestInstancePropertyExecutor` on the selected executor. Its `GetTestInstanceProperty(TestContext, Func<object?>, CancellationToken)` method must run the supplied read exactly once and return the actual result, including null. The token is the session token. The same cancellation and deferred cleanup rules apply as for dispatched fixture initialization.
+
+This covers instance getters read directly on the fixture during the injected-property and `IAsyncInitializer` passes, including inherited properties. A property eligible for both passes can be read twice. Static getters, nested getters and dependency initialization stay outside the callback. Executors implementing only `ITestInstanceExecutor` keep ordinary getter execution.
 
 ### Resources spanning the complete test
 

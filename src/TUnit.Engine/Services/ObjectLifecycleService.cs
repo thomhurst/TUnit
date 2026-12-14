@@ -353,7 +353,9 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     {
         if (includeNestedObjects && ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
         {
-            var graph = _objectGraphDiscoveryService.DiscoverTestInstanceGraph(obj, cancellationToken);
+            var graph = testContext.InternalDiscoveredTest?.TestExecutor is ITestInstancePropertyExecutor executor
+                ? await DiscoverWithExecutorAsync(obj, testContext, executor, cancellationToken)
+                : await _objectGraphDiscoveryService.DiscoverTestInstanceGraphAsync(obj, testContext, null, cancellationToken);
             await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
         }
 
@@ -402,8 +404,35 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         return ObjectInitializer.InitializeAsync(obj, cancellationToken);
     }
 
-    private static async ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
+    private async ValueTask<ObjectGraph> DiscoverWithExecutorAsync(object instance, TestContext context,
+        ITestInstancePropertyExecutor executor, CancellationToken cancellationToken)
+    {
+        var testToken = context.Execution.CancellationToken;
+        var token = testToken.CanBeCanceled ? testToken : cancellationToken;
+        ObjectGraph graph = default;
+        await RunFixtureOperationAsync(context, token, async () =>
+        {
+            graph = await _objectGraphDiscoveryService.DiscoverTestInstanceGraphAsync(instance, context, executor, token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        return graph;
+    }
+
+    private static ValueTask InitializeInstanceWithExecutor(ITestInstanceExecutor executor, object instance,
         TestContext context, CancellationToken cancellationToken)
+    {
+        return RunFixtureOperationAsync(context, cancellationToken,
+            () => executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken));
+
+        async ValueTask InitializeAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await ObjectInitializer.InitializeOwnedFixtureAsync(instance, context, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
+    private static async ValueTask RunFixtureOperationAsync(TestContext context, CancellationToken cancellationToken,
+        Func<ValueTask> operation)
     {
         if (context.FixtureInitializationCancelled is { } cancelled)
         {
@@ -416,7 +445,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
                 // Let the coordinator observe cancellation even if user code blocks before its first await.
                 await Task.Yield();
                 cancellationToken.ThrowIfCancellationRequested();
-                await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
+                await operation().ConfigureAwait(false);
             }
             finally
             {
@@ -435,14 +464,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
             return;
         }
 
-        await executor.InitializeTestInstance(context, InitializeAsync, context.SessionCancellationToken).ConfigureAwait(false);
-
-        async ValueTask InitializeAsync()
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            await ObjectInitializer.InitializeOwnedFixtureAsync(instance, context, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-        }
+        await operation().ConfigureAwait(false);
     }
 
 #if NET

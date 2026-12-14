@@ -233,6 +233,80 @@ public class ObjectInitializerTests
         return context;
     }
 
+    private sealed class GetterFixture
+    {
+        internal int Reads;
+
+        public IAsyncInitializer? Child
+        {
+            get
+            {
+                Reads++;
+                return null;
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task CancellationDuringGetterDispatchWaitsForExecutorAndSkipsInitialization(bool readBeforeCancellation, bool cancelTest)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var fixture = new GetterFixture();
+        var executor = Substitute.For<ITestExecutor, ITestInstancePropertyExecutor>();
+        var context = CreateFixtureContext(fixture, executor, TestContext.Current!.ServiceProvider);
+        context.InitializeTestCancellation(cancellation.Token);
+        var lifecycle = (ObjectLifecycleService)context.Services.GetService(typeof(ObjectLifecycleService))!;
+        var cleanup = ((AfterHookPairTracker)context.Services.GetService(typeof(AfterHookPairTracker))!).FixtureCleanup;
+        context.FixtureInitializationCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        context.FixtureCancellationReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ((ITestInstancePropertyExecutor)executor).GetTestInstanceProperty(context, Arg.Any<Func<object?>>(), Arg.Any<CancellationToken>())
+            .Returns(call => DispatchAsync(call.Arg<Func<object?>>()));
+
+        async ValueTask<object?> DispatchAsync(Func<object?> action)
+        {
+            var value = readBeforeCancellation ? action() : null;
+            entered.SetResult();
+            await release.Task;
+            return readBeforeCancellation ? value : action();
+        }
+
+        var initialization = lifecycle.InitializeTestObjectsAsync(context, cancellation.Token);
+        try
+        {
+            await entered.Task.WaitAsync(HangTimeout);
+            if (cancelTest)
+            {
+                context.Cancel();
+            }
+            else
+            {
+                cancellation.Cancel();
+            }
+            await context.FixtureInitializationCancelled.Task.WaitAsync(HangTimeout);
+            context.FixtureCancellationReported.SetResult(true);
+            await Assert.That(initialization.IsCompleted).IsFalse();
+            release.SetResult();
+            await Assert.That(await CaptureAsync(initialization)).IsTypeOf<OperationCanceledException>();
+            await Assert.That(fixture.Reads).IsEqualTo(readBeforeCancellation ? 1 : 0);
+            await ((ITestInstanceExecutor)executor).DidNotReceiveWithAnyArgs().InitializeTestInstance(default!, default!, default);
+        }
+        finally
+        {
+            release.TrySetResult();
+            context.FixtureCancellationReported.TrySetResult(true);
+            await CaptureAsync(initialization);
+            cleanup.End(context.InternalExecutableTest!);
+            context.RemoveFromRegistry();
+            context.Dispose();
+        }
+    }
+
     [Test]
     public async Task CancellationAtTheDispatchYieldIsReportedBeforeCleanup()
     {
