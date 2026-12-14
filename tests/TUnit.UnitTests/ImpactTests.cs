@@ -122,6 +122,10 @@ public class ImpactTests
 
     [Test]
     [Arguments("[CoversProject(\"src/Api/Api.csproj\")]", true)]
+    [Arguments("[CoversProject", true)]
+    [Arguments("[CoversFiles // contract paths", true)]
+    [Arguments("[CoversComponent /* service */", true)]
+    [Arguments("    CoversAttribute   ", true)]
     [Arguments("[Test, AlwaysRun]", true)]
     [Arguments("[assembly: CoversFiles(\"contracts/**\")]", true)]
     [Arguments("[Covers<OrderService>]", true)]

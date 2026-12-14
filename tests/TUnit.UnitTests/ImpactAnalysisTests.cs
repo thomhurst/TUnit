@@ -108,6 +108,57 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("buffer?[0]", "Index")]
+    [Arguments("buffer is [1]", "Index")]
+    [Arguments("buffer is [1]", "Length")]
+    [Arguments("buffer is [.. var rest]", "Slice")]
+    public async Task Buffer_Access_Reaches_Changed_Helper(string expression, string member)
+    {
+        var before = """
+            class Buffer
+            {
+                public int Length => ReadLength();
+                public int this[int i] => ReadIndex();
+                public Buffer Slice(int start, int count) { _ = ReadSlice(); return this; }
+                int ReadLength() => 1;
+                int ReadIndex() => 1;
+                int ReadSlice() => 1;
+            }
+            class Caller { void Run(Buffer buffer) { _ = EXPRESSION; } }
+            """.Replace("EXPRESSION", expression);
+        var after = before.Replace($"int Read{member}() => 1", $"int Read{member}() => 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.CallsReachChange("Caller::Run", project)).IsTrue();
+    }
+
+    [Test]
+    [Arguments("IsTrue")]
+    [Arguments("IsFalse")]
+    public async Task Truth_Operator_Reaching_A_Change_Is_Shared_Setup(string helper)
+    {
+        const string before = """
+            class Flag
+            {
+                public static bool operator true(Flag f) => IsTrue();
+                public static bool operator false(Flag f) => IsFalse();
+                public static Flag operator &(Flag a, Flag b) => a;
+                static bool IsTrue() => true;
+                static bool IsFalse() => true;
+            }
+            class Caller { void Run(Flag f) { if (f) { } _ = f && f; } }
+            """;
+        var after = before.Replace($"{helper}() => true", $"{helper}() => false");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.SetupMayReachChange(project)).IsTrue();
+    }
+
+    [Test]
     public async Task Implicit_Disposal_Prevents_Pruning()
     {
         const string before = """

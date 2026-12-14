@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace TUnit.Cli;
 
@@ -28,7 +29,7 @@ internal sealed class SourceImpact
         "GetAsyncEnumerator", "MoveNext", "MoveNextAsync", "Current", "Dispose", "DisposeAsync", "Deconstruct",
         "Add", "Select", "SelectMany", "Where", "Join", "GroupJoin", "GroupBy", "OrderBy", "OrderByDescending",
         "ThenBy", "ThenByDescending", "Cast", "Slice", "GetPinnableReference", "AppendLiteral", "AppendFormatted",
-        "Invoke", "Main", "Finalize", "ToString", "Equals", "GetHashCode"
+        "op_True", "op_False", "Invoke", "Main", "Finalize", "ToString", "Equals", "GetHashCode"
     };
 
     internal static async Task<SourceImpact> ReadAsync(Repository repository, string[]? changes = null)
@@ -490,8 +491,24 @@ internal sealed class SourceImpact
                 _uncertain.Add(key);
             }
 
-            foreach (var expression in member.DescendantNodes(n => n is not AttributeListSyntax).OfType<ExpressionSyntax>())
+            foreach (var node in member.DescendantNodes(n => n is not AttributeListSyntax))
             {
+                // List patterns read the size and may index or slice without an explicit access.
+                if (node is ListPatternSyntax && model.GetOperation(node, token) is IListPatternOperation list)
+                {
+                    Track(list.LengthSymbol, false);
+                    Track(list.IndexerSymbol, false);
+                }
+                else if (node is SlicePatternSyntax && model.GetOperation(node, token) is ISlicePatternOperation slice)
+                {
+                    Track(slice.SliceSymbol, false);
+                }
+
+                if (node is not ExpressionSyntax expression)
+                {
+                    continue;
+                }
+
                 // GetSymbolInfo returns the source expression's symbol, omitting
                 // user-defined conversions inserted by the compiler.
                 if (model.GetConversion(expression, token).MethodSymbol is { } conversion)
@@ -518,8 +535,9 @@ internal sealed class SourceImpact
                     Track(model.GetCollectionInitializerSymbolInfo(expression, token).Symbol, true);
                 }
 
-                if (expression is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or
-                    SimpleNameSyntax or ElementAccessExpressionSyntax or BinaryExpressionSyntax or
+                var requiresBinding = expression is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or
+                    ElementAccessExpressionSyntax or ElementBindingExpressionSyntax;
+                if (!requiresBinding && expression is not (SimpleNameSyntax or BinaryExpressionSyntax or
                     PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax))
                 {
                     continue;
@@ -533,7 +551,7 @@ internal sealed class SourceImpact
                     entries.Add(Key(group.ReducedFrom ?? group));
                 }
 
-                Track(target, expression is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ElementAccessExpressionSyntax);
+                Track(target, requiresBinding);
             }
 
             void TrackDeconstruction(DeconstructionInfo info)
