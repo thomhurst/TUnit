@@ -8,6 +8,7 @@ namespace TUnit.Engine.ImpactData;
 // Shared by the MTP tool, discovery and the private MSBuild worker.
 internal sealed record ImpactRequest(string Action, Dictionary<string, string[]> Options, string? Manifest = null)
 {
+    internal const string SemanticProgress = "Impact semantic analysis:";
     internal string? Value(string name) => Options.GetValueOrDefault(name)?.FirstOrDefault();
     internal bool Has(string name) => Options.ContainsKey(name);
 
@@ -31,7 +32,7 @@ internal sealed record ImpactRequest(string Action, Dictionary<string, string[]>
             RedirectStandardError = log != null,
             ArgumentList = { worker }
         })!;
-        var error = log == null ? null : process.StandardError.ReadToEndAsync();
+        var error = log == null ? null : ReadDiagnosticsAsync(process.StandardError, log);
         try
         {
             await JsonSerializer.SerializeAsync(process.StandardInput.BaseStream, this,
@@ -65,6 +66,26 @@ internal sealed record ImpactRequest(string Action, Dictionary<string, string[]>
         }
 
         return process.ExitCode;
+    }
+
+    private static async Task<string> ReadDiagnosticsAsync(StreamReader reader, Action<string> log)
+    {
+        // Forward progress while discovery is running. Keep other diagnostics together
+        // so a worker failure still includes its full message in the exception.
+        var diagnostics = new System.Text.StringBuilder();
+        while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            if (line.StartsWith(SemanticProgress, StringComparison.Ordinal))
+            {
+                log(line);
+            }
+            else
+            {
+                diagnostics.AppendLine(line);
+            }
+        }
+
+        return diagnostics.ToString();
     }
 }
 
