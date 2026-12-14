@@ -1,14 +1,23 @@
+using BenchmarkDotNet.ConsoleArguments;
+using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Running;
 using TUnit.Performance.Tests;
 
-if (!HasOption("--filter", "-f"))
+// Let BenchmarkDotNet expand response files and interpret option aliases.
+// The switcher reports help and parse errors, so keep this first pass silent.
+var (_, _, options) = ConfigParser.Parse(args, NullLogger.Instance);
+if (options is not null)
 {
-    args = [.. args, "--filter", "*"];
-}
+    // Select every suite without prompting when no filter was supplied.
+    if (!options.Filters.Any())
+    {
+        args = [.. args, "--filter", "*"];
+    }
 
-if (!HasOption("--runtimes", "-r"))
-{
-    args = [.. args, "--runtimes", "net11.0", "nativeaot11.0"];
+    if (!options.Runtimes.Any())
+    {
+        args = [.. args, "--runtimes", "net11.0", "nativeaot11.0"];
+    }
 }
 
 BenchmarkSwitcher.FromTypes([
@@ -16,8 +25,3 @@ BenchmarkSwitcher.FromTypes([
     typeof(TestExecutionBenchmarks),
     typeof(DataSourceBenchmarks)
 ]).Run(args);
-
-bool HasOption(string longName, string shortName) =>
-    args.Any(arg => arg == longName ||
-                    arg.StartsWith(longName + "=", StringComparison.Ordinal) ||
-                    arg.StartsWith(shortName, StringComparison.Ordinal));
