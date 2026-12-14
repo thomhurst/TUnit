@@ -194,8 +194,12 @@ nothing on any machine. Omit the flag if every shard must run tests.
 TUnit applies filters, includes prerequisites, then assigns each class to one shard using a
 stable hash of its fully qualified name. Classes connected by `[DependsOn]` stay together,
 including classes that share a prerequisite. This keeps class fixtures and data rows together.
-Large classes can make shards uneven, and some shards may be empty. Use `--list-tests`
+Sharding does not balance by duration. Large classes can make shards uneven, and
+some shards may be empty. Use `--list-tests`
 with `--shard` to preview a selection.
+
+`--impact-shadow` needs the full test run to check for missed failures. Omit
+`--shard` or use `--shard 1/1` in shadow mode.
 
 Session and assembly hooks run independently on each shard. `[NotInParallel]` keys and
 `[ParallelGroup]` affect scheduling only within a process. Isolate external resources per

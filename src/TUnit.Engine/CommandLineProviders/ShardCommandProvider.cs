@@ -40,6 +40,12 @@ internal class ShardCommandProvider(IExtension extension) : ICommandLineOptionsP
 
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
+        if (commandLineOptions.TryGetOptionArgumentList("impact-shadow", out _) &&
+            TestShard.FromOptions(commandLineOptions) is { Count: > 1 })
+        {
+            return ValidationResult.InvalidTask("--impact-shadow requires an unfiltered test run. Omit --shard or use --shard 1/1.");
+        }
+
         return ValidationResult.ValidTask;
     }
 }

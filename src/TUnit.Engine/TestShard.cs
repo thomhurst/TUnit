@@ -87,7 +87,9 @@ internal readonly record struct TestShard(int Index, int Count)
             var group = this;
             while (group.Parent is { } parent)
             {
-                group = group.Parent = parent.Parent ?? parent;
+                // Shorten the path by skipping one level on each step.
+                group.Parent = parent.Parent ?? parent;
+                group = group.Parent;
             }
 
             return group;

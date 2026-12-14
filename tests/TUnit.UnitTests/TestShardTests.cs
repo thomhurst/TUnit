@@ -1,5 +1,9 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using TUnit.Engine;
+using TUnit.Engine.CommandLineProviders;
+using TUnit.Engine.Framework;
 using TUnit.Engine.Reporters.Html;
 
 namespace TUnit.UnitTests;
@@ -13,22 +17,78 @@ public class TestShardTests
     private sealed class Independent;
 
     [Test]
+    [Arguments("1/2", true, false)]
+    [Arguments("2/2", true, false)]
+    [Arguments("1/1", true, true)]
+    [Arguments("1/2", false, true)]
+    public async Task OnlyPartitionedRunsConflictWithImpactShadow(string shard, bool shadow, bool valid)
+    {
+        var provider = new ShardCommandProvider(new TUnitExtension());
+        var result = await provider.ValidateCommandLineOptionsAsync(new Options(shard, shadow));
+
+        await Assert.That(result.IsValid).IsEqualTo(valid);
+        if (!valid)
+        {
+            await Assert.That(result.ErrorMessage).Contains("--impact-shadow");
+            await Assert.That(result.ErrorMessage).Contains("--shard");
+        }
+    }
+
+    private sealed class Options(string shard, bool shadow) : ICommandLineOptions
+    {
+        public bool IsOptionSet(string optionName) => TryGetOptionArgumentList(optionName, out _);
+
+        public bool TryGetOptionArgumentList(string optionName, [NotNullWhen(true)] out string[]? arguments)
+        {
+            arguments = optionName switch
+            {
+                "shard" => [shard],
+                "impact" => [],
+                "impact-shadow" when shadow => [],
+                _ => null
+            };
+            return arguments != null;
+        }
+    }
+
+    [Test]
     public async Task DiscoveryOrderDoesNotChangeDependencyPartitions()
     {
-        var root = Create<Root>();
-        var left = Create<Left>(root);
-        var right = Create<Right>(root);
-        var leaf = Create<Leaf>(left);
-        var independent = Create<Independent>();
-        AbstractExecutableTest[][] orders =
-        [
-            [root, left, right, leaf, independent],
-            [independent, leaf, right, left, root],
-            [right, root, independent, left, leaf]
-        ];
+        var contexts = new List<TestContext>();
+
+        ExecutableTest Create<T>(ExecutableTest? prerequisite = null) where T : class
+        {
+            var current = TestContext.Current!;
+            var name = typeof(T).Name;
+            var metadata = DependsOnTests.CreateTestMetadata<T>(name, name);
+            var builder = new TestBuilderContext { TestMetadata = metadata.MethodMetadata };
+            var context = new TestContext(name, current.ServiceProvider, current.ClassContext, builder, CancellationToken.None);
+            contexts.Add(context);
+            return new ExecutableTest(_ => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
+            {
+                TestId = name,
+                Arguments = [],
+                Metadata = metadata,
+                Context = context,
+                Dependencies = prerequisite is null ? [] :
+                    [new ResolvedDependency { Test = prerequisite, Metadata = TestDependency.FromClass(prerequisite.Metadata.TestClassType) }]
+            };
+        }
 
         try
         {
+            var root = Create<Root>();
+            var left = Create<Left>(root);
+            var right = Create<Right>(root);
+            var leaf = Create<Leaf>(left);
+            var independent = Create<Independent>();
+            AbstractExecutableTest[][] orders =
+            [
+                [root, left, right, leaf, independent],
+                [independent, leaf, right, left, root],
+                [right, root, independent, left, leaf]
+            ];
+
             foreach (var order in orders)
             {
                 // Right has the lowest hash in the connected group.
@@ -49,28 +109,11 @@ public class TestShardTests
         }
         finally
         {
-            foreach (var test in orders[0])
+            foreach (var context in contexts)
             {
-                test.Context.RemoveFromRegistry();
+                context.RemoveFromRegistry();
             }
         }
-    }
-
-    private static ExecutableTest Create<T>(ExecutableTest? prerequisite = null) where T : class
-    {
-        var current = TestContext.Current!;
-        var name = typeof(T).Name;
-        var metadata = DependsOnTests.CreateTestMetadata<T>(name, name);
-        var builder = new TestBuilderContext { TestMetadata = metadata.MethodMetadata };
-        return new ExecutableTest(_ => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
-        {
-            TestId = name,
-            Arguments = [],
-            Metadata = metadata,
-            Context = new TestContext(name, current.ServiceProvider, current.ClassContext, builder, CancellationToken.None),
-            Dependencies = prerequisite is null ? [] :
-                [new ResolvedDependency { Test = prerequisite, Metadata = TestDependency.FromClass(prerequisite.Metadata.TestClassType) }]
-        };
     }
 
     [Test]
