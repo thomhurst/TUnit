@@ -952,6 +952,87 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Aspire_Local_Function_Calls_Keep_Separate_Roles_And_Dependencies()
+    {
+        var config = new ImpactConfig();
+        ProjectInfo[] projects = [new("Api/Api.csproj") { Inputs = { "Api/Price.cs" } }];
+        ServiceDiscovery.AddHost(config, projects, "Host/AppHost.cs", """
+            var db = builder.AddPostgres("postgres");
+            var api = AddRole("api").WithReference(db);
+            var worker = AddRole("worker").WaitFor(api);
+
+            IResourceBuilder<DotnetProjectResource> AddRole(string name)
+            {
+                return builder.AddDotnetProject(name, "../Api/Api.csproj");
+            }
+
+            class Other
+            {
+                void AddRole(string name) { }
+                void Configure() { AddRole("unrelated"); }
+            }
+            """);
+
+        await Assert.That(config.InferredComponents).IsEquivalentTo(["postgres", "api", "worker"]);
+        await Assert.That(config.Components["api"].DependsOn).IsEquivalentTo(["postgres"]);
+        await Assert.That(config.Components["worker"].DependsOn).IsEquivalentTo(["api"]);
+        foreach (var role in new[] { "api", "worker" })
+        {
+            await Assert.That(config.Components[role].Projects).IsEquivalentTo(["Api/Api.csproj"]);
+            await Assert.That(config.Components[role].Files).Contains("Host/AppHost.cs");
+        }
+
+        HashSet<string> active = [];
+        Impact.Analyze(projects, config, ["Api/Price.cs"], active);
+        await Assert.That(active).IsEquivalentTo(["api", "worker"]);
+    }
+
+    [Test]
+    public async Task Aspire_Local_Function_Declared_Under_A_Case_Is_Visible_Throughout_The_Switch()
+    {
+        var config = new ImpactConfig();
+        ServiceDiscovery.AddHost(config, [new("Api.csproj")], "Host.cs", """
+            switch (mode)
+            {
+                case "api":
+                    Role("api");
+                    break;
+                default:
+                    Resource Role(string id) => builder.AddDotnetProject(id, "Api.csproj");
+                    Role("worker");
+                    break;
+            }
+            Role("outside");
+            """);
+
+        await Assert.That(config.Components.Keys).IsEquivalentTo(["api", "worker"]);
+        await Assert.That(config.Components["worker"].Projects).IsEquivalentTo(["Api.csproj"]);
+    }
+
+    [Test]
+    public async Task Aspire_Local_Functions_Require_A_Visible_Forwarder_And_Literal_Inputs()
+    {
+        var config = new ImpactConfig();
+        ServiceDiscovery.AddHost(config, [new("Api.csproj")], "Host.cs", """
+            void Configure()
+            {
+                Resource Role(string id) => builder.AddDotnetProject(id, "Api.csproj");
+                Resource Dynamic(string id) => builder.AddDotnetProject(id, projectPath);
+                Resource Other(string id) => builder.AddDotnetProject(otherName, "Api.csproj");
+                Role("valid");
+                Role(prefix + "computed");
+                Role("invalid name");
+                Dynamic("dynamic");
+                Other("ignored");
+                helper.Role("member");
+            }
+            void Unrelated() { Role("outside"); }
+            """);
+
+        await Assert.That(config.Components.Keys).IsEquivalentTo(["valid"]);
+    }
+
+    [Test]
     public async Task Aspire_Project_And_Worker_Dependencies_Are_Discovered_Without_Running_The_Host()
     {
         var config = new ImpactConfig();
