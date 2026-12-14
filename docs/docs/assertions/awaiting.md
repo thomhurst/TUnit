@@ -121,7 +121,7 @@ public async Task AsyncOperationAssertions()
     // Assert that async operation throws specific exception
     await Assert.That(async () => await RiskyOperationAsync())
         .Throws<InvalidOperationException>()
-        .WithMessageContaining("connection failed");
+        .And.WithMessageContaining("connection failed");
 
     // Assert on result of async operation
     var result = await CalculateAsync(10, 20);
@@ -140,12 +140,12 @@ public async Task DetailedExceptionAssertions()
     // Assert exception with specific message
     await Assert.That(() => ProcessDataAsync(invalidData))
         .Throws<ValidationException>()
-        .WithMessage("Validation failed");
+        .And.WithMessage("Validation failed");
 
     // Assert ArgumentException with parameter name
     await Assert.That(() => ProcessInvalidData((object?)null))
         .Throws<ArgumentException>()
-        .WithParameterName("data");
+        .And.WithParameterName("data");
 
     // Assert aggregate exception
     var exception = await Assert.That(() => ParallelOperationAsync())

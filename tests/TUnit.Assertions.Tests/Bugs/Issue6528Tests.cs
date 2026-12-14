@@ -1,3 +1,5 @@
+using TUnit.Assertions.Core;
+
 namespace TUnit.Assertions.Tests.Bugs;
 
 public class Issue6528Tests
@@ -11,7 +13,7 @@ public class Issue6528Tests
             .ThrowsExactly<OuterEx>()
             .And.Member(
                 exception => exception.InnerException,
-                assertion => assertion.IsTypeOf<InnerEx>()
+                assertion => (Assertion<InnerEx>)assertion.IsTypeOf<InnerEx>()
                     .And.Member(inner => inner.Code, code => code.IsEqualTo(5)));
     }
 
@@ -26,7 +28,7 @@ public class Issue6528Tests
                 .ThrowsExactly<OuterEx>()
                 .And.Member(
                     exception => exception.InnerException,
-                    assertion => assertion.IsTypeOf<InnerEx>()
+                    assertion => (Assertion<InnerEx>)assertion.IsTypeOf<InnerEx>()
                         .And.Member(inner => inner.Code, code => code.IsEqualTo(5)));
         });
     }
@@ -42,7 +44,7 @@ public class Issue6528Tests
                 .ThrowsExactly<OuterEx>()
                 .And.Member(
                     exception => exception.InnerException,
-                    assertion => assertion.IsTypeOf<InnerEx>()
+                    assertion => (Assertion<InnerEx>)assertion.IsTypeOf<InnerEx>()
                         .And.Member(inner => inner.Code, code => code.IsEqualTo(5)));
         });
     }

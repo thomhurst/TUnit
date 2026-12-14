@@ -123,6 +123,11 @@ public async Task Async_Does_Not_Throw()
 
 ## Exception Message Assertions
 
+After `Throws<TException>()` or `ThrowsExactly<TException>()`, use `.And` before
+`WithMessage`, `WithMessageContaining`, `WithMessageNotContaining`, `WithMessageMatching`
+or `WithParameterName`. This selects the extension method and preserves the argument
+expression in failure messages. The direct instance methods are obsolete.
+
 ### WithMessage
 
 Tests that the exception has an exact message:
@@ -133,7 +138,7 @@ public async Task Exception_With_Exact_Message()
 {
     await Assert.That(() => throw new InvalidOperationException("Operation failed"))
         .Throws<InvalidOperationException>()
-        .WithMessage("Operation failed");
+        .And.WithMessage("Operation failed");
 }
 ```
 
@@ -147,7 +152,7 @@ public async Task Exception_Message_Contains()
 {
     await Assert.That(() => throw new ArgumentException("The parameter 'userId' is invalid"))
         .Throws<ArgumentException>()
-        .WithMessageContaining("userId");
+        .And.WithMessageContaining("userId");
 }
 ```
 
@@ -159,7 +164,7 @@ public async Task Message_Contains_Ignoring_Case()
 {
     await Assert.That(() => throw new Exception("ERROR: Failed"))
         .Throws<Exception>()
-        .WithMessageContaining("error", StringComparison.OrdinalIgnoreCase);
+        .And.WithMessageContaining("error", StringComparison.OrdinalIgnoreCase);
 }
 ```
 
@@ -173,7 +178,7 @@ public async Task Message_Does_Not_Contain()
 {
     await Assert.That(() => throw new Exception("User error"))
         .Throws<Exception>()
-        .WithMessageNotContaining("system");
+        .And.WithMessageNotContaining("system");
 }
 ```
 
@@ -187,7 +192,7 @@ public async Task Message_Matches_Pattern()
 {
     await Assert.That(() => throw new Exception("Error code: 12345"))
         .Throws<Exception>()
-        .WithMessageMatching("Error code: *");
+        .And.WithMessageMatching("Error code: *");
 }
 ```
 
@@ -201,7 +206,7 @@ public async Task Message_Matches_With_Matcher()
 
     await Assert.That(() => throw new Exception("Error 500 occurred"))
         .Throws<Exception>()
-        .WithMessageMatching(matcher);
+        .And.WithMessageMatching(matcher);
 }
 ```
 
@@ -217,7 +222,7 @@ public async Task ArgumentException_With_Parameter_Name()
 {
     await Assert.That(() => ValidateUser(null!))
         .Throws<ArgumentNullException>()
-        .WithParameterName("user");
+        .And.WithParameterName("user");
 }
 
 void ValidateUser(User user)
@@ -318,7 +323,7 @@ public async Task Null_Argument_Throws()
 {
     await Assert.That(() => ProcessData((object?) null))
         .Throws<ArgumentNullException>()
-        .WithParameterName("data");
+        .And.WithParameterName("data");
 }
 ```
 
@@ -330,7 +335,7 @@ public async Task File_Not_Found()
 {
     await Assert.That(() => File.ReadAllText("nonexistent.txt"))
         .Throws<FileNotFoundException>()
-        .WithMessageContaining("nonexistent.txt");
+        .And.WithMessageContaining("nonexistent.txt");
 }
 ```
 
@@ -353,7 +358,7 @@ public async Task Duplicate_Key_Violation()
 {
     await Assert.That(async () => await InsertDuplicateAsync())
         .Throws<DbUpdateException>()
-        .WithMessageContaining("duplicate key");
+        .And.WithMessageContaining("duplicate key");
 }
 ```
 
@@ -537,7 +542,7 @@ public async Task Expected_Validation_Failure()
 
     await Assert.That(() => ValidateUser(invalidUser))
         .Throws<ValidationException>()
-        .WithMessageContaining("Age");
+        .And.WithMessageContaining("Age");
 }
 ```
 
@@ -549,7 +554,7 @@ public async Task Guard_Clause_Validation()
 {
     await Assert.That(() => new Service(null!))
         .Throws<ArgumentNullException>()
-        .WithParameterName("dependency");
+        .And.WithParameterName("dependency");
 }
 ```
 
@@ -564,7 +569,7 @@ public async Task Invalid_State_Operation()
 
     await Assert.That(() => connection.SendData("test"))
         .Throws<InvalidOperationException>()
-        .WithMessageContaining("not connected");
+        .And.WithMessageContaining("not connected");
 }
 ```
 
@@ -576,7 +581,7 @@ public async Task Missing_Configuration()
 {
     await Assert.That(() => LoadConfiguration("invalid.json"))
         .Throws<ConfigurationException>()
-        .WithMessageContaining("invalid.json");
+        .And.WithMessageContaining("invalid.json");
 }
 ```
 
@@ -625,7 +630,7 @@ public async Task Async_Exception_Handling()
         throw new InvalidOperationException("Async failure");
     })
     .Throws<InvalidOperationException>()
-    .WithMessageContaining("Async failure");
+    .And.WithMessageContaining("Async failure");
 }
 ```
 

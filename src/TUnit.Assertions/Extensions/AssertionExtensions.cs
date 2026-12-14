@@ -228,6 +228,7 @@ public static partial class AssertionExtensions
     /// Note: This overload exists for backward compatibility. For AOT compatibility, use the TTransformed overload instead.
     /// </summary>
     [OverloadResolutionPriority(2)]
+    [Obsolete("Use the Member<TObject, TKey, TValue, TTransformed> overload instead.")]
     [RequiresDynamicCode("Uses reflection for legacy compatibility. For AOT compatibility, use the Member<TObject, TKey, TValue, TTransformed> overload with strongly-typed assertions.")]
     public static MemberAssertionResult<TObject> Member<TObject, TKey, TValue>(
         this IAssertionSource<TObject> source,
@@ -298,6 +299,7 @@ public static partial class AssertionExtensions
     /// Note: For AOT compatibility, use the TTransformed overload instead.
     /// </summary>
     [OverloadResolutionPriority(3)]
+    [Obsolete("Use the Member<TObject, TTransformed> overload instead.")]
     [RequiresDynamicCode("Uses reflection for legacy compatibility. For AOT compatibility, use the Member<TObject, TTransformed> overload with strongly-typed assertions.")]
     public static MemberAssertionResult<TObject> Member<TObject>(
         this IAssertionSource<TObject> source,
@@ -398,6 +400,7 @@ public static partial class AssertionExtensions
     /// Note: This overload exists for backward compatibility. For AOT compatibility, use the TTransformed overload instead.
     /// </summary>
     [OverloadResolutionPriority(1)]
+    [Obsolete("Use the Member<TObject, TItem, TTransformed> overload instead.")]
     [RequiresDynamicCode("Uses reflection for legacy compatibility. For AOT compatibility, use the Member<TObject, TItem, TTransformed> overload with strongly-typed assertions.")]
     public static MemberAssertionResult<TObject> Member<TObject, TItem>(
         this IAssertionSource<TObject> source,
@@ -525,6 +528,7 @@ public static partial class AssertionExtensions
     /// Example: await Assert.That(myObject).Member(x => x.PropertyName, value => value.IsEqualTo(expectedValue));
     /// Note: This overload exists for backward compatibility. For AOT compatibility, use the TTransformed overload instead.
     /// </summary>
+    [Obsolete("Use the Member<TObject, TMember, TTransformed> overload instead.")]
     [RequiresDynamicCode("Uses reflection for legacy compatibility. For AOT compatibility, use the Member<TObject, TMember, TTransformed> overload with strongly-typed assertions.")]
     public static MemberAssertionResult<TObject> Member<TObject, TMember>(
         this IAssertionSource<TObject> source,
@@ -645,6 +649,7 @@ public static partial class AssertionExtensions
     /// Example: await Assert.That(myObject).Member(x => x.ReadStringAsync(), value => value.IsEqualTo(expectedValue));
     /// Note: This is a catch-all overload for when the compiler cannot resolve the assertion return type. For AOT compatibility, use the TTransformed overload instead.
     /// </summary>
+    [Obsolete("Use the Member<TObject, TMember, TTransformed> overload instead.")]
     [RequiresDynamicCode("Uses reflection for legacy compatibility. For AOT compatibility, use the Member<TObject, TMember, TTransformed> overload with strongly-typed assertions.")]
     public static MemberAssertionResult<TObject> Member<TObject, TMember>(
         this IAssertionSource<TObject> source,
@@ -781,6 +786,7 @@ public static partial class AssertionExtensions
     /// Example: await Assert.That(myObject).Member(x => x.ReadStringAsync(), value => value.IsEqualTo(expectedValue));
     /// Note: This is a catch-all overload for when the compiler cannot resolve the assertion return type. For AOT compatibility, use the TTransformed overload instead.
     /// </summary>
+    [Obsolete("Use the Member<TObject, TMember, TTransformed> overload instead.")]
     [RequiresDynamicCode("Uses reflection for legacy compatibility. For AOT compatibility, use the Member<TObject, TMember, TTransformed> overload with strongly-typed assertions.")]
     public static MemberAssertionResult<TObject> Member<TObject, TMember>(
         this IAssertionSource<TObject> source,
@@ -1105,7 +1111,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that the exception message contains the specified substring.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessageContaining("error");
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessageContaining("error");
     /// </summary>
     public static ExceptionMessageContainsAssertion<TException> WithMessageContaining<TException>(
         this IAssertionSource<TException> source,
@@ -1120,7 +1126,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that the exception message contains the specified substring using the specified comparison.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessageContaining("error", StringComparison.OrdinalIgnoreCase);
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessageContaining("error", StringComparison.OrdinalIgnoreCase);
     /// </summary>
     public static ExceptionMessageContainsAssertion<TException> WithMessageContaining<TException>(
         this IAssertionSource<TException> source,
@@ -1136,7 +1142,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Alias for WithMessageContaining - asserts that the exception message contains the specified substring.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().HasMessageContaining("error");
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.HasMessageContaining("error");
     /// </summary>
     public static ExceptionMessageContainsAssertion<TException> HasMessageContaining<TException>(
         this IAssertionSource<TException> source,
@@ -1150,7 +1156,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Alias for WithMessageContaining - asserts that the exception message contains the specified substring using the specified comparison.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().HasMessageContaining("error", StringComparison.OrdinalIgnoreCase);
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.HasMessageContaining("error", StringComparison.OrdinalIgnoreCase);
     /// </summary>
     public static ExceptionMessageContainsAssertion<TException> HasMessageContaining<TException>(
         this IAssertionSource<TException> source,
@@ -1165,7 +1171,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that the exception message exactly equals the specified string.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessage("exact message");
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessage("exact message");
     /// </summary>
     public static ExceptionMessageEqualsAssertion<TException> WithMessage<TException>(
         this IAssertionSource<TException> source,
@@ -1180,7 +1186,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that the exception message exactly equals the specified string using the specified comparison.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessage("exact message", StringComparison.OrdinalIgnoreCase);
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessage("exact message", StringComparison.OrdinalIgnoreCase);
     /// </summary>
     public static ExceptionMessageEqualsAssertion<TException> WithMessage<TException>(
         this IAssertionSource<TException> source,
@@ -1196,7 +1202,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that the exception message does NOT contain the specified substring.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessageNotContaining("should not appear");
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessageNotContaining("should not appear");
     /// </summary>
     public static ExceptionMessageNotContainsAssertion<TException> WithMessageNotContaining<TException>(
         this IAssertionSource<TException> source,
@@ -1211,7 +1217,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that the exception message does NOT contain the specified substring using the specified comparison.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessageNotContaining("should not appear", StringComparison.OrdinalIgnoreCase);
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessageNotContaining("should not appear", StringComparison.OrdinalIgnoreCase);
     /// </summary>
     public static ExceptionMessageNotContainsAssertion<TException> WithMessageNotContaining<TException>(
         this IAssertionSource<TException> source,
@@ -1228,7 +1234,7 @@ public static partial class AssertionExtensions
     /// Asserts that the exception message matches a wildcard pattern.
     /// * matches any number of characters, ? matches a single character.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessageMatching("Error: *");
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessageMatching("Error: *");
     /// </summary>
     public static ExceptionMessageMatchesPatternAssertion<TException> WithMessageMatching<TException>(
         this IAssertionSource<TException> source,
@@ -1243,7 +1249,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that the exception message matches a StringMatcher pattern.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().WithMessageMatching(StringMatcher.Regex("Error.*"));
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;Exception&gt;().And.WithMessageMatching(StringMatcher.AsRegex("Error.*"));
     /// </summary>
     public static ExceptionMessageMatchesAssertion<TException> WithMessageMatching<TException>(
         this IAssertionSource<TException> source,
@@ -1258,7 +1264,7 @@ public static partial class AssertionExtensions
     /// <summary>
     /// Asserts that an ArgumentException has the specified parameter name.
     /// Works after Throws assertions.
-    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;ArgumentException&gt;().WithParameterName("paramName");
+    /// Example: await Assert.That(() => ThrowingMethod()).Throws&lt;ArgumentException&gt;().And.WithParameterName("paramName");
     /// </summary>
     public static ExceptionParameterNameAssertion<TException> WithParameterName<TException>(
         this IAssertionSource<TException> source,

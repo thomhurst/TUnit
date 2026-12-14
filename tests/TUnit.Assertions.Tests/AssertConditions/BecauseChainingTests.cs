@@ -109,7 +109,7 @@ public class BecauseChainingTests
             await Assert.That(values).ContainsKey("b").Because("b is configured").Using(StringComparer.OrdinalIgnoreCase);
         };
 
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("because b is configured");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("because b is configured");
     }
 
     [Test]
@@ -123,7 +123,7 @@ public class BecauseChainingTests
                 .Using((x, y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase));
         };
 
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("because b is configured");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("because b is configured");
     }
 
     [Test]
@@ -138,7 +138,7 @@ public class BecauseChainingTests
             await Assert.That(values).ContainsKey("b").Because("b is configured").Using(StringComparer.OrdinalIgnoreCase);
         };
 
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("because b is configured");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("because b is configured");
     }
 
     [Test]
@@ -152,7 +152,7 @@ public class BecauseChainingTests
                 .Using((x, y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase));
         };
 
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("because b is configured");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("because b is configured");
     }
 
     [Test]
@@ -166,7 +166,7 @@ public class BecauseChainingTests
         };
 
         // ContainsKey("A") passes with the comparer, so the failure can only come from IsEmpty().
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("Expected to be empty");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("Expected to be empty");
     }
 
     [Test]
@@ -180,7 +180,7 @@ public class BecauseChainingTests
         };
 
         // ContainsKey("A") passes with the comparer, so the failure can only come from IsEmpty().
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("Expected to be empty");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("Expected to be empty");
     }
 
     [Test]
@@ -199,7 +199,7 @@ public class BecauseChainingTests
             _ = await Assert.That(new[] { 1, 2 }).HasSingleItem().Because("there is one order");
         };
 
-        await Assert.That(action).Throws<AssertionException>().WithMessageContaining("because there is one order");
+        await Assert.That(action).Throws<AssertionException>().And.WithMessageContaining("because there is one order");
     }
 }
 

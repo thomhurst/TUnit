@@ -34,6 +34,7 @@ public static class PropertySourceRegistry
     /// <summary>
     /// Gets all registered sources (for debugging/testing)
     /// </summary>
+    [Obsolete("Use GetSource(type) for each known type. Enumeration ends in v2.")]
     public static IEnumerable<(Type Type, IPropertySource Source)> GetAllSources()
     {
         return _sources.Select(kvp => (kvp.Key, kvp.Value));
@@ -62,6 +63,7 @@ public static class PropertySourceRegistry
     /// <summary>
     /// Gets property data sources in the legacy format for backward compatibility
     /// </summary>
+    [Obsolete("Use GetSource(type) and call GetPropertyMetadata() when ShouldInitialize is true.")]
     public static PropertyDataSource[]? GetPropertyDataSources(Type type)
     {
         var source = GetSource(type);

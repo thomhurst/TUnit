@@ -59,7 +59,7 @@ public class ServiceProviderInfrastructureTests
         // Act & Assert
         await Assert.That(() => serviceProvider.GetRequiredService<ITestService>())
             .Throws<InvalidOperationException>()
-            .WithMessageContaining("Service of type")
+            .And.WithMessageContaining("Service of type")
             .And.HasMessageContaining("ITestService")
             .And.HasMessageContaining("is not registered");
     }
