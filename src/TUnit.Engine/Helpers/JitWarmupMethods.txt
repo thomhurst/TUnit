@@ -130,7 +130,6 @@ TUnit.Core.Tracking.TrackableObjectGraphProvider::.ctor
 TUnit.Engine.Framework.TUnitServiceProvider::get_Logger
 TUnit.Core.Helpers.Disposer::.ctor
 TUnit.Core.Tracking.ObjectTracker::.ctor
-TUnit.Core.Helpers.ReferenceEqualityComparer::.ctor
 TUnit.Engine.Services.ObjectLifecycleService::.ctor
 TUnit.Engine.Framework.TUnitServiceProvider::get_ObjectLifecycleService
 TUnit.Engine.Services.TestArgumentRegistrationService::.ctor
@@ -729,7 +728,6 @@ TUnit.Engine.Extensions.TestContextExtensions::CountNonNull
 TUnit.Core.TestContext::get_Events
 TUnit.Engine.Extensions.TestContextExtensions::CountNonNullInArray
 TUnit.Engine.Extensions.TestContextExtensions::CountNonNullValues
-TUnit.Core.Helpers.ReferenceEqualityComparer::GetHashCode
 TUnit.Core.TestContext::set_CachedEligibleEventObjects
 TUnit.Core.TestContext::set_CachedTestStartReceiversEarly
 TUnit.Core.TestContext::set_CachedTestStartReceiversLate

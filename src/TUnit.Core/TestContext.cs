@@ -547,7 +547,7 @@ public partial class TestContext : Context,
                 return existing;
             }
 
-            var created = new HashSet<object>(Helpers.ReferenceEqualityComparer.Instance);
+            var created = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
             return Interlocked.CompareExchange(ref _heldSharedInstances, created, null) ?? created;
         }
     }

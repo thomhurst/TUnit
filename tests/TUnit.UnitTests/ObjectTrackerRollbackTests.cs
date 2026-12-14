@@ -368,7 +368,7 @@ public class ObjectTrackerRollbackTests
         var tracked = context.TrackedObjects;
         if (!tracked.TryGetValue(depth, out var bucket))
         {
-            bucket = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer.Instance);
+            bucket = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance);
             tracked[depth] = bucket;
         }
 

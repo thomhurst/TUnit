@@ -51,7 +51,7 @@ internal static class FailureCategorizer
         if (ex is OperationCanceledException
             or TaskCanceledException
             or System.TimeoutException
-            or TUnit.Core.Exceptions.TimeoutException)
+            or TUnit.Core.Exceptions.TestTimeoutException)
         {
             return FailureCategory.Timeout;
         }
