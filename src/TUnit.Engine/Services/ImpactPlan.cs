@@ -34,10 +34,10 @@ internal sealed record ImpactPlan(int Version, string Assembly, string Framework
             excluded.Order(StringComparer.Ordinal).ToArray());
     }
 
-    internal async Task<HashSet<string>> ReadAsync(string path, CancellationToken token)
+    internal async Task<(HashSet<string> Excluded, string Digest)> ReadAsync(string path, CancellationToken token)
     {
-        await using var stream = File.OpenRead(path);
-        var plan = await JsonSerializer.DeserializeAsync(stream, ImpactPlanJson.Default.ImpactPlan, token).ConfigureAwait(false);
+        var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+        var plan = JsonSerializer.Deserialize(bytes, ImpactPlanJson.Default.ImpactPlan);
         if (plan == null || plan.Version != Version || plan.Assembly != Assembly || plan.Framework != Framework ||
             plan.HostSha256 != HostSha256 || plan.Tests == null || !Tests.SequenceEqual(plan.Tests) ||
             plan.Excluded == null || plan.Excluded.Except(Tests).Any())
@@ -45,8 +45,10 @@ internal sealed record ImpactPlan(int Version, string Assembly, string Framework
             throw new InvalidDataException("Incompatible Impact plan, host or test inventory.");
         }
 
-        return new HashSet<string>(plan.Excluded);
+        return (new HashSet<string>(plan.Excluded), Digest(bytes));
     }
+
+    internal static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 }
 
 [JsonSerializable(typeof(ImpactPlan))]

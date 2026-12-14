@@ -41,6 +41,10 @@ Copy the plan and the same test output together to each runner. For Native AOT, 
 dotnet Shop.Tests.dll --impact-plan "$RUNNER_TEMP/selection.json" --treenode-filter '/*/*/*/*[Category=Smoke]'
 ```
 
+Every replay discovers the full test inventory before applying the shard filter. Allow for this discovery cost on each runner. If discovery finds no tests during export, the host logs a message and writes no plan. Use a fresh output path for each build.
+
+Export and replay both log the SHA-256 digest of the plan file. For CI gating, save the export digest separately in trusted build metadata and verify the file against it before invoking the runner. Anyone who can replace both the plan and the expected digest can change the selection.
+
 Replay checks the plan version, assembly name, SHA-256 of the host binary, target framework and discovered test IDs. Missing, unreadable or incompatible plans run the full matching shard. Use trusted artifacts from the same build and comparison base. The host cannot verify the Git diff or detect changes to external inputs on an offline runner.
 
 The host applies the selection to matching tests before adding prerequisites, including those outside the shard. When tests match the filter but the plan excludes all of them, the host prints `Impact plan: empty intersection with matching tests.` Microsoft.Testing.Platform still returns exit code 8 for zero tests. Only treat 8 as an intentional empty shard with that message. An unmatched filter or empty discovery does not produce it.

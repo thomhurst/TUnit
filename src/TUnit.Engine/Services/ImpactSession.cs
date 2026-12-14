@@ -124,10 +124,11 @@ internal sealed class ImpactSession : IDisposable
             try
             {
                 var host = await ImpactPlan.CreateAsync(BuildMetadata("Framework"), tests.Select(Id), [], token).ConfigureAwait(false);
-                _excluded = await host.ReadAsync(_planPath, token).ConfigureAwait(false);
+                var (excluded, digest) = await host.ReadAsync(_planPath, token).ConfigureAwait(false);
+                _excluded = excluded;
+                _logger.LogSessionMessage($"Replaying Impact plan SHA-256 {digest}.");
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-                or JsonException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _excluded = null;
                 _logger.LogSessionMessage($"Impact plan unavailable ({ex.Message}). Running all matching tests.");
@@ -141,6 +142,13 @@ internal sealed class ImpactSession : IDisposable
         var native = _options.TryGetOptionArgumentList("impact", out _);
         if (directory == null && !native && exclusions == null)
         {
+            return;
+        }
+
+        var export = _options.TryGetOptionArgumentList("impact-export", out var outputs);
+        if (export && tests.Count == 0)
+        {
+            _logger.LogSessionMessage("Impact plan not exported because discovery found no tests.");
             return;
         }
 
@@ -177,12 +185,13 @@ internal sealed class ImpactSession : IDisposable
                 _excluded = new HashSet<string>(JsonSerializer.Deserialize(data, ImpactJson.Default.StringArray)!);
             }
 
-            if (_options.TryGetOptionArgumentList("impact-export", out var outputs))
+            if (export)
             {
                 var plan = await ImpactPlan.CreateAsync(BuildMetadata("Framework"), tests.Select(Id),
                     _excluded ?? [], token).ConfigureAwait(false);
-                await File.WriteAllTextAsync(outputs[0], JsonSerializer.Serialize(plan, ImpactPlanJson.Default.ImpactPlan), token)
-                    .ConfigureAwait(false);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(plan, ImpactPlanJson.Default.ImpactPlan);
+                await File.WriteAllBytesAsync(outputs![0], bytes, token).ConfigureAwait(false);
+                _logger.LogSessionMessage($"Exported Impact plan SHA-256 {ImpactPlan.Digest(bytes)}.");
             }
         }
         finally
@@ -234,7 +243,7 @@ internal sealed class ImpactSession : IDisposable
     }
 
     internal bool IsFiltering => _excluded != null && _outcomes == null;
-    internal bool Include(AbstractExecutableTest test) => !_excluded!.Contains(Id(test));
+    internal bool Include(AbstractExecutableTest test) => _excluded == null || !_excluded.Contains(Id(test));
 
     internal void ReportEmptyIntersection()
     {

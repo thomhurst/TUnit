@@ -1,6 +1,7 @@
 """Run Impact mutation checks or report cold and warm graph timings in isolated Git repos."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 import shutil
@@ -213,9 +214,12 @@ def replay_shards(temp, repo, tests, marker):
     host = ("dotnet", str(output / "Tests.dll"), "--impact", "--base", "HEAD")
     marker.unlink(missing_ok=True)
     plan = temp / "selection.json"
-    run(repo, *host, "--list-tests", "--impact-export", str(plan))
+    exported = run(repo, *host, "--list-tests", "--impact-export", str(plan))
     if not plan.exists():
         raise RuntimeError("Expected a selection plan from discovery")
+    digest = hashlib.sha256(plan.read_bytes()).hexdigest().upper()
+    if digest not in exported:
+        raise RuntimeError(f"Missing export digest: {exported}")
     runner = temp / "runner"
     shutil.copytree(output, runner, ignore=shutil.ignore_patterns("TUnit.Impact"))
     replay = ("dotnet", "Tests.dll", "--impact-plan", str(plan))
@@ -226,7 +230,7 @@ def replay_shards(temp, repo, tests, marker):
     with patch.dict(os.environ, SETUP_MARKER=str(setup), IMPACT_MARKER=str(marker), TUNIT_IMPACT_HISTORY=str(history)):
         for mode in ((), ("--reflection",)):
             result = run(runner, *replay, *mode, *smoke)
-            if not setup.exists() or marker.exists() or "plan unavailable" in result:
+            if digest not in result or not setup.exists() or marker.exists() or "plan unavailable" in result:
                 raise RuntimeError(f"Replay did not expand only the selected shard: {result}")
             setup.unlink()
             empty = run(runner, *replay, *mode, *other, expected=8)
@@ -253,6 +257,12 @@ def replay_shards(temp, repo, tests, marker):
             fallback = run(runner, *replay, *other)
             if not marker.exists() or setup.exists() or "plan unavailable" not in fallback:
                 raise RuntimeError(f"Expected full matching shard for {change}: {fallback}")
+    code.write_text("public class Empty {}")
+    run(repo, "dotnet", "build", "Tests/Tests.csproj", "-f", "net10.0")
+    empty_plan = temp / "empty.json"
+    empty = run(repo, *host, "--list-tests", "--impact-export", str(empty_plan), expected=(0, 8))
+    if empty_plan.exists() or "not exported because discovery found no tests" not in empty:
+        raise RuntimeError(f"Expected an empty discovery diagnostic: {empty}")
     print("Verified offline selection replay and scoped shadow comparisons.", flush=True)
 
 
