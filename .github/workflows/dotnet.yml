@@ -146,6 +146,11 @@ jobs:
             exit 0
           fi
           excluded=(
+            # Only pack consumes the compatibility variants. Ubuntu and the Windows
+            # package job still build them, along with the current analyzers.
+            .Roslyn44/
+            .Roslyn47/
+            .Roslyn414/
             tests/TUnit.Analyzers.Internal.Tests/
             tests/TUnit.Analyzers.Tests/
             tests/TUnit.AspNetCore.Analyzers.Tests/
@@ -386,12 +391,14 @@ jobs:
           fi
 
   # Tests the packed packages on Windows, including every .NET Framework TFM, on a runner of its
-  # own. Linux and macOS still test them inside the matrix pipeline.
+  # own. Ubuntu tests its own packages inside the matrix pipeline.
   nuget-package-tests-windows:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.version.outputs.semVer }}
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -450,6 +457,26 @@ jobs:
           categories: Packaging NuGetPackageTests
           admin-token: ${{ github.token }}
 
+      # CopyToLocalNuGetModule stages the packages in a flat feed. Share the exact
+      # files tested here without the build tree or the source/symbol packages.
+      - name: Locate local package feed
+        id: feed
+        shell: pwsh
+        run: |
+          $feed = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'LocalNuget'
+          "path=$feed" >> $env:GITHUB_OUTPUT
+
+      - name: Share packages with documentation checks
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: doc-packages
+          path: |
+            ${{ steps.feed.outputs.path }}/TUnit*.nupkg
+            !${{ steps.feed.outputs.path }}/*.symbols.nupkg
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
       - name: Upload Diagnostic Logs
         uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -464,15 +491,15 @@ jobs:
           name: HangDump-nuget-package-tests-windows
           path: '**/hangdump*'
 
-  # Compiles the C# fences in the documentation against freshly packed packages, alongside the
-  # test matrix rather than after the Ubuntu pipeline.
+  # The Windows package job finishes well before the full Ubuntu test matrix.
   doc-snippets:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: nuget-package-tests-windows
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     env:
-      DocsVersion: 1.0.0-docs
+      DocsVersion: ${{ needs.nuget-package-tests-windows.outputs.version }}
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -484,18 +511,13 @@ jobs:
             10.0.x
             11.0.x
 
-      # Packing reads the Roslyn analyzer/generator variants from their own bin folders, so build
-      # every library project, not just the packed ones.
-      - name: Build libraries
-        shell: bash
-        run: |
-          grep -oE 'src/[^"]+\.(cs|fs|vb)proj' TUnit.CI.slnx | grep -v '/content/' \
-            | jq -R . | jq -s '{solution: {path: "TUnit.CI.slnx", projects: .}}' > libraries.slnf
-          dotnet build libraries.slnf -c Release "-p:Version=$DocsVersion"
-
-      - name: Pack
-        shell: bash
-        run: dotnet pack libraries.slnf -c Release --no-build "-p:Version=$DocsVersion" -o artifacts/doc-packages
+      - name: Download tested packages
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: doc-packages
+          path: artifacts/doc-packages
+          # A rerun of just this job can reuse the successful producer's artifact.
+          github-token: ${{ github.token }}
 
       - name: Compile documentation snippets
         shell: pwsh
