@@ -17,6 +17,8 @@
              and stops the MSB3277 conflict. -->
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
         <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
+        <!-- HangDump pulls in 6.x, but the Impact analysis worker loads logging assemblies built against 9.x. -->
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
         <PackageReference Include="AutoFixture" />
         <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
         <PackageReference Include="NSubstitute" />
