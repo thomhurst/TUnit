@@ -24,8 +24,12 @@ internal sealed class SourceImpact
     // once per diff and index, independently of whether the workspace reused a cached graph.
     private readonly HashSet<string> _removedNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _extensionNames = new(StringComparer.Ordinal);
+    // Even an implicit constructor can replace an imported type's constructor or vice versa.
+    private readonly HashSet<string> _changedTypeNames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _constructedTypes = new(StringComparer.Ordinal);
     private bool? _mayRebind;
-    public bool Precise => Changed.Count > 0 && !(_mayRebind ??= _removedNames.Overlaps(_extensionNames));
+    public bool Precise => Changed.Count > 0 && !(_mayRebind ??=
+        _removedNames.Overlaps(_extensionNames) || _changedTypeNames.Overlaps(_constructedTypes));
 
     // Members the compiler calls through a pattern instead of an explicit invocation.
     private static readonly HashSet<string> PatternMembers = new(StringComparer.Ordinal)
@@ -125,10 +129,10 @@ internal sealed class SourceImpact
             return false;
         }
 
-        // A new type can shadow an imported type. Stripping the whole declaration is safe
-        // only when method keys cover its members. Partial types can change existing types.
-        if (removedTypes.Any(t => !RemovableType(t)) || addedTypes.Any(t => !MethodOnlyType(t)) ||
-            removed.Where(m => !removedTypes.Any(t => t.Contains(m))).Any(m => !RemovableMethod(m)))
+        // Adding or removing a type can redirect calls. Only strip declarations whose
+        // explicit members are all accounted for by the method index.
+        if (removedTypes.Any(t => !MethodOnlyType(t)) || addedTypes.Any(t => !MethodOnlyType(t)) ||
+            removed.Any(m => !RemovableMethod(m)))
         {
             return false;
         }
@@ -151,6 +155,11 @@ internal sealed class SourceImpact
         }
 
         _mayRebind = null;
+        foreach (var type in addedTypes.Concat(removedTypes))
+        {
+            _changedTypeNames.Add(type.Identifier.ValueText);
+        }
+
         foreach (var method in removed)
         {
             _removedNames.Add(method.Identifier.ValueText);
@@ -255,26 +264,15 @@ internal sealed class SourceImpact
             method.Parent is not TypeDeclarationSyntax { BaseList: not null };
     }
 
-    // A removed type takes its own tests and helpers. Hooks and other framework callbacks in it
-    // could have affected other tests, so those keep project selection.
-    private static bool RemovableType(TypeDeclarationSyntax type) =>
-        !type.Modifiers.Any(m => m.ValueText == "partial") &&
-        type.Members.All(member => member switch
-        {
-            MethodDeclarationSyntax method => HasAttribute(method, "Test") ? RemovableMethod(method) : method.AttributeLists.Count == 0,
-            TypeDeclarationSyntax nested => RemovableType(nested),
-            BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or BaseFieldDeclarationSyntax => member.AttributeLists.Count == 0,
-            _ => true
-        });
-
     // Entries hold, per assembly, the keys of members that run without an explicit call in the
     // indexed source: hooks, constructors of types the framework creates, dispatch targets,
     // members named by attributes ("name:"), and every member of types attributes name ("type:").
     // "unbound:" marks members with a call bound only at run time, such as a dynamic call.
     internal sealed record CallIndex(Dictionary<string, HashSet<string>> Calls, HashSet<string> Uncertain,
-        Dictionary<string, HashSet<string>> Entries, HashSet<string> Static, HashSet<string> ExtensionNames);
+        Dictionary<string, HashSet<string>> Entries, HashSet<string> Static, HashSet<string> ExtensionNames,
+        HashSet<string> ConstructedTypes);
 
-    internal CallIndex Snapshot() => new(_calls, _uncertain, _entries, _static, _extensionNames);
+    internal CallIndex Snapshot() => new(_calls, _uncertain, _entries, _static, _extensionNames, _constructedTypes);
 
     internal void Merge(CallIndex index)
     {
@@ -291,6 +289,7 @@ internal sealed class SourceImpact
         _uncertain.UnionWith(index.Uncertain);
         _static.UnionWith(index.Static);
         _extensionNames.UnionWith(index.ExtensionNames);
+        _constructedTypes.UnionWith(index.ConstructedTypes);
         _mayRebind = null;
         _callers = null;
         _unbound.Clear();
@@ -534,9 +533,15 @@ internal sealed class SourceImpact
                     Track(slice.SliceSymbol, false);
                 }
 
-                if (node is ForEachVariableStatementSyntax loop)
+                if (node is CommonForEachStatementSyntax loop)
                 {
-                    TrackDeconstruction(model.GetDeconstructionInfo(loop));
+                    var info = model.GetForEachStatementInfo(loop);
+                    Track(info.CurrentConversion.MethodSymbol, false);
+                    Track(info.ElementConversion.MethodSymbol, false);
+                    if (loop is ForEachVariableStatementSyntax deconstruction)
+                    {
+                        TrackDeconstruction(model.GetDeconstructionInfo(deconstruction));
+                    }
                 }
 
                 if (node is not ExpressionSyntax expression)
@@ -630,6 +635,11 @@ internal sealed class SourceImpact
                 if (referenced is IMethodSymbol { ReducedFrom: { } extension })
                 {
                     referenced = extension;
+                }
+
+                if (referenced is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor)
+                {
+                    _constructedTypes.Add(constructor.ContainingType.Name);
                 }
 
                 if (referenced is IMethodSymbol { IsExtensionMethod: true } or IMethodSymbol { ContainingType.IsExtension: true })

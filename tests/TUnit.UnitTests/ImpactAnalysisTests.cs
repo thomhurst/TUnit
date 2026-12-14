@@ -91,7 +91,8 @@ public class ImpactAnalysisTests
     [Arguments("(int x, int y) = new Pair();")]
     [Arguments("((int x, int y), int z) = (new Pair(), 0);")]
     [Arguments("foreach ((int x, int y) in new[] { new Pair() }) { }")]
-    public async Task Deconstruction_Reaches_Element_Conversion_Helper(string statement)
+    [Arguments("foreach (int item in new[] { new Wrapped() }) { }")]
+    public async Task Deconstruction_And_Foreach_Reach_Element_Conversion_Helper(string statement)
     {
         var before = """
             struct Wrapped
@@ -662,7 +663,27 @@ public class ImpactAnalysisTests
     }
 
     [Test]
-    public async Task Added_Type_Shadowing_An_Imported_Constructor_Keeps_Project_Selection()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Implicit_Constructor_Rebinding_Keeps_Project_Selection(bool adding)
+    {
+        const string caller = """
+            using External;
+            namespace External { public class Value { public Value() => throw new System.Exception(); } }
+            class Checks { void Run() { _ = new Value(); } }
+            """;
+        const string local = "class Value { public void Unused() { } }";
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(adding ? null : local, adding ? local : null)).IsTrue();
+        await Assert.That(source.Precise).IsTrue();
+        var part = new SourceImpact();
+        Index(part, caller + (adding ? local : ""));
+        source.Merge(part.Snapshot());
+        await Assert.That(source.Precise).IsFalse();
+    }
+
+    [Test]
+    public async Task Adding_Or_Removing_A_Type_Shadowing_An_Imported_Constructor_Keeps_Project_Selection()
     {
         const string before = """
             using External;
@@ -678,6 +699,8 @@ public class ImpactAnalysisTests
             """;
         await Assert.That(new SourceImpact().Compare(before, before + added)).IsFalse();
         await Assert.That(new SourceImpact().Compare(null, added)).IsFalse();
+        await Assert.That(new SourceImpact().Compare(before + added, before)).IsFalse();
+        await Assert.That(new SourceImpact().Compare(added, null)).IsFalse();
     }
 
     [Test]
