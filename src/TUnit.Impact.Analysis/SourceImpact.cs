@@ -543,6 +543,14 @@ internal sealed class SourceImpact
                     TrackDeconstruction(model.GetDeconstructionInfo(assignment));
                 }
 
+                // A collection expression can invoke a constructor or builder even when empty.
+                // Arrays and spans have no construction method. A type parameter can bind at runtime.
+                if (expression is CollectionExpressionSyntax &&
+                    model.GetOperation(expression, token) is ICollectionExpressionOperation collection)
+                {
+                    Track(collection.ConstructMethod, collection.Type is ITypeParameterSymbol);
+                }
+
                 // Each collection element implicitly calls Add, including multi-argument elements.
                 if (expression.Parent is InitializerExpressionSyntax initializer &&
                     initializer.IsKind(SyntaxKind.CollectionInitializerExpression))

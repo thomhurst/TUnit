@@ -137,6 +137,48 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("Bag", "PrepareConstructor")]
+    [Arguments("Built", "PrepareBuilder")]
+    public async Task Collection_Expression_Reaches_Construction_Helper(string collection, string helper)
+    {
+        const string before = """
+            class Bag : System.Collections.IEnumerable
+            {
+                public Bag() { PrepareConstructor(); }
+                static void PrepareConstructor() { }
+                public System.Collections.IEnumerator GetEnumerator() => throw null;
+            }
+            [System.Runtime.CompilerServices.CollectionBuilder(typeof(Builder), "Create")]
+            class Built : System.Collections.Generic.IEnumerable<int>
+            {
+                public System.Collections.Generic.IEnumerator<int> GetEnumerator() => throw null;
+                System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+            }
+            static class Builder
+            {
+                public static Built Create(System.ReadOnlySpan<int> items) { PrepareBuilder(); return new Built(); }
+                static void PrepareBuilder() { }
+            }
+            class Caller
+            {
+                void Bag() { Bag values = []; }
+                void Built() { Built values = [1]; }
+                void Plain() { int[] values = []; }
+                T Generic<T>() where T : System.Collections.IEnumerable, new() => [];
+            }
+            """;
+        var after = before.Replace($"void {helper}() {{ }}", $"void {helper}() {{ _ = 1; }}");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.ReachesChange("Caller::" + collection)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::" + collection, project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Generic", project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", project)).IsFalse();
+    }
+
+    [Test]
     [Arguments("buffer?[0]", "Index")]
     [Arguments("buffer[^1]", "Length")]
     [Arguments("buffer?[^1]", "Length")]
