@@ -204,6 +204,7 @@ public static class GenericTestRegistry
 /// Applied by source generator or manually.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
+[Obsolete("Remove the AotCompatible attribute and its mode setting. TUnit ignores them. This type will be removed in TUnit v2.")]
 public class AotCompatibleAttribute : Attribute
 {
     /// <summary>
@@ -217,6 +218,7 @@ public class AotCompatibleAttribute : Attribute
     public string? Details { get; init; }
 }
 
+[Obsolete("Remove the AotCompatible attribute and its mode setting. TUnit ignores them. This type will be removed in TUnit v2.")]
 public enum AotCompatibilityMode
 {
     /// <summary>

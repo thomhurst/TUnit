@@ -5,6 +5,7 @@ namespace TUnit.Core.Attributes;
 /// This attribute serves as documentation and can be used by analyzers to verify AOT compatibility.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Constructor)]
+[Obsolete("Remove this attribute. TUnit ignores it. This type will be removed in TUnit v2.")]
 public sealed class AotCompatibleAttribute : Attribute
 {
     /// <summary>
@@ -23,6 +24,7 @@ public sealed class AotCompatibleAttribute : Attribute
 /// This attribute helps identify code paths that need special handling in AOT scenarios.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Constructor)]
+[Obsolete("Remove this attribute. TUnit ignores it. This type will be removed in TUnit v2.")]
 public sealed class RequiresReflectionAttribute : Attribute
 {
     /// <summary>
