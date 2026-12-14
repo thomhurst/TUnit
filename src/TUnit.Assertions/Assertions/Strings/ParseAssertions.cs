@@ -228,21 +228,16 @@ public class WhenParsedIntoAssertion<[DynamicallyAccessedMembers(DynamicallyAcce
     public WhenParsedIntoAssertion(
         AssertionContext<string> stringContext,
         IFormatProvider? formatProvider = null)
-        : base(new AssertionContext<T>(CreateParsedContext(stringContext.Evaluation, formatProvider), stringContext.ExpressionBuilder))
+        : base(stringContext.MapTo(CreateParsedContext(stringContext.Evaluation, formatProvider)))
     {
-        // Transfer pending links from string context to handle cross-type chaining
-        // e.g., Assert.That(str).Length().IsEqualTo(4).And.WhenParsedInto<int>()
-        var (pendingAssertion, combinerType) = stringContext.TakeLink();
-        if (pendingAssertion != null)
-        {
-            // Store the pending assertion execution as pre-work
-            // It will be executed before any assertions on the parsed value
-            Context.PendingPreWork = async () => await pendingAssertion.ExecuteCoreAsync();
-        }
-
-        // Pre-work already queued on the string context moves with the chain, as in AssertionContext.Map,
-        // e.g. the ContainsKey check behind Assert.That(dict).ContainsKey(key).And.Value.WhenParsedInto<int>()
-        stringContext.MovePendingPreWorkTo(Context);
+        // Map carries a pending And/Or link over, so this assertion and those built on the parsed value combine with
+        // the previous assertion: Assert.That(str).IsEmpty().Or.WhenParsedInto<int>() keeps its Or. Pre-work queued
+        // on the string context moves along, e.g. the ContainsKey check behind
+        // Assert.That(dict).ContainsKey(key).And.Value.WhenParsedInto<int>().
+        // The chain can continue on this assertion as a source. The next assertion then replaces it, so a map that
+        // follows (IsTypeOf, HasProperty, a generated assertion on a non-sealed type) must still be able to carry the
+        // link this assertion took.
+        Context.ReleaseMappedLink();
 
         _formatProvider = formatProvider;
     }

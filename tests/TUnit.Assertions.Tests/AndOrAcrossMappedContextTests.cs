@@ -300,13 +300,14 @@ public class AndOrAcrossMappedContextTests
     public async Task Pre_Work_Queued_Before_A_Map_Fails_The_Chain_Outside_An_Or_Across_The_Map()
     {
         Dictionary<string, int> ints = new() { ["a"] = 1 };
+        Dictionary<string, string> texts = new() { ["a"] = "1" };
 
         await Assert.That(async () => await Assert.That(ints).ContainsKey("x").And.Value.IsGreaterThan(5).Or.IsEqualTo(0L))
             .Throws<AssertionException>()
             .And.HasMessageContaining("to contain key");
-        await Assert.That(async () => await Assert.That("1").IsEmpty().And.WhenParsedInto<int>().IsGreaterThan(5).Or.IsEqualTo(1L))
+        await Assert.That(async () => await Assert.That(texts).ContainsKey("x").And.Value.WhenParsedInto<int>().IsGreaterThan(5).Or.IsEqualTo(1L))
             .Throws<AssertionException>()
-            .And.HasMessageContaining("to be empty");
+            .And.HasMessageContaining("to contain key");
         await Assert.That(async () => await Assert.That(Widget).HasProperty(x => x.Size).IsEqualTo(2).HasKindUnmapped("z").Or.HasSize(1))
             .Throws<AssertionException>()
             .And.HasMessageContaining("to be equal to 2");
