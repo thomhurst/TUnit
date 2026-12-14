@@ -71,4 +71,4 @@ The benchmarks will output:
 
 Lower numbers are better for all metrics.
 
-Compare results on the same machine and runtime. The discovery baseline reflects over the test class for each entry. The delegate benchmark enumerates the same 3,000 precomputed entries.
+Compare results on the same machine and runtime. The discovery baseline scans a representative class 1,000 times. Each scan discovers three test methods and reads their parameters and categories. The delegate benchmark enumerates the same 3,000 precomputed entries.
