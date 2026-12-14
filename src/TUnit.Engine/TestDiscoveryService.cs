@@ -26,6 +26,7 @@ internal sealed class TestDiscoveryResult
 /// Unified test discovery service using the pipeline architecture with streaming support
 internal sealed class TestDiscoveryService : IDataProducer
 {
+    private readonly TestShard? _shard;
     private readonly TestExecutor _testExecutor;
     private readonly TestBuilderPipeline _testBuilderPipeline;
     private readonly TestFilterService _testFilterService;
@@ -50,8 +51,10 @@ internal sealed class TestDiscoveryService : IDataProducer
         TestBuilderPipeline testBuilderPipeline,
         TestFilterService testFilterService,
         MetadataDependencyExpander dependencyExpander,
-        TestDependencyResolver dependencyResolver)
+        TestDependencyResolver dependencyResolver,
+        TestShard? shard)
     {
+        _shard = shard;
         _testExecutor = testExecutor;
         _dependencyResolver = dependencyResolver;
         _testBuilderPipeline = testBuilderPipeline ?? throw new ArgumentNullException(nameof(testBuilderPipeline));
@@ -98,7 +101,7 @@ internal sealed class TestDiscoveryService : IDataProducer
 #pragma warning disable TPEXP
         var hasRealFilter = filter is not (null or NopFilter);
 #pragma warning restore TPEXP
-        var filteredTests = (isForExecution || hasRealFilter)
+        var filteredTests = (isForExecution || hasRealFilter || _shard.HasValue)
             ? _testFilterService.FilterTests(filter, allTests)
             : allTests;
 
@@ -123,7 +126,7 @@ internal sealed class TestDiscoveryService : IDataProducer
             filteredTests = filteredTests.Where(Impact.Include).ToArray();
         }
 #endif
-        if (isForExecution)
+        if (isForExecution || _shard.HasValue)
         {
             var testsToInclude = new HashSet<AbstractExecutableTest>(filteredTests);
             var queue = new Queue<AbstractExecutableTest>(filteredTests);
@@ -145,6 +148,12 @@ internal sealed class TestDiscoveryService : IDataProducer
         }
 
         var finalTests = filteredTests as List<AbstractExecutableTest> ?? [.. filteredTests];
+
+        // Partition the full dependency closure before pruning hook contexts and registering tests.
+        if (_shard is { Count: > 1 } shard)
+        {
+            shard.Apply(finalTests);
+        }
 
         if (isForExecution && finalTests.Count != allTests.Count)
         {

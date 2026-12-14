@@ -46,6 +46,7 @@ public static class TestApplicationBuilderExtensions
         testApplicationBuilder.AddMaximumFailedTestsService(extension);
 
         // Core functionality command providers
+        testApplicationBuilder.CommandLine.AddProvider(() => new ShardCommandProvider(extension));
         testApplicationBuilder.CommandLine.AddProvider(() => new MaximumParallelTestsCommandProvider(extension));
         testApplicationBuilder.CommandLine.AddProvider(() => new AdaptiveParallelismCommandProvider(extension));
         testApplicationBuilder.CommandLine.AddProvider(() => new ParametersCommandProvider(extension));
@@ -104,6 +105,8 @@ public static class TestApplicationBuilderExtensions
         testApplicationBuilder.TestHost.AddTestSessionLifetimeHandler(serviceProvider =>
         {
             var commandLineOptions = serviceProvider.GetRequiredService<ICommandLineOptions>();
+
+            htmlReporter.Shard = TestShard.FromOptions(commandLineOptions);
 
             // Deprecated: --report-html is now a no-op (reporter is always-on)
             if (htmlCliMode == HtmlCliMode.Default && commandLineOptions.IsOptionSet(HtmlReporterCommandProvider.ReportHtml))
