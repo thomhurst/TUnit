@@ -1808,12 +1808,36 @@ function pickRnd(rnd, arr) { return arr[Math.floor(rnd() * arr.length)]; }
 /* SAMPLE_DATA_END */
 
 /* ---------- bootstrap ---------- */
+// Restore the original attribute strings before any view sorts or filters spans.
+function parseReport(text) {
+  const report = JSON.parse(text);
+  if (!text.includes('"gen_ai.input.messages"')) return report;
+
+  const key = 'gen_ai.input.messages';
+  function restore(spans) {
+    let previous = '';
+    function read(attrs) {
+      if (!attrs || attrs[key] === undefined) return;
+      const value = attrs[key];
+      if (Array.isArray(value)) attrs[key] = previous.slice(0, value[0]) + value[1];
+      previous = attrs[key];
+    }
+    for (const span of spans || []) {
+      read(span.attrs);
+      for (const event of span.events || []) read(event.attrs);
+    }
+  }
+  for (const test of report.tests) restore(test.spans);
+  restore(report.globalSpans);
+  for (const timeline of Object.values(report.classTimelines || {})) restore(timeline.spans);
+  return report;
+}
 async function loadReportData() {
   const el = document.getElementById('report-data');
   const raw = el ? el.textContent.trim() : '';
   if (!raw || raw.startsWith('__REPORT')) return { kind: 'preview' };
   if (raw.charAt(0) === '{') {
-    try { return { kind: 'ok', report: JSON.parse(raw) }; }
+    try { return { kind: 'ok', report: parseReport(raw) }; }
     catch (e) { return { kind: 'error', message: 'Embedded JSON data is corrupt and could not be parsed.' }; }
   }
   if (typeof DecompressionStream === 'undefined') {
@@ -1823,7 +1847,7 @@ async function loadReportData() {
     const bin = Uint8Array.from(atob(raw), c => c.charCodeAt(0));
     const ds = new DecompressionStream('gzip');
     const text = await new Response(new Blob([bin]).stream().pipeThrough(ds)).text();
-    return { kind: 'ok', report: JSON.parse(text) };
+    return { kind: 'ok', report: parseReport(text) };
   } catch (e) {
     return { kind: 'error', message: 'Failed to decode the embedded report data: ' + (e && e.message ? e.message : String(e)) };
   }
