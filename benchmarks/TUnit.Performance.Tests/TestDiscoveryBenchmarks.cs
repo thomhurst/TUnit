@@ -1,132 +1,95 @@
 using BenchmarkDotNet.Attributes;
-using BenchmarkDotNet.Jobs;
-using System.Collections.Generic;
-using System.Linq;
 using TUnit.Core;
-using TUnit.Engine;
 
 namespace TUnit.Performance.Tests;
 
-[SimpleJob(RuntimeMoniker.Net11_0)]
-[SimpleJob(RuntimeMoniker.NativeAot11_0)]
 [MemoryDiagnoser]
 [JsonExporterAttribute.Full]
 public class TestDiscoveryBenchmarks
 {
-    private List<TestMetadata>? _testMetadata;
+    private readonly List<TestMetadata> _testMetadata = new(3000);
 
     [GlobalSetup]
     public void Setup()
     {
-        // Pre-generate test metadata for benchmarking
-        _testMetadata = new List<TestMetadata>();
-        
-        // Add various test metadata patterns
+        var testClass = new ClassMetadata
+        {
+            Type = typeof(BenchmarkTestClass),
+            TypeInfo = new ConcreteType(typeof(BenchmarkTestClass)),
+            Name = nameof(BenchmarkTestClass),
+            Namespace = typeof(BenchmarkTestClass).Namespace,
+            Assembly = new AssemblyMetadata { Name = typeof(BenchmarkTestClass).Assembly.GetName().Name! },
+            Parameters = [],
+            Properties = [],
+            Parent = null
+        };
+
+        _testMetadata.Clear();
         for (int i = 0; i < 1000; i++)
         {
-            _testMetadata.Add(CreateBasicTestMetadata($"TestMethod_{i}"));
-            _testMetadata.Add(CreateParameterizedTestMetadata($"ParameterizedTest_{i}"));
-            _testMetadata.Add(CreateAsyncTestMetadata($"AsyncTest_{i}"));
+            _testMetadata.Add(CreateMetadata($"TestMethod_{i}", 10, typeof(void),
+                [new CategoryAttribute("Unit"), new CategoryAttribute("Performance")]));
+            _testMetadata.Add(CreateMetadata($"ParameterizedTest_{i}", 20, typeof(void),
+                [new CategoryAttribute("Integration")],
+                [IntParameter("a"), IntParameter("b"), IntParameter("c")]));
+            _testMetadata.Add(CreateMetadata($"AsyncTest_{i}", 30, typeof(Task),
+                [new CategoryAttribute("Async")]));
         }
+
+        static ParameterMetadata IntParameter(string name) =>
+            new ParameterMetadata<int> { Name = name, TypeInfo = new ConcreteType(typeof(int)) };
+
+        TestMetadata CreateMetadata(string name, int line, Type returnType, Attribute[] attributes,
+            ParameterMetadata[]? parameters = null) =>
+            TestMetadataFactory.Create<BenchmarkTestClass>(
+                testName: name,
+                testMethodName: name,
+                lineNumber: line,
+                invokeTypedTest: static (_, _, _) => ValueTask.CompletedTask,
+                attributeFactory: () => attributes,
+                instanceFactory: static (_, _) => new BenchmarkTestClass(),
+                methodMetadata: MethodMetadataFactory.Create(name, typeof(BenchmarkTestClass), returnType,
+                    testClass, parameters: parameters),
+                testSessionId: "benchmark",
+                filePath: "/test/file.cs");
     }
 
     [Benchmark(Baseline = true)]
-    public void DiscoverTests_ReflectionMode()
+    public int DiscoverTests_ReflectionMode() => SimulateReflectionDiscovery().Count();
+
+    [Benchmark]
+    public int DiscoverTests_DelegateMode()
     {
-        // Simulate reflection-based discovery
-        var tests = SimulateReflectionDiscovery();
-        _ = tests.Count();
+        // Enumerate every entry as the reflection baseline does. List.Count would skip discovery.
+        var count = 0;
+        foreach (var _ in _testMetadata)
+        {
+            count++;
+        }
+
+        return count;
     }
 
     [Benchmark]
-    public void DiscoverTests_DelegateMode()
-    {
-        // Use pre-compiled delegate discovery
-        var tests = SimulateDelegateDiscovery();
-        _ = tests.Count();
-    }
+    public int DiscoverTests_WithFiltering() =>
+        _testMetadata.Count(t => t.TestName.Contains("Test_5"));
 
     [Benchmark]
-    public void DiscoverTests_WithFiltering()
-    {
-        // Test discovery with filtering
-        var tests = SimulateDelegateDiscovery()
-            .Where(t => t.TestName.Contains("Test_5"));
-        _ = tests.Count();
-    }
-
-    [Benchmark]
-    public void DiscoverTests_WithCategories()
-    {
-        // Test discovery with category filtering
-        var tests = SimulateDelegateDiscovery()
-            .Where(t => t.Categories?.Contains("Performance") ?? false);
-        _ = tests.Count();
-    }
+    public int DiscoverTests_WithCategories() =>
+        _testMetadata.Count(t => Array.Exists(t.AttributeFactory(),
+            static attribute => attribute is CategoryAttribute { Category: "Performance" }));
 
     private IEnumerable<TestMetadata> SimulateReflectionDiscovery()
     {
-        // Simulate the cost of reflection-based discovery
-        foreach (var metadata in _testMetadata!)
+        foreach (var metadata in _testMetadata)
         {
-            // Simulate reflection overhead
-            var type = metadata.GetType();
-            var properties = type.GetProperties();
-            var methods = type.GetMethods();
-            
+            var type = metadata.TestClassType;
+            _ = type.GetProperties();
+            _ = type.GetMethods();
+
             yield return metadata;
         }
     }
 
-    private IEnumerable<TestMetadata> SimulateDelegateDiscovery()
-    {
-        // Direct enumeration - no reflection overhead
-        return _testMetadata!;
-    }
-
-    private TestMetadata CreateBasicTestMetadata(string name)
-    {
-        return new TestMetadata
-        {
-            TestId = $"BenchmarkTestClass.{name}",
-            TestName = name,
-            TestClassType = typeof(BenchmarkTestClass),
-            TestMethodName = name,
-            FilePath = "/test/file.cs",
-            LineNumber = 10,
-            Categories = new[] { "Unit", "Performance" }
-        };
-    }
-
-    private TestMetadata CreateParameterizedTestMetadata(string name)
-    {
-        return new TestMetadata
-        {
-            TestId = $"BenchmarkTestClass.{name}",
-            TestName = name,
-            TestClassType = typeof(BenchmarkTestClass),
-            TestMethodName = name,
-            FilePath = "/test/file.cs",
-            LineNumber = 20,
-            Categories = new[] { "Integration" },
-            ParameterCount = 3
-        };
-    }
-
-    private TestMetadata CreateAsyncTestMetadata(string name)
-    {
-        return new TestMetadata
-        {
-            TestId = $"BenchmarkTestClass.{name}",
-            TestName = name,
-            TestClassType = typeof(BenchmarkTestClass),
-            TestMethodName = name,
-            FilePath = "/test/file.cs",
-            LineNumber = 30,
-            Categories = new[] { "Async" }
-        };
-    }
-
-    // Dummy test class for metadata
     private class BenchmarkTestClass { }
 }

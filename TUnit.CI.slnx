@@ -105,6 +105,7 @@
   <!-- Benchmarks -->
   <Folder Name="/Benchmarks/">
     <Project Path="benchmarks/TUnit.Mocks.Benchmarks/TUnit.Mocks.Benchmarks.csproj" />
+    <Project Path="benchmarks/TUnit.Performance.Tests/TUnit.Performance.Tests.csproj" />
   </Folder>
 
   <!-- Build infrastructure -->
