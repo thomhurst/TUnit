@@ -20,12 +20,32 @@ dotnet test --impact --base origin/main --impact-shadow
 
 - `--impact` runs selected tests and their prerequisites. Use `--base HEAD` to check local edits only.
 - `--impact-explain` shows selection reasons before normal filters and prerequisites. Combine it with `--list-tests` to inspect the plan without executing tests.
-- `--impact-shadow` runs the full project and reports failures selection would have missed. It keeps the normal test exit code. Use the repository MTP tool for persistent validation history.
+- `--impact-shadow` runs all matching tests and reports failures selection would have missed. It keeps the normal test exit code. Use the repository MTP tool for persistent validation history.
 - `--impact-semantic` enables the same C# call analysis as the MTP tool's `--semantic`.
 
 Each test host discovers tests and sends their IDs, links, build configuration and runtime identifier to a separate analyzer process. Run inside the Git checkout. If build configuration metadata is missing, the host runs all matching tests. For a solution run, add the package to each participating test project.
 
 Impact works with source-generated and reflection discovery. For Native AOT, publish the test project inside the checkout and run the published executable with `--impact`. Native AOT uses source-generated discovery. Keep the published `TUnit.Impact` directory beside the executable. The analyzer still needs Git and the .NET SDK. Running `dotnet test --impact` alone does not publish a native executable.
+
+## Reuse a selection across runners
+
+Export once per built host and target framework, inside the build checkout. Use an unfiltered listing so the plan covers every shard. Add `--impact-semantic` here if you want C# call analysis. Set `RUNNER_TEMP` to an absolute directory outside the checkout so the plan does not become a changed input.
+
+```bash
+dotnet Shop.Tests.dll --impact --base origin/main --list-tests --impact-export "$RUNNER_TEMP/selection.json"
+```
+
+Copy the plan and the same test output together to each runner. For Native AOT, invoke the same published executable in both steps. Replay needs no checkout, Git, SDK or analyzer directory. A framework-dependent host still needs its .NET runtime.
+
+```bash
+dotnet Shop.Tests.dll --impact-plan "$RUNNER_TEMP/selection.json" --treenode-filter '/*/*/*/*[Category=Smoke]'
+```
+
+Replay checks the plan version, assembly name, SHA-256 of the host binary, target framework and discovered test IDs. Missing, unreadable or incompatible plans run the full matching shard. Use trusted artifacts from the same build and comparison base. The host cannot verify the Git diff or detect changes to external inputs on an offline runner.
+
+The host applies the selection to matching tests before adding prerequisites, including those outside the shard. When tests match the filter but the plan excludes all of them, the host prints `Impact plan: empty intersection with matching tests.` Microsoft.Testing.Platform still returns exit code 8 for zero tests. Only treat 8 as an intentional empty shard with that message. An unmatched filter or empty discovery does not produce it.
+
+Add `--impact-shadow` to either `--impact` or `--impact-plan` with a tree filter to run the whole shard. The summary names the filter, counts missed failures and reports summed test durations for the shard and for tests outside the selection. These durations can overlap for parallel tests. Both populations include their own prerequisites. Shard comparisons never count towards `minimumVerifiedRuns`.
 
 ## Select projects before building
 
@@ -56,7 +76,7 @@ dotnet Shop.Tests.dll impact --action run --base origin/main --configuration Rel
 
 `--parallel` accepts 1 to 32 simultaneous test projects. Above one, Impact builds the test projects together before starting hosts unless you supplied `--no-build`. On failure it stops scheduling new projects and waits for active hosts. Shadow runs finish every project. Allow for concurrency inside each test host when choosing the limit. Keep suites that share fixed ports or other exclusive resources in separate jobs.
 
-`--treenode-filter` intersects the normal TUnit filter with the Impact selection. The engine still includes prerequisites. An empty intersection is successful. Filtered runs cannot use `--shadow` because a shard cannot verify the whole selection.
+`--treenode-filter` intersects the normal TUnit filter with the Impact selection. The engine still includes prerequisites. An empty intersection is successful. Filtered repository tool runs cannot use `--shadow` because a shard cannot verify the whole selection.
 
 ## Declare file inputs
 

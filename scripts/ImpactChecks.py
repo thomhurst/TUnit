@@ -151,7 +151,8 @@ public class Checks
     commit(repo)
     # Invoke the host directly so SDK help cannot hide an incorrectly registered extension.
     host_help = ("dotnet", "run", "--project", str(csproj), "-f", "net10.0")
-    options = ("--impact", "--base", "--impact-explain", "--impact-shadow", "--impact-semantic")
+    options = ("--impact", "--base", "--impact-explain", "--impact-shadow", "--impact-semantic",
+               "--impact-plan", "--impact-export")
     plain = run(repo, *host_help, "-p:WithoutImpact=true", "--", "--help")
     if "--reflection" not in plain or any(option in plain for option in options):
         raise RuntimeError(f"Unexpected TUnit options without the Impact package: {plain}")
@@ -195,6 +196,64 @@ public class Checks
     if not marker.exists():
         raise RuntimeError("Host ignored a Release and runtime conditional project reference")
     print("Verified referenced declarations, platform-specific receipts and test host build settings.", flush=True)
+
+    replay_shards(temp, repo, tests, marker)
+
+
+def replay_shards(temp, repo, tests, marker):
+    # Leave one changed component. Only Linked is selected, but it needs Setup outside its shard.
+    code = tests / "Tests.cs"
+    source = code.read_text().replace("[Test, CoversComponent", """
+    [Test] public void Setup() => File.WriteAllText(Environment.GetEnvironmentVariable("SETUP_MARKER")!, "ran");
+    [Test, Category("Smoke"), DependsOn(nameof(Setup)), CoversComponent""")
+    code.write_text(source.replace("[Test] public void Conditional", '[Test, Category("Other")] public void Conditional'))
+    run(repo, "git", "commit", "-qm", "declare shards", "--", "Tests/Tests.cs")
+    run(repo, "dotnet", "build", "Tests/Tests.csproj", "-f", "net10.0")
+    output = tests / "bin/Debug/net10.0"
+    host = ("dotnet", str(output / "Tests.dll"), "--impact", "--base", "HEAD")
+    marker.unlink(missing_ok=True)
+    plan = temp / "selection.json"
+    run(repo, *host, "--list-tests", "--impact-export", str(plan))
+    if not plan.exists():
+        raise RuntimeError("Expected a selection plan from discovery")
+    runner = temp / "runner"
+    shutil.copytree(output, runner, ignore=shutil.ignore_patterns("TUnit.Impact"))
+    replay = ("dotnet", "Tests.dll", "--impact-plan", str(plan))
+    setup = temp / "setup.txt"
+    smoke = ("--treenode-filter", "/*/*/*/*[Category=Smoke]")
+    other = ("--treenode-filter", "/*/*/*/*[Category=Other]")
+    history = temp / "shard-history"
+    with patch.dict(os.environ, SETUP_MARKER=str(setup), IMPACT_MARKER=str(marker), TUNIT_IMPACT_HISTORY=str(history)):
+        for mode in ((), ("--reflection",)):
+            result = run(runner, *replay, *mode, *smoke)
+            if not setup.exists() or marker.exists() or "plan unavailable" in result:
+                raise RuntimeError(f"Replay did not expand only the selected shard: {result}")
+            setup.unlink()
+            empty = run(runner, *replay, *mode, *other, expected=8)
+            if "empty intersection" not in empty or marker.exists():
+                raise RuntimeError(f"Expected a verified empty intersection: {empty}")
+        missing = run(runner, *replay, "--treenode-filter", "/*/*/*/Missing", expected=8)
+        if "empty intersection" in missing:
+            raise RuntimeError(f"Unmatched filter mistaken for a valid intersection: {missing}")
+        shadow = run(runner, *replay, "--impact-shadow", *smoke)
+        if "0 of 2 tests outside selection" not in shadow or "Complete: True" not in shadow:
+            raise RuntimeError(f"Shard shadow missed prerequisite: {shadow}")
+        setup.unlink()
+        with patch.dict(os.environ, IMPACT_FAIL_CONDITIONAL="true"):
+            failure = run(repo, *host, "--impact-shadow", *other, expected=2)
+        if ("Impact shadow shard" not in failure or "1 of 1 tests outside selection" not in failure
+                or "Impact would have missed failure" not in failure or "Test time" not in failure
+                or setup.exists() or list(history.rglob("*.json"))):
+            raise RuntimeError(f"Incorrect scoped comparison: {failure}")
+        original = json.loads(plan.read_text())
+        for change in ({"Version": 99}, {"Framework": "other"}, {"Assembly": "other"},
+                       {"HostSha256": "stale"}, {"Tests": []}, {"Excluded": ["unknown"]}, None):
+            marker.unlink()
+            plan.write_text(json.dumps({**original, **change}) if change else "{")
+            fallback = run(runner, *replay, *other)
+            if not marker.exists() or setup.exists() or "plan unavailable" not in fallback:
+                raise RuntimeError(f"Expected full matching shard for {change}: {fallback}")
+    print("Verified offline selection replay and scoped shadow comparisons.", flush=True)
 
 
 def mutations(temp):
