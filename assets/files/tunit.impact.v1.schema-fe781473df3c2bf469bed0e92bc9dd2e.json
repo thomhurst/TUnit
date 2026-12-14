@@ -23,6 +23,7 @@
           "projects": { "$ref": "#/$defs/list" },
           "tests": { "$ref": "#/$defs/list" },
           "files": { "$ref": "#/$defs/list" },
+          "fallbackFiles": { "$ref": "#/$defs/list", "description": "Globs for files no component claims through files or direct project inputs." },
           "dependsOn": { "$ref": "#/$defs/list" },
           "signals": { "$ref": "#/$defs/list" },
           "repositories": { "$ref": "#/$defs/list" }
