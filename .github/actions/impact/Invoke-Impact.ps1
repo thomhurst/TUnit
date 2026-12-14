@@ -18,7 +18,13 @@ $plan = @(dotnet $hostDll impact --action list --json @options | ConvertFrom-Jso
 $projects = @($plan | Where-Object isTest | ForEach-Object project)
 $confidence = @($plan | ForEach-Object confidence | Sort-Object -Unique)
 # A build-only project has no affected tests. Build it instead of running dotnet test.
-$matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object { @{ project = $_.project; buildOnly = [bool]$_.buildOnly } }) }
+$matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object {
+    @{
+        project = $_.project
+        buildOnly = [bool]$_.buildOnly
+        targetFrameworks = $_.targetFrameworks ?? @('*')
+    }
+}) }
 "matrix=$(ConvertTo-Json -InputObject $matrix -Depth 4 -Compress)" >> $env:GITHUB_OUTPUT
 "projects=$(ConvertTo-Json -InputObject $projects -Compress)" >> $env:GITHUB_OUTPUT
 "confidence=$(ConvertTo-Json -InputObject $confidence -Compress)" >> $env:GITHUB_OUTPUT

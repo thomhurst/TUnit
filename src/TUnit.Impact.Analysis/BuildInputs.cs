@@ -4,13 +4,15 @@ using System.Xml.Linq;
 
 namespace TUnit.ImpactAnalysis;
 
-internal static class BuildInputs
+internal static partial class BuildInputs
 {
-    // File links always use the actual Git path. Only the MSBuild owner lookup
-    // is narrowed for an unconditional central version edit.
-    internal static async Task<Dictionary<string, HashSet<string>>> PackageConsumersAsync(Repository repository, ProjectInfo[] projects)
+    internal sealed record PackageChange(string Id, string? Framework);
+
+    internal sealed record PackageEdit(HashSet<string> Consumers, List<PackageChange> Changes);
+
+    internal static async Task<Dictionary<string, PackageEdit>> PackageConsumersAsync(Repository repository, ProjectInfo[] projects)
     {
-        var owners = new Dictionary<string, HashSet<string>>(Repository.PathsComparer);
+        var owners = new Dictionary<string, PackageEdit>(Repository.PathsComparer);
         foreach (var path in repository.Changes)
         {
             if (!Path.GetFileName(path).Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
@@ -21,12 +23,14 @@ internal static class BuildInputs
             try
             {
                 var before = await Repository.GitAsync(repository.Root, "show", $"{repository.MergeBase}:{path}");
-                var ids = ChangedPackages(before, await File.ReadAllTextAsync(path));
+                var changes = ChangedPackages(before, await File.ReadAllTextAsync(path));
                 var users = projects.Where(p => p.Inputs.Contains(path)).ToArray();
-                if (ids.Count != 0 && users.Length != 0 && !users.Any(p => p.TransitivePinning) &&
-                    ids.All(id => users.Any(p => p.Packages.Contains(id))))
+                if (changes.Count != 0 && users.Length != 0 && !users.Any(p => p.TransitivePinning) &&
+                    changes.All(change => users.Any(p => p.Packages.Contains(change.Id))))
                 {
-                    owners[path] = users.Where(p => p.Packages.Overlaps(ids)).Select(p => p.Path).ToHashSet(Repository.PathsComparer);
+                    var consumers = users.Where(p => changes.Any(c => p.Packages.Contains(c.Id)))
+                        .Select(p => p.Path).ToHashSet(Repository.PathsComparer);
+                    owners[path] = new(consumers, changes);
                 }
             }
             catch (Exception error) when (error is InvalidOperationException or System.Xml.XmlException)
@@ -38,16 +42,55 @@ internal static class BuildInputs
         return owners;
     }
 
-    internal static HashSet<string> ChangedPackages(string before, string after)
+    internal static string[]? AffectedFrameworks(ProjectInfo project, List<PackageChange> changes)
+    {
+        var frameworks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var change in changes.Where(c => project.Packages.Contains(c.Id)))
+        {
+            if (change.Framework == null || !project.FrameworkPackages.TryGetValue(change.Framework, out var packages) ||
+                !packages.Contains(change.Id, StringComparer.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            frameworks.Add(change.Framework);
+        }
+
+        return frameworks.Count == 0 ? null : frameworks.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    // Accept one literal equality on the item or its group. More complex MSBuild
+    // expressions, including disjunctions, cannot establish this bound.
+    [GeneratedRegex(@"^\s*'\$\(TargetFramework\)'\s*==\s*'([a-zA-Z0-9._-]+)'\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex FrameworkCondition();
+
+    private static string? FrameworkOf(XElement item)
+    {
+        if (item.Parent is not { Name.LocalName: "ItemGroup", Parent.Name.LocalName: "Project" } group)
+        {
+            return null;
+        }
+
+        var conditions = item.Attributes("Condition").Concat(group.Attributes("Condition")).ToArray();
+        if (conditions.Length != 1)
+        {
+            return null;
+        }
+
+        var match = FrameworkCondition().Match(conditions[0].Value);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    internal static List<PackageChange> ChangedPackages(string before, string after)
     {
         var left = XElement.Parse(before);
         var right = XElement.Parse(after);
         var a = left.Descendants("PackageVersion").ToArray();
         var b = right.Descendants("PackageVersion").ToArray();
-        HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
+        List<PackageChange> changes = [];
         if (a.Length != b.Length)
         {
-            return ids;
+            return changes;
         }
 
         for (var i = 0; i < a.Length; i++)
@@ -55,12 +98,12 @@ internal static class BuildInputs
             if (a[i].Attribute("Version") is { } oldVersion && b[i].Attribute("Version") is { } version &&
                 oldVersion.Value != version.Value && b[i].Attribute("Include") is { } name)
             {
-                ids.Add(name.Value);
+                changes.Add(new(name.Value, FrameworkOf(b[i])));
                 oldVersion.Value = version.Value;
             }
         }
 
-        return XNode.DeepEquals(left, right) ? ids : [];
+        return XNode.DeepEquals(left, right) ? changes : [];
     }
 
     private static IEnumerable<string> Strings(JsonElement element) => element.ValueKind switch

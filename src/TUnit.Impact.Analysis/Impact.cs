@@ -15,6 +15,7 @@ internal sealed record ProjectInfo
     public HashSet<string> Imports { get; } = new(Repository.PathsComparer);
     public HashSet<string> Assemblies { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Outputs { get; } = [];
+    public Dictionary<string, string[]> FrameworkPackages { get; } = new(StringComparer.Ordinal);
     public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Sources { get; } = [];
     public bool TransitivePinning { get; set; }
@@ -67,7 +68,10 @@ internal sealed record ImpactConfig
 
 // BuildOnly marks a test project to build without running tests, such as after removing tests.
 internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents, bool ComponentOnly = false,
-    bool BuildOnly = false);
+    bool BuildOnly = false, string[]? AffectedFrameworks = null)
+{
+    public string[] TargetFrameworks => AffectedFrameworks ?? ["*"];
+}
 
 internal static partial class Impact
 {
@@ -87,7 +91,7 @@ internal static partial class Impact
 
     public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,
         IReadOnlyCollection<string>? deletedFiles = null, HashSet<string>? declaredFiles = null,
-        Dictionary<string, HashSet<string>>? packageConsumers = null, IEnumerable<string>? upstream = null)
+        Dictionary<string, BuildInputs.PackageEdit>? packageConsumers = null, IEnumerable<string>? upstream = null)
     {
         changes = Relevant(projects, config, changes, declaredFiles);
         var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
@@ -179,7 +183,7 @@ internal static partial class Impact
 
         foreach (var file in changes)
         {
-            var consumers = packageConsumers?.GetValueOrDefault(file);
+            var consumers = packageConsumers?.GetValueOrDefault(file)?.Consumers;
             var matched = declaredFiles?.Contains(file) == true;
             var owned = false;
             foreach (var project in projects)
@@ -228,8 +232,12 @@ internal static partial class Impact
             }
         }
 
+        // A direct reason can hide a second selection via a component or a dependency.
+        var packageEdit = changes.Length == 1 && declaredFiles?.Contains(changes[0]) != true
+            ? packageConsumers?.GetValueOrDefault(changes[0]) : null;
         foreach (var name in config.Components.Keys.Where(n => reasons.ContainsKey(ComponentKey(n))))
         {
+            packageEdit = null;
             activeComponents?.Add(name);
         }
 
@@ -239,7 +247,11 @@ internal static partial class Impact
             // An ordinary build dependency or a change to the tests always wins over a partial selection.
             if (reasons.TryGetValue(project.Path, out var reason))
             {
-                result.Add(new Selection(project.Path, project.IsTest, reason, []));
+                var frameworks = packageEdit != null && packageEdit.Consumers.Contains(project.Path) &&
+                    !project.References.Any(reasons.ContainsKey)
+                    ? BuildInputs.AffectedFrameworks(project, packageEdit.Changes)
+                    : null;
+                result.Add(new Selection(project.Path, project.IsTest, reason, [], AffectedFrameworks: frameworks));
             }
             else if (links.TryGetValue(project.Path, out var names))
             {

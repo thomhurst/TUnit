@@ -97,6 +97,39 @@ def benchmark(temp):
             print(json.dumps(dict(projects=size, trial=trial, seconds=duration, warmTarget=target)), flush=True)
 
 
+def package_frameworks(temp):
+    repo = temp / "package-frameworks"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    props = repo / "Directory.Packages.props"
+    baseline = """<Project>
+      <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+      <ItemGroup>
+        <PackageVersion Include="A" Version="1.0.0" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <PackageVersion Include="A" Version="2.0.0" Condition="'$(TargetFramework)' == 'net11.0'" />
+        <PackageVersion Include="B" Version="3.0.0" Condition="'$(Configuration)' == 'Debug'" />
+      </ItemGroup>
+    </Project>"""
+    props.write_text(baseline)
+    for name, items in [("Direct", '<PackageReference Include="A"/><PackageReference Include="B"/>'),
+                        ("Indirect", '<ProjectReference Include="../Direct/Direct.csproj"/>')]:
+        (repo / name).mkdir()
+        (repo / name / f"{name}.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks><IsTestProject>true</IsTestProject></PropertyGroup>
+          <ItemGroup>{items}</ItemGroup>
+        </Project>""")
+    commit(repo)
+    changed = baseline.replace("1.0.0", "1.0.1")
+    for contents, direct in [(changed, ["net10.0"]), (changed.replace("2.0.0", "2.0.1"), ["net10.0", "net11.0"]),
+                             (changed.replace("3.0.0", "3.0.1"), ["*"])]:
+        props.write_text(contents)
+        for rows in [json.loads(impact(repo, "list", "--json")),
+                     json.loads(impact(repo, "list", "--format", "github-matrix"))["include"]]:
+            if {row["project"]: row["targetFrameworks"] for row in rows} != {
+                    "Direct/Direct.csproj": direct, "Indirect/Indirect.csproj": ["*"]}:
+                raise RuntimeError(f"Wrong framework scope for {contents}: {rows}")
+
+
 def build_variants(temp, feed, version):
     repo = (temp / "variants").resolve()
     repo.mkdir()
@@ -605,6 +638,7 @@ if __name__ == "__main__":
         if args.benchmark:
             benchmark(Path(directory))
         else:
+            package_frameworks(Path(directory))
             branches(Path(directory))
             build_variants(Path(directory), feed, version)
             parallel_suites(Path(directory))

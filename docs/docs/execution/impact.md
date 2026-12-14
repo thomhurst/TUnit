@@ -260,7 +260,7 @@ The benchmark measures repository graph evaluation, fresh discovery of the speci
 
 Only evaluate trusted checkouts. MSBuild, analyzers, discovery and tests can execute repository code. Use read-only credentials, fetch full history and keep cache archives outside the checkout. Do not share trusted cache storage with untrusted builds.
 
-In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. Set the action input `parallel` to limit concurrent shadow projects. Shadow outputs include `execution-wall-ms` and `estimated-avoidable-wall-ms`. The action emits `matrix`, `projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Each matrix entry has `project` and `buildOnly`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
+In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. Set the action input `parallel` to limit concurrent shadow projects. Shadow outputs include `execution-wall-ms` and `estimated-avoidable-wall-ms`. The action emits `matrix`, `projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Each matrix entry has `project`, `buildOnly` and `targetFrameworks`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
 
 ```yaml
 permissions:
@@ -319,6 +319,10 @@ steps:
 | `dotnet Shop.Tests.dll impact --action graph` | JSON project references, components and deployments |
 | `dotnet Shop.Tests.dll impact --action graph --html > ../impact.html` | Offline, searchable graph with clickable inputs and consumers |
 | `dotnet Shop.Tests.dll impact --action validate` | Configuration and project link checks without test discovery |
+
+Each project in `list --json` and each `--format github-matrix` entry includes `targetFrameworks`. For example, when only a central package version with `Condition="'$(TargetFramework)' == 'net10.0'"` changes, a direct consumer can report `["net10.0"]`. Impact checks the package reference in each evaluated target framework. It keeps one entry per project and combines frameworks when multiple versions change.
+
+Treat `["*"]` or a missing field from an older host as **all frameworks**. This covers complex conditions, transitive changes, mixed file edits and full runs. The field helps CI choose framework jobs. It does not change which frameworks `impact --action run` executes.
 
 Write generated reports and filters outside the checkout or ignore them in Git. Otherwise the next run will see them as new inputs.
 

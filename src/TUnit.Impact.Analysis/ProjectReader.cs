@@ -53,7 +53,13 @@ internal static class ProjectReader
                     info.FrameworkReferences.TryAdd(framework, new(Repository.PathsComparer));
                 }
 
-                info.Packages.UnionWith(project.GetItems("PackageReference").Select(p => p.EvaluatedInclude));
+                var packages = project.GetItems("PackageReference").Select(p => p.EvaluatedInclude).ToArray();
+                info.Packages.UnionWith(packages);
+                if (project.GetPropertyValue("TargetFramework") is { Length: > 0 } target)
+                {
+                    info.FrameworkPackages[target] = packages;
+                }
+
                 info.Sources.UnionWith(project.GetItems("Compile").Select(p => Relative(p.GetMetadataValue("FullPath"))));
                 info.TransitivePinning |= IsTrue("CentralPackageTransitivePinningEnabled");
                 info.IsTest |= IsTrue("IsTestProject") || IsTrue("IsTestingPlatformApplication") ||
