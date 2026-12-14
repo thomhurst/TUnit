@@ -358,7 +358,7 @@ public class SuiteTests
     if selected["tests"] or not selected["buildOnly"]:
         raise RuntimeError(f"Removed test selected {selected}")
     impact(repo, "run", "--semantic")
-    # Removing a helper that a kept test still calls selects no tests. The run must still fail the build.
+    # Removing a static helper keeps the suite selected. An unresolved call must still fail the build.
     code.write_text(original.replace("private static int Helper() => 1;", ""))
     impact(repo, "run", "--semantic", expected=(1, 2))
     print("Selected only added tests and built a project whose tests were only removed.", flush=True)

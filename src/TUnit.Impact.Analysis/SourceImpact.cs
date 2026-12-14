@@ -111,10 +111,9 @@ internal sealed class SourceImpact
         var addedTypes = types.Where(t => !oldTypes.ContainsKey(t.Key) && !Within(t.Value, oldTypes)).Select(t => t.Value).ToArray();
         var removed = oldMethods.Where(m => !methods.ContainsKey(m.Key)).Select(m => m.Value).ToArray();
         var added = methods.Where(m => !oldMethods.ContainsKey(m.Key)).Select(m => m.Value).ToArray();
-        // Removing an extension can rebind unchanged calls to another type. The current graph
-        // has no edge to the removed method, even when its entire declaring type disappeared.
-        if (removed.Any(m => m.Parent is ExtensionBlockDeclarationSyntax ||
-            m.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true))
+        // Static imports and extension lookup can rebind unchanged calls to another type.
+        // The import may live in another file, and the current graph has lost the old edge.
+        if (removed.Any(m => m.Modifiers.Any(SyntaxKind.StaticKeyword) || m.Parent is ExtensionBlockDeclarationSyntax))
         {
             return false;
         }

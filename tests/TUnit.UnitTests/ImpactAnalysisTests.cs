@@ -519,6 +519,23 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Removing_Statically_Imported_Overload_Keeps_Project_Selection()
+    {
+        const string method = "public static int Pick(int value) => 1;";
+        const string before = """
+            using static A;
+            using static B;
+            static class A { public static int Pick(int value) => 1; }
+            static class B { public static int Pick(long value) => 2; }
+            class Checks { int Run() => Pick(1); }
+            """;
+        // Pick(1) now calls B.Pick, so no current call points to A.Pick.
+        await Assert.That(new SourceImpact().Compare(before, before.Replace(method, ""))).IsFalse();
+        // The import can live in another file, including a global using.
+        await Assert.That(new SourceImpact().Compare("static class A { " + method + " }", null)).IsFalse();
+    }
+
+    [Test]
     [Arguments("public static int Count(this int[] values) => 123;")]
     [Arguments("extension(int[] values) { public int Count() => 123; }")]
     public async Task Removing_Extensions_Keeps_Project_Selection_When_Calls_Can_Rebind(string member)

@@ -159,10 +159,10 @@ dotnet tunit impact run --coverage --shadow
 With `--semantic`, when every change is in one test project's C# files, Impact selects individual tests:
 
 - An edited or added test runs. So does every test whose direct calls reach an edited or added method.
-- Removing tests or unused helpers selects no tests. The project is still built, so a removed member that is still in use fails the run. `list --json` and the GitHub matrix mark such a project with `buildOnly`, and `explain` shows `Build check (no affected tests)`.
+- Removing only ordinary instance tests or unused instance helpers can leave no tests to run. The project is still built, so a removed member that is still in use fails the run. `list --json` and the GitHub matrix mark such a project with `buildOnly`, and `explain` shows `Build check (no affected tests)`.
 - Adding or deleting a whole file of tests works the same way.
 
-The whole suite still runs when the framework could reach the change without a direct call: a hook, a constructor or initializer of a test class or of a type an attribute names, a data source, a virtual or interface member, a method stored as a delegate, or a member whose name appears in an attribute such as `[DependsOn]`. It also runs when an edited method is in a class with static mutable fields or uses one. Removing a hook, an override or a method from a class with a base type keeps project selection too.
+The whole suite still runs when the framework could reach the change without a direct call: a hook, a constructor or initializer of a test class or of a type an attribute names, a data source, a virtual or interface member, a method stored as a delegate, or a member whose name appears in an attribute such as `[DependsOn]`. It also runs when an edited method is in a class with static mutable fields or uses one. Removing a hook, an override or a method from a class with a base type keeps project selection too. Removing a static method or an extension method keeps the whole suite because an unchanged call can bind to a different type through `using static` or extension lookup.
 
 A build-only project has no tests to run. `impact run` builds it. With `dotnet test --impact`, the platform reports exit code 8 for zero tests: check `buildOnly` and build instead, or pass `--ignore-exit-code 8`. Reflection, and dynamic binding in other assemblies, can call test code without a visible call. Keep shadow validation on while you rely on this.
 
