@@ -1,6 +1,6 @@
 # TUnit Performance Benchmarks
 
-This project contains performance benchmarks comparing reflection-based test execution with the new reflection-free delegate-based approach.
+These microbenchmarks compare reflection with precomputed metadata and delegates. They simulate discovery and execution without running the TUnit engine.
 
 ## Benchmark Categories
 
@@ -28,11 +28,13 @@ This project contains performance benchmarks comparing reflection-based test exe
 
 ## Running the Benchmarks
 
+Use the .NET 11 SDK. By default BenchmarkDotNet runs both .NET 11 and Native AOT jobs.
+
 ### Standard .NET Runtime
 
 ```bash
 cd benchmarks/TUnit.Performance.Tests
-dotnet run -c Release
+dotnet run -c Release -- --runtimes net11.0
 ```
 
 ### Native AOT Comparison
@@ -40,13 +42,8 @@ dotnet run -c Release
 Native AOT needs a platform toolchain: the Visual Studio "Desktop development with C++" workload on Windows, the Xcode Command Line Tools on macOS, and `clang` plus the zlib development package on Linux. See the [.NET Native AOT prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/#prerequisites).
 
 ```bash
-# Build for AOT (native AOT cannot cross-compile across operating systems, so target the current machine)
-dotnet publish -c Release --use-current-runtime --self-contained -p:PublishAot=true -o publish
-
-# Run the published executable
-./publish/TUnit.Performance.Tests
-# On Windows:
-./publish/TUnit.Performance.Tests.exe
+# BenchmarkDotNet publishes the benchmark executable for the current platform.
+dotnet run -c Release -- --runtimes nativeaot11.0
 ```
 
 ### Run Specific Benchmarks
@@ -62,26 +59,6 @@ dotnet run -c Release -- --filter '*Execution*'
 dotnet run -c Release -- --filter '*DataSource*'
 ```
 
-## Expected Results
-
-### Test Discovery
-
-- Delegate-based discovery should be 10-50x faster than reflection
-- No allocations for pre-compiled metadata enumeration
-- Constant time complexity for delegate lookup
-
-### Test Execution
-
-- Delegate invocation ~5-10x faster than reflection
-- Significant reduction in allocations
-- Better performance scaling with parameter count
-
-### Data Sources
-
-- Property access via delegates ~20x faster
-- Method invocation ~10x faster
-- Async overhead reduced by ~50%
-
 ## Interpreting Results
 
 The benchmarks will output:
@@ -94,18 +71,4 @@ The benchmarks will output:
 
 Lower numbers are better for all metrics.
 
-## AOT Benefits
-
-When running with Native AOT:
-
-- Startup time reduced by 60-80%
-- Memory footprint reduced by 40-60%
-- Consistent performance (no JIT warmup)
-- Smaller deployment size
-
-## Notes
-
-- Baseline is always the reflection-based approach
-- Benchmarks use BenchmarkDotNet for accuracy
-- Results vary based on hardware and .NET version
-- AOT benchmarks require .NET 8.0 or later
+Compare results on the same machine and runtime. The discovery baseline scans a representative class 1,000 times. Each scan discovers three test methods and reads their parameters and categories. The delegate benchmark enumerates the same 3,000 precomputed entries.

@@ -108,6 +108,7 @@
 
   <!-- Benchmarks -->
   <Folder Name="/Benchmarks/">
+    <Project Path="benchmarks/TUnit.Performance.Tests/TUnit.Performance.Tests.csproj" />
     <Project Path="benchmarks/TUnit.SourceGenerator.Benchmarks/TUnit.SourceGenerator.Benchmarks.csproj" />
   </Folder>
 

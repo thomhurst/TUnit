@@ -42,11 +42,11 @@ if ($Filter -ne "*") {
 }
 
 if ($Job -eq "Net11_0") {
-    $args += "--job"
-    $args += "Net11_0"
+    $args += "--runtimes"
+    $args += "net11.0"
 } elseif ($Job -eq "NativeAot11_0") {
-    $args += "--job"
-    $args += "NativeAot11_0"
+    $args += "--runtimes"
+    $args += "nativeaot11.0"
 }
 
 if ($Quick) {
