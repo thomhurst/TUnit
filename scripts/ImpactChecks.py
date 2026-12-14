@@ -1,0 +1,615 @@
+"""Run Impact mutation checks or report cold and warm graph timings in isolated Git repos."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+from xml.sax.saxutils import escape, quoteattr
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST: Path
+
+
+def run(directory, *args, expected=0):
+    result = subprocess.run(args, cwd=directory, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode not in (expected if isinstance(expected, tuple) else (expected,)):
+        raise RuntimeError(f"{args} exited {result.returncode}, expected {expected}\n{result.stdout}\n{result.stderr}")
+    return result.stdout
+
+
+def commit(repo):
+    run(repo, "git", "init", "-q")
+    run(repo, "git", "config", "--local", "user.name", "Impact")
+    run(repo, "git", "config", "--local", "user.email", "test@example.invalid")
+    run(repo, "git", "add", ".")
+    run(repo, "git", "commit", "-qm", "baseline")
+
+
+def project(repo, index):
+    directory = repo / str(index)
+    directory.mkdir()
+    reference = (f'<ItemGroup><ProjectReference Include="../{index-1}/P{index-1}.csproj"/></ItemGroup>'
+                 if index else "")
+    (directory / f"P{index}.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+        f'</PropertyGroup>{reference}</Project>')
+    (directory / "A.cs").write_text(f"public static class A{index} {{ public static int Value() => 1; }}")
+
+
+def build_host(temp):
+    # A unique version prevents NuGet reusing a package from a previous run.
+    version = "1.0.0-check." + uuid.uuid4().hex
+    feed = temp / "feed"
+    run(ROOT, "dotnet", "pack", "src/TUnit.Impact", "-c", "Release", "-o", str(feed),
+        f"-p:PackageVersion={version}")
+    host = temp / "host"
+    host.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, host)
+    project_file = host / "Host.csproj"
+    project_file.write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFrameworks>net10.0</TargetFrameworks>
+          <RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources>
+          <ImplicitUsings>enable</ImplicitUsings>
+        </PropertyGroup>
+        <ItemGroup><PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta" /></ItemGroup>
+        <Import Project={quoteattr(str(ROOT / "eng/TestProject.props"))}/>
+        <Import Project={quoteattr(str(ROOT / "eng/TestProject.targets"))}/>
+        </Project>""")
+    (host / "Guard.cs").write_text('public class Guard { [Test] public void MustNotRun() => throw new Exception(); }')
+    run(host, "dotnet", "build", str(project_file), "-c", "Release")
+    dll = host / "bin/Release/net10.0/Host.dll"
+    help_text = run(host, "dotnet", str(dll), "impact", "--help")
+    if "--action" not in help_text or "--cache" not in help_text:
+        raise RuntimeError(f"Missing Impact tool options: {help_text}")
+    run(host, "dotnet", str(dll), "impact", "--action", "select", expected=5)
+    run(host, "dotnet", str(dll), "impact", "--action", "benchmark", expected=5)
+    run(host, "dotnet", str(dll), "impact", "--action", "cache", "--cache", "import", expected=5)
+    return dll, feed, version
+
+
+def impact(repo, action, *args, expected=0):
+    return run(repo, "dotnet", str(HOST), "impact", "--action", action, *args, "--base", "HEAD", expected=expected)
+
+
+def benchmark(temp):
+    for size, target in [(10, .25), (100, 1), (500, 3), (1000, 5)]:
+        repo = temp / str(size)
+        repo.mkdir()
+        shutil.copy(ROOT / "global.json", repo)
+        for index in range(size):
+            project(repo, index)
+        commit(repo)
+        (repo / "0/A.cs").write_text("public static class A0 { public static int Value() => 2; }")
+        for trial in ("cold", "warm"):
+            start = time.perf_counter()
+            paths = impact(repo, "list").splitlines()
+            duration = time.perf_counter() - start
+            if set(paths) != {f"{i}/P{i}.csproj" for i in range(size)}:
+                raise RuntimeError(f"Invalid {trial} plan for {size} projects")
+            print(json.dumps(dict(projects=size, trial=trial, seconds=duration, warmTarget=target)), flush=True)
+
+
+def build_variants(temp, feed, version):
+    repo = (temp / "variants").resolve()
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    project(repo, 0)
+    project(repo, 1)
+    names = repo / "0/A.cs"
+    names.write_text('public static class Names { public const string Service = "old"; }')
+    tests = repo / "Tests"
+    tests.mkdir()
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    csproj = tests / "Tests.csproj"
+    csproj.write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+          <EnableWindowsTargeting>true</EnableWindowsTargeting>
+          <RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources>
+          <DefineConstants Condition="'$(ImpactAlwaysRun)' == 'true'">$(DefineConstants);IMPACT_ALWAYS</DefineConstants>
+          <ImplicitUsings>enable</ImplicitUsings>
+        </PropertyGroup>
+        <ItemGroup>
+          <PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta"
+            Condition="'$(WithoutImpact)' != 'true'" />
+          <ProjectReference Include="../0/P0.csproj" />
+          <ProjectReference Include="../1/P1.csproj"
+            Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' != ''" />
+        </ItemGroup>
+        {imports}</Project>""")
+    (tests / "Tests.cs").write_text("""
+#pragma warning disable TUNITEXP002
+public class Checks
+{
+    [Test, CoversComponent(Names.Service)] public void Linked() { }
+#if IMPACT_ALWAYS
+    [AlwaysRun]
+#endif
+    [Test] public void Conditional()
+    {
+        if (Environment.GetEnvironmentVariable("IMPACT_MARKER") is { } marker)
+            File.WriteAllText(marker, "ran");
+        if (Environment.GetEnvironmentVariable("IMPACT_FAIL_CONDITIONAL") == "true")
+            throw new InvalidOperationException("Expected shadow failure");
+    }
+}
+""")
+    marker = temp / "ran.txt"
+    (repo / "tunit.impact.json").write_text(json.dumps({"components": {
+        "old": {"files": ["old/**"]}, "new": {"projects": ["1/P1.csproj"]}}}))
+    commit(repo)
+    # Invoke the host directly so SDK help cannot hide an incorrectly registered extension.
+    host_help = ("dotnet", "run", "--project", str(csproj), "-f", "net10.0")
+    options = ("--impact", "--base", "--impact-explain", "--impact-shadow", "--impact-semantic")
+    plain = run(repo, *host_help, "-p:WithoutImpact=true", "--", "--help")
+    if "--reflection" not in plain or any(option in plain for option in options):
+        raise RuntimeError(f"Unexpected TUnit options without the Impact package: {plain}")
+    enabled = run(repo, *host_help, "--", "--help")
+    if not all(option in enabled for option in options):
+        raise RuntimeError(f"Missing Impact options with the package installed: {enabled}")
+
+    # Only an environment property changes. The same source now declares AlwaysRun.
+    with patch.dict(os.environ, ImpactAlwaysRun="false"):
+        impact(repo, "index")
+    with patch.dict(os.environ, ImpactAlwaysRun="true"):
+        plan = impact(repo, "run")
+        if "Tests/Tests.csproj" not in plan:
+            raise RuntimeError(f"Reused discovery after changing DefineConstants: {plan}")
+    impact(repo, "index")
+    names.write_text(names.read_text().replace('"old"', '"new"'))
+    run(repo, "git", "commit", "-qam", "change declaration in dependency")
+    source = repo / "1/A.cs"
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    report = temp / "variants.json"
+    impact(repo, "run", "--shadow", "--report", str(report))
+    result = json.loads(report.read_text())
+    if not result["complete"] or result["tests"] != 4 or result["selected"] != 2:
+        raise RuntimeError(result)
+
+    rid = run(repo, "dotnet", "msbuild", "0/P0.csproj", "-getProperty:NETCoreSdkRuntimeIdentifier").strip()
+    with patch.dict(os.environ, IMPACT_MARKER=str(marker)):
+        host = ("dotnet", "test", "--project", str(csproj), "-f", "net10.0", "--impact", "--base", "HEAD")
+        explanation = run(repo, *host, "--no-build", "--impact-explain", "--impact-semantic")
+        if marker.exists() or "Linked" not in explanation or "Impact selected 1 of 2" not in explanation:
+            raise RuntimeError(f"Expected only the linked test in Debug: {explanation}")
+        shadow = run(repo, *host, "--no-build", "--impact-shadow", "--reflection")
+        if not marker.exists() or "1 of 2 tests outside selection" not in shadow:
+            raise RuntimeError(f"Expected shadow execution of the excluded test: {shadow}")
+        with patch.dict(os.environ, IMPACT_FAIL_CONDITIONAL="true"):
+            failure = run(repo, *host, "--no-build", "--impact-shadow", expected=2)
+            if "Impact would have missed failure" not in failure or "Conditional" not in failure:
+                raise RuntimeError(f"Missing shadow failure diagnostic: {failure}")
+        marker.unlink()
+        run(repo, *host, "-c", "Release", "--runtime", rid)
+    if not marker.exists():
+        raise RuntimeError("Host ignored a Release and runtime conditional project reference")
+    print("Verified referenced declarations, platform-specific receipts and test host build settings.", flush=True)
+
+
+def mutations(temp):
+    repo = temp / "store"
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    project(repo, 0)
+    tests = repo / "Integration"
+    tests.mkdir()
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (tests / "Integration.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks><AssemblyName>Integration$(TargetFramework)</AssemblyName>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+        f'</PropertyGroup>{imports}</Project>')
+    (tests / "Tests.cs").write_text("""
+#pragma warning disable TUNITEXP002
+public class IntegrationTests
+{
+    [Before(TestDiscovery)]
+    public static void Configure(BeforeTestDiscoveryContext context)
+    {
+        context.Settings.Execution.FailFast = Environment.GetEnvironmentVariable("IMPACT_CHECK_FAIL_FAST") == "1";
+    }
+    [Test, CoversComponent("orders")] public void Orders() => CheckContract();
+    [Test, CoversComponent("billing")] public void IncorrectLink() => CheckContract();
+    [Test, AlwaysRun] public void Smoke() { }
+    private static void CheckContract()
+    {
+        if (!File.ReadAllText(Environment.GetEnvironmentVariable("IMPACT_CONTRACT")!).Contains("=> 1;"))
+            throw new Exception("Contract changed");
+    }
+}
+""")
+    suite = ["Integration/Integration.csproj"]
+    config = {"components": {"orders": {"projects": ["0/P0.csproj"], "tests": suite},
+                             "billing": {"files": ["billing/**"], "tests": suite}}}
+    (repo / "tunit.impact.json").write_text(json.dumps(config))
+    commit(repo)
+    source = repo / "0/A.cs"
+    os.environ["IMPACT_CONTRACT"] = str(source)
+    os.environ["TUNIT_IMPACT_HISTORY"] = str(temp / "history")
+    report = temp / "shadow.json"
+    impact(repo, "run", "--shadow", "--report", str(report))
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    impact(repo, "run", "--shadow", "--report", str(report), expected=2)
+    result = json.loads(report.read_text())
+    if not (result["complete"] and result["failures"] == 4 and result["selected"] == 4
+            and len(result["missed"]) == 2 and all("IncorrectLink" in test for test in result["missed"])):
+        raise RuntimeError(result)
+    why = json.loads(impact(repo, "explain", "--why", "IncorrectLink", "--json"))
+    if len(why) != 1 or not why[0]["tests"] or any("IncorrectLink" not in name for name in why[0]["tests"]):
+        raise RuntimeError(why)
+    plan = json.loads(impact(repo, "list", "--json"))
+    if len(plan) != 2 or any("validation policy" not in p["reason"] for p in plan):
+        raise RuntimeError(plan)
+    print("Detected the deliberately broken link and required a full run.", flush=True)
+    os.environ["IMPACT_CHECK_FAIL_FAST"] = "1"
+    # MTP can report failed tests or session cancellation, depending on completion order.
+    impact(repo, "run", "--shadow", "--report", str(report), expected=(2, 10))
+    if json.loads(report.read_text())["complete"] or not json.loads(report.read_text())["failures"]:
+        raise RuntimeError("Fail-fast termination incorrectly verified a partial run")
+    os.environ.pop("IMPACT_CHECK_FAIL_FAST")
+    clone = temp / "fresh"
+    run(temp, "git", "clone", "--quiet", str(repo), str(clone))
+    if "validation policy" not in impact(clone, "explain"):
+        raise RuntimeError("A fresh checkout ignored the previous incomplete validation")
+    source.write_text(source.read_text().replace("=> 2;", "=> 1;"))
+    impact(repo, "run", "--shadow", "--report", str(report))
+    if "validation policy" in impact(clone, "explain"):
+        raise RuntimeError("A successful verification did not release the fallback")
+    print("Verified fail-fast handling and history reuse across checkouts.", flush=True)
+
+    # The net11.0 host must not need a DLL referenced only on net10.0.
+    project_file = tests / "Integration.csproj"
+    project_file.write_text(project_file.read_text().replace("</Project>", """
+        <PropertyGroup Condition="'$(ImpactFlavor)'=='new-recording'">
+          <DefineConstants>$(DefineConstants);NEW_RECORDING</DefineConstants>
+        </PropertyGroup>
+        <ItemGroup Condition="'$(TargetFramework)'=='net10.0'">
+          <ProjectReference Include="../0/P0.csproj" />
+        </ItemGroup></Project>"""))
+    (tests / "Tests.cs").write_text("""
+public class ConditionalTests
+{
+    [Test] public void ReadPrice()
+    {
+#if NET10_0
+        IPrice price = new Price();
+        _ = price.Read();
+#endif
+    }
+    [Test] public void Check()
+    {
+#if NET10_0
+        _ = A0.Value();
+#else
+        NoOp();
+#endif
+    }
+    private static void NoOp() { }
+}
+""")
+    source.write_text(source.read_text() + """
+public interface IPrice { int Read(); }
+public class Price : IPrice { int IPrice.Read() => 42; }
+""")
+    run(repo, "git", "commit", "-qam", "conditional runtime reference")
+    original = source.read_text()
+    changed = original.replace("=> 42;", "=> 43;")
+    source.write_text(changed)
+    impact(repo, "index")
+    # Balanced analysis can add tests. Without recorded hits, coverage cannot remove any.
+    balanced = impact(repo, "explain", "--mode", "balanced", "--coverage")
+    if "ConditionalTests" not in balanced or "Check" not in balanced:
+        raise RuntimeError(f"Balanced mode pruned an uncovered test: {balanced}")
+    semantic = impact(repo, "explain", "--mode", "balanced", "--coverage", "--semantic")
+    if "Check" in semantic or "ReadPrice" not in semantic:
+        raise RuntimeError(f"Explicit semantic narrowing did not isolate ReadPrice: {semantic}")
+    source.write_text(original)
+    impact(repo, "record")
+    if "Reusing recording" not in impact(repo, "record", "--incremental"):
+        raise RuntimeError("Framework-specific dependencies prevented a complete recording")
+    with patch.dict(os.environ, ImpactUnrelated="another-session"):
+        if "Reusing recording" not in impact(repo, "record", "--incremental"):
+            raise RuntimeError("Unrelated environment change invalidated recording")
+    with patch.dict(os.environ, ImpactFlavor="new-recording"):
+        if "Reusing recording" in impact(repo, "record", "--incremental"):
+            raise RuntimeError("Reused recording after changing the build environment")
+    impact(repo, "record")
+    source.write_text(changed)
+    impact(repo, "index")
+    covered = impact(repo, "explain", "--coverage")
+    if "Observed Price::Read" not in covered or "Check" in covered:
+        raise RuntimeError(f"Incorrect explicit interface coverage selection: {covered}")
+    source.write_text(original)
+    (tests / "Tests.cs").write_text("""
+public class Skips
+{
+    [Test, Skip("By design")] public void Check() { }
+}
+""")
+    impact(repo, "run", "--shadow", "--report", str(report))
+    result = json.loads(report.read_text())
+    if not result["complete"] or result["skipped"] != 2 or result["tests"] != 2:
+        raise RuntimeError(result)
+    print("Verified conditional recording and all-skipped shadow suites.", flush=True)
+
+
+def test_edits(temp):
+    # Added tests select only themselves. Removed tests select none, but the project still builds.
+    repo = temp / "test-edits"
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    tests = repo / "Suite"
+    tests.mkdir()
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (tests / "Suite.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+        f'</PropertyGroup>{imports}</Project>')
+    code = tests / "Tests.cs"
+    code.write_text("""
+public class SuiteTests
+{
+    [Test] public async Task Kept() => await Assert.That(Helper()).IsEqualTo(1);
+    [Test] public async Task Removed() => await Assert.That(1).IsEqualTo(1);
+    private static int Helper() => 1;
+}
+""")
+    commit(repo)
+    original = code.read_text()
+
+    def plan():
+        impact(repo, "index")
+        return {p["project"]: p for p in json.loads(impact(repo, "list", "--semantic", "--json"))}
+
+    code.write_text(original.replace("private static", "[Test] public async Task Added() => await Assert.That(2).IsEqualTo(2);\n    private static"))
+    selected = plan()["Suite/Suite.csproj"]
+    if len(selected["tests"] or []) != 1 or ".Added." not in next(iter(selected["tests"])) or selected["buildOnly"]:
+        raise RuntimeError(f"Added test selected {selected}")
+    code.write_text(original.replace("[Test] public async Task Removed() => await Assert.That(1).IsEqualTo(1);", ""))
+    selected = plan()["Suite/Suite.csproj"]
+    if selected["tests"] or not selected["buildOnly"]:
+        raise RuntimeError(f"Removed test selected {selected}")
+    impact(repo, "run", "--semantic")
+    # Removing a static helper keeps the suite selected. An unresolved call must still fail the build.
+    code.write_text(original.replace("private static int Helper() => 1;", ""))
+    impact(repo, "run", "--semantic", expected=(1, 2))
+    print("Selected only added tests and built a project whose tests were only removed.", flush=True)
+
+
+def parallel_suites(temp):
+    repo = temp / "parallel"
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    project(repo, 0)
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    for name in ("Alpha", "Beta"):
+        suite = repo / name
+        suite.mkdir()
+        (suite / f"{name}.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+            '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+            '</PropertyGroup><ItemGroup><ProjectReference Include="../0/P0.csproj"/></ItemGroup>'
+            f'{imports}</Project>')
+        (suite / "Tests.cs").write_text("""
+public class Suite
+{
+    [Test, Category("Smoke")] public void Smoke() => Mark("Smoke");
+    [Test] public void Other() => Mark("Other");
+    private static void Mark(string method)
+    {
+        var marker = typeof(Suite).Assembly.GetName().Name + method;
+        File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("MARKERS")!, marker), "ran");
+    }
+}
+""")
+    commit(repo)
+    markers = temp / "markers"
+    markers.mkdir()
+    report = temp / "parallel.json"
+    with patch.dict(os.environ, MARKERS=str(markers), TUNIT_IMPACT_HISTORY=str(temp / "parallel-history")):
+        impact(repo, "run", "--parallel", "0", expected=5)
+        shard = ["--treenode-filter", "/*/*/*/*[Category=Smoke]"]
+        impact(repo, "run", "--shadow", *shard, expected=5)
+        code = repo / "Alpha/Tests.cs"
+        original = code.read_text()
+        code.write_text(original + "// Alpha only")
+        impact(repo, "build")
+        if not (repo / "Alpha/bin/Debug/net10.0/Alpha.dll").exists() or (repo / "Beta/bin").exists():
+            raise RuntimeError("Build did not isolate the affected suite")
+        impact(repo, "run", "--no-build", *shard)
+        if {p.name for p in markers.iterdir()} != {"AlphaSmoke"}:
+            raise RuntimeError("Expected only the selected project's Smoke category")
+        impact(repo, "run", "--parallel", "2", "--shadow", "--report", str(report))
+        result = json.loads(report.read_text())
+        if (not result["complete"] or result["tests"] != 4 or result["selected"] != 2
+                or result["executionWallMs"] < 0 or result["estimatedAvoidableWallMs"] < 0):
+            raise RuntimeError(result)
+        code.write_text(original)
+        # A serial run with an empty plan can skip its entire host schedule.
+        impact(repo, "run", "--no-build", "--shadow", "--report", str(report))
+        result = json.loads(report.read_text())
+        if result["selected"] or not result["complete"] or result["estimatedAvoidableWallMs"] > result["executionWallMs"]:
+            raise RuntimeError(result)
+    print("Verified affected builds, parallel receipts, wall time and category intersections.", flush=True)
+
+
+def deletions(temp):
+    # Deleted inputs stay bounded by the merge-base graph, and ignored files never widen selection.
+    repo = temp / "deletion-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    project(repo, 1)
+    project(repo, 2)
+    (repo / "2/P2.csproj").write_text((repo / "2/P2.csproj").read_text().replace('Include="../1/P1.csproj"', 'Include="../0/P0.csproj"'))
+    (repo / "1/B.cs").write_text("public static class B1 { }")
+    (repo / "docs").mkdir()
+    (repo / "docs/guide.md").write_text("# Guide")
+    (repo / "tunit.impact.json").write_text('{"ignore":["docs/**"],"inputItems":["ContractFile"]}')
+    for i, item in [(1, "RepositoryInput"), (2, "ContractFile")]:
+        path = repo / f"{i}/P{i}.csproj"
+        path.write_text(path.read_text().replace("</Project>",
+                        f'<ItemGroup><{item} Include="../docs/{i}*.txt"/></ItemGroup></Project>'))
+        (repo / f"docs/{i}.txt").write_text("baseline")
+    commit(repo)
+    for i in [1, 2]:
+        document = repo / f"docs/{i}.txt"
+        document.write_text("changed")
+        if impact(repo, "list").splitlines() != [f"{i}/P{i}.csproj"]:
+            raise RuntimeError(f"File input {document} ignored or mapped to wrong project")
+        document.unlink()
+        if impact(repo, "list").splitlines() != [f"{i}/P{i}.csproj"]:
+            raise RuntimeError(f"Deleted file input {document} lost its owner")
+        document.write_text("baseline")
+    (repo / "1/B.cs").unlink()
+    (repo / "docs/guide.md").unlink()
+    selected = sorted(impact(repo, "list").splitlines())
+    if selected != ["1/P1.csproj"]:
+        raise RuntimeError(f"Deleted input selected {selected}, expected only its owner")
+    (repo / "notes.txt").write_text("unowned")
+    selected = impact(repo, "list").splitlines()
+    if len(selected) != 3:
+        raise RuntimeError(f"Unowned file selected {selected}, expected every project")
+
+
+def build_files(temp):
+    # A project file or an imported .props/.targets reaches its evaluating projects and their dependents.
+    repo = temp / "build-file-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    for index in range(3):
+        project(repo, index)
+    standalone = repo / "2/P2.csproj"
+    standalone.write_text(standalone.read_text()
+                          .replace('<ItemGroup><ProjectReference Include="../1/P1.csproj"/></ItemGroup>',
+                                   '<Import Project="../eng/Release.targets" Condition="\'$(Configuration)\' == \'Release\'"/>'))
+    (repo / "eng").mkdir()
+    (repo / "eng/Release.targets").write_text("<Project />")
+    (repo / "1/Directory.Build.targets").write_text("<Project />")
+    commit(repo)
+    for path, expected in [("0/P0.csproj", ["0/P0.csproj", "1/P1.csproj"]),
+                           ("2/P2.csproj", ["2/P2.csproj"]),
+                           ("1/Directory.Build.targets", ["1/P1.csproj"]),
+                           ("eng/Release.targets", ["0/P0.csproj", "1/P1.csproj", "2/P2.csproj"])]:
+        file = repo / path
+        file.write_text(file.read_text().replace("<Project", "<Project TreatAsLocalProperty=\"Edited\"", 1))
+        selected = sorted(impact(repo, "list").splitlines())
+        run(repo, "git", "checkout", "-q", "--", path)
+        if selected != expected:
+            raise RuntimeError(f"Changing {path} selected {selected}, expected {expected}")
+    print("Verified project file and import changes select their evaluating projects and dependents.", flush=True)
+
+
+def init_config(temp):
+    # init seeds ignore globs for documentation folders, and a seeded glob keeps doc edits out of selection.
+    repo = temp / "init-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    (repo / "docs").mkdir()
+    (repo / "docs/guide.md").write_text("# Guide")
+    commit(repo)
+    run(repo, "dotnet", str(HOST), "impact", "--action", "init")
+    ignore = json.loads((repo / "tunit.impact.json").read_text())["ignore"]
+    if ignore != ["docs/**", "**/*.md"]:
+        raise RuntimeError(f"init seeded {ignore}")
+    run(repo, "git", "add", "tunit.impact.json")
+    run(repo, "git", "commit", "-qm", "configure")
+    (repo / "docs/guide.md").write_text("# Changed")
+    if impact(repo, "list").strip():
+        raise RuntimeError("A seeded ignore glob still selected projects")
+    print("Verified init seeds documentation ignore globs.", flush=True)
+
+
+def branches(temp):
+    repo = temp / "branch-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    project(repo, 1)
+    commit(repo)
+    original = run(repo, "git", "rev-parse", "HEAD").strip()
+    reference = repo / "1/P1.csproj"
+    reference.write_text(reference.read_text().replace("ProjectReference", "None"))
+    run(repo, "git", "commit", "-qam", "remove reference")
+    changed = run(repo, "git", "rev-parse", "HEAD").strip()
+    graph = json.loads(run(repo, "dotnet", str(HOST), "impact", "--action", "graph", "--base", original, "--html")
+                       .split("const nodes =")[1].split(";const active")[0])
+    if not any(p["id"] == "1/P1.csproj" and "0/P0.csproj" in p["edges"] for p in graph):
+        raise RuntimeError("Cold merge-base graph missed a removed reference")
+    for revision, expected in [(original, 2), (changed, 1), (original, 2)]:
+        run(repo, "git", "checkout", "-q", revision)
+        source = repo / "0/A.cs"
+        source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for plan in pool.map(lambda _: impact(repo, "list"), range(3)):
+                if len(plan.splitlines()) != expected:
+                    raise RuntimeError(f"Stale plan on {revision}: {plan}")
+        run(repo, "git", "restore", "0/A.cs")
+    print("Verified cold merge-base evaluation, branch changes and concurrent readers and writers.", flush=True)
+
+    reference.write_text(reference.read_text().replace(
+        "<ItemGroup>", """<ItemGroup Condition="'$(Configuration)'=='Release' And '$(RuntimeIdentifier)'=='linux-x64'">"""))
+    run(repo, "git", "commit", "-qam", "conditional reference")
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    for configuration, runtime, expected in [("Release", "linux-x64", 2), ("Debug", "linux-x64", 1),
+                                             ("Release", "win-x64", 1), ("Release", "linux-x64", 2)]:
+        plan = impact(repo, "list", "--configuration", configuration, "--runtime", runtime)
+        if len(plan.splitlines()) != expected:
+            raise RuntimeError(f"Wrong plan for {configuration} {runtime}: {plan}")
+    conditional = reference.read_text()
+    for expression in ["$(ImpactFlavor)", "$([System.Environment]::GetEnvironmentVariable(&quot;ImpactFlavor&quot;))"]:
+        run(repo, "git", "restore", "0/A.cs")
+        reference.write_text(conditional.replace("$(Configuration)", expression))
+        run(repo, "git", "commit", "-qam", "environment reference")
+        source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+        for flavor, expected in [("Debug", 1), ("Release", 2), ("Debug", 1)]:
+            with patch.dict(os.environ, ImpactFlavor=flavor):
+                plan = impact(repo, "list", "--runtime", "linux-x64")
+            if len(plan.splitlines()) != expected:
+                raise RuntimeError(f"Wrong plan for {expression} with {flavor}: {plan}")
+    impact(repo, "explore", "--report", "", expected=5)
+    print("Verified configuration, runtime and environment cache isolation.", flush=True)
+
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--build-host", type=Path, help="Build a packaged MTP test host for CI")
+    args = parser.parse_args()
+    if args.build_host:
+        print(build_host(args.build_host.resolve())[0])
+        raise SystemExit
+    with tempfile.TemporaryDirectory(prefix="impact-checks-") as directory:
+        HOST, feed, version = build_host(Path(directory))
+        if args.benchmark:
+            benchmark(Path(directory))
+        else:
+            branches(Path(directory))
+            build_variants(Path(directory), feed, version)
+            parallel_suites(Path(directory))
+            mutations(Path(directory))
+            deletions(Path(directory))
+            build_files(Path(directory))
+            init_config(Path(directory))
+            test_edits(Path(directory))

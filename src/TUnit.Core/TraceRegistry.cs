@@ -11,6 +11,17 @@ namespace TUnit.Core;
 /// </summary>
 internal static class TraceRegistry
 {
+    internal static readonly string[] ImpactTags = ["peer.service", "server.address", "service.name", "messaging.destination.name",
+        "http.route", "rpc.service", "rpc.method", "db.namespace", "db.collection.name", "messaging.destination",
+        "messaging.consumer.group.name", "job.name"];
+
+    internal static Action<string, string>? ImpactOwner { get; set; }
+    internal static Action<string, string>? ImpactLink { get; set; }
+    internal static Action<string, string>? ImpactService { get; set; }
+
+    internal static string[] TestsForTrace(string traceId) =>
+        TraceToTests.TryGetValue(traceId, out var tests) ? ToArray(tests) : [];
+
     // traceId → testNodeUids and testNodeUid → traceIds. Each value is a duplicate-free set
     // stored as either an immutable string[] replaced copy-on-write (small sets) or a
     // ConcurrentDictionary<string, byte> (large sets). Every test registers its own trace, so
@@ -37,6 +48,7 @@ internal static class TraceRegistry
     /// </summary>
     internal static void Register(string traceId, string testNodeUid)
     {
+        ImpactOwner?.Invoke(traceId, testNodeUid);
         AddToSet(TraceToTests, traceId, testNodeUid);
         AddToSet(TestToTraces, testNodeUid, traceId);
     }

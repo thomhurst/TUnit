@@ -1,0 +1,92 @@
+name: Impact beta validation
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shadow:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [TUnit.UnitTests, TUnit.OpenTelemetry.Tests, TUnit.Mocks.Http.Tests, TUnit.Mocks.Logging.Tests]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Set validation history directory
+        run: echo "TUNIT_IMPACT_HISTORY=$RUNNER_TEMP/impact-history" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/impact-history
+          key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: impact-v1-${{ matrix.suite }}-
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: Build an MTP host with the Impact package
+        run: |
+          host=$(python scripts/ImpactChecks.py --build-host "$RUNNER_TEMP/impact-host")
+          echo "IMPACT_TEST_HOST=$host" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/impact
+        with:
+          host: ${{ env.IMPACT_TEST_HOST }}
+          base: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          project: tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj
+          shadow: 'true'
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: ${{ runner.temp }}/impact-history
+          key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: impact-history-${{ matrix.suite }}
+          path: ${{ runner.temp }}/impact-history
+  checks:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - run: python scripts/ImpactChecks.py
+      - if: runner.os == 'Linux'
+        run: python scripts/ImpactChecks.py --benchmark
+      - name: Benchmark discovery and semantic indexing on the repository
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          host=$(python scripts/ImpactChecks.py --build-host "$RUNNER_TEMP/impact-host")
+          for trial in first repeat; do
+            dotnet "$host" impact --action benchmark \
+              --configuration Release --project tests/TUnit.Mocks.Logging.Tests/TUnit.Mocks.Logging.Tests.csproj \
+              > "$RUNNER_TEMP/$trial.json"
+            echo "### Impact benchmark ($trial)" >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat "$RUNNER_TEMP/$trial.json" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done

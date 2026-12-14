@@ -1,0 +1,1393 @@
+extern alias analysis;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using analysis::TUnit.ImpactAnalysis;
+using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
+using ImpactOutcome = TUnit.Engine.ImpactData.ImpactOutcome;
+
+namespace TUnit.UnitTests;
+
+public class ImpactAnalysisTests
+{
+    private sealed class FixedClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
+    }
+
+    [Test]
+    public async Task Overlapping_Shadow_Publications_Serialize_Timestamps_Until_The_Result_Is_Visible()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            directory.CreateSubdirectory("history");
+            var clock = new FixedClock();
+            var token = TestContext.Current!.CancellationToken;
+            var successPath = Path.Combine(directory.FullName, "success");
+            Task<HistoryPublication> pendingMiss;
+            DateTimeOffset successTime;
+            bool blocked;
+            using (var success = await HistoryPublication.AcquireAsync(directory.FullName, clock, token))
+            {
+                // Pause after assigning the first timestamp, before publishing the result.
+                successTime = success.Timestamp;
+                pendingMiss = HistoryPublication.AcquireAsync(directory.FullName, clock, token);
+                blocked = !pendingMiss.IsCompleted;
+                await File.WriteAllTextAsync(successPath, "verified", token);
+            }
+
+            using var miss = await pendingMiss;
+            await Assert.That(blocked).IsTrue();
+            await Assert.That(miss.Timestamp).IsGreaterThan(successTime);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Deferred_Outcomes_Count_One_Selectable_Id_And_Keep_Child_Failure()
+    {
+        var results = Engine.Services.ImpactSession.Aggregate([
+            (new ImpactOutcome("rows", false, true, 12), false),
+            (new ImpactOutcome("rows", false, true, 3), true),
+            (new ImpactOutcome("rows", true, true, 5), true),
+            (new ImpactOutcome("skip", false, false, 0, Skipped: true), false),
+            (new ImpactOutcome("variants", false, true, 12), false),
+            (new ImpactOutcome("variants", false, true, 5), true)
+        ], ["rows"]);
+        await Assert.That(results.Length).IsEqualTo(3);
+        await Assert.That(results[2].Milliseconds).IsEqualTo(17);
+        await Assert.That(results[0].Failed).IsTrue();
+        await Assert.That(results[0].Excluded).IsTrue();
+        await Assert.That(results[0].Milliseconds).IsEqualTo(8);
+        await Assert.That(results[1].Skipped).IsTrue();
+    }
+
+    [Test]
+    public async Task Static_Test_Class_Constructor_Reaching_A_Change_Is_Shared_Setup()
+    {
+        const string before = """
+            namespace TUnit.Core { class TestAttribute : System.Attribute { } }
+            class Tests
+            {
+                static Tests() { Prepare(); }
+                static void Prepare() { }
+                [TUnit.Core.Test] public void Run() { }
+            }
+            """;
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        var helper = new SourceImpact();
+        await Assert.That(helper.Compare(before, before.Replace("void Prepare() { }", "void Prepare() { _ = 1; }"))).IsTrue();
+        Index(helper, before);
+        var test = new SourceImpact();
+        await Assert.That(test.Compare(before, before.Replace("void Run() { }", "void Run() { _ = 1; }"))).IsTrue();
+        Index(test, before);
+
+        await Assert.That(helper.SetupMayReachChange(project)).IsTrue();
+        await Assert.That(test.SetupMayReachChange(project)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("(int x, int y) = new Pair();")]
+    [Arguments("((int x, int y), int z) = (new Pair(), 0);")]
+    [Arguments("foreach ((int x, int y) in new[] { new Pair() }) { }")]
+    [Arguments("foreach (int item in new[] { new Wrapped() }) { }")]
+    public async Task Deconstruction_And_Foreach_Reach_Element_Conversion_Helper(string statement)
+    {
+        var before = """
+            struct Wrapped
+            {
+                public static implicit operator int(Wrapped value) => ConvertValue();
+                static int ConvertValue() => 1;
+            }
+            class Pair
+            {
+                public void Deconstruct(out Wrapped x, out int y) { x = default; y = 0; }
+            }
+            class Caller
+            {
+                void Run() { STATEMENT }
+                void Plain() { var (x, y) = new Pair(); }
+            }
+            """.Replace("STATEMENT", statement);
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Run", SuiteProject)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", SuiteProject)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("var (x, y) = new Pair();")]
+    [Arguments("var ((x, y), z) = (new Pair(), 0);")]
+    public async Task Deconstruction_Reaches_Changed_Helper(string statement)
+    {
+        var before = """
+            class Pair
+            {
+                public void Deconstruct(out int x, out int y) { x = Value(); y = 0; }
+                int Value() => 1;
+            }
+            class Caller { void Run() { STATEMENT } }
+            """.Replace("STATEMENT", statement);
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsTrue();
+    }
+
+    [Test]
+    [Arguments("$\"{1}\"")]
+    [Arguments("$\"{1}\" + $\"{2}\"")]
+    public async Task Interpolated_String_Reaches_Handler_Constructor_Helper(string expression)
+    {
+        var before = """
+            [System.Runtime.CompilerServices.InterpolatedStringHandler]
+            public ref struct Handler
+            {
+                public Handler(int literalLength, int formattedCount) { Prepare(); }
+                static void Prepare() { }
+                public void AppendFormatted(int value) { }
+            }
+            class Caller
+            {
+                void Log(Handler handler) { }
+                void Run() { Log(EXPRESSION); }
+                string Plain(int value) => $"{value}";
+            }
+            """.Replace("EXPRESSION", expression);
+        var after = before.Replace("void Prepare() { }", "void Prepare() { _ = 1; }");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.CallsReachChange("Caller::Run", project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", project)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("Count")]
+    [Arguments("Length")]
+    public async Task Collection_Spread_Reaches_Inherited_Size_Helper(string property)
+    {
+        var before = """
+            class Sized
+            {
+                public int SIZE => Measure();
+                int Measure() => 1;
+            }
+            class Bag : Sized, System.Collections.Generic.IEnumerable<int>
+            {
+                public System.Collections.Generic.IEnumerator<int> GetEnumerator() { yield return 1; }
+                System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+            }
+            class Caller
+            {
+                int[] Run() => [..new Bag()];
+                Bag Plain() => new Bag();
+                int[] Copy(int[] values) => [..values];
+            }
+            """.Replace("SIZE", property);
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.CallsReachChange("Caller::Run", SuiteProject)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", SuiteProject)).IsFalse();
+        await Assert.That(impact.CallsReachChange("Caller::Copy", SuiteProject)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("Bag", "PrepareConstructor")]
+    [Arguments("Built", "PrepareBuilder")]
+    public async Task Collection_Expression_Reaches_Construction_Helper(string collection, string helper)
+    {
+        const string before = """
+            class Bag : System.Collections.IEnumerable
+            {
+                public Bag() { PrepareConstructor(); }
+                static void PrepareConstructor() { }
+                public System.Collections.IEnumerator GetEnumerator() => throw null;
+            }
+            [System.Runtime.CompilerServices.CollectionBuilder(typeof(Builder), "Create")]
+            class Built : System.Collections.Generic.IEnumerable<int>
+            {
+                public System.Collections.Generic.IEnumerator<int> GetEnumerator() => throw null;
+                System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+            }
+            static class Builder
+            {
+                public static Built Create(System.ReadOnlySpan<int> items) { PrepareBuilder(); return new Built(); }
+                static void PrepareBuilder() { }
+            }
+            class Caller
+            {
+                void Bag() { Bag values = []; }
+                void Built() { Built values = [1]; }
+                void Plain() { int[] values = []; }
+                T Generic<T>() where T : System.Collections.IEnumerable, new() => [];
+            }
+            """;
+        var after = before.Replace($"void {helper}() {{ }}", $"void {helper}() {{ _ = 1; }}");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.ReachesChange("Caller::" + collection)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::" + collection, project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Generic", project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", project)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("buffer?[0]", "Index")]
+    [Arguments("buffer[^1]", "Length")]
+    [Arguments("buffer?[^1]", "Length")]
+    [Arguments("buffer[1..^1]", "Length")]
+    [Arguments("buffer[1..^1]", "Slice")]
+    [Arguments("buffer[i]", "Length")]
+    [Arguments("buffer is [1]", "Index")]
+    [Arguments("buffer is [1]", "Length")]
+    [Arguments("buffer is [.. var rest]", "Slice")]
+    public async Task Buffer_Access_Reaches_Changed_Helper(string expression, string member)
+    {
+        var before = """
+            class Buffer
+            {
+                public int Length => ReadLength();
+                public int this[int i] => ReadIndex();
+                public Buffer Slice(int start, int count) { _ = ReadSlice(); return this; }
+                int ReadLength() => 1;
+                int ReadIndex() => 1;
+                int ReadSlice() => 1;
+            }
+            class Caller { void Run(Buffer buffer, System.Index i) { _ = EXPRESSION; } }
+            """.Replace("EXPRESSION", expression);
+        var after = before.Replace($"int Read{member}() => 1", $"int Read{member}() => 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.CallsReachChange("Caller::Run", project)).IsTrue();
+    }
+
+    [Test]
+    [Arguments("==", "Equal")]
+    [Arguments("!=", "Different")]
+    public async Task Tuple_Comparison_Keeps_Suite_When_Element_Operator_Helper_Changes(string comparison, string helper)
+    {
+        var before = Suite.Replace("Helper();", $"_ = (new Value(), 0) {comparison} (new Value(), 0);") + """
+            struct Value
+            {
+                public static bool operator ==(Value a, Value b) => Equal();
+                public static bool operator !=(Value a, Value b) => Different();
+                static bool Equal() => true;
+                static bool Different() => true;
+            }
+            """;
+        var after = before.Replace($"{helper}() => true", $"{helper}() => false");
+        var (_, selected) = PlanSuite(before, after);
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
+    [Arguments("(Wrapped, int) source = (default, 0); (int, int) target = source;", "Unwrap")]
+    [Arguments("Wrapped value = default; value += 1;", "Wrap")]
+    [Arguments("(Wrapped, int) source = (default, 0); var target = ((long, int))source;", "ToLong")]
+    [Arguments("(Wrapped, int) source = (default, 0); var target = checked(((long, int))source);", "CheckedLong")]
+    public async Task Compiler_Inserted_Conversions_Keep_Project_Selection(string statement, string helper)
+    {
+        var before = Suite.Replace("Helper();", statement) + """
+            struct Wrapped
+            {
+                public static implicit operator int(Wrapped value) => Unwrap();
+                public static implicit operator Wrapped(int value) => Wrap();
+                public static int operator +(Wrapped value, int amount) => amount;
+                public static explicit operator long(Wrapped value) => ToLong();
+                public static explicit operator checked long(Wrapped value) => CheckedLong();
+                static int Unwrap() => default;
+                static Wrapped Wrap() => default;
+                static long ToLong() => default;
+                static long CheckedLong() => default;
+            }
+            """;
+        var after = before.Replace($"{helper}() => default", $"{helper}() => throw new System.Exception()");
+        var (_, selected) = PlanSuite(before, after);
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
+    [Arguments("IsTrue")]
+    [Arguments("IsFalse")]
+    public async Task Truth_Operator_Reaching_A_Change_Is_Shared_Setup(string helper)
+    {
+        const string before = """
+            class Flag
+            {
+                public static bool operator true(Flag f) => IsTrue();
+                public static bool operator false(Flag f) => IsFalse();
+                public static Flag operator &(Flag a, Flag b) => a;
+                static bool IsTrue() => true;
+                static bool IsFalse() => true;
+            }
+            class Caller { void Run(Flag f) { if (f) { } _ = f && f; } }
+            """;
+        var after = before.Replace($"{helper}() => true", $"{helper}() => false");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        await Assert.That(impact.SetupMayReachChange(project)).IsTrue();
+    }
+
+    [Test]
+    public async Task Implicit_Disposal_Prevents_Pruning()
+    {
+        const string before = """
+            class Resource : System.IDisposable
+            {
+                public Resource() { }
+                public void Dispose() => Check();
+                int Check() => 1;
+            }
+            class Caller { void Run() { using var resource = new Resource(); } }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsNull();
+    }
+
+    [Test]
+    public async Task Implicit_Construction_Can_Trigger_Static_Side_Effects()
+    {
+        const string before = """
+            static class Registry { public static int Value; }
+            class Widget
+            {
+                static Widget() { Registry.Value = Calculate(); }
+                static int Calculate() => 1;
+            }
+            class Caller
+            {
+                public int Run() { _ = new Widget(); return Registry.Value; }
+            }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsTrue();
+    }
+
+    [Test]
+    public async Task Inferred_Resources_Follow_Chained_References_And_Cannot_Exclude_Tests()
+    {
+        var config = new ImpactConfig();
+        var test = new ProjectInfo("Test.csproj") { IsTest = true };
+        ProjectInfo[] projects = [new("Worker.csproj") { Inputs = { "Worker.cs" } }, new("Api.csproj"), test];
+        ServiceDiscovery.AddHost(config, projects, "Host.cs", """
+            var bus = builder.AddRabbitMQ("bus");
+            var worker = builder.AddProject<Projects.Worker>("worker");
+            var api = builder.AddProject<Projects.Api>("api");
+            api.WithReference(bus).WaitFor(worker);
+            """);
+        HashSet<string> active = [];
+        Impact.Analyze(projects, config, ["Worker.cs"], active);
+        await Assert.That(active).Contains("api");
+        var planner = new TestPlanner(projects, config, [], [], ["Other.cs"], new(), false);
+        var node = new ImpactTest("id", "Suite", "Run", new() { ["Resource"] = ["api"] });
+        await Assert.That(planner.Reason(test, node, [])).IsNotNull();
+    }
+
+    [Test]
+    public async Task Reading_Static_Readonly_Field_Reaches_Declaring_Type_Initializer()
+    {
+        var before = Suite.Replace("Helper();", "_ = Cache.Value;")
+            .Replace("void Other() { }", "void Other() { _ = Cache.Constant; }") + """
+            static class Cache
+            {
+                public static readonly int Value;
+                public const int Constant = 0;
+                static Cache() { Value = Calculate(); }
+                static int Calculate() => 1;
+            }
+            """;
+        var (source, selected) = PlanSuite(before, before.Replace("=> 1", "=> 2"));
+        await Assert.That(source.ReachesChange("Shop.OrderTests::Totals")).IsTrue();
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    public async Task Constructor_And_Static_Field_Initializers_Are_Calls()
+    {
+        const string before = """
+            class Widget
+            {
+                static int Calculate() => 1;
+                int value = Calculate();
+                static int cached = Calculate();
+                public Widget() { }
+                public static int Read() => 0;
+                public static Widget Create() => new Widget();
+            }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Widget::Create")).IsTrue();
+        await Assert.That(impact.ReachesChange("Widget::Read")).IsTrue();
+    }
+
+    [Test]
+    [Arguments("42", "int value")]
+    [Arguments("{ 1, 42 }", "int key, int value")]
+    public async Task Semantic_Graph_Follows_Collection_Initializer_Add(string element, string parameters)
+    {
+        var before = $$"""
+            using System.Collections;
+            class Bag : IEnumerable
+            {
+                public IEnumerator GetEnumerator() => null;
+                public void Add({{parameters}}) { }
+            }
+            class Tests { void Check() { var bag = new Bag { {{element}} }; } }
+            """;
+        var after = before.Replace(") { }", ") { throw new System.Exception(); }");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Tests::Check")).IsTrue();
+    }
+
+    [Test]
+    public async Task Semantic_Graph_Follows_Implicit_Conversions()
+    {
+        const string before = """
+            class Price
+            {
+                public static Price Calculate() => new Price();
+                public static implicit operator int(Price price) => ConvertPrice();
+                private static int ConvertPrice() => 1;
+            }
+            class Tests { void Check() { int value = Price.Calculate(); } }
+            """;
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Tests::Check")).IsTrue();
+    }
+
+    [Test]
+    public async Task Setup_Detection_Recognizes_Aliases_And_Ignores_Text()
+    {
+        const string code = """
+            using Setup = TUnit.Core.BeforeAttribute;
+            namespace TUnit.Core { class BeforeAttribute : System.Attribute { } }
+            class Fixture { [Setup] void Initialize() => Check(); void BeforeDataSource() => Check(); void Check() { } }
+            """;
+        var project = new ProjectInfo("Fixture.csproj") { Assemblies = { "Fixture" } };
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(code, code.Replace("void Check() { }", "void Check() { _ = 1; }"))).IsTrue();
+        Index(source, code);
+        var cached = new SourceImpact();
+        cached.Compare(code, code.Replace("void Check() { }", "void Check() { _ = 1; }"));
+        cached.Merge(source.Snapshot());
+        await Assert.That(cached.SetupMayReachChange(project)).IsTrue();
+
+        var clean = new SourceImpact();
+        var plain = code.Replace("[Setup] ", "");
+        await Assert.That(clean.Compare(plain, plain.Replace("void Check() { }", "void Check() { _ = 1; }"))).IsTrue();
+        Index(clean, plain);
+        await Assert.That(clean.SetupMayReachChange(project)).IsFalse();
+    }
+
+    private const string TestStubs = """
+        namespace TUnit.Core
+        {
+            class TestAttribute : System.Attribute { }
+            class BeforeAttribute : System.Attribute { }
+            class DependsOnAttribute : System.Attribute { public DependsOnAttribute(string name) { } }
+        }
+        """;
+
+    private const string Suite = """
+        namespace Shop
+        {
+            class OrderTests
+            {
+                [TUnit.Core.Test] public void Totals() { Helper(); System.Math.Abs(1); }
+                [TUnit.Core.Test] public async System.Threading.Tasks.Task Async() { await System.Threading.Tasks.Task.Yield(); }
+                [TUnit.Core.Test] public void Other() { }
+                void Helper() { }
+            }
+        }
+        """;
+
+    private static readonly ProjectInfo SuiteProject = new("Tests.csproj") { Assemblies = { "Fixture" }, IsTest = true, Inputs = { "OrderTests.cs" } };
+
+    private static ImpactTest SuiteTest(string method) => new("Shop.OrderTests." + method, "Shop.OrderTests", method, []);
+
+    private static (SourceImpact Source, string[] Selected) PlanSuite(string before, string after)
+    {
+        var source = new SourceImpact();
+        if (!source.Compare(before, after))
+        {
+            return (source, ["<imprecise>"]);
+        }
+
+        Index(source, TestStubs + after);
+        var planner = new TestPlanner([SuiteProject], new(), [new Selection(SuiteProject.Path, true, "OrderTests.cs", [])], [],
+            ["OrderTests.cs"], source, false, pruneSemantic: true);
+        var testEdits = planner.OnlyTestSourcesChanged(SuiteProject) && !planner.SetupMayReachChange(SuiteProject, true);
+        // Discovery only returns tests that still exist.
+        var methods = new[] { "Totals", "Async", "Other", "Added" }.Where(m => after.Contains(" " + m + "()"));
+        var selected = methods.Where(m => planner.Reason(SuiteProject, SuiteTest(m), [], false, testEdits) != null).ToArray();
+        return (source, testEdits ? selected : ["<project>"]);
+    }
+
+    [Test]
+    public async Task Added_Test_Selects_Only_Itself()
+    {
+        var after = Suite.Replace("void Helper() { }", "void Helper() { }\n[TUnit.Core.Test] public void Added() { System.Math.Abs(1); }");
+        var (source, selected) = PlanSuite(Suite, after);
+        await Assert.That(source.Changed).IsEquivalentTo(["Shop.OrderTests::Added"]);
+        await Assert.That(selected).IsEquivalentTo(["Added"]);
+    }
+
+    [Test]
+    public async Task Edited_Helper_Selects_Its_Callers_Only()
+    {
+        var (_, selected) = PlanSuite(Suite, Suite.Replace("void Helper() { }", "void Helper() { _ = 1; }"));
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    public async Task Escaped_identifiers_match_manifest_and_call_keys()
+    {
+        var before = Suite.Replace("Helper();", "global::@class.@event.@return();") +
+            "namespace @class { static class @event { public static void @return() { } } }";
+        var (source, selected) = PlanSuite(before, before.Replace("@return() { }", "@return() { _ = 1; }"));
+        await Assert.That(source.Changed).IsEquivalentTo(["class.event::return"]);
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    public async Task Generic_method_groups_are_callback_entries()
+    {
+        var before = Suite.Replace("Helper();", "System.Threading.Tasks.Task.Run(Helper<int>);")
+            .Replace("void Helper()", "static void Helper<T>()");
+        var (_, selected) = PlanSuite(before, before.Replace("Helper<T>() { }", "Helper<T>() { _ = 1; }"));
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
+    public async Task Primary_constructor_base_arguments_are_shared_setup()
+    {
+        var before = Suite.Replace("class OrderTests", "class Base(int n) { } class OrderTests() : Base(Configure())")
+            .Replace("void Helper() { }", "void Helper() { } static int Configure() => 1;");
+        var (_, selected) = PlanSuite(before, before.Replace("=> 1;", "=> 2;"));
+        await Assert.That(selected).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
+    [Arguments("+=", "add")]
+    [Arguments("-=", "remove")]
+    public async Task Custom_event_accessors_reach_their_helpers(string operation, string accessor)
+    {
+        var publisher = "class Publisher { public event System.Action Changed { add { } remove { } } void OnChange() { } }"
+            .Replace(accessor + " { }", accessor + " { OnChange(); }");
+        var before = Suite.Replace("Helper(); System.Math.Abs(1);", $"var publisher = new Publisher(); publisher.Changed {operation} () => {{ }};") + publisher;
+        var (source, selected) = PlanSuite(before, before.Replace("void OnChange() { }", "void OnChange() { _ = 1; }"));
+        await Assert.That(source.Snapshot().Calls["Shop.OrderTests::Totals"]).Contains($"Publisher::{accessor}_Changed");
+        await Assert.That(source.ReachesChange("Shop.OrderTests::Totals")).IsTrue();
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    public async Task Referenced_module_initializers_survive_index_reuse_and_transitive_references()
+    {
+        const string app = """
+            static class App
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer]
+                internal static void Boot() => Check();
+                static int Check() => 1;
+                public static int Read() => 0;
+            }
+            """;
+        var dependency = new SourceImpact();
+        Index(dependency, app, "Application");
+        var source = new SourceImpact();
+        source.Compare(app, app.Replace("=> 1;", "=> 2;"));
+        source.Merge(dependency.Snapshot());
+        Index(source, TestStubs + Suite);
+        var test = new ProjectInfo("Test.csproj") { IsTest = true, Assemblies = { "Fixture" }, References = { "Library.csproj" } };
+        var library = new ProjectInfo("Library.csproj") { References = { "App.csproj" } };
+        var application = new ProjectInfo("App.csproj") { Assemblies = { "Application" } };
+        var planner = new TestPlanner([test, library, application, SuiteProject], new(), [], [], ["App.cs"], source, false, true);
+        await Assert.That(planner.SetupMayReachChange(test, false)).IsTrue();
+        await Assert.That(planner.SetupMayReachChange(SuiteProject, false)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("partial class Value", "public new int Pick() => 1;")]
+    [Arguments("partial class Value", "[TUnit.Core.Test] public void Run() { }")]
+    [Arguments("class Value : Base", "[TUnit.Core.Test] public void Run() { }")]
+    public async Task Removing_Method_With_Possible_Inherited_Fallback_Keeps_Project_Selection(string declaration, string method)
+    {
+        // A different file can supply the base list for the partial declaration.
+        var before = $"{declaration} {{ {method} }}";
+        await Assert.That(new SourceImpact().Compare(before, before.Replace(method, ""))).IsFalse();
+    }
+
+    [Test]
+    public async Task Removing_An_Overload_Selects_Callers_That_Rebind()
+    {
+        var before = Suite.Replace("Helper();", "Helper(1);")
+            .Replace("void Helper() { }", "int Helper(int n) => 1; int Helper(long n) => 2;");
+        var (_, selected) = PlanSuite(before, before.Replace("int Helper(int n) => 1;", ""));
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    [Arguments("public static int Pick(this Value value) => 2;", false)]
+    [Arguments("extension(Value value) { public int Pick() => 2; }", false)]
+    [Arguments("public static int Other(this Value value) => 2;", true)]
+    public async Task Removed_Instance_Method_Can_Rebind_To_An_Extension(string extension, bool precise)
+    {
+        const string before = "class Value { public int Pick() => 1; }";
+        const string after = "class Value { }";
+        var call = precise ? "Other" : "Pick";
+        var code = after + " static class Extensions { " + extension + " }" +
+            $" class Caller {{ int Run() => new Value().{call}(); }}";
+
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(before, after)).IsTrue();
+        Index(source, code);
+        await Assert.That(source.Precise).IsEqualTo(precise);
+
+        // Workspace analysis builds and caches the index independently of the Git diff.
+        var part = new SourceImpact();
+        Index(part, code);
+        var cached = new SourceImpact();
+        await Assert.That(cached.Compare(before, after)).IsTrue();
+        await Assert.That(cached.Precise).IsTrue();
+        cached.Merge(part.Snapshot());
+        await Assert.That(cached.Precise).IsEqualTo(precise);
+    }
+
+    [Test]
+    public async Task Removing_Statically_Imported_Overload_Keeps_Project_Selection()
+    {
+        const string method = "public static int Pick(int value) => 1;";
+        const string before = """
+            using static A;
+            using static B;
+            static class A { public static int Pick(int value) => 1; }
+            static class B { public static int Pick(long value) => 2; }
+            class Checks { int Run() => Pick(1); }
+            """;
+        // Pick(1) now calls B.Pick, so no current call points to A.Pick.
+        await Assert.That(new SourceImpact().Compare(before, before.Replace(method, ""))).IsFalse();
+        // The import can live in another file, including a global using.
+        await Assert.That(new SourceImpact().Compare("static class A { " + method + " }", null)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("public static int Count(this int[] values) => 123;")]
+    [Arguments("extension(int[] values) { public int Count() => 123; }")]
+    public async Task Removing_Extensions_Keeps_Project_Selection_When_Calls_Can_Rebind(string member)
+    {
+        const string caller = "using System.Linq; class Checks { int Run() => new[] { 1 }.Count(); }";
+        var before = caller + " static class LocalExtensions { " + member + " }";
+        await Assert.That(new SourceImpact().Compare(before, before.Replace(member, ""))).IsFalse();
+        await Assert.That(new SourceImpact().Compare(before, caller)).IsFalse();
+        await Assert.That(new SourceImpact().Compare("static class LocalExtensions { " + member + " }", null)).IsFalse();
+    }
+
+    [Test]
+    public async Task Coverage_Alone_Keeps_Calls_Rebound_To_A_New_Method()
+    {
+        const string before = "class Base { public int M() => 1; } class Derived : Base { }";
+        const string after = "class Base { public int M() => 1; } class Derived : Base { public new int M() => 2; }";
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(before, after)).IsTrue();
+        Index(source, after + " namespace Shop { class OrderTests { int Totals() => new Derived().M(); } }");
+        var planner = new TestPlanner([SuiteProject], new(), [new Selection(SuiteProject.Path, true, "Price.cs", [])],
+            [], ["Price.cs"], source, coverage: true, semantic: false);
+        var test = SuiteTest("Totals");
+        var reason = planner.Reason(SuiteProject, test, new() { [test.Id] = ["Base::M"] }, canPrune: true);
+        await Assert.That(reason).IsEqualTo("Call path to changed method");
+    }
+
+    [Test]
+    public async Task Removed_Overload_Keeps_Tests_With_Recorded_Hits()
+    {
+        var source = new SourceImpact();
+        const string before = "class Price { int Read(int n) => 1; int Read(long n) => 2; }";
+        await Assert.That(source.Compare(before, before.Replace("int Read(int n) => 1;", ""))).IsTrue();
+        var planner = new TestPlanner([SuiteProject], new(), [new Selection(SuiteProject.Path, true, "Price.cs", [])],
+            [], ["Price.cs"], source, coverage: true, semantic: false);
+        var test = SuiteTest("Totals");
+        var reason = planner.Reason(SuiteProject, test, new() { [test.Id] = ["Price::Read"] }, canPrune: true);
+        await Assert.That(reason).IsEqualTo("Observed Price::Read");
+    }
+
+    [Test]
+    public async Task Removed_Test_Selects_No_Tests()
+    {
+        var (source, selected) = PlanSuite(Suite, Suite.Replace("[TUnit.Core.Test] public void Other() { }", ""));
+        await Assert.That(source.Changed).IsEquivalentTo(["Shop.OrderTests::Other"]);
+        await Assert.That(source.Precise).IsTrue();
+        await Assert.That(selected).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("void Run() { _ = new Value(); }", true)]
+    [Arguments("void Run() { _ = new Value(); }", false)]
+    [Arguments("string Run() => typeof(Value).FullName;", true)]
+    [Arguments("bool Run(object item) => item is Value;", false)]
+    [Arguments("void Run(Value item) { }", true)]
+    [Arguments("void Run() { }", false, "using Alias = Value;")]
+    public async Task Type_Rebinding_Keeps_Project_Selection(string member, bool adding, string alias = "")
+    {
+        var caller = $$"""
+            using External;
+            namespace External { public class Value { public Value() => throw new System.Exception(); } }
+            namespace Local
+            {
+                {{alias}}
+                class Checks { {{member}} }
+            }
+            """;
+        const string local = "namespace Local { class Value { public void Unused() { } } }";
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(adding ? null : local, adding ? local : null)).IsTrue();
+        await Assert.That(source.Precise).IsTrue();
+        var part = new SourceImpact();
+        Index(part, caller + (adding ? local : ""));
+        source.Merge(part.Snapshot());
+        await Assert.That(source.Precise).IsFalse();
+    }
+
+    [Test]
+    public async Task Adding_Or_Removing_A_Type_Shadowing_An_Imported_Constructor_Keeps_Project_Selection()
+    {
+        const string before = """
+            using External;
+            namespace External { public class Value { } }
+            class Checks { void Run() { _ = new Value(); } }
+            """;
+        const string added = """
+            class Value
+            {
+                public Value() => throw new System.Exception();
+                public void Unused() { }
+            }
+            """;
+        await Assert.That(new SourceImpact().Compare(before, before + added)).IsFalse();
+        await Assert.That(new SourceImpact().Compare(null, added)).IsFalse();
+        await Assert.That(new SourceImpact().Compare(before + added, before)).IsFalse();
+        await Assert.That(new SourceImpact().Compare(added, null)).IsFalse();
+    }
+
+    [Test]
+    public async Task Added_And_Deleted_Test_Files_Are_Members()
+    {
+        var file = new SourceImpact();
+        await Assert.That(file.Compare(null, Suite)).IsTrue();
+        await Assert.That(file.Changed).Contains("Shop.OrderTests::Totals");
+        var deleted = new SourceImpact();
+        await Assert.That(deleted.Compare(Suite, null)).IsTrue();
+        await Assert.That(deleted.Changed).Contains("Shop.OrderTests::Other");
+        var added = new SourceImpact();
+        await Assert.That(added.Compare(Suite, Suite.Replace("class OrderTests", "class NewTests { [TUnit.Core.Test] public void Fresh() { } } class OrderTests"))).IsTrue();
+        await Assert.That(added.Changed).IsEquivalentTo(["Shop.NewTests::Fresh"]);
+    }
+
+    [Test]
+    [Arguments("[TUnit.Core.Before] public void Setup() { }", "Removed hook")]
+    [Arguments("class Hooks { [TUnit.Core.Before] public static void Setup() { } }", "Removed type with a hook")]
+    [Arguments("public override string ToString() => \"\";", "Removed override")]
+    public async Task Risky_Removals_Keep_Project_Selection(string member, string reason)
+    {
+        var before = Suite.Replace("void Helper() { }", "void Helper() { }\n" + member);
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(before, Suite)).IsFalse().Because(reason);
+    }
+
+    [Test]
+    [Arguments("[assembly: System.CLSCompliant(false)]\nclass A { }")]
+    [Arguments("global using System.Linq;\nclass A { }")]
+    [Arguments("partial class Existing { int value = 1; }")]
+    [Arguments("enum Added { Changed } class Other { void Unused() { } }")]
+    [Arguments("class Added { int Value => 2; void Unused() { } }")]
+    [Arguments("class Added { int field = 2; void Unused() { } }")]
+    [Arguments("class Added(int value) { void Unused() { } }")]
+    [Arguments("class Outer { class Added { public Added() { } } void Unused() { } }")]
+    public async Task Added_Files_That_Reach_Other_Code_Are_Imprecise(string file)
+    {
+        await Assert.That(new SourceImpact().Compare(null, file)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("[TUnit.Core.Before] public void Setup() => Helper();", "A hook calls the edited helper")]
+    [Arguments("[TUnit.Core.DependsOn(nameof(Totals))] [TUnit.Core.Test] public void After() { }", "A test depends on the edited test")]
+    [Arguments("static int counter;", "The test class has static mutable state")]
+    [Arguments("System.Action Stored() => Helper;", "The edited helper is stored as a delegate")]
+    public async Task Changes_Reached_Outside_Explicit_Calls_Keep_Project_Selection(string member, string reason)
+    {
+        var before = Suite.Replace("void Helper() { }", "void Helper() { }\n" + member);
+        var edited = member.Contains("DependsOn") ? before.Replace("Helper(); System", "Helper(); _ = 1; System") : before.Replace("void Helper() { }", "void Helper() { _ = 1; }");
+        var (_, selected) = PlanSuite(before, edited);
+        await Assert.That(selected).IsEquivalentTo(["<project>"]).Because(reason);
+    }
+
+    [Test]
+    public async Task Module_Initializer_And_Its_Callees_Keep_Project_Selection()
+    {
+        var before = Suite.Replace("void Helper() { }", "void Helper() { } static int Configure() => 1;");
+        var added = before.Replace("static int Configure()", """
+            [System.Runtime.CompilerServices.ModuleInitializer]
+            internal static void Start() => Configure();
+            static int Configure()
+            """);
+        var (_, startup) = PlanSuite(before, added);
+        await Assert.That(startup).IsEquivalentTo(["<project>"]);
+        var (_, helper) = PlanSuite(added, added.Replace("Configure() => 1;", "Configure() => 2;"));
+        await Assert.That(helper).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
+    public async Task Only_the_generated_registrar_can_ignore_unknown_startup_calls()
+    {
+        const string app = "class Price { public static int Get() => 1; }";
+        const string registrar = """
+            [System.CodeDom.Compiler.GeneratedCode("TUnit", "1")]
+            file static class TUnitInfrastructure
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer]
+                public static void Initialize() => Unknown.Run();
+            }
+            """;
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        bool RequiresSuite(string startup)
+        {
+            var source = new SourceImpact();
+            source.Compare(app, app.Replace("=> 1", "=> 2"));
+            Index(source, app + startup);
+            return source.SetupMayReachChange(project, confined: false);
+        }
+
+        await Assert.That(RequiresSuite(registrar)).IsFalse();
+        await Assert.That(RequiresSuite(registrar.Replace("\"TUnit\"", "\"AnotherTool\""))).IsTrue();
+    }
+
+    [Test]
+    public async Task Application_Changes_Count_Hooks_That_Make_Unresolved_Calls()
+    {
+        const string app = "namespace Shop { class Pricing { public static int Price() => 1; } }";
+        const string hooked = """
+            namespace Shop
+            {
+                class OrderTests
+                {
+                    [TUnit.Core.Before] public void Start() => Host.Run();
+                    [TUnit.Core.Test] public void Totals() { }
+                }
+            }
+            """;
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(app, app.Replace("=> 1", "=> 2"))).IsTrue();
+        // Host.Run does not resolve, so the hook's calls are unknown and it may reach Price at run time.
+        Index(source, TestStubs + app + hooked);
+        await Assert.That(source.SetupMayReachChange(project, confined: false)).IsTrue();
+
+        var plain = new SourceImpact();
+        plain.Compare(app, app.Replace("=> 1", "=> 2"));
+        Index(plain, TestStubs + app + hooked.Replace("[TUnit.Core.Before] public void Start() => Host.Run();", ""));
+        await Assert.That(plain.SetupMayReachChange(project, confined: false)).IsFalse();
+    }
+
+    [Test]
+    public async Task Dynamic_Calls_Keep_A_Test_After_An_Unrelated_Edit()
+    {
+        var before = Suite.Replace("[TUnit.Core.Test] public void Other() { }", "[TUnit.Core.Test] public void Other() { dynamic value = 1; value.Run(); }");
+        var (_, selected) = PlanSuite(before, before.Replace("void Helper() { }", "void Helper() { _ = 1; }"));
+        await Assert.That(selected).IsEquivalentTo(["Totals", "Other"]);
+    }
+
+    private static void Index(SourceImpact impact, string code, string assembly = "Fixture")
+    {
+        var tree = CSharpSyntaxTree.ParseText(code);
+        var compilation = CSharpCompilation.Create(assembly, [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        impact.Index(compilation.GetSemanticModel(tree));
+    }
+
+    [Test]
+    public async Task Remote_Signals_Reach_Each_Owner_Across_Out_Of_Order_Cyclic_Links()
+    {
+        var map = new Engine.Services.ImpactTraceMap();
+        map.Observe("worker", "billing");
+        map.Link("worker", "queue");
+        map.Link("queue", "worker");
+        map.Register("api", "TestA");
+        map.Register("web", "TestB");
+        map.Link("queue", "api");
+        map.Link("queue", "web");
+        List<string> hits = [];
+        map.Flush((test, signal) => hits.Add(test + "/" + signal));
+        await Assert.That(hits).IsEquivalentTo(["TestA/service:billing", "TestB/service:billing"]);
+    }
+
+    [Test]
+    public async Task Aspire_Project_And_Worker_Dependencies_Are_Discovered_Without_Running_The_Host()
+    {
+        var config = new ImpactConfig();
+        ProjectInfo[] projects = [new("Api/Api.csproj") { Inputs = { "Api/Price.cs" } }, new("Worker.csproj")];
+        ServiceDiscovery.AddHost(config, projects, "Host/AppHost.cs", """
+            var bus = builder.AddRabbitMQ("broker");
+            var api = builder.AddDotnetProject("orders", "../Api/Api.csproj").WithReference(bus);
+            builder.AddProject<Projects.Worker>("consumer").WithReference(bus).WaitFor(api);
+            """);
+        HashSet<string> active = [];
+        Impact.Analyze(projects, config, ["Api/Price.cs"], active);
+        await Assert.That(active).IsEquivalentTo(["orders", "consumer"]);
+        HashSet<string> signals = [];
+        ServiceDiscovery.AddSignals(signals, """
+            broker.CreateSender("billing");
+            migrationBuilder.AddColumn<int>(name: "Cost", table: "Orders");
+            app.MapGet("/orders", Get);
+            services.AddHostedService<BillingWorker>();
+            """);
+        await Assert.That(signals).Contains("Orders");
+        await Assert.That(signals).Contains("billing");
+        await Assert.That(signals).Contains("/orders");
+        await Assert.That(signals).Contains("BillingWorker");
+    }
+
+    [Test]
+    public async Task Contract_Changes_Match_Observed_Endpoints_And_Tables()
+    {
+        HashSet<string> signals = [];
+        ContractSignals.Add(signals, "contracts/store.proto", "package\tshop; service Orders { rpc Place(Order) returns (Ack); }");
+        ContractSignals.Add(signals, "openapi.yaml", "paths:\n  /orders/{id}:");
+        ContractSignals.Add(signals, "migration.sql", "ALTER TABLE Orders ADD Discount INT");
+        await Assert.That(signals).Contains("shop.Orders");
+        await Assert.That(signals).Contains("/orders/{id}");
+        await Assert.That(signals).Contains("Orders");
+    }
+
+    [Test]
+    public async Task Partial_Recording_Cannot_Exclude_Tests_For_Shared_Sources()
+    {
+        ProjectInfo[] projects = [new("A.csproj") { Sources = { "Shared.cs" } },
+            new("B.csproj") { Sources = { "Shared.cs" } }];
+        var planner = new TestPlanner(projects, new(), [], [], ["Shared.cs"], new(), true, true);
+        await Assert.That(planner.CoversChanges(["A.csproj"])).IsFalse();
+        await Assert.That(planner.CoversChanges(["A.csproj", "B.csproj"])).IsTrue();
+    }
+
+    [Test]
+    public async Task Central_Package_Edit_Preserves_Component_And_Test_File_Links()
+    {
+        const string file = "Directory.Packages.props";
+        var config = new ImpactConfig { Components = { ["api"] = new Component { Files = [file], Tests = ["Test.csproj"] } } };
+        ProjectInfo[] projects = [new("A.csproj"), new("Test.csproj"), new("Other.csproj") { Inputs = { file } }];
+        HashSet<string> active = [];
+        var build = Impact.Analyze(projects, config, [file], active, packageConsumers: new() { [file] = ["A.csproj"] });
+        await Assert.That(build.Select(s => s.Project)).IsEquivalentTo(["Test.csproj", "A.csproj"]);
+        var planner = new TestPlanner(projects, config, build, active, [file], new(), false);
+        var node = new ImpactTest("id", "Tests", "Run", new() { ["Files"] = [file] });
+        await Assert.That(planner.Reason(projects[1], node, [])).IsEqualTo($"Files {file}");
+    }
+
+    [Test]
+    public async Task Concurrent_Cache_Writes_Are_Atomic_And_Damaged_Entries_Are_Discarded()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "manifest.bin");
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(i => CacheFile.WriteAsync(path, new[] { i, i })));
+            var values = await CacheFile.ReadAsync<int[]>(path);
+            await Assert.That(values![0]).IsEqualTo(values[1]);
+            var data = await File.ReadAllBytesAsync(path);
+            data[^1] ^= 1;
+            await File.WriteAllBytesAsync(path, data);
+            await Assert.That(await CacheFile.ReadAsync<int[]>(path)).IsNull();
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            await Assert.That(async () => await CacheFile.WriteAsync(path, data, cancelled.Token)).Throws<OperationCanceledException>();
+            await Assert.That(directory.GetFiles().Length).IsEqualTo(1);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Compose_And_Upstream_Changes_Propagate_Through_Workers_To_Recorded_Signals()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "compose.yaml"), """
+                x-template: &template
+                  build: ./src
+                services:
+                  api:
+                    <<: [*template, {build: ./ignored}]
+                    environment: {OP: '<<'}
+                  worker:
+                    depends_on:
+                      api:
+                        condition: service_started
+                """);
+            var config = new ImpactConfig { ComposeFiles = ["compose.yaml"], Components =
+            {
+                ["api"] = new Component { Repositories = ["org/contracts"] },
+                ["worker"] = new Component { Signals = ["orders.created"] }
+            } };
+            Compose.AddResources(config, directory.FullName);
+            HashSet<string> active = [];
+            var test = new ProjectInfo("Tests.csproj") { IsTest = true };
+            Impact.Analyze([test], config, ["src/orders.proto"], active);
+            await Assert.That(active).IsEquivalentTo(["api", "worker"]);
+            active.Clear();
+            Impact.Analyze([test], config, [], active, upstream: ["org/contracts"]);
+            var planner = new TestPlanner([test], config, [], active, [], new(), false);
+            var reason = planner.Reason(test, new("id", "Tests", "Run", []), new() { ["id"] = ["service:orders.created"] });
+            await Assert.That(reason).IsEqualTo("Observed service:orders.created");
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Test_Body_Selection_Keeps_Explicit_File_Links_And_Unknown_Calls()
+    {
+        var project = new ProjectInfo("Tests.csproj") { IsTest = true };
+        var planner = new TestPlanner([project], new(), [], [], ["Smoke.cs"], new(), false, true);
+        var test = new ImpactTest("id", "Tests", "Run", new() { ["Files"] = ["Smoke.cs"] });
+        await Assert.That(planner.Reason(project, test, [], testEdits: true)).IsEqualTo("Files Smoke.cs");
+        await Assert.That(planner.Reason(project, test with { Links = [] }, [], testEdits: true)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Global_Namespace_Ids_Agree_Across_Discovery_Modes()
+    {
+        var generated = Engine.Services.ImpactSession.NormalizeId("<global namespace>.Tests.1.1.Orders.1.1.0");
+        var reflection = Engine.Services.ImpactSession.NormalizeId(".Tests.1.1.Orders.1.1.0");
+        await Assert.That(generated).IsEqualTo(reflection);
+    }
+
+    [Test]
+    public async Task Deleted_Input_Overrides_A_Matching_Glob()
+    {
+        var config = new ImpactConfig { Components = { ["api"] = new Component { Files = ["src/**"] } } };
+        var result = Impact.Analyze([new("Api.csproj"), new("Other.csproj")], config, ["src/Removed.cs"], deletedFiles: ["src/Removed.cs"]);
+        await Assert.That(result.Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Deleted_Project_Input_Selects_Its_Owner_And_Dependents()
+    {
+        ProjectInfo[] projects =
+        [
+            new("Api.csproj") { Inputs = { "src/Removed.cs" } },
+            new("Api.Tests.csproj") { References = { "Api.csproj" }, IsTest = true },
+            new("Other.Tests.csproj") { IsTest = true }
+        ];
+        var result = Impact.Analyze(projects, new(), ["src/Removed.cs"], deletedFiles: ["src/Removed.cs"]);
+        await Assert.That(result.Select(r => r.Project)).IsEquivalentTo(["Api.csproj", "Api.Tests.csproj"]);
+    }
+
+    [Test]
+    public async Task Deleted_File_No_Project_Used_Runs_Everything()
+    {
+        var result = Impact.Analyze([new("Api.csproj") { Inputs = { "src/Kept.cs" } }, new("Other.csproj")], new(),
+            ["src/Kept.cs", "tools/old.sh"], deletedFiles: ["tools/old.sh"]);
+        await Assert.That(result.Length).IsEqualTo(2);
+        await Assert.That(result[0].Reason).IsEqualTo("Full run (deleted tools/old.sh)");
+    }
+
+    [Test]
+    public async Task Ignored_Files_Do_Not_Widen_Selection()
+    {
+        var config = new ImpactConfig { Ignore = ["docs/**", "**/*.md"] };
+        ProjectInfo[] projects = [new("Api.csproj") { Inputs = { "src/Api.cs" } }, new("Other.csproj")];
+
+        var docsOnly = Impact.Analyze(projects, config, ["docs/guide.md", "README.md", "docs/old.md"], deletedFiles: ["docs/old.md"]);
+        var mixed = Impact.Analyze(projects, config, ["docs/guide.md", "src/Api.cs"]);
+
+        await Assert.That(docsOnly).IsEmpty();
+        await Assert.That(mixed.Select(r => r.Project)).IsEquivalentTo(["Api.csproj"]);
+    }
+
+    [Test]
+    public async Task Claimed_Files_Are_Never_Ignored()
+    {
+        var config = new ImpactConfig
+        {
+            Ignore = ["**/*.md", "**/*.props", "web/**"],
+            Components = { ["web"] = new Component { Files = ["web/**"], Tests = ["E2E.csproj"] } }
+        };
+        ProjectInfo[] projects = [new("Api.csproj") { Inputs = { "src/Readme.md" } }, new("E2E.csproj"), new("Other.csproj")];
+
+        var input = Impact.Analyze(projects, config, ["src/Readme.md"]);
+        var component = Impact.Analyze(projects, config, ["web/app.tsx"]);
+        var declared = Impact.Relevant(projects, config, ["notes/spec.md"], ["notes/spec.md"]);
+        var build = Impact.Analyze(projects, config, ["Directory.Build.props"]);
+
+        await Assert.That(input.Select(r => r.Project)).IsEquivalentTo(["Api.csproj"]);
+        await Assert.That(component.Select(r => r.Project)).IsEquivalentTo(["E2E.csproj"]);
+        await Assert.That(declared).IsEquivalentTo(["notes/spec.md"]);
+        await Assert.That(build.Length).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Ignore_Rejects_Paths_Outside_The_Repository()
+    {
+        var config = new ImpactConfig { Ignore = ["../docs/**"] };
+        await Assert.That(() => Impact.Analyze([new("Api.csproj")], config, ["README.md"])).Throws<InvalidDataException>();
+    }
+
+    [Test]
+    public async Task Path_Identity_Follows_The_Platform()
+    {
+        var result = Impact.Analyze([new("Api.csproj") { Inputs = { "File.cs" } }, new("Other.csproj")], new(), ["file.cs"]);
+        await Assert.That(result.Length).IsEqualTo(OperatingSystem.IsWindows() ? 1 : 2);
+    }
+
+    [Test]
+    public async Task Package_Diff_Only_Narrows_Pure_Version_Changes()
+    {
+        const string xml = """<Project><ItemGroup><PackageVersion Include="A" Version="1"/><PackageVersion Include="B" Version="2"/></ItemGroup></Project>""";
+        await Assert.That(BuildInputs.ChangedPackages(xml, xml.Replace("1", "3"))).IsEquivalentTo(["A"]);
+        await Assert.That(BuildInputs.ChangedPackages(xml, xml.Replace("1", "3").Replace("Include", "Update"))).IsEmpty();
+    }
+
+    [Test]
+    public async Task Aspire_References_Propagate_To_Consumers()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "app.json"), """
+                {"resources":{
+                  "orders":{"type":"project.v0","path":"Orders.csproj"},
+                  "web":{"type":"project.v0","path":"Web.csproj","env":{"api":"\u007borders.bindings.http.url}"}}
+                }}
+                """);
+            var config = new ImpactConfig { AspireManifest = "app.json" };
+            BuildInputs.AddAspireResources(config, directory.FullName);
+            HashSet<string> active = [];
+            Impact.Analyze([new("Orders.csproj") { Inputs = { "Order.cs" } }, new("Web.csproj")], config, ["Order.cs"], active);
+            await Assert.That(active).IsEquivalentTo(["orders", "web"]);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Semantic_Graph_Follows_Method_Calls_And_Widens_On_Unknown_Bindings()
+    {
+        const string before = """
+            namespace Store;
+            class Price
+            {
+                int Calculate() => 12;
+                int Helper() => Calculate();
+                int Value => Calculate();
+                int TestGetter() => Value + Other();
+                int Test() => Helper();
+                int Other() => 55;
+                [System.Obsolete] int Unrelated() => Other();
+                int Dynamic() => Missing();
+            }
+            """;
+        var after = before.Replace("12", "42");
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(before, after)).IsTrue();
+        var tree = CSharpSyntaxTree.ParseText(after);
+        var compilation = CSharpCompilation.Create("Test", [tree], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        source.Index(compilation.GetSemanticModel(tree));
+        await Assert.That(source.ReachesChange("Store.Price::TestGetter")).IsTrue();
+        await Assert.That(source.ReachesChange("Store.Price::Test")).IsTrue();
+        await Assert.That(source.ReachesChange("Store.Price::Unrelated")).IsFalse();
+        await Assert.That(source.ReachesChange("Store.Price::Dynamic")).IsNull();
+        await Assert.That(source.Compare(before, before.Replace("Calculate", "Renamed"))).IsFalse();
+    }
+
+    [Test]
+    public async Task Service_Observations_And_AlwaysRun_Add_Tests_Outside_The_Build_Graph()
+    {
+        var test = new ProjectInfo("Tests.csproj") { IsTest = true };
+        var planner = new TestPlanner([test], new(), [], ["orders"], ["Order.cs"], new(), false);
+        var node = new ImpactTest("id", "Tests", "Run", []);
+        await Assert.That(planner.Reason(test, node, [])).IsNull();
+        await Assert.That(planner.Reason(test, node, new() { ["id"] = ["service:orders"] })).IsEqualTo("Observed service:orders");
+        node.Links["Always"] = ["true"];
+        await Assert.That(planner.Reason(test, node, [])).IsEqualTo("AlwaysRun");
+    }
+
+    [Test]
+    public async Task Generated_Identifiers_Escape_Paths_And_Reject_Collisions()
+    {
+        var code = Outputs.Generate([new("src/Store.Api.csproj")]);
+        await Assert.That(Outputs.Generate([new("Path.csproj")])).Contains("class _Path");
+        await Assert.That(code).Contains("class Store_Api");
+        await Assert.That(code).Contains("src/Store.Api.csproj");
+        await Assert.That(() => Outputs.Generate([new("a/Store.Api.csproj"), new("b/Store_Api.csproj")])).Throws<InvalidDataException>();
+    }
+
+    [Test]
+    public async Task File_Links_Select_A_Test_Without_A_Project_Reference()
+    {
+        var project = new ProjectInfo("Tests.csproj") { IsTest = true };
+        var planner = new TestPlanner([project], new(), [], [], ["sql/orders/001.sql"], new(), false);
+        var migration = new ImpactTest("id", "Tests", "Migration", new() { ["Files"] = ["sql/**/*.sql"] });
+        await Assert.That(planner.Reason(project, migration, [])).IsEqualTo("Files sql/**/*.sql");
+        await Assert.That(planner.Reason(project, migration with { Links = [] }, [])).IsNull();
+    }
+
+    [Test]
+    public async Task Empty_Changes_Only_Select_AlwaysRun()
+    {
+        var project = new ProjectInfo("Tests.csproj") { IsTest = true };
+        var planner = new TestPlanner([project], new(), [], [], [], new(), false);
+        var test = new ImpactTest("id", "Tests", "Smoke", new() { ["Type"] = ["Orders"] });
+        await Assert.That(planner.Reason(project, test, [])).IsNull();
+        test.Links["Always"] = ["true"];
+        await Assert.That(planner.Reason(project, test, [])).IsEqualTo("AlwaysRun");
+    }
+
+    [Test]
+    public async Task Graph_Does_Not_Embed_Raw_Project_Markup()
+    {
+        var graph = Outputs.Graph([new("</script><script>alert(1)</script>")], new(), []);
+        await Assert.That(graph).DoesNotContain("<script>alert(1)");
+    }
+    [Test]
+    public async Task Root_Compose_Build_Context_Activates_The_Service_Without_Owning_Every_File()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "compose.yaml"), """
+                services:
+                  api:
+                    build: .
+                """);
+            var config = new ImpactConfig { ComposeFiles = ["compose.yaml"], Ignore = ["docs/**"] };
+            Compose.AddResources(config, directory.FullName);
+            await Assert.That(config.Components["api"].Files).DoesNotContain("**/*");
+
+            var api = new ProjectInfo("src/Api/Api.csproj") { Inputs = { "src/Api/Program.cs" } };
+            var tests = new ProjectInfo("tests/E2E/E2E.csproj") { IsTest = true };
+            HashSet<string> active = [];
+            var selected = Impact.Analyze([api, tests], config, ["src/Api/Program.cs"], active);
+            await Assert.That(active).IsEquivalentTo(["api"]);
+            await Assert.That(selected.Select(s => s.Project)).Contains("src/Api/Api.csproj");
+
+            // Nothing owns a workflow file, so it still forces a full run.
+            var unowned = Impact.Analyze([api, tests], config, [".github/workflows/ci.yml"]);
+            await Assert.That(unowned).Count().IsEqualTo(2);
+            await Assert.That(unowned.All(s => s.Reason.StartsWith("Full run", StringComparison.Ordinal))).IsTrue();
+
+            // The root context does not stop an ignore glob from dropping a file.
+            active.Clear();
+            await Assert.That(Impact.Analyze([api, tests], config, ["docs/readme.md"], active)).IsEmpty();
+            await Assert.That(active).IsEmpty();
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    [Arguments("&quot;")]
+    [Arguments("&apos;")]
+    [Arguments("`")]
+    [Arguments("&#34;")]
+    public async Task Environment_reads_in_xml_attributes_invalidate_caches(string quote)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var props = Path.Combine(directory.FullName, "Directory.Build.props");
+            await File.WriteAllTextAsync(props, $"""
+                <Project>
+                  <ItemGroup Condition="$([System.Environment]::GetEnvironmentVariable({quote}BUILD_FLAVOR{quote})) == 'Release'" />
+                </Project>
+                """);
+            var environment = new System.Collections.Hashtable { ["BUILD_FLAVOR"] = "Debug" };
+            var before = EnvironmentDigest.Compute([props], environment);
+            environment["BUILD_FLAVOR"] = "Release";
+            await Assert.That(EnvironmentDigest.Compute([props], environment)).IsNotEqualTo(before);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Environment_Digest_Only_Hashes_Variables_That_Build_Files_Reference()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var props = Path.Combine(directory.FullName, "Directory.Build.props");
+            await File.WriteAllTextAsync(props, """
+                <Project>
+                  <PropertyGroup Condition="'$(CI)' == 'true'">
+                    <DefineConstants>$(DefineConstants);CI;$([System.Environment]::GetEnvironmentVariable('BUILD_FLAVOR'))</DefineConstants>
+                  </PropertyGroup>
+                </Project>
+                """);
+            System.Collections.Hashtable Env(params (string Name, string Value)[] values)
+            {
+                var table = new System.Collections.Hashtable();
+                foreach (var (name, value) in values)
+                {
+                    table[name] = value;
+                }
+
+                return table;
+            }
+
+            var baseline = EnvironmentDigest.Compute([props], Env(("CI", "true"), ("PWD", "/a"), ("SHLVL", "1")));
+            // Shell, session and dotnet host variables do not change the digest.
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "true"), ("PWD", "/b"), ("SHLVL", "2"),
+                ("DOTNET_HOST_PATH", "/usr/bin/dotnet"), ("MSBuildSDKsPath", "/sdk")))).IsEqualTo(baseline);
+            // Referenced variables do, including ones read through GetEnvironmentVariable.
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "false")))).IsNotEqualTo(baseline);
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "true"), ("BUILD_FLAVOR", "x")))).IsNotEqualTo(baseline);
+            await Assert.That(EnvironmentDigest.Compute([props], Env(("CI", "true"), ("MSBUILDDISABLEFEATURESFROMVERSION", "17.10"))))
+                .IsNotEqualTo(baseline);
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+}

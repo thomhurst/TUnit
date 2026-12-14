@@ -1,0 +1,94 @@
+using Microsoft.Build.Evaluation;
+
+namespace TUnit.ImpactAnalysis;
+
+internal static class ProjectReader
+{
+    private static readonly HashSet<string> InputItems = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "RepositoryInput", "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles", "Analyzer", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
+    };
+
+    // Called only after MSBuildLocator registers the SDK. Evaluate without executing build targets.
+    internal static void Evaluate(Repository repository, ProjectInfo[] result, List<int> pending,
+        string configuration, string? runtime, int workers, string[] inputItems, CancellationToken token)
+    {
+        var fileItems = new HashSet<string>(InputItems, StringComparer.OrdinalIgnoreCase);
+        fileItems.UnionWith(inputItems);
+        var settings = new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = token };
+        Parallel.ForEach(pending, settings, () => new ProjectCollection(), (index, _, collection) =>
+        {
+            var path = repository.Projects[index];
+            var properties = new Dictionary<string, string> { ["Configuration"] = configuration };
+            if (runtime != null)
+            {
+                properties["RuntimeIdentifier"] = runtime;
+            }
+            var fullPath = Path.Combine(repository.Root, path);
+            var info = new ProjectInfo(path);
+            var outer = collection.LoadProject(fullPath, properties, null);
+            Collect(outer);
+            foreach (var framework in outer.GetPropertyValue("TargetFrameworks").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                Collect(collection.LoadProject(fullPath, new Dictionary<string, string>(properties) { ["TargetFramework"] = framework }, null));
+            }
+
+            result[index] = info;
+            collection.UnloadAllProjects();
+            return collection;
+
+            void Collect(Project project)
+            {
+                if (project.GetPropertyValue("TargetFramework").Length > 0 &&
+                    project.GetPropertyValue("AssemblyName") is { Length: > 0 } assembly)
+                {
+                    info.Assemblies.Add(assembly);
+                }
+
+                if (project.GetPropertyValue("TargetFramework").Length > 0 && project.GetPropertyValue("TargetPath") is { Length: > 0 } output)
+                {
+                    info.Outputs.Add(output);
+                    var framework = project.GetPropertyValue("TargetFramework");
+                    info.OutputFrameworks[output] = framework;
+                    info.FrameworkReferences.TryAdd(framework, new(Repository.PathsComparer));
+                }
+
+                info.Packages.UnionWith(project.GetItems("PackageReference").Select(p => p.EvaluatedInclude));
+                info.Sources.UnionWith(project.GetItems("Compile").Select(p => Relative(p.GetMetadataValue("FullPath"))));
+                info.TransitivePinning |= IsTrue("CentralPackageTransitivePinningEnabled");
+                info.IsTest |= IsTrue("IsTestProject") || IsTrue("IsTestingPlatformApplication") ||
+                    project.GetItems("PackageReference").Any(item => item.EvaluatedInclude.Equals("TUnit", StringComparison.OrdinalIgnoreCase));
+                foreach (var import in project.Imports)
+                {
+                    info.Imports.Add(Relative(import.ImportedProject.FullPath));
+                    info.Inputs.Add(Relative(import.ImportedProject.FullPath));
+                }
+
+                foreach (var item in project.Items)
+                {
+                    if (item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var reference = Relative(item.GetMetadataValue("FullPath"));
+                        info.References.Add(reference);
+                        if (!item.GetMetadataValue("ReferenceOutputAssembly").Equals("false", StringComparison.OrdinalIgnoreCase) &&
+                            Path.GetFileNameWithoutExtension(reference) is not ("TUnit.Engine" or "TUnit.Core" or "TUnit.Assertions"))
+                        {
+                            info.RuntimeReferences.Add(reference);
+                            if (info.FrameworkReferences.TryGetValue(project.GetPropertyValue("TargetFramework"), out var references))
+                            {
+                                references.Add(reference);
+                            }
+                        }
+                    }
+                    else if (fileItems.Contains(item.ItemType))
+                    {
+                        info.Inputs.Add(Relative(item.GetMetadataValue("FullPath")));
+                    }
+                }
+
+                bool IsTrue(string name) => project.GetPropertyValue(name).Equals("true", StringComparison.OrdinalIgnoreCase);
+                string Relative(string file) => Path.GetRelativePath(repository.Root, file).Replace(Path.DirectorySeparatorChar, '/');
+            }
+        }, collection => collection.Dispose());
+    }
+}

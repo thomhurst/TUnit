@@ -9,6 +9,9 @@
     <Import Project="..\..\eng\TestProject.props" />
 
     <ItemGroup>
+        <ProjectReference Include="../../src/TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" Aliases="analysis" />
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.0.0" />
+        <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
         <PackageReference Include="AutoFixture" />
         <PackageReference Include="Microsoft.Testing.Extensions.HangDump" />
         <PackageReference Include="NSubstitute" />

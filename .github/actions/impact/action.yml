@@ -1,0 +1,64 @@
+name: TUnit Impact (experimental)
+description: Plan affected test projects and optionally validate the plan in a trusted checkout
+inputs:
+  host:
+    description: Path to a built TUnit test DLL with the TUnit.Impact package
+    required: true
+  base:
+    description: Git revision with a reachable merge base
+    default: origin/main
+  mode:
+    description: conservative, balanced or aggressive
+    default: conservative
+  project:
+    description: Optional test project relative to the Git root
+    default: ''
+  shadow:
+    description: Execute all tests in scope and compare outcomes to the plan
+    default: 'false'
+  parallel:
+    description: Maximum concurrent test projects during shadow validation (1-32)
+    default: '1'
+  observations:
+    description: Optional path for importing and exporting compressed observations
+    default: ''
+outputs:
+  matrix:
+    description: Matrix with an include array of test projects
+    value: ${{ steps.plan.outputs.matrix }}
+  projects:
+    description: Selected test project paths as JSON
+    value: ${{ steps.plan.outputs.projects }}
+  count:
+    description: Number of selected test projects
+    value: ${{ steps.plan.outputs.count }}
+  confidence:
+    description: Selection confidence categories as JSON
+    value: ${{ steps.plan.outputs.confidence }}
+  report:
+    description: Path to the validation report when shadow is enabled
+    value: ${{ steps.plan.outputs.report }}
+  execution-wall-ms:
+    description: Measured elapsed time of the test execution phase
+    value: ${{ steps.plan.outputs.execution-wall-ms }}
+  estimated-avoidable-wall-ms:
+    description: Estimated execution time saved by omitting whole projects
+    value: ${{ steps.plan.outputs.estimated-avoidable-wall-ms }}
+  avoided-test-ms:
+    description: Sum of test durations that selection would have avoided
+    value: ${{ steps.plan.outputs.avoided-test-ms }}
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: pwsh
+      env:
+        IMPACT_HOST: ${{ inputs.host }}
+        IMPACT_BASE: ${{ inputs.base }}
+        IMPACT_MODE: ${{ inputs.mode }}
+        IMPACT_PROJECT: ${{ inputs.project }}
+        IMPACT_PARALLEL: ${{ inputs.parallel }}
+        IMPACT_SHADOW: ${{ inputs.shadow }}
+        IMPACT_OBSERVATIONS: ${{ inputs.observations }}
+        IMPACT_FORK: ${{ github.event.pull_request.head.repo.fork || false }}
+      run: '& "$env:GITHUB_ACTION_PATH/Invoke-Impact.ps1"'

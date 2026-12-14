@@ -33,6 +33,10 @@ internal sealed class TestDiscoveryService : IDataProducer
     private readonly ConcurrentQueue<AbstractExecutableTest> _cachedTests = new();
     private readonly TestDependencyResolver _dependencyResolver;
 
+#if NET
+    internal ImpactSession Impact { get; set; } = null!;
+#endif
+
     public string Uid => "TUnit";
     public string Version => "2.0.0";
     public string DisplayName => "TUnit Test Discovery";
@@ -82,6 +86,9 @@ internal sealed class TestDiscoveryService : IDataProducer
         // ITestRegisteredEventReceiver can access dependency information and any state set by After(TestDiscovery) hooks
         await InvokePostResolutionEventsInParallelAsync(allTests).ConfigureAwait(false);
 
+#if NET
+        await Impact.PrepareAsync(allTests, cancellationToken).ConfigureAwait(false);
+#endif
         // Apply the filter during discovery too — not just execution — so `--list-tests
         // --treenode-filter X` lists exactly the tests a run with X would execute. Only filter
         // when a real filter is present: bare `--list-tests` and IDE Test Explorer discovery send
@@ -95,6 +102,27 @@ internal sealed class TestDiscoveryService : IDataProducer
             ? _testFilterService.FilterTests(filter, allTests)
             : allTests;
 
+        if (isForExecution)
+        {
+            // Apply Impact before expanding dependencies so prerequisites still run.
+            var excluded = Environment.GetEnvironmentVariable("TUNIT_IMPACT_EXCLUDED_COMPONENTS");
+            if (!string.IsNullOrEmpty(excluded))
+            {
+                var inactive = new HashSet<string>(excluded.Split(';'), StringComparer.OrdinalIgnoreCase);
+                filteredTests = filteredTests.Where(test =>
+                    ImpactFilter.Include(test.Context.Metadata.TestDetails.CustomPropertiesIfCreated, inactive)).ToArray();
+            }
+
+#if NET
+            Impact.IncludePrerequisites(filteredTests);
+#endif
+        }
+#if NET
+        if (Impact.IsFiltering)
+        {
+            filteredTests = filteredTests.Where(Impact.Include).ToArray();
+        }
+#endif
         if (isForExecution)
         {
             var testsToInclude = new HashSet<AbstractExecutableTest>(filteredTests);

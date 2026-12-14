@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PackageVersion">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <TUnitSkipInternalAnalyzers>true</TUnitSkipInternalAnalyzers>
+    <Description>Experimental Git-based test selection for TUnit with Microsoft.Testing.Platform.</Description>
+    <PackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)-beta</PackageVersion>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)-beta</PackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../TUnit.Engine/Services/ImpactRequest.cs" Link="ImpactRequest.cs" />
+    <PackageReference Include="Microsoft.Testing.Platform" />
+    <ProjectReference Include="../TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" ReferenceOutputAssembly="false" PrivateAssets="all"
+                      SkipGetTargetFrameworkProperties="true" SetTargetFramework="TargetFramework=net10.0" />
+    <None Include="TUnit.Impact.targets" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+
+  <!-- Include the private analysis worker and Roslyn's MSBuild build hosts. -->
+  <Target Name="PackImpactSelector" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_SelectorDir>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)$(Configuration)/analysis/</_SelectorDir>
+    </PropertyGroup>
+    <MSBuild Projects="../TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" Targets="Publish"
+             Properties="TargetFramework=net10.0;PublishDir=$(_SelectorDir);UseAppHost=false" />
+    <ItemGroup>
+      <None Include="$(_SelectorDir)**/*" Pack="true" PackagePath="tools/net10.0/%(RecursiveDir)" />
+    </ItemGroup>
+  </Target>
+</Project>

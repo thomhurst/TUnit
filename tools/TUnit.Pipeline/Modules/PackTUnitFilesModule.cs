@@ -23,7 +23,8 @@ public class PackTUnitFilesModule : Module<List<PackedProject>>
     // entries once a package is considered stable.
     private static readonly HashSet<string> BetaPackages =
     [
-        "TUnit.Assertions.Should"
+        "TUnit.Assertions.Should",
+        "TUnit.Impact"
     ];
 
     protected override async Task<List<PackedProject>> ExecuteAsync(IModuleContext context,
@@ -59,11 +60,9 @@ public class PackTUnitFilesModule : Module<List<PackedProject>>
                         Properties = properties,
                         IncludeSource = projectName != "TUnit.Templates",
                         Configuration = "Release",
-                        // The reporting tool is a standalone dotnet tool no test module
-                        // references, so nothing upstream has restored or built it — let
-                        // pack build it (the strong-name race in the header comment doesn't
-                        // apply: it isn't strong-named and nothing else consumes its bits).
-                        NoBuild = projectName != "TUnit.Reporting.Tool",
+                        // Standalone tools have no upstream test module to build them.
+                        // They are unsigned, so pack can safely build them here.
+                        NoBuild = projectName is not ("TUnit.Reporting.Tool" or "TUnit.Impact"),
                     }, new CommandExecutionOptions
                     {
                         Logging = new CommandLoggingOptions

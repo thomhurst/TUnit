@@ -1,6 +1,28 @@
 {
     "version": "2.0.0",
+    "inputs": [
+        {
+            "id": "impactHost",
+            "type": "promptString",
+            "description": "Path to a built test DLL with TUnit.Impact"
+        }
+    ],
     "tasks": [
+        {
+            "label": "TUnit Impact: Explore selection",
+            "type": "process",
+            "command": "dotnet",
+            "args": ["${input:impactHost}", "impact", "--action", "explore", "--open"],
+            "problemMatcher": "$msCompile"
+        },
+        {
+            "label": "TUnit Impact: Watch changes",
+            "type": "process",
+            "command": "dotnet",
+            "args": ["${input:impactHost}", "impact", "--action", "watch"],
+            "isBackground": true,
+            "problemMatcher": "$msCompile"
+        },
         {
             "label": "build",
             "command": "dotnet",

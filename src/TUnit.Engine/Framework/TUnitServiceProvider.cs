@@ -219,6 +219,10 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var dependencyResolver = Register(new TestDependencyResolver());
         DiscoveryService = Register(new TestDiscoveryService(TestExecutor, TestBuilderPipeline, TestFilterService, dependencyExpander, dependencyResolver));
+#if NET
+        DiscoveryService.Impact = Register(new ImpactSession(CommandLineOptions, Logger));
+        MessageBus.Impact = DiscoveryService.Impact;
+#endif
 
         // Create test finder service after discovery service so it can use its cache
         TestFinder = Register<ITestFinder>(new TestFinder(DiscoveryService));
@@ -242,6 +246,9 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
         var sessionUid = context.Request.Session.SessionUid;
         var isFailFastEnabled = CommandLineOptions.TryGetOptionArgumentList(FailFastCommandProvider.FailFast, out _);
         FailFastCancellationSource = Register(new CancellationTokenSource());
+#if NET
+        DiscoveryService.Impact.FailFast = FailFastCancellationSource.Token;
+#endif
 
         var notInParallelLock = Register(new NotInParallelLock());
 
