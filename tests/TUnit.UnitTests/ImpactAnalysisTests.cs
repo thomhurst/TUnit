@@ -109,6 +109,11 @@ public class ImpactAnalysisTests
 
     [Test]
     [Arguments("buffer?[0]", "Index")]
+    [Arguments("buffer[^1]", "Length")]
+    [Arguments("buffer?[^1]", "Length")]
+    [Arguments("buffer[1..^1]", "Length")]
+    [Arguments("buffer[1..^1]", "Slice")]
+    [Arguments("buffer[i]", "Length")]
     [Arguments("buffer is [1]", "Index")]
     [Arguments("buffer is [1]", "Length")]
     [Arguments("buffer is [.. var rest]", "Slice")]
@@ -124,7 +129,7 @@ public class ImpactAnalysisTests
                 int ReadIndex() => 1;
                 int ReadSlice() => 1;
             }
-            class Caller { void Run(Buffer buffer) { _ = EXPRESSION; } }
+            class Caller { void Run(Buffer buffer, System.Index i) { _ = EXPRESSION; } }
             """.Replace("EXPRESSION", expression);
         var after = before.Replace($"int Read{member}() => 1", $"int Read{member}() => 2");
         var impact = new SourceImpact();

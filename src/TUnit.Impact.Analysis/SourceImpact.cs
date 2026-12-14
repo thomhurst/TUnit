@@ -543,6 +543,15 @@ internal sealed class SourceImpact
                     continue;
                 }
 
+                // Index and Range can lower to a size read plus an integer indexer or Slice call.
+                if (expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
+                    model.GetOperation(expression, token) is IImplicitIndexerReferenceOperation access)
+                {
+                    Track(access.LengthSymbol, true);
+                    Track(access.IndexerSymbol, true);
+                    continue;
+                }
+
                 var target = model.GetSymbolInfo(expression, token).Symbol;
                 // A method group can be stored and invoked later, so its target can run without an explicit call.
                 if (expression is SimpleNameSyntax identifier && target is IMethodSymbol { MethodKind: MethodKind.Ordinary } group &&
