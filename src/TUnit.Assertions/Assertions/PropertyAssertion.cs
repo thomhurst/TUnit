@@ -94,6 +94,7 @@ public class PropertyAssertionResult<TObject> : IAssertionSource<TObject>
 {
     public AssertionContext<TObject> Context { get; }
     private readonly Assertion<object?> _propertyAssertion;
+    private readonly Func<Task> _queuedCheck;
 
     internal PropertyAssertionResult(AssertionContext<TObject> parentContext, Assertion<object?> propertyAssertion)
     {
@@ -102,7 +103,7 @@ public class PropertyAssertionResult<TObject> : IAssertionSource<TObject>
 
         // Queue the property assertion to be executed
         var previousPreWork = Context.PendingPreWork;
-        Context.PendingPreWork = async () =>
+        _queuedCheck = async () =>
         {
             if (previousPreWork != null)
             {
@@ -110,6 +111,7 @@ public class PropertyAssertionResult<TObject> : IAssertionSource<TObject>
             }
             await _propertyAssertion.AssertAsync();
         };
+        Context.PendingPreWork = _queuedCheck;
     }
 
     /// <summary>
@@ -166,6 +168,14 @@ public class PropertyAssertionResult<TObject> : IAssertionSource<TObject>
 
     private async Task<TObject?> ExecuteAsync()
     {
+        // Awaited directly, this check is removed from the parent's pre-work first. An assertion linked before
+        // HasProperty runs the parent's pre-work before its own check, so it would run this check a second time,
+        // ahead of itself.
+        if (ReferenceEquals(Context.PendingPreWork, _queuedCheck))
+        {
+            Context.PendingPreWork = null;
+        }
+
         await _propertyAssertion.AssertAsync();
 
         var (parentValue, _) = await Context.GetAsync();
