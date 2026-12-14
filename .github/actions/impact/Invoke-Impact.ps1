@@ -15,11 +15,21 @@ if ($env:IMPACT_OBSERVATIONS -and (Test-Path -LiteralPath $env:IMPACT_OBSERVATIO
     dotnet $hostDll impact --action cache --cache import --archive $env:IMPACT_OBSERVATIONS
 }
 $plan = @(dotnet $hostDll impact --action list --json @options | ConvertFrom-Json)
+$allProjects = @($plan | ForEach-Object project)
 $projects = @($plan | Where-Object isTest | ForEach-Object project)
 $confidence = @($plan | ForEach-Object confidence | Sort-Object -Unique)
 # A build-only project has no affected tests. Build it instead of running dotnet test.
-$matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object { @{ project = $_.project; buildOnly = [bool]$_.buildOnly } }) }
+$matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object {
+    @{
+        project = $_.project
+        buildOnly = [bool]$_.buildOnly
+        activeComponents = $_.activeComponents ?? @()
+        # Older hosts lack component details. Keep all test shards in that case.
+        runAll = $_.runAll ?? (-not $_.buildOnly)
+    }
+}) }
 "matrix=$(ConvertTo-Json -InputObject $matrix -Depth 4 -Compress)" >> $env:GITHUB_OUTPUT
+"all-projects=$(ConvertTo-Json -InputObject $allProjects -Compress)" >> $env:GITHUB_OUTPUT
 "projects=$(ConvertTo-Json -InputObject $projects -Compress)" >> $env:GITHUB_OUTPUT
 "confidence=$(ConvertTo-Json -InputObject $confidence -Compress)" >> $env:GITHUB_OUTPUT
 "count=$($projects.Count)" >> $env:GITHUB_OUTPUT

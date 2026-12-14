@@ -79,6 +79,56 @@ def impact(repo, action, *args, expected=0):
     return run(repo, "dotnet", str(HOST), "impact", "--action", action, *args, "--base", "HEAD", expected=expected)
 
 
+def component_plan(temp):
+    repo = temp / "component-plan"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    project(repo, 1)
+    suite = "0/P0.csproj"
+    (repo / "tunit.impact.json").write_text(json.dumps({"components": {
+        "Chat": {"files": ["web/chat/**"], "tests": [suite]},
+        "Shell": {"fallbackFiles": ["web/**"], "tests": [suite]}}}))
+    (repo / "web/chat").mkdir(parents=True)
+    chat = repo / "web/chat/message.ts"
+    chat.write_text("initial")
+    commit(repo)
+
+    def action():
+        output = temp / "plan-output"
+        output.write_text("")
+        with patch.dict(os.environ, IMPACT_HOST=str(HOST), IMPACT_BASE="HEAD", IMPACT_MODE="conservative",
+                        IMPACT_SHADOW="false", RUNNER_TEMP=str(temp), GITHUB_OUTPUT=str(output),
+                        GITHUB_STEP_SUMMARY=str(temp / "summary")):
+            run(repo, "pwsh", "-File", str(ROOT / ".github/actions/impact/Invoke-Impact.ps1"))
+        return {key: json.loads(value) for key, value in
+                (line.split("=", 1) for line in output.read_text().splitlines())}
+
+    source = repo / "1/A.cs"
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    plan = action()
+    if (plan["all-projects"] != ["1/P1.csproj"] or plan["projects"] or plan["count"] != 0
+            or plan["matrix"]["include"]):
+        raise RuntimeError(plan)
+
+    chat.write_text("changed")
+    entry = {"project": suite, "buildOnly": False, "activeComponents": ["Chat"], "runAll": False}
+    plan = action()
+    if (plan["matrix"]["include"] != [entry] or plan["projects"] != [suite] or plan["count"] != 1
+            or plan["all-projects"] != [suite, "1/P1.csproj"]):
+        raise RuntimeError(plan)
+    (repo / "web/router.ts").write_text("shared")
+    entry["activeComponents"].append("Shell")
+    for run_all in (False, True):
+        if run_all:
+            (repo / "0/A.cs").write_text("public class Changed {}")
+        entry["runAll"] = run_all
+        matrix = json.loads(impact(repo, "list", "--format", "github-matrix"))
+        rows = json.loads(impact(repo, "list", "--json"))
+        if matrix["include"] != [entry] or {key: rows[0][key] for key in entry} != entry:
+            raise RuntimeError((matrix, rows))
+
+
 def benchmark(temp):
     for size, target in [(10, .25), (100, 1), (500, 3), (1000, 5)]:
         repo = temp / str(size)
@@ -605,6 +655,7 @@ if __name__ == "__main__":
         if args.benchmark:
             benchmark(Path(directory))
         else:
+            component_plan(Path(directory))
             branches(Path(directory))
             build_variants(Path(directory), feed, version)
             parallel_suites(Path(directory))

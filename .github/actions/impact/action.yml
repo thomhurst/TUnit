@@ -29,6 +29,9 @@ outputs:
   projects:
     description: Selected test project paths as JSON
     value: ${{ steps.plan.outputs.projects }}
+  all-projects:
+    description: All selected project paths as JSON, including non-test projects
+    value: ${{ steps.plan.outputs.all-projects }}
   count:
     description: Number of selected test projects
     value: ${{ steps.plan.outputs.count }}

@@ -314,7 +314,7 @@ try
 
     if (format == "github-matrix")
     {
-        var include = selected.Where(p => p.IsTest).Select(p => new { p.Project, p.BuildOnly });
+        var include = selected.Where(p => p.IsTest).Select(p => new { p.Project, p.BuildOnly, p.ActiveComponents, p.RunAll });
         Console.WriteLine(JsonSerializer.Serialize(new { include }, options));
         return 0;
     }
@@ -340,7 +340,7 @@ try
     {
         Console.WriteLine(JsonSerializer.Serialize(selected.Select(p => new
         {
-            Version = 1, p.Project, p.IsTest, p.Reason, p.ExcludedComponents, p.BuildOnly,
+            Version = 1, p.Project, p.IsTest, p.Reason, p.ExcludedComponents, p.BuildOnly, p.ActiveComponents, p.RunAll,
             Confidence = full || p.Reason is "Unindexed candidate" or "Unreadable recording" ? "fallback" : pruneSemantic || coverage ? "inferred" : p.ComponentOnly ? "declared" : "project",
             Tests = runner.Included.GetValueOrDefault(p.Project)
         }), options));

@@ -62,6 +62,57 @@ public class ImpactTests
     }
 
     [Test]
+    public async Task Fallback_Ownership_Is_Resolved_Per_File()
+    {
+        ProjectInfo[] projects = [new(Suite), new("Backend.csproj") { IsTest = true }];
+        var config = new ImpactConfig
+        {
+            Ignore = ["web/**"],
+            Components =
+            {
+                ["Shell"] = new Component { FallbackFiles = ["web/**"], Tests = [Suite] },
+                ["Chat"] = new Component { Files = ["web/chat/**"], Tests = [Suite] }
+            }
+        };
+
+        const string chat = "web/chat/message.ts";
+        const string router = "web/router.ts";
+        var specific = Impact.Analyze(projects, config, [chat]).Single();
+        await Assert.That(specific.ActiveComponents).IsEquivalentTo(["Chat"]);
+        await Assert.That(specific.ExcludedComponents).IsEquivalentTo(["Shell"]);
+        var shared = Impact.Analyze(projects, config, [router]).Single();
+        await Assert.That(shared.ActiveComponents).IsEquivalentTo(["Shell"]);
+        await Assert.That(shared.ExcludedComponents).IsEquivalentTo(["Chat"]);
+        var combined = Impact.Analyze(projects, config, [chat, router]).Single();
+        await Assert.That(combined.ActiveComponents).IsEquivalentTo(["Shell", "Chat"]);
+        await Assert.That(combined.RunAll).IsFalse();
+    }
+
+    [Test]
+    public async Task Aspire_Project_Ownership_Precedes_Fallback_And_Survives_A_Suite_Edit()
+    {
+        ProjectInfo[] projects = [new(Suite) { Inputs = { "tests/Setup.cs" } }, new("Api.csproj") { Inputs = { "Api.cs" } }];
+        var config = new ImpactConfig
+        {
+            Components =
+            {
+                ["orders"] = new Component { Tests = [Suite] },
+                ["shared"] = new Component { FallbackFiles = ["Api*"], Tests = [Suite] }
+            }
+        };
+        ServiceDiscovery.AddHost(config, projects, "Host/AppHost.cs", """
+            builder.AddProject<Projects.Api>("orders");
+            """);
+
+        var linked = Impact.Analyze(projects, config, ["Api.cs"]).Single(p => p.Project == Suite);
+        await Assert.That(linked.ActiveComponents).IsEquivalentTo(["orders"]);
+        await Assert.That(linked.RunAll).IsFalse();
+        var mixed = Impact.Analyze(projects, config, ["Api.cs", "tests/Setup.cs"]).Single(p => p.Project == Suite);
+        await Assert.That(mixed.ActiveComponents).IsEquivalentTo(["orders"]);
+        await Assert.That(mixed.RunAll).IsTrue();
+    }
+
+    [Test]
     [Arguments("contracts/payment.json")]
     [Arguments("tests/Setup.cs")]
     public async Task Combining_Changes_Widens_Selection(string file)

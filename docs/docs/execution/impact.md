@@ -98,6 +98,30 @@ The migration now selects Orders and Checkout tests. A test linked only to Payme
 - A change to test inputs normally runs the whole suite. With `--semantic`, a change confined to the suite's C# files can select tests individually, as [Edit, add or remove tests](#edit-add-or-remove-tests) describes. For a build dependency, project selection takes priority over component links. Opt-in method analysis can narrow that set.
 - Normal rules for explicit tests still apply.
 
+### Route shared files and plan test shards
+
+Use `fallbackFiles` for the shared part of a directory. Impact checks each changed file separately. If any component claims it through `files` or as a direct input to one of its `projects`, Impact skips fallback globs for that file. Otherwise every matching fallback component activates. Both kinds of glob take priority over `ignore`. The usual rules for deleted files and build configuration still apply.
+
+```json
+{
+  "components": {
+    "Chat": { "files": ["web/chat/**"], "tests": ["Browser/Browser.csproj"] },
+    "Shell": { "fallbackFiles": ["web/**"], "tests": ["Browser/Browser.csproj"] }
+  }
+}
+```
+
+Both `impact --action list --json` and `impact --action list --format github-matrix` report the active components linked to each selected test project through `tests`, including components activated through Aspire discovery or dependencies. For `Browser/Browser.csproj` the results are as follows.
+
+| Changed files | `activeComponents` | `runAll` |
+| --- | --- | --- |
+| `web/chat/message.ts` | `["Chat"]` | `false` |
+| `web/router.ts` | `["Shell"]` | `false` |
+| Both web files | `["Chat", "Shell"]` | `false` |
+| `web/chat/message.ts` and `Browser/Setup.cs` | `["Chat"]` | `true` |
+
+Check `buildOnly` first. If `runAll` is true, schedule every shard of the test project even when the component list is empty. Otherwise use the names to map component shards and keep tests that run independently of component links, including unmarked tests. These fields describe component selection before any finer test filtering.
+
 ## Ignore files that cannot affect tests
 
 A changed file that no project, component glob or test declaration uses widens selection to the whole repository. Add `ignore` globs for files that can never affect a test, such as documentation, a website or agent instructions. `impact --action init` adds `**/*.md` and a glob for each of `docs`, `website`, `.agents`, `.claude`, `.codex`, `.cursor`, `.idea` and `.vscode` that exists. Remove any of them that tests read at run time, such as documentation snippets that a test project loads from disk.
@@ -260,7 +284,7 @@ The benchmark measures repository graph evaluation, fresh discovery of the speci
 
 Only evaluate trusted checkouts. MSBuild, analyzers, discovery and tests can execute repository code. Use read-only credentials, fetch full history and keep cache archives outside the checkout. Do not share trusted cache storage with untrusted builds.
 
-In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. Set the action input `parallel` to limit concurrent shadow projects. Shadow outputs include `execution-wall-ms` and `estimated-avoidable-wall-ms`. The action emits `matrix`, `projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Each matrix entry has `project` and `buildOnly`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
+In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. Set the action input `parallel` to limit concurrent shadow projects. Shadow outputs include `execution-wall-ms` and `estimated-avoidable-wall-ms`. The action emits `matrix`, `projects`, `all-projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Use the `all-projects` JSON array to check whether a library or executable needs a separate job. The `projects` array, `count` and `matrix` cover only test projects. Each matrix entry has `project`, `buildOnly`, `activeComponents` and `runAll`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
 
 ```yaml
 permissions:
