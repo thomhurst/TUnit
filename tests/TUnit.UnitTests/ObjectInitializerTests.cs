@@ -150,7 +150,7 @@ public class ObjectInitializerTests
 
         try
         {
-            var lifecycle = (ObjectLifecycleService)TestContext.Current.ServiceProvider.GetService(typeof(ObjectLifecycleService))!;
+            var lifecycle = (ObjectLifecycleService)TestContext.Current!.ServiceProvider.GetService(typeof(ObjectLifecycleService))!;
             var error = await CaptureAsync(lifecycle.InitializeTestObjectsAsync(context, cancellation.Token));
             await Assert.That(completedBeforeRelease).IsFalse();
             if (initializationFails)
