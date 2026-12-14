@@ -80,6 +80,53 @@ def impact(repo, action, *args, expected=0):
     return run(repo, "dotnet", str(HOST), "impact", "--action", action, *args, "--base", "HEAD", expected=expected)
 
 
+def standalone_cli(temp, feed, version):
+    run(ROOT, "dotnet", "pack", "src/TUnit.Impact.Cli", "-c", "Release", "-o", str(feed),
+        f"-p:PackageVersion={version}")
+    tools = temp / "tools"
+    run(temp, "dotnet", "tool", "install", "TUnit.Impact.Cli", "--tool-path", str(tools),
+        "--source", str(feed), "--version", version + "-beta")
+    cli = str(tools / ("tunit-impact.exe" if os.name == "nt" else "tunit-impact"))
+    repo = temp / "standalone"
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    for name in ("Changed", "Unrelated"):
+        directory = repo / name
+        directory.mkdir()
+        shutil.copy(temp / "host/Host.csproj", directory / f"{name}.csproj")
+        (directory / "Tests.cs").write_text("public class Tests { [Test] public void Pass() { } }")
+        run(repo, "dotnet", "restore", str(directory / f"{name}.csproj"))
+    commit(repo)
+
+    run(repo, cli, "select", expected=5)
+    run(repo, cli, "run", "--action", "list", expected=5)
+    run(repo, cli, "run", "--parallel", "0", expected=5)
+    run(repo, cli, "run", "--base", expected=5)
+    run(repo, cli, "run", "--shadow", "--treenode-filter", "/*/*/*/*", expected=5)
+    run(repo, cli, "run", "--base", "HEAD")
+    (repo / "Changed/Tests.cs").write_text("public class Tests { [Test] public void Edited() { } }")
+    plan = json.loads(run(repo, cli, "list", "--base", "HEAD", "--json"))
+    if [item["project"] for item in plan] != ["Changed/Changed.csproj"]:
+        raise RuntimeError(f"Wrong standalone selection: {plan}")
+    if os.name == "posix":
+        native = temp / "native"
+        run(ROOT, "dotnet", "publish", "src/TUnit.Impact.Cli", "-c", "Release", "-f", "net10.0",
+            "--use-current-runtime", "-p:PublishAot=true", "-o", str(native))
+        native_plan = run(repo, str(native / "TUnit.Impact.Cli"), "list", "--base", "HEAD", "--json")
+        if json.loads(native_plan) != plan:
+            raise RuntimeError(f"Native launcher returned a different plan: {native_plan}")
+    if list(repo.glob("*/bin/**/*.dll")):
+        raise RuntimeError("Empty run or list built a project before selection")
+    run(repo, cli, "run", "--base", "HEAD")
+    if not list(repo.glob("Changed/bin/**/Changed.dll")) or list(repo.glob("Unrelated/bin/**/*.dll")):
+        raise RuntimeError("Standalone run must build only the changed project")
+    (repo / "Changed/Tests.cs").write_text("public class Tests { [Test] public void Fail() => throw new Exception(); }")
+    run(repo, cli, "run", "--base", "HEAD", expected=2)
+    print("Verified standalone Impact selection before build.", flush=True)
+
+
 def benchmark_leaf(temp, size=70):
     # Use the packaged host with two transitive dependencies and unrelated test projects.
     repo = temp / "leaf"
@@ -859,6 +906,7 @@ if __name__ == "__main__":
         if args.benchmark:
             benchmark(Path(directory))
         else:
+            standalone_cli(Path(directory), feed, version)
             package_frameworks(Path(directory))
             component_plan(Path(directory))
             branches(Path(directory))

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PackageVersion">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <RollForward>LatestMajor</RollForward>
+    <IsAotCompatible>true</IsAotCompatible>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>tunit-impact</ToolCommandName>
+    <Description>Experimental repository-wide TUnit test selection from Git changes before building test projects.</Description>
+    <PackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)-beta</PackageVersion>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)-beta</PackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../TUnit.Engine/Services/ImpactRequest.cs" Link="ImpactRequest.cs" />
+    <Compile Include="../TUnit.Impact/ImpactOptions.cs" Link="ImpactOptions.cs" />
+    <ProjectReference Include="../TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all"
+                      GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <!-- The SDK and Roslyn run in a separate managed process even for a native launcher. -->
+  <Target Name="IncludeImpactWorker" BeforeTargets="ComputeFilesToPublish">
+    <PropertyGroup>
+      <_WorkerDir>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)analysis/</_WorkerDir>
+    </PropertyGroup>
+    <MSBuild Projects="../TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" Targets="Publish"
+             RemoveProperties="PublishAot;RuntimeIdentifier;SelfContained"
+             Properties="TargetFramework=net10.0;PublishDir=$(_WorkerDir);UseAppHost=false" />
+    <ItemGroup>
+      <_WorkerFiles Include="$(_WorkerDir)**/*" />
+      <ResolvedFileToPublish Include="@(_WorkerFiles)">
+        <RelativePath>TUnit.Impact/%(RecursiveDir)%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>

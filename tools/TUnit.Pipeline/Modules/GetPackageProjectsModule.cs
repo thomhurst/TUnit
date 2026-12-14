@@ -33,6 +33,7 @@ public class GetPackageProjectsModule : Module<List<File>>
             Sourcy.DotNet.Projects.TUnit_Mocks_Http,
             Sourcy.DotNet.Projects.TUnit_Mocks_Logging,
             Sourcy.DotNet.Projects.TUnit_Impact,
+            Sourcy.DotNet.Projects.TUnit_Impact_Cli,
             Sourcy.DotNet.Projects.TUnit_Reporting_Tool
         ];
     }
