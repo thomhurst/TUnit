@@ -129,7 +129,8 @@ internal static class Recorder
 
                 complete &= requirements[output].IsSubsetOf(current);
                 instrumented.UnionWith(requirements[output].Where(current.Contains));
-                var directory = copy.CreateSubdirectory(Guid.NewGuid().ToString("N"));
+                // TMPDIR can contain "..", which breaks the parent check in DirectoryInfo.CreateSubdirectory.
+                var directory = Directory.CreateDirectory(Path.Combine(copy.FullName, Guid.NewGuid().ToString("N")));
                 var start = TestIndex.Dotnet(Path.Combine(copy.FullName, Path.GetFileName(output)));
                 start.Environment["TUNIT_IMPACT_RECORD_DIRECTORY"] = directory.FullName;
                 var host = 0;
