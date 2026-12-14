@@ -319,7 +319,9 @@ internal sealed class SourceImpact
         {
             var type = model.GetTypeInfo(attribute, token).Type as INamedTypeSymbol;
             var bearer = attribute.Parent?.Parent is { } declaration ? model.GetDeclaredSymbol(declaration, token) : null;
-            if (bearer is { ContainingType: not null } && (Hook(type) || DataSource(type) && bearer is IPropertySymbol))
+            if (bearer is { ContainingType: not null } &&
+                (Hook(type) || DataSource(type) && bearer is IPropertySymbol ||
+                 type?.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute"))
             {
                 entries.Add(Key(bearer));
             }

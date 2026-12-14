@@ -393,6 +393,21 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Module_Initializer_And_Its_Callees_Keep_Project_Selection()
+    {
+        var before = Suite.Replace("void Helper() { }", "void Helper() { } static int Configure() => 1;");
+        var added = before.Replace("static int Configure()", """
+            [System.Runtime.CompilerServices.ModuleInitializer]
+            internal static void Start() => Configure();
+            static int Configure()
+            """);
+        var (_, startup) = PlanSuite(before, added);
+        await Assert.That(startup).IsEquivalentTo(["<project>"]);
+        var (_, helper) = PlanSuite(added, added.Replace("Configure() => 1;", "Configure() => 2;"));
+        await Assert.That(helper).IsEquivalentTo(["<project>"]);
+    }
+
+    [Test]
     public async Task Application_Changes_Count_Hooks_That_Make_Unresolved_Calls()
     {
         const string app = "namespace Shop { class Pricing { public static int Price() => 1; } }";
