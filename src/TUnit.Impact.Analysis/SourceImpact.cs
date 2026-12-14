@@ -111,6 +111,14 @@ internal sealed class SourceImpact
         var addedTypes = types.Where(t => !oldTypes.ContainsKey(t.Key) && !Within(t.Value, oldTypes)).Select(t => t.Value).ToArray();
         var removed = oldMethods.Where(m => !methods.ContainsKey(m.Key)).Select(m => m.Value).ToArray();
         var added = methods.Where(m => !oldMethods.ContainsKey(m.Key)).Select(m => m.Value).ToArray();
+        // Removing an extension can rebind unchanged calls to another type. The current graph
+        // has no edge to the removed method, even when its entire declaring type disappeared.
+        if (removed.Any(m => m.Parent is ExtensionBlockDeclarationSyntax ||
+            m.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true))
+        {
+            return false;
+        }
+
         // A partial part can add initializers or members to a type declared elsewhere.
         if (removedTypes.Any(t => !RemovableType(t)) || addedTypes.Any(t => t.Modifiers.Any(m => m.ValueText == "partial")) ||
             removed.Where(m => !removedTypes.Any(t => t.Contains(m))).Any(m => !RemovableMethod(m)))

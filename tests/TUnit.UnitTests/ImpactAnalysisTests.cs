@@ -477,6 +477,33 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("public static int Count(this int[] values) => 123;")]
+    [Arguments("extension(int[] values) { public int Count() => 123; }")]
+    public async Task Removing_Extensions_Keeps_Project_Selection_When_Calls_Can_Rebind(string member)
+    {
+        const string caller = "using System.Linq; class Checks { int Run() => new[] { 1 }.Count(); }";
+        var before = caller + " static class LocalExtensions { " + member + " }";
+        await Assert.That(new SourceImpact().Compare(before, before.Replace(member, ""))).IsFalse();
+        await Assert.That(new SourceImpact().Compare(before, caller)).IsFalse();
+        await Assert.That(new SourceImpact().Compare("static class LocalExtensions { " + member + " }", null)).IsFalse();
+    }
+
+    [Test]
+    public async Task Coverage_Alone_Keeps_Calls_Rebound_To_A_New_Method()
+    {
+        const string before = "class Base { public int M() => 1; } class Derived : Base { }";
+        const string after = "class Base { public int M() => 1; } class Derived : Base { public new int M() => 2; }";
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(before, after)).IsTrue();
+        Index(source, after + " namespace Shop { class OrderTests { int Totals() => new Derived().M(); } }");
+        var planner = new TestPlanner([SuiteProject], new(), [new Selection(SuiteProject.Path, true, "Price.cs", [])],
+            [], ["Price.cs"], source, coverage: true, semantic: false);
+        var test = SuiteTest("Totals");
+        var reason = planner.Reason(SuiteProject, test, new() { [test.Id] = ["Base::M"] }, canPrune: true);
+        await Assert.That(reason).IsEqualTo("Call path to changed method");
+    }
+
+    [Test]
     public async Task Removed_Overload_Keeps_Tests_With_Recorded_Hits()
     {
         var source = new SourceImpact();

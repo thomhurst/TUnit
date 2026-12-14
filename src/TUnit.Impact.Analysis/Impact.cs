@@ -74,14 +74,15 @@ internal static partial class Impact
     // Matches an attribute use such as [CoversProject(...)], [Covers<T>] or [Test, AlwaysRun], not prose
     // such as "/// Covers reconnects" or identifiers such as RecoversAsync. A false match makes a test
     // project without a cached index a candidate for every change. The argument list may start
-    // on the next line, including after a trailing comment.
+    // on the next line, including after a trailing comment. Match the full attribute type
+    // name on its own too, since a using alias can hide the name at every usage.
     internal static bool DeclaresLink(string line)
     {
         var trimmed = line.AsSpan().TrimStart();
         return !trimmed.StartsWith("//") && !trimmed.StartsWith("*") && LinkAttribute().IsMatch(line);
     }
 
-    [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?(?:Attribute)?\s*(?:[<(\],]|/[/*]|$)|AlwaysRun(?:Attribute)?\b)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:Covers(?:Project|Files|Component|Resource)?(?:Attribute\b|\s*(?:[<(\],]|/[/*]|$))|AlwaysRun(?:Attribute)?\b)", RegexOptions.CultureInvariant)]
     private static partial Regex LinkAttribute();
 
     public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,

@@ -49,7 +49,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return null;
         }
 
-        var reaches = semantic ? source.ReachesChange(MethodKey(test)) : null;
+        // A new call target can be absent from a valid baseline recording.
+        var reaches = semantic || coverage ? source.ReachesChange(MethodKey(test)) : null;
         if (reaches == true)
         {
             return "Call path to changed method";
