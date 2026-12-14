@@ -172,6 +172,38 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("Count")]
+    [Arguments("Length")]
+    public async Task Collection_Spread_Reaches_Inherited_Size_Helper(string property)
+    {
+        var before = """
+            class Sized
+            {
+                public int SIZE => Measure();
+                int Measure() => 1;
+            }
+            class Bag : Sized, System.Collections.Generic.IEnumerable<int>
+            {
+                public System.Collections.Generic.IEnumerator<int> GetEnumerator() { yield return 1; }
+                System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+            }
+            class Caller
+            {
+                int[] Run() => [..new Bag()];
+                Bag Plain() => new Bag();
+                int[] Copy(int[] values) => [..values];
+            }
+            """.Replace("SIZE", property);
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.CallsReachChange("Caller::Run", SuiteProject)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", SuiteProject)).IsFalse();
+        await Assert.That(impact.CallsReachChange("Caller::Copy", SuiteProject)).IsFalse();
+    }
+
+    [Test]
     [Arguments("Bag", "PrepareConstructor")]
     [Arguments("Built", "PrepareBuilder")]
     public async Task Collection_Expression_Reaches_Construction_Helper(string collection, string helper)

@@ -563,6 +563,25 @@ internal sealed class SourceImpact
                     Track(slice.SliceSymbol, false);
                 }
 
+                // Collection spreads can read the source size before enumerating it.
+                // Look up both names on the receiver so inherited properties participate.
+                if (node is SpreadElementSyntax spread && model.GetTypeInfo(spread.Expression, token).Type is { } receiver)
+                {
+                    TrackSize("Length");
+                    TrackSize("Count");
+
+                    void TrackSize(string name)
+                    {
+                        foreach (var candidate in model.LookupSymbols(spread.SpanStart, receiver, name))
+                        {
+                            if (candidate is IPropertySymbol { IsStatic: false, Type.SpecialType: SpecialType.System_Int32 })
+                            {
+                                Track(candidate, false);
+                            }
+                        }
+                    }
+                }
+
                 if (node is CommonForEachStatementSyntax loop)
                 {
                     var info = model.GetForEachStatementInfo(loop);
