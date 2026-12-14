@@ -59,7 +59,8 @@ internal readonly record struct AdaptiveSample(
     int SharedCeiling = int.MaxValue,
     int LatencyRatioSamples = 0,
     double RejectOnlyLatencyRatio = 0,
-    int RejectOnlyLatencyRatioSamples = 0);
+    int RejectOnlyLatencyRatioSamples = 0,
+    int MemoryCeiling = int.MaxValue);
 
 // Values count up from 0 with no gaps: they index arrays that count changes by kind.
 internal enum AdaptiveLimitChange
@@ -134,6 +135,9 @@ internal enum AdaptiveLimitChange
 
     /// <summary>Capped smoothly to this process's share of a collectively CPU-saturated runner.</summary>
     SharedBudgetCap,
+
+    /// <summary>Too little memory left to fill the unused slots.</summary>
+    ProjectedMemoryCap,
 
     /// <summary>The last probe drove machine or container CPUs into sustained saturation, so its raise was undone.</summary>
     ProbeAbortedForExternalCpu,
@@ -538,6 +542,7 @@ internal sealed class AdaptiveParallelismPolicy
 
     // The highest limit a raise may reach after one was followed by failing tests.
     private int _failureCeiling = int.MaxValue;
+    private int _memoryCeiling = int.MaxValue;
 
     // Whether the last raise that was kept brought most of itself in throughput.
     private bool _strongGain;
@@ -769,6 +774,7 @@ internal sealed class AdaptiveParallelismPolicy
     public AdaptiveDecision OnSample(AdaptiveSample sample)
     {
         Advance(sample.Elapsed);
+        _memoryCeiling = Math.Max(_limits.Minimum, sample.MemoryCeiling);
 
         var cpuAlpha = Math.Clamp(sample.Elapsed.TotalSeconds / 1.5, 0.05, 1.0);
         _cpuEwma = _hasCpuEwma
@@ -845,21 +851,18 @@ internal sealed class AdaptiveParallelismPolicy
             return relieved;
         }
 
-        // Pressure-activated shared-budget soft ceiling (engaged only when multiple sibling
-        // processes collectively saturate the machine's CPUs). Applied cleanly inside the
-        // policy instead of mutating the semaphore behind its back via Rebase().
-        if (sample.SharedCeiling < _limit)
+        // A partially occupied limit may already have more free slots than fit.
+        var capped = Math.Max(_limits.Minimum, Math.Min(sample.SharedCeiling, _memoryCeiling));
+        if (capped < _limit)
         {
-            var capped = Math.Max(_limits.Minimum, sample.SharedCeiling);
-            if (capped < _limit)
-            {
-                _trial = AdaptiveLimitChange.None;
-                _physicsTrial = false;
-                EndLoweringRun();
-                var capDecision = ChangeLimit(capped, AdaptiveLimitChange.SharedBudgetCap);
-                _belowStartForPart = _limit < _limits.Initial;
-                return capDecision;
-            }
+            _trial = AdaptiveLimitChange.None;
+            _physicsTrial = false;
+            EndLoweringRun();
+            var capDecision = ChangeLimit(capped, _memoryCeiling < sample.SharedCeiling
+                ? AdaptiveLimitChange.ProjectedMemoryCap
+                : AdaptiveLimitChange.SharedBudgetCap);
+            _belowStartForPart = capDecision.Change == AdaptiveLimitChange.SharedBudgetCap && _limit < _limits.Initial;
+            return capDecision;
         }
 
         // Before the settling check on purpose: the samples right after a raise, while the
@@ -1321,7 +1324,7 @@ internal sealed class AdaptiveParallelismPolicy
             return NoRaise(limitReached ? AdaptiveRaiseBlocker.MemoryBusy : AdaptiveRaiseBlocker.LimitNotReached);
         }
 
-        var highest = Math.Min(Math.Min(_limits.Maximum, _failureCeiling), sample.SharedCeiling);
+        var highest = RaiseCeiling(sample);
         var ceiling = _clock < _pressureCapUntil
             ? Math.Min(highest, _pressureCap)
             : highest;
@@ -1331,6 +1334,7 @@ internal sealed class AdaptiveParallelismPolicy
             return NoRaise(
                 _limit >= _limits.Maximum ? AdaptiveRaiseBlocker.AtMaximum
                 : _limit >= _failureCeiling ? AdaptiveRaiseBlocker.PinnedAfterFailures
+                : _limit >= _memoryCeiling ? AdaptiveRaiseBlocker.MemoryBusy
                 : _limit >= sample.SharedCeiling ? AdaptiveRaiseBlocker.CpuBusy
                 : AdaptiveRaiseBlocker.WaitingAfterFailedRaise);
         }
@@ -1561,7 +1565,7 @@ internal sealed class AdaptiveParallelismPolicy
             return null;
         }
 
-        var highest = Math.Min(Math.Min(_limits.Maximum, _failureCeiling), sample.SharedCeiling);
+        var highest = RaiseCeiling(sample);
         var ceiling = _clock < _pressureCapUntil ? Math.Min(highest, _pressureCap) : highest;
         var stepFactor = _idleEscapeBounces > 0 ? 1 + PhysicsProbeStepFactor : IncreaseFactor;
         var target = Math.Min(ceiling, Math.Min(_limits.Initial, Math.Max(_limit + 1, (int) Math.Ceiling(_limit * stepFactor))));
@@ -1633,7 +1637,7 @@ internal sealed class AdaptiveParallelismPolicy
             return null;
         }
 
-        var highest = Math.Min(Math.Min(_limits.Maximum, _failureCeiling), sample.SharedCeiling);
+        var highest = RaiseCeiling(sample);
         var ceiling = _clock < _pressureCapUntil ? Math.Min(highest, _pressureCap) : highest;
         if (_limit >= ceiling || _clock < _raiseHoldUntil || IsOverExplorationBudget)
         {
@@ -2305,8 +2309,18 @@ internal sealed class AdaptiveParallelismPolicy
 
     private static TimeSpan Double(TimeSpan hold) => TimeSpan.FromTicks(Math.Min(hold.Ticks * 2, MaximumHold.Ticks));
 
+    private int RaiseCeiling(AdaptiveSample sample) =>
+        Math.Min(Math.Min(_limits.Maximum, _failureCeiling), Math.Min(sample.SharedCeiling, _memoryCeiling));
+
     private AdaptiveDecision ChangeLimit(int limit, AdaptiveLimitChange change)
     {
+        // Restoring a CPU trial can also admit more tests. A rebase only records
+        // a limit already applied by the shared budget.
+        if (change != AdaptiveLimitChange.None && limit > _limit)
+        {
+            limit = Math.Max(_limit, Math.Min(limit, _memoryCeiling));
+        }
+
         _shiftedWindows = 0;
         _denseThroughputWindows = 0;
         ResetIdleDemand();
