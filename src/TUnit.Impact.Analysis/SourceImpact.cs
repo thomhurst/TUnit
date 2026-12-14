@@ -13,15 +13,16 @@ internal sealed class SourceImpact
     private readonly HashSet<string> _uncertain = [];
     public bool Precise { get; private set; }
 
-    internal static async Task<SourceImpact> ReadAsync(Repository repository)
+    internal static async Task<SourceImpact> ReadAsync(Repository repository, string[]? changes = null)
     {
         var impact = new SourceImpact();
-        if (repository.Changes.Length == 0 || repository.Changes.Any(f => !f.EndsWith(".cs", StringComparison.Ordinal) || !File.Exists(f)))
+        changes ??= repository.Changes;
+        if (changes.Length == 0 || changes.Any(f => !f.EndsWith(".cs", StringComparison.Ordinal) || !File.Exists(f)))
         {
             return impact;
         }
 
-        foreach (var file in repository.Changes)
+        foreach (var file in changes)
         {
             string original;
             try

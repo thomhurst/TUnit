@@ -11,6 +11,7 @@
     "aspireManifest": { "type": "string", "minLength": 1 },
     "discoverServices": { "type": "boolean", "default": false },
     "composeFiles": { "$ref": "#/$defs/list" },
+    "ignore": { "$ref": "#/$defs/list", "description": "Repository-relative globs for changed files that never affect tests. Files a project, component or test declaration uses are never ignored." },
     "components": {
       "type": "object",
       "propertyNames": { "pattern": "^[A-Za-z0-9_.-]+$" },

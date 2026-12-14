@@ -278,6 +278,31 @@ public class Skips
     print("Verified conditional recording and all-skipped shadow suites.", flush=True)
 
 
+def deletions(temp):
+    # Deleted inputs stay bounded by the merge-base graph, and ignored files never widen selection.
+    repo = temp / "deletion-check"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    project(repo, 1)
+    project(repo, 2)
+    (repo / "2/P2.csproj").write_text((repo / "2/P2.csproj").read_text().replace('Include="../1/P1.csproj"', 'Include="../0/P0.csproj"'))
+    (repo / "1/B.cs").write_text("public static class B1 { }")
+    (repo / "docs").mkdir()
+    (repo / "docs/guide.md").write_text("# Guide")
+    (repo / "tunit.impact.json").write_text('{ "ignore": ["docs/**"] }')
+    commit(repo)
+    (repo / "1/B.cs").unlink()
+    (repo / "docs/guide.md").unlink()
+    selected = sorted(impact(repo, "list").splitlines())
+    if selected != ["1/P1.csproj"]:
+        raise RuntimeError(f"Deleted input selected {selected}, expected only its owner")
+    (repo / "notes.txt").write_text("unowned")
+    selected = impact(repo, "list").splitlines()
+    if len(selected) != 3:
+        raise RuntimeError(f"Unowned file selected {selected}, expected every project")
+
+
 def branches(temp):
     repo = temp / "branch-check"
     repo.mkdir()
@@ -340,3 +365,4 @@ if __name__ == "__main__":
             branches(Path(directory))
             build_variants(Path(directory))
             mutations(Path(directory))
+            deletions(Path(directory))

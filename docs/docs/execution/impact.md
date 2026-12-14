@@ -58,6 +58,18 @@ The migration now selects Orders and Checkout tests. A test linked only to Payme
 - A change to test inputs normally runs the whole suite. With `--semantic`, an edit confined to known test method bodies can select those tests individually. For a build dependency, project selection takes priority over component links. Opt-in method analysis can narrow that set.
 - Normal rules for explicit tests still apply.
 
+## Ignore files that cannot affect tests
+
+A changed file that no project, component glob or test declaration uses widens selection to the whole repository. Add `ignore` globs for files that can never affect a test, such as documentation, a website or agent instructions.
+
+```json
+{
+  "ignore": ["docs/**", "website/**", ".agents/**", "**/*.md"]
+}
+```
+
+An ignored file only drops out when nothing else claims it. A project input such as a packed `README.md` or a component glob still selects its tests. A `[CoversFiles]` declaration does too, but `list` and `explain` only see it in a cached index, so do not ignore paths that tests declare. Project files, `.props`, `.targets`, `global.json`, `nuget.config` and `tunit.impact.json` are never ignored. Leave CI configuration such as `.github/**` out of `ignore` if a workflow change should run the full suite.
+
 ## Declare other links
 
 | Attribute | What selects the test |
@@ -266,6 +278,6 @@ Write generated reports and filters outside the checkout or ignore them in Git. 
 
 ## Limits of the beta
 
-Unmapped paths, deletions, project files and most build configuration changes widen selection to the repository. For a pure version edit in `Directory.Packages.props`, Impact can follow direct package consumers and their dependents. It falls back to a full run for structural changes, unknown consumers or transitive pinning.
+Unmapped paths that `ignore` does not cover, project files and most build configuration changes widen selection to the repository. A deleted file selects the projects that listed it as an input at the merge base, and their dependents. Any other deletion, including a file matched only by a component glob, widens selection to the repository. For a pure version edit in `Directory.Packages.props`, Impact can follow direct package consumers and their dependents. It falls back to a full run for structural changes, unknown consumers or transitive pinning.
 
 Impact evaluates the current checkout in Debug by default. Use `--configuration Release`, `--runtime linux-x64` or `--workers 2` to control evaluation. A clean `list --base HEAD` primes a baseline graph. On a cache miss, Impact extracts a temporary Git archive of the merge base and evaluates it without switching branches. It combines previous and current project inputs and dependencies. A baseline evaluation failure widens selection to all projects. Repeat the command for each configuration and runtime you ship. A missing baseline, invalid configuration or MSBuild evaluation error fails the command. Treat a failure as a failed check or run your full suite. Keep a full run alongside the beta while evaluating it.

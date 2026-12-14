@@ -388,8 +388,71 @@ public class ImpactAnalysisTests
     public async Task Deleted_Input_Overrides_A_Matching_Glob()
     {
         var config = new ImpactConfig { Components = { ["api"] = new Component { Files = ["src/**"] } } };
-        var result = Impact.Analyze([new("Api.csproj"), new("Other.csproj")], config, ["src/Removed.cs"], deletedFile: "src/Removed.cs");
+        var result = Impact.Analyze([new("Api.csproj"), new("Other.csproj")], config, ["src/Removed.cs"], deletedFiles: ["src/Removed.cs"]);
         await Assert.That(result.Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Deleted_Project_Input_Selects_Its_Owner_And_Dependents()
+    {
+        ProjectInfo[] projects =
+        [
+            new("Api.csproj") { Inputs = { "src/Removed.cs" } },
+            new("Api.Tests.csproj") { References = { "Api.csproj" }, IsTest = true },
+            new("Other.Tests.csproj") { IsTest = true }
+        ];
+        var result = Impact.Analyze(projects, new(), ["src/Removed.cs"], deletedFiles: ["src/Removed.cs"]);
+        await Assert.That(result.Select(r => r.Project)).IsEquivalentTo(["Api.csproj", "Api.Tests.csproj"]);
+    }
+
+    [Test]
+    public async Task Deleted_File_No_Project_Used_Runs_Everything()
+    {
+        var result = Impact.Analyze([new("Api.csproj") { Inputs = { "src/Kept.cs" } }, new("Other.csproj")], new(),
+            ["src/Kept.cs", "tools/old.sh"], deletedFiles: ["tools/old.sh"]);
+        await Assert.That(result.Length).IsEqualTo(2);
+        await Assert.That(result[0].Reason).IsEqualTo("Full run (deleted tools/old.sh)");
+    }
+
+    [Test]
+    public async Task Ignored_Files_Do_Not_Widen_Selection()
+    {
+        var config = new ImpactConfig { Ignore = ["docs/**", "**/*.md"] };
+        ProjectInfo[] projects = [new("Api.csproj") { Inputs = { "src/Api.cs" } }, new("Other.csproj")];
+
+        var docsOnly = Impact.Analyze(projects, config, ["docs/guide.md", "README.md", "docs/old.md"], deletedFiles: ["docs/old.md"]);
+        var mixed = Impact.Analyze(projects, config, ["docs/guide.md", "src/Api.cs"]);
+
+        await Assert.That(docsOnly).IsEmpty();
+        await Assert.That(mixed.Select(r => r.Project)).IsEquivalentTo(["Api.csproj"]);
+    }
+
+    [Test]
+    public async Task Claimed_Files_Are_Never_Ignored()
+    {
+        var config = new ImpactConfig
+        {
+            Ignore = ["**/*.md", "**/*.props", "web/**"],
+            Components = { ["web"] = new Component { Files = ["web/**"], Tests = ["E2E.csproj"] } }
+        };
+        ProjectInfo[] projects = [new("Api.csproj") { Inputs = { "src/Readme.md" } }, new("E2E.csproj"), new("Other.csproj")];
+
+        var input = Impact.Analyze(projects, config, ["src/Readme.md"]);
+        var component = Impact.Analyze(projects, config, ["web/app.tsx"]);
+        var declared = Impact.Relevant(projects, config, ["notes/spec.md"], ["notes/spec.md"]);
+        var build = Impact.Analyze(projects, config, ["Directory.Build.props"]);
+
+        await Assert.That(input.Select(r => r.Project)).IsEquivalentTo(["Api.csproj"]);
+        await Assert.That(component.Select(r => r.Project)).IsEquivalentTo(["E2E.csproj"]);
+        await Assert.That(declared).IsEquivalentTo(["notes/spec.md"]);
+        await Assert.That(build.Length).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Ignore_Rejects_Paths_Outside_The_Repository()
+    {
+        var config = new ImpactConfig { Ignore = ["../docs/**"] };
+        await Assert.That(() => Impact.Analyze([new("Api.csproj")], config, ["README.md"])).Throws<InvalidDataException>();
     }
 
     [Test]

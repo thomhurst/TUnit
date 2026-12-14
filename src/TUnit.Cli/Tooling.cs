@@ -73,7 +73,7 @@ internal static class Tooling
     {
         await using var file = new FileStream(ImpactConfig.FileName, FileMode.CreateNew, FileAccess.Write);
         await JsonSerializer.SerializeAsync(file, new { version = 1, minimumVerifiedRuns = 0, retentionDays = 30,
-            components = new Dictionary<string, Component>(), deployments = new Dictionary<string, string[]>() },
+            ignore = Array.Empty<string>(), components = new Dictionary<string, Component>(), deployments = new Dictionary<string, string[]>() },
             new JsonSerializerOptions { WriteIndented = true });
         Console.WriteLine($"Created {ImpactConfig.FileName}.");
     }

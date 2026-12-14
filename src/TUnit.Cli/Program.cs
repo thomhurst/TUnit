@@ -253,8 +253,8 @@ try
     var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     var changes = inspect ? [] : repository.Changes;
     var packageConsumers = inspect ? null : await BuildInputs.PackageConsumersAsync(repository, projects);
-    // Deleted files no longer appear in evaluated wildcards, even if a component glob matches.
-    var deleted = inspect ? null : repository.Changes.FirstOrDefault(p => !File.Exists(p));
+    // Deleted files no longer appear in evaluated wildcards. Analysis only bounds those the merged baseline lists as inputs.
+    var deleted = inspect ? null : repository.Changes.Where(p => !File.Exists(p)).ToArray();
     var scope = projects.Where(p => project == null || p.Path == project).ToArray();
     if (shadow)
     {
@@ -263,6 +263,7 @@ try
 
     var declaredFiles = await index.FindDeclaredFilesAsync(scope, changes, command == "run", manifest);
     var build = Impact.Analyze(projects, config, changes, active, deleted, declaredFiles, packageConsumers, upstream);
+    changes = Impact.Relevant(projects, config, changes, declaredFiles);
     if (store.BaselineUnavailable)
     {
         build = projects.Select(p => new Selection(p.Path, p.IsTest, "Full run (merge base unavailable)", [])).ToArray();
@@ -363,7 +364,7 @@ try
     var pruneSemantic = semantic || mode == "aggressive";
     semantic |= mode is "balanced" or "aggressive";
     coverage |= mode == "aggressive";
-    var source = full || upstream.Count > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository);
+    var source = full || upstream.Count > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes);
     if (benchmark || (semantic || coverage) && source.Precise)
     {
         var closure = new HashSet<string>(scope.Where(p => p.IsTest).Select(p => p.Path), Repository.PathsComparer);

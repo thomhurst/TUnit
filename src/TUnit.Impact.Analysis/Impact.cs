@@ -47,6 +47,9 @@ internal sealed record ImpactConfig
     public string[] ComposeFiles { get; init; } = [];
     public string? AspireManifest { get; init; }
     public Dictionary<string, string[]> Deployments { get; init; } = [];
+    // Globs for files that never affect tests, such as docs or a website. They only cover
+    // files that no project input, component glob or test declaration claims.
+    public string[] Ignore { get; init; } = [];
     public const string FileName = "tunit.impact.json";
     private readonly Dictionary<string, Component> _components = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, Component> Components
@@ -61,9 +64,10 @@ internal sealed record Selection(string Project, bool IsTest, string Reason, str
 internal static class Impact
 {
     public static Selection[] Analyze(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? activeComponents = null,
-        string? deletedFile = null, HashSet<string>? declaredFiles = null,
+        IReadOnlyCollection<string>? deletedFiles = null, HashSet<string>? declaredFiles = null,
         Dictionary<string, HashSet<string>>? packageConsumers = null, IEnumerable<string>? upstream = null)
     {
+        changes = Relevant(projects, config, changes, declaredFiles);
         var byPath = projects.ToDictionary(p => p.Path, Repository.PathsComparer);
         var dependents = new Dictionary<string, List<string>>(Repository.PathsComparer);
         var reasons = new Dictionary<string, string>(Repository.PathsComparer);
@@ -119,18 +123,7 @@ internal static class Impact
                 names.Add(name);
             }
 
-            var matcher = new Matcher(OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-            foreach (var pattern in component.Files)
-            {
-                if (string.IsNullOrWhiteSpace(pattern) || Path.IsPathRooted(pattern) || pattern.Split('/').Contains(".."))
-                {
-                    throw new InvalidDataException($"Expected a repository-relative glob in '{name}'.");
-                }
-
-                matcher.AddInclude(pattern);
-            }
-
-            patterns.Add(key, matcher);
+            patterns.Add(key, CreateMatcher(component.Files, name));
         }
 
         foreach (var repository in upstream ?? [])
@@ -147,6 +140,10 @@ internal static class Impact
             }
         }
 
+        // A deleted file only shows up in the merged baseline inputs of the projects that used it.
+        // Any other deletion, including one matched only by a glob, forces a full run.
+        var deletedFile = deletedFiles?.FirstOrDefault(file => changes.Contains(file, Repository.PathsComparer) &&
+            !projects.Any(p => p.Inputs.Contains(file)));
         if (deletedFile != null)
         {
             return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run (deleted {deletedFile})", [])).ToArray();
@@ -241,5 +238,52 @@ internal static class Impact
                 pending.Enqueue(node);
             }
         }
+    }
+
+    /// <summary>
+    /// Removes changes that match <see cref="ImpactConfig.Ignore"/> and that nothing else claims.
+    /// Build configuration, project files and the Impact configuration always stay.
+    /// </summary>
+    public static string[] Relevant(ProjectInfo[] projects, ImpactConfig config, string[] changes, HashSet<string>? declaredFiles = null)
+    {
+        if (config.Ignore.Length == 0 || changes.Length == 0)
+        {
+            return changes;
+        }
+
+        var ignore = CreateMatcher(config.Ignore, "ignore");
+        Matcher? claimed = null;
+        var globs = config.Components.Values.Where(c => c is not null).SelectMany(c => c.Files).ToArray();
+        if (globs.Length > 0)
+        {
+            claimed = CreateMatcher(globs, "components");
+        }
+
+        return changes.Where(file => !ignore.Match(file).HasMatches ||
+            AffectsBuild(file) ||
+            declaredFiles?.Contains(file) == true ||
+            claimed?.Match(file).HasMatches == true ||
+            projects.Any(p => p.Inputs.Contains(file) || Repository.PathsComparer.Equals(p.Path, file))).ToArray();
+    }
+
+    private static bool AffectsBuild(string file) =>
+        file == ImpactConfig.FileName || Repository.IsProject(file) ||
+        Path.GetExtension(file).ToLowerInvariant() is ".props" or ".targets" ||
+        Path.GetFileName(file).ToLowerInvariant() is "global.json" or "nuget.config";
+
+    private static Matcher CreateMatcher(IEnumerable<string> patterns, string owner)
+    {
+        var matcher = new Matcher(OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        foreach (var pattern in patterns)
+        {
+            if (string.IsNullOrWhiteSpace(pattern) || Path.IsPathRooted(pattern) || pattern.Split('/').Contains(".."))
+            {
+                throw new InvalidDataException($"Expected a repository-relative glob in '{owner}'.");
+            }
+
+            matcher.AddInclude(pattern);
+        }
+
+        return matcher;
     }
 }
