@@ -326,7 +326,7 @@ public class WhenParsedIntoAssertion<[DynamicallyAccessedMembers(DynamicallyAcce
             }
 
             return (default(T)!, new FormatException($"Cannot parse \"{stringValue}\" into {typeof(T).Name}"));
-        });
+        }, stringContext);
     }
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<T> metadata)

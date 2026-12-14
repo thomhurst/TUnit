@@ -174,6 +174,8 @@ public async Task Wait_For_Condition()
 
 `Eventually` is provided as an alias for `WaitsFor` when it reads more naturally.
 
+With a delegate source, each attempt calls the delegate again, also when `WaitsFor` follows `Member(...)`, `IsTypeOf<T>()` or `IsNotNull()`. To poll a member of one object, pass the object rather than a delegate that creates a new one. After `Throws<T>()` the action under test runs once; it does not run again on each attempt.
+
 ## Practical Examples
 
 ### API Call Timeout

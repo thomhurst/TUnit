@@ -6,9 +6,15 @@ namespace TUnit.Assertions.Core;
 /// Shared by all assertions in a chain - evaluates once, caches result.
 /// </summary>
 /// <typeparam name="TValue">The type of value being evaluated</typeparam>
-public sealed class EvaluationContext<TValue>
+public sealed class EvaluationContext<TValue> : IEvaluationParent
 {
     private readonly Func<Task<(TValue?, Exception?)>>? _evaluator;
+
+    /// <summary>
+    /// The context this one's value is mapped from (<see cref="Map{TNew}(Func{TValue, TNew})"/>, <c>WhenParsedInto</c>),
+    /// or <see langword="null"/> when this context reads its value itself (a delegate, a task, an immediate value).
+    /// </summary>
+    private readonly IEvaluationParent? _parent;
     private TValue? _value;
     private Exception? _exception;
     private bool _evaluated;
@@ -27,6 +33,17 @@ public sealed class EvaluationContext<TValue>
     public EvaluationContext(Func<Task<(TValue?, Exception?)>> evaluator)
     {
         _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
+    }
+
+    /// <summary>
+    /// Creates a context whose <paramref name="evaluator"/> maps <paramref name="parent"/>'s value, so
+    /// <see cref="ReevaluateAsync"/> re-evaluates <paramref name="parent"/> first. With a <see langword="null"/>
+    /// <paramref name="parent"/> it is the same as the public constructor.
+    /// </summary>
+    internal EvaluationContext(Func<Task<(TValue?, Exception?)>> evaluator, IEvaluationParent? parent)
+        : this(evaluator)
+    {
+        _parent = parent;
     }
 
     /// <summary>
@@ -77,6 +94,8 @@ public sealed class EvaluationContext<TValue>
     /// Re-evaluates the source by bypassing the cache and invoking the evaluator again.
     /// Used by polling assertions like WaitsFor that need to observe changing values.
     /// For immediate values (created without an evaluator), returns the cached value.
+    /// A value mapped from another context (a member, a type check, a parsed string) is computed from that context's
+    /// cached value, so that context is re-evaluated first, which re-reads the source behind it.
     /// </summary>
     /// <returns>The freshly evaluated value and any exception that occurred</returns>
     public async Task<(TValue? Value, Exception? Exception)> ReevaluateAsync()
@@ -87,6 +106,11 @@ public sealed class EvaluationContext<TValue>
         }
 
         var startTime = DateTimeOffset.Now;
+        if (_parent != null)
+        {
+            await _parent.ReevaluateAsync();
+        }
+
         var (value, exception) = await _evaluator();
         var endTime = DateTimeOffset.Now;
 
@@ -98,6 +122,9 @@ public sealed class EvaluationContext<TValue>
 
         return (value, exception);
     }
+
+    /// <inheritdoc/>
+    Task IEvaluationParent.ReevaluateAsync() => ReevaluateAsync();
 
     /// <summary>
     /// Creates a derived context by mapping the value to a different type.
@@ -122,7 +149,7 @@ public sealed class EvaluationContext<TValue>
             {
                 return (default(TNew), ex);
             }
-        });
+        }, this);
     }
 
     /// <summary>
@@ -149,11 +176,12 @@ public sealed class EvaluationContext<TValue>
             {
                 return (default(TNew), ex);
             }
-        });
+        }, this);
     }
 
     public EvaluationContext<TException> MapException<TException>() where TException : Exception
     {
+        // No parent: the delegate here is the action under test, so polling the exception does not run it again.
         return new EvaluationContext<TException>(async () =>
         {
             var (value, exception) = await GetAsync();
