@@ -55,7 +55,7 @@ The migration now selects Orders and Checkout tests. A test linked only to Payme
 
 - Links on the assembly, class and method add together. Any active link includes the test.
 - Tests with no links or an unrecognised link in the selected suite still run. Required test dependencies are included.
-- A change to test inputs normally runs the whole suite. With `--semantic`, an edit confined to known test method bodies can select those tests individually. For a build dependency, project selection takes priority over component links. Opt-in method analysis can narrow that set.
+- A change to test inputs normally runs the whole suite. With `--semantic`, a change confined to the suite's C# files can select tests individually, as [Edit, add or remove tests](#edit-add-or-remove-tests) describes. For a build dependency, project selection takes priority over component links. Opt-in method analysis can narrow that set.
 - Normal rules for explicit tests still apply.
 
 ## Ignore files that cannot affect tests
@@ -123,6 +123,18 @@ dotnet tunit impact run --coverage --shadow
 ```
 
 `--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
+
+### Edit, add or remove tests
+
+With `--semantic`, when every change is in one test project's C# files, Impact selects individual tests:
+
+- An edited or added test runs. So does every test whose direct calls reach an edited or added method.
+- Removing tests or unused helpers selects no tests. The project is still built, so a removed member that is still in use fails the run. `list --json` and the GitHub matrix mark such a project with `buildOnly`, and `explain` shows `Build check (no affected tests)`.
+- Adding or deleting a whole file of tests works the same way.
+
+The whole suite still runs when the framework could reach the change without a direct call: a hook, a constructor or initializer of a test class or of a type an attribute names, a data source, a virtual or interface member, a method stored as a delegate, or a member whose name appears in an attribute such as `[DependsOn]`. It also runs when an edited method is in a class with static mutable fields or uses one. Removing a hook, an override or a method from a class with a base type keeps project selection too.
+
+A build-only project has no tests to run. `impact run` builds it. With `dotnet test --impact`, the platform reports exit code 8 for zero tests: check `buildOnly` and build instead, or pass `--ignore-exit-code 8`. Reflection, and dynamic binding in other assemblies, can call test code without a visible call. Keep shadow validation on while you rely on this.
 
 `record` builds and executes the selected projects. It instruments temporary copies of managed application assemblies and associates method calls with the current test. For signed assemblies supply a matching local strong-name key with `--signing-key path/to/key.snk`. Keep keys out of untrusted builds. Native images and assemblies with no matching key make the recording partial. Partial observations can only add tests. Use `record --incremental` to reuse complete recordings on a clean baseline. Across commits, reuse requires the same fingerprint for the test and its entire build dependency closure, at least one runtime dependency, no unresolved projects and no recorded service signals. Use a fresh recording after changing external services, runtime settings or dynamically supplied inputs. The copied test executable must run with `dotnet`. Tests that rely on their output directory or external files may behave differently. Run this command on a clean baseline before making edits.
 
@@ -216,7 +228,7 @@ The benchmark measures repository graph evaluation, fresh discovery of the speci
 
 Only evaluate trusted checkouts. MSBuild, analyzers, discovery and tests can execute repository code. Use read-only credentials, fetch full history and keep cache archives outside the checkout. Do not share trusted cache storage with untrusted builds.
 
-In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. The action emits `matrix`, `projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
+In GitHub Actions, install the SDK selected by TUnit's `global.json` and the target runtime. Pin the action to a reviewed commit before enabling it. The action emits `matrix`, `projects`, `count`, `confidence` and, in shadow mode, `report` and `avoided-test-ms`. Each matrix entry has `project` and `buildOnly`. Build a `buildOnly` project instead of testing it, and skip downstream matrix jobs when the count is zero. The optional `observations` input points to a restored archive to import and re-export.
 
 ```yaml
 permissions:

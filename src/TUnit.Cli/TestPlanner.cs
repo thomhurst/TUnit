@@ -14,7 +14,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         config.Components.TryGetValue(name, out var component) ? component.Signals : Array.Empty<string>())
         .Concat(active).Concat(contractSignals ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    internal bool HasSharedSetup(ProjectInfo project) => source.HasSharedSetup(project);
+    internal bool SetupMayReachChange(ProjectInfo project, bool confined) => source.SetupMayReachChange(project, confined);
 
     internal bool CoversChanges(string[] instrumented) =>
         changes.Length > 0 && changes.All(file =>
@@ -23,16 +23,11 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return owners.Length > 0 && owners.All(p => instrumented.Contains(p.Path, Repository.PathsComparer));
         });
 
-    internal bool OnlyTestBodiesChanged(ProjectInfo project, ImpactTest[] tests)
-    {
-        if (!pruneSemantic || !source.Precise || !changes.All(project.Sources.Contains))
-        {
-            return false;
-        }
-
-        var methods = tests.Select(MethodKey).ToHashSet(StringComparer.Ordinal);
-        return source.Changed.All(methods.Contains);
-    }
+    // Edits, additions and removals confined to this project's C# files. Inputs include deleted
+    // files from the merge base, which the current compile items no longer list.
+    internal bool OnlyTestSourcesChanged(ProjectInfo project) =>
+        pruneSemantic && source.Precise && changes.Length > 0 &&
+        changes.All(file => file.EndsWith(".cs", StringComparison.Ordinal) && project.Inputs.Contains(file));
 
     private static string MethodKey(ImpactTest test) => test.Class.Replace('+', '.') + "::" + test.Method;
 
@@ -91,7 +86,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
         if (testEdits)
         {
-            return source.Changed.Contains(MethodKey(test)) || reaches != false ? "Changed or unresolved test method" : null;
+            // Nothing outside explicit calls reaches the change, so unresolved external calls cannot either.
+            return source.CallsReachChange(MethodKey(test), project) ? "Changed test or call path to a change" : null;
         }
 
         if (!_affected.TryGetValue(project.Path, out var selected))

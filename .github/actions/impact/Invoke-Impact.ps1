@@ -22,7 +22,8 @@ if ($env:IMPACT_OBSERVATIONS -and (Test-Path -LiteralPath $env:IMPACT_OBSERVATIO
 $plan = @(dotnet $tool impact list --json @options | ConvertFrom-Json)
 $projects = @($plan | Where-Object isTest | ForEach-Object project)
 $confidence = @($plan | ForEach-Object confidence | Sort-Object -Unique)
-$matrix = @{ include = @($projects | ForEach-Object { @{ project = $_ } }) }
+# A build-only project has no affected tests. Build it instead of running dotnet test.
+$matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object { @{ project = $_.project; buildOnly = [bool]$_.buildOnly } }) }
 "matrix=$(ConvertTo-Json -InputObject $matrix -Depth 4 -Compress)" >> $env:GITHUB_OUTPUT
 "projects=$(ConvertTo-Json -InputObject $projects -Compress)" >> $env:GITHUB_OUTPUT
 "confidence=$(ConvertTo-Json -InputObject $confidence -Compress)" >> $env:GITHUB_OUTPUT

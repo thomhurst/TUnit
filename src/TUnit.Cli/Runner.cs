@@ -59,9 +59,10 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             // TFM-specific links can differ for a shared test ID. Include the union.
             var groups = tests.GroupBy(t => t.Id).ToArray();
             var keep = new Dictionary<string, string>();
-            // Runtime hooks and data factories can execute independently of the test body.
-            var sharedSetup = planner.HasSharedSetup(project);
-            var testEdits = semantic && !sharedSetup && planner.OnlyTestBodiesChanged(project, tests);
+            // Runtime hooks, data factories and dispatch can execute changed code without an explicit call.
+            var confined = planner.OnlyTestSourcesChanged(project);
+            var sharedSetup = planner.SetupMayReachChange(project, confined);
+            var testEdits = semantic && confined && !sharedSetup;
             foreach (var group in groups.OrderBy(g => g.Key, StringComparer.Ordinal))
             {
                 var reason = group.Select(t => planner.Reason(project, t, history, canPrune, testEdits, sharedSetup)).FirstOrDefault(r => r != null);
@@ -76,6 +77,11 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             if (keep.Count > 0)
             {
                 selections.TryAdd(project.Path, new Selection(project.Path, true, "Test dependency", []));
+            }
+            else if (testEdits)
+            {
+                // Removed tests or unused helpers leave no test to run, but the project must still build.
+                selections[project.Path] = new Selection(project.Path, true, "Build check (no affected tests)", [], BuildOnly: true);
             }
             else
             {
@@ -104,6 +110,19 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             var selection = selections.FirstOrDefault(p => p.Project == project.Path);
             if (selection == null && !shadow && !fallback)
             {
+                continue;
+            }
+
+            if (selection is { BuildOnly: true } && !shadow && !fallback)
+            {
+                var built = await TestIndex.ExecuteAsync(TestIndex.Dotnet("build", Path.GetFullPath(project.Path)), allowFailure: true);
+                if (built != 0)
+                {
+                    exit = built;
+                    Console.Error.WriteLine($"dotnet build failed for {project.Path} (exit {built}).");
+                    break;
+                }
+
                 continue;
             }
 

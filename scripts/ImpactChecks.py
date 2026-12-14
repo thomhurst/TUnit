@@ -278,6 +278,52 @@ public class Skips
     print("Verified conditional recording and all-skipped shadow suites.", flush=True)
 
 
+def test_edits(temp):
+    # Added tests select only themselves. Removed tests select none, but the project still builds.
+    repo = temp / "test-edits"
+    repo.mkdir()
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    tests = repo / "Suite"
+    tests.mkdir()
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (tests / "Suite.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+        f'</PropertyGroup>{imports}</Project>')
+    code = tests / "Tests.cs"
+    code.write_text("""
+public class SuiteTests
+{
+    [Test] public async Task Kept() => await Assert.That(Helper()).IsEqualTo(1);
+    [Test] public async Task Removed() => await Assert.That(1).IsEqualTo(1);
+    private static int Helper() => 1;
+}
+""")
+    commit(repo)
+    original = code.read_text()
+
+    def plan():
+        impact(repo, "index")
+        return {p["project"]: p for p in json.loads(impact(repo, "list", "--semantic", "--json"))}
+
+    code.write_text(original.replace("private static", "[Test] public async Task Added() => await Assert.That(2).IsEqualTo(2);\n    private static"))
+    selected = plan()["Suite/Suite.csproj"]
+    if len(selected["tests"] or []) != 1 or ".Added." not in next(iter(selected["tests"])) or selected["buildOnly"]:
+        raise RuntimeError(f"Added test selected {selected}")
+    code.write_text(original.replace("[Test] public async Task Removed() => await Assert.That(1).IsEqualTo(1);", ""))
+    selected = plan()["Suite/Suite.csproj"]
+    if selected["tests"] or not selected["buildOnly"]:
+        raise RuntimeError(f"Removed test selected {selected}")
+    impact(repo, "run", "--semantic")
+    # Removing a helper that a kept test still calls selects no tests. The run must still fail the build.
+    code.write_text(original.replace("private static int Helper() => 1;", ""))
+    impact(repo, "run", "--semantic", expected=(1, 2))
+    print("Selected only added tests and built a project whose tests were only removed.", flush=True)
+
+
 def deletions(temp):
     # Deleted inputs stay bounded by the merge-base graph, and ignored files never widen selection.
     repo = temp / "deletion-check"
@@ -366,3 +412,4 @@ if __name__ == "__main__":
             build_variants(Path(directory))
             mutations(Path(directory))
             deletions(Path(directory))
+            test_edits(Path(directory))

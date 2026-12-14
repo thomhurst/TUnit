@@ -59,7 +59,9 @@ internal sealed record ImpactConfig
     }
 }
 
-internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents, bool ComponentOnly = false);
+// BuildOnly marks a test project to build without running tests, such as after removing tests.
+internal sealed record Selection(string Project, bool IsTest, string Reason, string[] ExcludedComponents, bool ComponentOnly = false,
+    bool BuildOnly = false);
 
 internal static class Impact
 {
