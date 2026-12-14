@@ -528,6 +528,11 @@ internal sealed class SourceImpact
                     Track(slice.SliceSymbol, false);
                 }
 
+                if (node is ForEachVariableStatementSyntax loop)
+                {
+                    TrackDeconstruction(model.GetDeconstructionInfo(loop));
+                }
+
                 if (node is not ExpressionSyntax expression)
                 {
                     continue;
@@ -604,10 +609,9 @@ internal sealed class SourceImpact
 
             void TrackDeconstruction(DeconstructionInfo info)
             {
-                if (info.Method != null)
-                {
-                    Track(info.Method, true);
-                }
+                // Leaf conversions run after Deconstruct without a separate source expression.
+                Track(info.Method, false);
+                Track(info.Conversion?.MethodSymbol, false);
 
                 foreach (var nested in info.Nested)
                 {

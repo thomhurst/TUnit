@@ -88,6 +88,37 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("(int x, int y) = new Pair();")]
+    [Arguments("((int x, int y), int z) = (new Pair(), 0);")]
+    [Arguments("foreach ((int x, int y) in new[] { new Pair() }) { }")]
+    public async Task Deconstruction_Reaches_Element_Conversion_Helper(string statement)
+    {
+        var before = """
+            struct Wrapped
+            {
+                public static implicit operator int(Wrapped value) => ConvertValue();
+                static int ConvertValue() => 1;
+            }
+            class Pair
+            {
+                public void Deconstruct(out Wrapped x, out int y) { x = default; y = 0; }
+            }
+            class Caller
+            {
+                void Run() { STATEMENT }
+                void Plain() { var (x, y) = new Pair(); }
+            }
+            """.Replace("STATEMENT", statement);
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Run", SuiteProject)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", SuiteProject)).IsFalse();
+    }
+
+    [Test]
     [Arguments("var (x, y) = new Pair();")]
     [Arguments("var ((x, y), z) = (new Pair(), 0);")]
     public async Task Deconstruction_Reaches_Changed_Helper(string statement)
