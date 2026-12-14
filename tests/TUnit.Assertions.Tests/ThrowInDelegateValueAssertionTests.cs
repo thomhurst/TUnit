@@ -31,7 +31,7 @@ public class ThrowInDelegateValueAssertionTests
 
         await Assert.That(assertion)
             .Throws<AssertionException>()
-            .WithMessageContaining("EXCEPTION", StringComparison.OrdinalIgnoreCase);
+            .And.WithMessageContaining("EXCEPTION", StringComparison.OrdinalIgnoreCase);
     }
 
     [Test]
@@ -45,7 +45,7 @@ public class ThrowInDelegateValueAssertionTests
 
         await Assert.That(assertion)
             .Throws<AssertionException>()
-            .WithMessageNotContaining("different text");
+            .And.WithMessageNotContaining("different text");
     }
 
     [Test]
@@ -59,11 +59,11 @@ public class ThrowInDelegateValueAssertionTests
 
         var finalAssertion = async () => await Assert.That(assertion)
             .Throws<AssertionException>()
-            .WithMessageNotContaining("error message");
+            .And.WithMessageNotContaining("error message");
 
         await Assert.That(finalAssertion)
             .Throws<AssertionException>()
-            .WithMessageContaining("should not contain \"error message\"");
+            .And.WithMessageContaining("should not contain \"error message\"");
     }
 
     [Test]
@@ -77,11 +77,11 @@ public class ThrowInDelegateValueAssertionTests
 
         var finalAssertion = async () => await Assert.That(assertion)
             .Throws<AssertionException>()
-            .WithMessageNotContaining("error message", StringComparison.OrdinalIgnoreCase);
+            .And.WithMessageNotContaining("error message", StringComparison.OrdinalIgnoreCase);
 
         await Assert.That(finalAssertion)
             .Throws<AssertionException>()
-            .WithMessageContaining("should not contain \"error message\"");
+            .And.WithMessageContaining("should not contain \"error message\"");
     }
 
     [Test]
@@ -95,6 +95,6 @@ public class ThrowInDelegateValueAssertionTests
 
         await Assert.That(assertion)
             .Throws<AssertionException>()
-            .WithMessageNotContaining("error message", StringComparison.Ordinal);
+            .And.WithMessageNotContaining("error message", StringComparison.Ordinal);
     }
 }
