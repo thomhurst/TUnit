@@ -26,7 +26,7 @@ internal static class ObjectInitializer
     // caller blocked a thread-pool thread until it finished, starving the pool when that part
     // blocked on async work itself (#6904).
     private static readonly ConcurrentDictionary<object, Task> InitializationTasks =
-        new(Helpers.ReferenceEqualityComparer.Instance);
+        new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     /// <summary>
     /// Initializes an object during the discovery phase.

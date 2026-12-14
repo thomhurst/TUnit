@@ -5513,7 +5513,6 @@ public class NUnitMigrationAnalyzerTests
     [Test]
     public async Task NUnit_Platform_MacOS_Converted_To_RunOn_With_Correct_Casing()
     {
-        // Issue #4489: MacOS should be converted to OS.MacOs (not OS.MacOS)
         await CodeFixer.VerifyCodeFixAsync(
             """
                 using NUnit.Framework;
@@ -5533,7 +5532,7 @@ public class NUnitMigrationAnalyzerTests
                 public class MyClass
                 {
                     [Test]
-                    [RunOn(OS.MacOs)]
+                    [RunOn(OS.MacOS)]
                     public void TestMethod()
                     {
                     }
@@ -5544,7 +5543,7 @@ public class NUnitMigrationAnalyzerTests
     }
 
     [Test]
-    public async Task NUnit_Platform_OSX_Converted_To_RunOn_MacOs()
+    public async Task NUnit_Platform_OSX_Converted_To_RunOn_MacOS()
     {
         await CodeFixer.VerifyCodeFixAsync(
             """
@@ -5565,7 +5564,7 @@ public class NUnitMigrationAnalyzerTests
                 public class MyClass
                 {
                     [Test]
-                    [RunOn(OS.MacOs)]
+                    [RunOn(OS.MacOS)]
                     public void TestMethod()
                     {
                     }

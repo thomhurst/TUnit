@@ -1,7 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using TUnit.Core.Exceptions;
-using TimeoutException = TUnit.Core.Exceptions.TimeoutException;
 
 namespace TUnit.Core;
 
@@ -26,7 +25,9 @@ internal static class RunHelpers
                 return;
             }
 
-            taskCompletionSource.TrySetException(new TimeoutException(timeout ?? TimeSpan.Zero));
+#pragma warning disable CS0618 // Preserve the exact exception type for 1.x callers.
+            taskCompletionSource.TrySetException(new Exceptions.TimeoutException(timeout ?? TimeSpan.Zero));
+#pragma warning restore CS0618
         });
 
         if (timeout.HasValue && timeout.Value > TimeSpan.Zero)

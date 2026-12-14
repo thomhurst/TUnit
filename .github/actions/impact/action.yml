@@ -24,11 +24,14 @@ inputs:
     default: ''
 outputs:
   matrix:
-    description: Matrix with an include array of test projects
+    description: Matrix with an include array of test projects. When runAll is true, run every shard even if activeComponents is nonempty.
     value: ${{ steps.plan.outputs.matrix }}
   projects:
     description: Selected test project paths as JSON
     value: ${{ steps.plan.outputs.projects }}
+  all-projects:
+    description: All selected project paths as JSON, including non-test projects
+    value: ${{ steps.plan.outputs.all-projects }}
   count:
     description: Number of selected test projects
     value: ${{ steps.plan.outputs.count }}

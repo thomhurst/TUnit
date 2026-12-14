@@ -1,6 +1,7 @@
 """Run Impact mutation checks or report cold and warm graph timings in isolated Git repos."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 import shutil
@@ -77,6 +78,64 @@ def build_host(temp):
 
 def impact(repo, action, *args, expected=0):
     return run(repo, "dotnet", str(HOST), "impact", "--action", action, *args, "--base", "HEAD", expected=expected)
+
+
+def component_plan(temp):
+    repo = temp / "component-plan"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    project(repo, 0)
+    project(repo, 1)
+    suite = "0/P0.csproj"
+    (repo / "tunit.impact.json").write_text(json.dumps({"components": {
+        "Shell": {"fallbackFiles": ["web/**"], "tests": [suite]},
+        "Chat": {"files": ["web/chat/**"], "tests": [suite]}}}))
+    (repo / "web/chat").mkdir(parents=True)
+    chat = repo / "web/chat/message.ts"
+    chat.write_text("initial")
+    commit(repo)
+
+    def action():
+        output = temp / "plan-output"
+        output.write_text("")
+        with patch.dict(os.environ, IMPACT_HOST=str(HOST), IMPACT_BASE="HEAD", IMPACT_MODE="conservative",
+                        IMPACT_SHADOW="false", RUNNER_TEMP=str(temp), GITHUB_OUTPUT=str(output),
+                        GITHUB_STEP_SUMMARY=str(temp / "summary")):
+            run(repo, "pwsh", "-File", str(ROOT / ".github/actions/impact/Invoke-Impact.ps1"))
+        return {key: json.loads(value) for key, value in
+                (line.split("=", 1) for line in output.read_text().splitlines())}
+
+    source = repo / "1/A.cs"
+    source.write_text(source.read_text().replace("=> 1;", "=> 2;"))
+    plan = action()
+    if (plan["all-projects"] != ["1/P1.csproj"] or plan["projects"] or plan["count"] != 0
+            or plan["matrix"]["include"]):
+        raise RuntimeError(plan)
+
+    chat.write_text("changed")
+    entry = {"project": suite, "buildOnly": False, "activeComponents": ["Chat"], "runAll": False, "targetFrameworks": ["*"]}
+    plan = action()
+    if (plan["matrix"]["include"] != [entry] or plan["projects"] != [suite] or plan["count"] != 1
+            or plan["all-projects"] != [suite, "1/P1.csproj"]):
+        raise RuntimeError(plan)
+    (repo / "web/router.ts").write_text("shared")
+    entry["activeComponents"].append("Shell")
+    for run_all in (False, True):
+        if run_all:
+            (repo / "0/A.cs").write_text("public class Changed {}")
+        entry["runAll"] = run_all
+        matrix = json.loads(impact(repo, "list", "--format", "github-matrix"))
+        rows = json.loads(impact(repo, "list", "--json"))
+        if matrix["include"] != [entry] or {key: rows[0][key] for key in entry} != entry:
+            raise RuntimeError((matrix, rows))
+
+    config = repo / "tunit.impact.json"
+    data = json.loads(config.read_text())
+    data["components"]["Chat"]["fallbackFiles"] = ["web/chat/**"]
+    config.write_text(json.dumps(data))
+    validation = impact(repo, "validate")
+    if "component 'Chat' lists 'web/chat/**' in both files and fallbackFiles" not in validation:
+        raise RuntimeError(validation)
 
 
 def benchmark(temp):
@@ -184,7 +243,8 @@ public class Checks
     commit(repo)
     # Invoke the host directly so SDK help cannot hide an incorrectly registered extension.
     host_help = ("dotnet", "run", "--project", str(csproj), "-f", "net10.0")
-    options = ("--impact", "--base", "--impact-explain", "--impact-shadow", "--impact-semantic")
+    options = ("--impact", "--base", "--impact-explain", "--impact-shadow", "--impact-semantic",
+               "--impact-plan", "--impact-export")
     plain = run(repo, *host_help, "-p:WithoutImpact=true", "--", "--help")
     if "--reflection" not in plain or any(option in plain for option in options):
         raise RuntimeError(f"Unexpected TUnit options without the Impact package: {plain}")
@@ -228,6 +288,73 @@ public class Checks
     if not marker.exists():
         raise RuntimeError("Host ignored a Release and runtime conditional project reference")
     print("Verified referenced declarations, platform-specific receipts and test host build settings.", flush=True)
+
+    replay_shards(temp, repo, tests, marker)
+
+
+def replay_shards(temp, repo, tests, marker):
+    # Leave one changed component. Only Linked is selected, but it needs Setup outside its shard.
+    code = tests / "Tests.cs"
+    source = code.read_text().replace("[Test, CoversComponent", """
+    [Test] public void Setup() => File.WriteAllText(Environment.GetEnvironmentVariable("SETUP_MARKER")!, "ran");
+    [Test, Category("Smoke"), DependsOn(nameof(Setup)), CoversComponent""")
+    code.write_text(source.replace("[Test] public void Conditional", '[Test, Category("Other")] public void Conditional'))
+    run(repo, "git", "commit", "-qm", "declare shards", "--", "Tests/Tests.cs")
+    run(repo, "dotnet", "build", "Tests/Tests.csproj", "-f", "net10.0")
+    output = tests / "bin/Debug/net10.0"
+    host = ("dotnet", str(output / "Tests.dll"), "--impact", "--base", "HEAD")
+    marker.unlink(missing_ok=True)
+    plan = temp / "selection.json"
+    exported = run(repo, *host, "--list-tests", "--impact-export", str(plan))
+    if not plan.exists():
+        raise RuntimeError("Expected a selection plan from discovery")
+    digest = hashlib.sha256(plan.read_bytes()).hexdigest().upper()
+    if digest not in exported:
+        raise RuntimeError(f"Missing export digest: {exported}")
+    runner = temp / "runner"
+    shutil.copytree(output, runner, ignore=shutil.ignore_patterns("TUnit.Impact"))
+    replay = ("dotnet", "Tests.dll", "--impact-plan", str(plan))
+    setup = temp / "setup.txt"
+    smoke = ("--treenode-filter", "/*/*/*/*[Category=Smoke]")
+    other = ("--treenode-filter", "/*/*/*/*[Category=Other]")
+    history = temp / "shard-history"
+    with patch.dict(os.environ, SETUP_MARKER=str(setup), IMPACT_MARKER=str(marker), TUNIT_IMPACT_HISTORY=str(history)):
+        for mode in ((), ("--reflection",)):
+            result = run(runner, *replay, *mode, *smoke)
+            if digest not in result or not setup.exists() or marker.exists() or "plan unavailable" in result:
+                raise RuntimeError(f"Replay did not expand only the selected shard: {result}")
+            setup.unlink()
+            empty = run(runner, *replay, *mode, *other, expected=8)
+            if "empty intersection" not in empty or marker.exists():
+                raise RuntimeError(f"Expected a verified empty intersection: {empty}")
+        missing = run(runner, *replay, "--treenode-filter", "/*/*/*/Missing", expected=8)
+        if "empty intersection" in missing:
+            raise RuntimeError(f"Unmatched filter mistaken for a valid intersection: {missing}")
+        shadow = run(runner, *replay, "--impact-shadow", *smoke)
+        if "0 of 2 tests outside selection" not in shadow or "Complete: True" not in shadow:
+            raise RuntimeError(f"Shard shadow missed prerequisite: {shadow}")
+        setup.unlink()
+        with patch.dict(os.environ, IMPACT_FAIL_CONDITIONAL="true"):
+            failure = run(repo, *host, "--impact-shadow", *other, expected=2)
+        if ("Impact shadow shard" not in failure or "1 of 1 tests outside selection" not in failure
+                or "Impact would have missed failure" not in failure or "Test time" not in failure
+                or setup.exists() or list(history.rglob("*.json"))):
+            raise RuntimeError(f"Incorrect scoped comparison: {failure}")
+        original = json.loads(plan.read_text())
+        for change in ({"Version": 99}, {"Framework": "other"}, {"Assembly": "other"},
+                       {"HostSha256": "stale"}, {"Tests": []}, {"Excluded": ["unknown"]}, None):
+            marker.unlink()
+            plan.write_text(json.dumps({**original, **change}) if change else "{")
+            fallback = run(runner, *replay, *other)
+            if not marker.exists() or setup.exists() or "plan unavailable" not in fallback:
+                raise RuntimeError(f"Expected full matching shard for {change}: {fallback}")
+    code.write_text("public class Empty {}")
+    run(repo, "dotnet", "build", "Tests/Tests.csproj", "-f", "net10.0")
+    empty_plan = temp / "empty.json"
+    empty = run(repo, *host, "--list-tests", "--impact-export", str(empty_plan), expected=(0, 8))
+    if empty_plan.exists() or "not exported because discovery found no tests" not in empty:
+        raise RuntimeError(f"Expected an empty discovery diagnostic: {empty}")
+    print("Verified offline selection replay and scoped shadow comparisons.", flush=True)
 
 
 def mutations(temp):
@@ -524,6 +651,39 @@ def deletions(temp):
         raise RuntimeError(f"Unowned file selected {selected}, expected every project")
 
 
+def solution_filters(temp):
+    repo = (temp / "filters").resolve()
+    solutions = repo / "solutions"
+    solutions.mkdir(parents=True)
+    shutil.copy(ROOT / "global.json", repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\n")
+    for index in range(3):
+        project(repo, index)
+    for extension in ("sln", "slnx"):
+        run(solutions, "dotnet", "new", "sln", "--format", extension, "--name", "Repo")
+        run(solutions, "dotnet", "sln", f"Repo.{extension}", "add", "../0/P0.csproj", "../1/P1.csproj")
+    commit(repo)
+    (repo / "1/A.cs").write_text("public static class A1 { public static int Value() => 2; }")
+    # P0 is unaffected and P2 consumes P1 but belongs to neither solution.
+    paths = impact(repo, "list").splitlines()
+    if set(paths) != {"1/P1.csproj", "2/P2.csproj"}:
+        raise RuntimeError(f"Unexpected unfiltered selection: {paths}")
+    for extension in ("sln", "slnx"):
+        solution = solutions / f"Repo.{extension}"
+        output = impact(repo, "list", "--solution", str(solution))
+        if json.loads(output)["solution"]["projects"] != [r"..\1\P1.csproj"]:
+            raise RuntimeError(f"Invalid filter for {solution}: {output}")
+        selected = temp / "selected.slnf"
+        selected.write_text(output)
+        run(repo, "dotnet", "build", str(selected))
+
+    run(repo, "git", "restore", "1/A.cs")
+    (repo / "2/A.cs").write_text("public static class A2 { public static int Value() => 2; }")
+    output = impact(repo, "list", "--solution", "solutions/Repo.slnx")
+    if json.loads(output)["solution"]["projects"] != []:
+        raise RuntimeError(f"Expected an empty filter for an outside-only change: {output}")
+
+
 def build_files(temp):
     # A project file or an imported .props/.targets reaches its evaluating projects and their dependents.
     repo = temp / "build-file-check"
@@ -639,11 +799,13 @@ if __name__ == "__main__":
             benchmark(Path(directory))
         else:
             package_frameworks(Path(directory))
+            component_plan(Path(directory))
             branches(Path(directory))
             build_variants(Path(directory), feed, version)
             parallel_suites(Path(directory))
             mutations(Path(directory))
             deletions(Path(directory))
+            solution_filters(Path(directory))
             build_files(Path(directory))
             init_config(Path(directory))
             test_edits(Path(directory))

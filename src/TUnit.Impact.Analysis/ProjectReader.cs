@@ -25,8 +25,11 @@ internal static class ProjectReader
                 properties["RuntimeIdentifier"] = runtime;
             }
             var fullPath = Path.Combine(repository.Root, path);
-            var info = new ProjectInfo(path);
             var outer = collection.LoadProject(fullPath, properties, null);
+            var info = new ProjectInfo(path)
+            {
+                BuildInputOnly = outer.GetPropertyValue("TUnitImpactBuildOnly").Equals("true", StringComparison.OrdinalIgnoreCase)
+            };
             Collect(outer);
             foreach (var framework in outer.GetPropertyValue("TargetFrameworks").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {

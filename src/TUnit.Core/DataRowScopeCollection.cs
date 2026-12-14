@@ -11,7 +11,7 @@ internal sealed class DataRowScopeCollection
 {
     private readonly object _lock = new();
     private readonly List<ScopeOwner> _owners = [];
-    private readonly Dictionary<object, List<ScopeOwner>> _objects = new(Helpers.ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, List<ScopeOwner>> _objects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
 
     internal ScopeOwner Register(object? scope)
     {
@@ -125,8 +125,8 @@ internal sealed class DataRowScopeCollection
         private readonly ConditionalWeakTable<object, object> _injectedObjects = new();
         private readonly List<WeakReference<object>> _injectedIdentities = [];
         private readonly object _ownershipLock = new();
-        private readonly HashSet<object> _roots = new(Helpers.ReferenceEqualityComparer.Instance);
-        private readonly HashSet<object> _pinnedObjects = new(Helpers.ReferenceEqualityComparer.Instance);
+        private readonly HashSet<object> _roots = new(Helpers.ReferenceEqualityComparer<object>.Instance);
+        private readonly HashSet<object> _pinnedObjects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
         private readonly ConditionalWeakTable<object, object> _ownedObjects = new();
         private static readonly object Membership = new();
         private int _disposed;
@@ -179,7 +179,7 @@ internal sealed class DataRowScopeCollection
             if (!OwnsCreatedObjects || roots.Length == 0) return;
             // Discover outside the ownership lock: user getters can enter tracker code.
             // Publish after discovery (or best-effort failed-factory traversal), preserving concurrent exclusions.
-            var injected = new HashSet<object>(Helpers.ReferenceEqualityComparer.Instance);
+            var injected = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
             lock (_ownershipLock)
                 CollectInjectedIdentities(injected);
             var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, injectedRoots, injected, retainPartialGraphOnError);

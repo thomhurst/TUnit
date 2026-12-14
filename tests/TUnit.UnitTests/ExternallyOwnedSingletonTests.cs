@@ -327,7 +327,7 @@ public class ExternallyOwnedSingletonTests
             var tracked = testContext.TrackedObjects;
             if (Roots.TryGetValue(testContext, out var root))
             {
-                tracked[0] = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer.Instance) { root };
+                tracked[0] = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance) { root };
             }
 
             return tracked;

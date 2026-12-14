@@ -10,6 +10,45 @@ namespace TUnit.UnitTests;
 
 public class ImpactAnalysisTests
 {
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Watch_Ignores_Cache_Publication_But_Refreshes_For_Repository_Inputs(bool absolute)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "checkout");
+        var location = Path.Combine("local", ".impact-cache");
+        var refresh = Tooling.WatchFilter(root, absolute ? Path.Combine(root, location) : location);
+        var cache = Path.Combine(location, CacheFile.Digest(root));
+        var baseline = Path.Combine(cache, "v2", "variant", "baseline.bin");
+        var temp = baseline + ".1234";
+        var source = Path.Combine("src", "Shop.cs");
+
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root, location))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root, cache))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root, temp))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root, temp))).IsFalse();
+        await Assert.That(refresh(new RenamedEventArgs(WatcherChangeTypes.Renamed, root, baseline, temp))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Deleted, root, temp))).IsFalse();
+
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root, source))).IsTrue();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root,
+            Path.Combine(location + "-src", "Shop.cs")))).IsTrue();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root,
+            Path.Combine(cache + "-src", "Shop.cs")))).IsTrue();
+        await Assert.That(refresh(new RenamedEventArgs(WatcherChangeTypes.Renamed, root, temp, source))).IsTrue();
+        await Assert.That(refresh(new RenamedEventArgs(WatcherChangeTypes.Renamed, root, source, temp))).IsTrue();
+    }
+
+    [Test]
+    public async Task Watch_With_Repository_As_Cache_Location_Still_Observes_Source_Edits()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "checkout");
+        var refresh = Tooling.WatchFilter(root, ".");
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root, "Shop.cs"))).IsTrue();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root,
+            Path.Combine(CacheFile.Digest(root), "v2", "baseline.bin")))).IsFalse();
+    }
+
     private sealed class FixedClock : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
@@ -949,6 +988,87 @@ public class ImpactAnalysisTests
         List<string> hits = [];
         map.Flush((test, signal) => hits.Add(test + "/" + signal));
         await Assert.That(hits).IsEquivalentTo(["TestA/service:billing", "TestB/service:billing"]);
+    }
+
+    [Test]
+    public async Task Aspire_Local_Function_Calls_Keep_Separate_Roles_And_Dependencies()
+    {
+        var config = new ImpactConfig();
+        ProjectInfo[] projects = [new("Api/Api.csproj") { Inputs = { "Api/Price.cs" } }];
+        ServiceDiscovery.AddHost(config, projects, "Host/AppHost.cs", """
+            var db = builder.AddPostgres("postgres");
+            var api = AddRole("api").WithReference(db);
+            var worker = AddRole("worker").WaitFor(api);
+
+            IResourceBuilder<DotnetProjectResource> AddRole(string name)
+            {
+                return builder.AddDotnetProject(name, "../Api/Api.csproj");
+            }
+
+            class Other
+            {
+                void AddRole(string name) { }
+                void Configure() { AddRole("unrelated"); }
+            }
+            """);
+
+        await Assert.That(config.InferredComponents).IsEquivalentTo(["postgres", "api", "worker"]);
+        await Assert.That(config.Components["api"].DependsOn).IsEquivalentTo(["postgres"]);
+        await Assert.That(config.Components["worker"].DependsOn).IsEquivalentTo(["api"]);
+        foreach (var role in new[] { "api", "worker" })
+        {
+            await Assert.That(config.Components[role].Projects).IsEquivalentTo(["Api/Api.csproj"]);
+            await Assert.That(config.Components[role].Files).Contains("Host/AppHost.cs");
+        }
+
+        HashSet<string> active = [];
+        Impact.Analyze(projects, config, ["Api/Price.cs"], active);
+        await Assert.That(active).IsEquivalentTo(["api", "worker"]);
+    }
+
+    [Test]
+    public async Task Aspire_Local_Function_Declared_Under_A_Case_Is_Visible_Throughout_The_Switch()
+    {
+        var config = new ImpactConfig();
+        ServiceDiscovery.AddHost(config, [new("Api.csproj")], "Host.cs", """
+            switch (mode)
+            {
+                case "api":
+                    Role("api");
+                    break;
+                default:
+                    Resource Role(string id) => builder.AddDotnetProject(id, "Api.csproj");
+                    Role("worker");
+                    break;
+            }
+            Role("outside");
+            """);
+
+        await Assert.That(config.Components.Keys).IsEquivalentTo(["api", "worker"]);
+        await Assert.That(config.Components["worker"].Projects).IsEquivalentTo(["Api.csproj"]);
+    }
+
+    [Test]
+    public async Task Aspire_Local_Functions_Require_A_Visible_Forwarder_And_Literal_Inputs()
+    {
+        var config = new ImpactConfig();
+        ServiceDiscovery.AddHost(config, [new("Api.csproj")], "Host.cs", """
+            void Configure()
+            {
+                Resource Role(string id) => builder.AddDotnetProject(id, "Api.csproj");
+                Resource Dynamic(string id) => builder.AddDotnetProject(id, projectPath);
+                Resource Other(string id) => builder.AddDotnetProject(otherName, "Api.csproj");
+                Role("valid");
+                Role(prefix + "computed");
+                Role("invalid name");
+                Dynamic("dynamic");
+                Other("ignored");
+                helper.Role("member");
+            }
+            void Unrelated() { Role("outside"); }
+            """);
+
+        await Assert.That(config.Components.Keys).IsEquivalentTo(["valid"]);
     }
 
     [Test]
