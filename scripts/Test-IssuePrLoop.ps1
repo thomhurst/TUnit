@@ -12,6 +12,42 @@ foreach ($definition in $ast.EndBlock.Statements) {
     }
 }
 
+# Exercise the real issue sort without a live survey or starting a worker.
+& {
+    function Get-MainCandidate { }
+    function Get-OpenPrs { }
+    function Get-StrandedBranches { @{} }
+    function Get-IssueFingerprint { 'unchanged' }
+    function Get-OpenIssues {
+        foreach ($number in 1..5) {
+            [pscustomobject]@{
+                number = $number
+                title = @('', 'General', 'Logging', 'Fix .NET unread count', 'Other', 'Blocked')[$number]
+                labels = @{ nodes = @(if ($number -eq 2) { @{ name = 'accessibility' } }) }
+                assignees = @{ nodes = @() }
+                issueDependenciesSummary = @{ blockedBy = [int]($number -eq 5); blocking = 0 }
+                subIssuesSummary = @{ total = 0; completed = 0 }
+                closedByPullRequestsReferences = @{ nodes = @() }
+                comments = @{ totalCount = 0 }
+            }
+        }
+    }
+    $surveyStats = @{}
+    $script:promoted = [Collections.Generic.HashSet[int]]::new()
+    $skill = Join-Path $PSScriptRoot 'SKILL.md'
+    $InitialPrompt = "Prioritise .NET unread count, accessibility and #4 and #5.`nCheck logging."
+    $focusTerms = Get-FocusTerms $InitialPrompt
+    $guided = @(Get-Candidates)
+    if (($guided.Number -join ',') -ne '4,3,2,1') { throw "Unexpected prompt order: $($guided.Number)" }
+    foreach ($item in $guided[0,1] + @([pscustomobject]@{ Kind = 'triage'; Items = $guided })) {
+        if (-not (Get-Prompt $item).Contains($InitialPrompt)) { throw "Missing guidance for $($item.Kind)" }
+    }
+    foreach ($text in '', 'Check logging.', 'Prefer networking') {
+        $focusTerms = Get-FocusTerms $text
+        if (((Get-Candidates).Number -join ',') -ne '1,2,3,4') { throw "Unexpected priority for '$text'" }
+    }
+}
+
 function Assert-Equal($Actual, $Expected, [string]$Message) {
     if (($Actual | ConvertTo-Json -Compress -Depth 10) -ne ($Expected | ConvertTo-Json -Compress -Depth 10)) {
         throw "$Message. Expected '$Expected', got '$Actual'."
