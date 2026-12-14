@@ -519,6 +519,33 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("public static int Pick(this Value value) => 2;", false)]
+    [Arguments("extension(Value value) { public int Pick() => 2; }", false)]
+    [Arguments("public static int Other(this Value value) => 2;", true)]
+    public async Task Removed_Instance_Method_Can_Rebind_To_An_Extension(string extension, bool precise)
+    {
+        const string before = "class Value { public int Pick() => 1; }";
+        const string after = "class Value { }";
+        var call = precise ? "Other" : "Pick";
+        var code = after + " static class Extensions { " + extension + " }" +
+            $" class Caller {{ int Run() => new Value().{call}(); }}";
+
+        var source = new SourceImpact();
+        await Assert.That(source.Compare(before, after)).IsTrue();
+        Index(source, code);
+        await Assert.That(source.Precise).IsEqualTo(precise);
+
+        // Workspace analysis builds and caches the index independently of the Git diff.
+        var part = new SourceImpact();
+        Index(part, code);
+        var cached = new SourceImpact();
+        await Assert.That(cached.Compare(before, after)).IsTrue();
+        await Assert.That(cached.Precise).IsTrue();
+        cached.Merge(part.Snapshot());
+        await Assert.That(cached.Precise).IsEqualTo(precise);
+    }
+
+    [Test]
     public async Task Removing_Statically_Imported_Overload_Keeps_Project_Selection()
     {
         const string method = "public static int Pick(int value) => 1;";

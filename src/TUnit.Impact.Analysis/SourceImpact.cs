@@ -19,8 +19,13 @@ internal sealed class SourceImpact
     private readonly HashSet<string> _static = new(StringComparer.Ordinal);
     private Dictionary<string, List<string>>? _callers;
     private readonly Dictionary<string, HashSet<string>> _unbound = [];
-    // A failed comparison returns a fresh instance, so recorded members imply a complete comparison.
-    public bool Precise => Changed.Count > 0;
+    // Removing an instance method can redirect an unchanged call to an extension, including
+    // one in another assembly. The current graph has no edge to the old method. Check names
+    // once per diff and index, independently of whether the workspace reused a cached graph.
+    private readonly HashSet<string> _removedNames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _extensionNames = new(StringComparer.Ordinal);
+    private bool? _mayRebind;
+    public bool Precise => Changed.Count > 0 && !(_mayRebind ??= _removedNames.Overlaps(_extensionNames));
 
     // Members the compiler calls through a pattern instead of an explicit invocation.
     private static readonly HashSet<string> PatternMembers = new(StringComparer.Ordinal)
@@ -142,7 +147,14 @@ internal sealed class SourceImpact
             }
         }
 
-        foreach (var method in added.Concat(removed))
+        _mayRebind = null;
+        foreach (var method in removed)
+        {
+            _removedNames.Add(method.Identifier.ValueText);
+            Record(method);
+        }
+
+        foreach (var method in added)
         {
             Record(method);
         }
@@ -252,9 +264,9 @@ internal sealed class SourceImpact
     // members named by attributes ("name:"), and every member of types attributes name ("type:").
     // "unbound:" marks members with a call bound only at run time, such as a dynamic call.
     internal sealed record CallIndex(Dictionary<string, HashSet<string>> Calls, HashSet<string> Uncertain,
-        Dictionary<string, HashSet<string>> Entries, HashSet<string> Static);
+        Dictionary<string, HashSet<string>> Entries, HashSet<string> Static, HashSet<string> ExtensionNames);
 
-    internal CallIndex Snapshot() => new(_calls, _uncertain, _entries, _static);
+    internal CallIndex Snapshot() => new(_calls, _uncertain, _entries, _static, _extensionNames);
 
     internal void Merge(CallIndex index)
     {
@@ -270,6 +282,8 @@ internal sealed class SourceImpact
 
         _uncertain.UnionWith(index.Uncertain);
         _static.UnionWith(index.Static);
+        _extensionNames.UnionWith(index.ExtensionNames);
+        _mayRebind = null;
         _callers = null;
         _unbound.Clear();
     }
@@ -326,6 +340,7 @@ internal sealed class SourceImpact
 
     internal void Index(SemanticModel model, CancellationToken token = default)
     {
+        _mayRebind = null;
         var root = model.SyntaxTree.GetRoot(token);
         // Resolve aliases, inherited attributes and custom data sources with the
         // same compilation as the tests. Generated syntax trees participate too.
@@ -603,6 +618,11 @@ internal sealed class SourceImpact
                 if (referenced is IMethodSymbol { ReducedFrom: { } extension })
                 {
                     referenced = extension;
+                }
+
+                if (referenced is IMethodSymbol { IsExtensionMethod: true } or IMethodSymbol { ContainingType.IsExtension: true })
+                {
+                    _extensionNames.Add(referenced.Name);
                 }
 
                 if (referenced is IFieldSymbol { IsConst: false } field && field.Locations.Any(l => l.IsInSource))
