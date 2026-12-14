@@ -183,9 +183,13 @@ Run the same build with the same filters on every machine. Give each machine a d
 one-based index. For example, run one of these commands on each of two machines.
 
 ```shell
-dotnet run -- --shard 1/2
-dotnet run -- --shard 2/2
+dotnet run -- --shard 1/2 --ignore-exit-code 8
+dotnet run -- --shard 2/2 --ignore-exit-code 8
 ```
+
+Microsoft.Testing.Platform returns exit code 8 when no tests run. The examples use
+`--ignore-exit-code 8` so an empty shard succeeds. This also hides a filter that matches
+nothing on any machine. Omit the flag if every shard must run tests.
 
 TUnit applies filters, includes prerequisites, then assigns each class to one shard using a
 stable hash of its fully qualified name. Classes connected by `[DependsOn]` stay together,

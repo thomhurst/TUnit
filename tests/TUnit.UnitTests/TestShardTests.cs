@@ -6,6 +6,73 @@ namespace TUnit.UnitTests;
 
 public class TestShardTests
 {
+    private sealed class Root;
+    private sealed class Left;
+    private sealed class Right;
+    private sealed class Leaf;
+    private sealed class Independent;
+
+    [Test]
+    public async Task DiscoveryOrderDoesNotChangeDependencyPartitions()
+    {
+        var root = Create<Root>();
+        var left = Create<Left>(root);
+        var right = Create<Right>(root);
+        var leaf = Create<Leaf>(left);
+        var independent = Create<Independent>();
+        AbstractExecutableTest[][] orders =
+        [
+            [root, left, right, leaf, independent],
+            [independent, leaf, right, left, root],
+            [right, root, independent, left, leaf]
+        ];
+
+        try
+        {
+            foreach (var order in orders)
+            {
+                // Right has the lowest hash in the connected group.
+                for (var index = 1; index <= 5; index++)
+                {
+                    var tests = order.ToList();
+                    new TestShard(index, 5).Apply(tests);
+                    string[] expected = index switch
+                    {
+                        3 => [nameof(Leaf), nameof(Left), nameof(Right), nameof(Root)],
+                        4 => [nameof(Independent)],
+                        _ => []
+                    };
+                    await Assert.That(tests.Select(t => t.TestId).OrderBy(id => id, StringComparer.Ordinal))
+                        .IsEquivalentTo(expected);
+                }
+            }
+        }
+        finally
+        {
+            foreach (var test in orders[0])
+            {
+                test.Context.RemoveFromRegistry();
+            }
+        }
+    }
+
+    private static ExecutableTest Create<T>(ExecutableTest? prerequisite = null) where T : class
+    {
+        var current = TestContext.Current!;
+        var name = typeof(T).Name;
+        var metadata = DependsOnTests.CreateTestMetadata<T>(name, name);
+        var builder = new TestBuilderContext { TestMetadata = metadata.MethodMetadata };
+        return new ExecutableTest(_ => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
+        {
+            TestId = name,
+            Arguments = [],
+            Metadata = metadata,
+            Context = new TestContext(name, current.ServiceProvider, current.ClassContext, builder, CancellationToken.None),
+            Dependencies = prerequisite is null ? [] :
+                [new ResolvedDependency { Test = prerequisite, Metadata = TestDependency.FromClass(prerequisite.Metadata.TestClassType) }]
+        };
+    }
+
     [Test]
     [Arguments("0/2")]
     [Arguments("2/1")]
