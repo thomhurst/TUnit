@@ -13,7 +13,7 @@ internal static class CancellationTokenArbitrary
     public static Arbitrary<CancellationToken> CancellationToken()
     {
         // Called by FsCheck via reflection during property execution; TestContext.Current is in scope.
-        var token = TestContext.CurrentOrDefault?.Execution.CancellationToken ?? System.Threading.CancellationToken.None;
+        var token = TestContext.Current?.Execution.CancellationToken ?? System.Threading.CancellationToken.None;
         return Arb.From(Gen.Constant(token));
     }
 }

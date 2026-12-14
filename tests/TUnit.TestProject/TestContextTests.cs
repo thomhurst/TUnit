@@ -7,21 +7,23 @@ namespace TUnit.TestProject;
 public class TestContextTests
 {
     [Test]
-    public async Task CurrentOrDefault_Follows_The_Async_Flow()
+    public async Task GetRequiredCurrent_Follows_The_Async_Flow()
     {
-        var context = TestContext.Current!;
-        await Assert.That(TestContext.CurrentOrDefault).IsSameReferenceAs(context);
+        var context = TestContext.GetRequiredCurrent();
+        await Assert.That(TestContext.Current).IsSameReferenceAs(context);
 
-        Task<(TestContext? Optional, TestContext? Legacy)> isolated;
+        Task isolated;
         using (ExecutionContext.SuppressFlow())
         {
-            isolated = Task.Run(() => (TestContext.CurrentOrDefault, TestContext.Current));
+            isolated = Task.Run(async () =>
+            {
+                await Assert.That(TestContext.Current).IsNull();
+                await Assert.That(() => TestContext.GetRequiredCurrent()).Throws<InvalidOperationException>();
+            });
         }
 
-        var result = await isolated;
-        await Assert.That(result.Optional).IsNull();
-        await Assert.That(result.Legacy).IsNull();
-        await Assert.That(TestContext.CurrentOrDefault).IsSameReferenceAs(context);
+        await isolated;
+        await Assert.That(TestContext.GetRequiredCurrent()).IsSameReferenceAs(context);
     }
 
     [Test]
@@ -56,7 +58,7 @@ public class TestContextTests
         // where AsyncLocal<TestContext> was never set.
         // Undo() must happen on the same thread as SuppressFlow(), so
         // launch the task inside the suppressed scope but await it outside.
-        Task<(TestContext? Current, TestContext? Optional)> task;
+        Task<(TestContext? Current, TestContext Required)> task;
         var flowControl = ExecutionContext.SuppressFlow();
         try
         {
@@ -77,7 +79,7 @@ public class TestContextTests
                 using var activity = source.StartActivity("incoming-request");
                 activity?.SetBaggage(TUnitActivitySource.TagTestId, testId);
 
-                return (TestContext.Current, TestContext.CurrentOrDefault);
+                return (TestContext.Current, TestContext.GetRequiredCurrent());
             });
         }
         finally
@@ -87,7 +89,7 @@ public class TestContextTests
 
         var resolved = await task;
         await Assert.That(resolved.Current).IsSameReferenceAs(context);
-        await Assert.That(resolved.Optional).IsSameReferenceAs(context);
+        await Assert.That(resolved.Required).IsSameReferenceAs(context);
     }
 #endif
 }

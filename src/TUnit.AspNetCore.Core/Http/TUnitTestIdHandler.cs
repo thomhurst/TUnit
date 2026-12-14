@@ -14,7 +14,7 @@ public class TUnitTestIdHandler : DelegatingHandler
     /// </summary>
     public const string HeaderName = "X-TUnit-TestId";
 
-    private readonly TestContext? _testContext = TestContext.CurrentOrDefault;
+    private readonly TestContext? _testContext = TestContext.Current;
 
     /// <summary>
     /// Creates a new <see cref="TUnitTestIdHandler"/>.
@@ -38,7 +38,7 @@ public class TUnitTestIdHandler : DelegatingHandler
     protected override Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if ((_testContext ?? TestContext.CurrentOrDefault) is { } ctx && !request.Headers.Contains(HeaderName))
+        if ((_testContext ?? TestContext.Current) is { } ctx && !request.Headers.Contains(HeaderName))
         {
             request.Headers.TryAddWithoutValidation(HeaderName, ctx.Id);
         }

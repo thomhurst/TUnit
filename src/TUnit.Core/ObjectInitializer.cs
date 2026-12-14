@@ -56,7 +56,7 @@ internal static class ObjectInitializer
     /// <param name="cancellationToken">Cancellation token.</param>
     internal static ValueTask InitializeAsync(object? obj, CancellationToken cancellationToken = default)
     {
-        if (obj is ITestAttemptInitializer attemptInitializer && TestContext.CurrentOrDefault is { } context)
+        if (obj is ITestAttemptInitializer attemptInitializer && TestContext.Current is { } context)
         {
             var initialization = attemptInitializer.InitializeForTestAttemptAsync(context, cancellationToken);
             return cancellationToken.CanBeCanceled && !initialization.IsCompletedSuccessfully

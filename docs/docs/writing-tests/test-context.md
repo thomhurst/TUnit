@@ -2,9 +2,9 @@
 
 All tests have a `TestContext` object available to them.
 
-Inside a test, use `TestContext.Current` to access its context.
+Use `TestContext.GetRequiredCurrent()` inside a test to get a non-nullable context. It throws `InvalidOperationException` if no test is associated with the current async flow.
 
-For code that can also run outside a test, such as a logger or data source, use `TestContext.CurrentOrDefault`. It returns `null` when no test is associated with the current async flow. In 1.x, both properties behave the same way. To prepare for v2, replace `TestContext.Current is null` with `TestContext.CurrentOrDefault is null` and `TestContext.Current?.` with `TestContext.CurrentOrDefault?.`.
+For code that can also run outside a test, such as a logger or data source, use `TestContext.Current`. It returns `null` when no context is available.
 
 Access information about the test, including things like the test name, containing class, custom properties, categories, etc.
 

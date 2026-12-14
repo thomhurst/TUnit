@@ -52,7 +52,7 @@ public class BrowserTest : PlaywrightTest
 
     public async Task<IBrowserContext> NewContext(BrowserNewContextOptions options)
     {
-        var owner = TestContext.CurrentOrDefault;
+        var owner = TestContext.Current;
         var traceContext = PlaywrightTraceContextRoute.Create(PropagateTraceContext, TraceContextOrigins, options);
         Task<(IBrowserContext Context, PlaywrightVideoRecorder? Recording, PlaywrightFailureCapture? Capture)> creation;
         lock (_contextsLock)

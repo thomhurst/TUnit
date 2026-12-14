@@ -1456,7 +1456,6 @@ namespace
         public . StateBag { get; }
         public static . Configuration { get; }
         public new static .TestContext? Current { get; }
-        public static .TestContext? CurrentOrDefault { get; }
         public static string? OutputDirectory { get; }
         public static .<string, .<string>> Parameters { get; }
         public static string ResultsDirectory { get; }
@@ -1466,6 +1465,7 @@ namespace
         public override string GetStandardOutput() { }
         public . MakeCurrent() { }
         public static .TestContext? GetById(string id) { }
+        public static .TestContext GetRequiredCurrent() { }
         public readonly struct ContextScope : 
         {
             public void Dispose() { }

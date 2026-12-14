@@ -160,7 +160,7 @@ public static class SharedDataSources
     {
         var instance = Resolve(sharedType, type, testClassType, key, factory);
 
-        if (instance is null || TestContext.CurrentOrDefault is not { } testContext)
+        if (instance is null || TestContext.Current is not { } testContext)
         {
             return instance;
         }

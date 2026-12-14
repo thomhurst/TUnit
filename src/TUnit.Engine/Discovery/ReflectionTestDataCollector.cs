@@ -4776,7 +4776,7 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
     private static Type[]? GetResolvedMethodTypeArguments(MethodInfo genericMethodDefinition)
     {
-        if (TestContext.CurrentOrDefault?.Metadata.TestDetails is not { } details
+        if (TestContext.Current?.Metadata.TestDetails is not { } details
             || details.MethodName != genericMethodDefinition.Name
             || details.MethodGenericArguments is not { Length: > 0 } typeArguments
             || typeArguments.Length != genericMethodDefinition.GetGenericArguments().Length)

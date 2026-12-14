@@ -270,7 +270,7 @@ internal sealed class PropertyInjector
             return;
         }
 
-        var testContext = TestContext.CurrentOrDefault;
+        var testContext = TestContext.Current;
         object? resolvedValue = null;
 
         // Use a composite key to avoid conflicts when nested classes have properties with the same name
@@ -341,7 +341,7 @@ internal sealed class PropertyInjector
             return;
         }
 
-        var testContext = TestContext.CurrentOrDefault;
+        var testContext = TestContext.Current;
         var propertySetter = PropertySetterFactory.CreateSetter(property);
 
         var resolvedValue = await ResolvePropertyDataAsync(

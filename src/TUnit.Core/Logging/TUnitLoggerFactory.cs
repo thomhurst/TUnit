@@ -64,7 +64,7 @@ public static class TUnitLoggerFactory
     private static readonly SinkCollection _pending = new();
     private static volatile SinkCollection _unscoped = _pending;
 
-    private static SinkCollection Current => TestContext.CurrentOrDefault?.LogSinks ?? TestBuildContext.Current?.LogSinks ?? TestSessionContext.Current?.LogSinks
+    private static SinkCollection Current => TestContext.Current?.LogSinks ?? TestBuildContext.Current?.LogSinks ?? TestSessionContext.Current?.LogSinks
         ?? BeforeTestDiscoveryContext.Current?.LogSinks ?? _unscoped;
 
     internal sealed class SinkCollection

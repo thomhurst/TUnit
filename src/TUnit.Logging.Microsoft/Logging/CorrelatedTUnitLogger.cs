@@ -45,7 +45,7 @@ public sealed class CorrelatedTUnitLogger : ILogger
             return;
         }
 
-        var testContext = TestContext.CurrentOrDefault;
+        var testContext = TestContext.Current;
 
         if (testContext is null)
         {

@@ -151,7 +151,7 @@ public abstract class PerTestWebApplicationTest<TFactory, TEntryPoint> : WebAppl
     protected Task<TracedWebApplicationFactory<TEntryPoint>> CreateFactoryAsync(
         Action<IWebHostBuilder>? configureWebHostBuilder = null)
     {
-        var testContext = TestContext.CurrentOrDefault
+        var testContext = TestContext.Current
             ?? throw new InvalidOperationException("CreateFactoryAsync must be called from within a running test.");
 
         return CreateFactoryAsync(testContext, configureWebHostBuilder);
