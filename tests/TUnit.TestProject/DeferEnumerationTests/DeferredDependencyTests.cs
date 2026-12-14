@@ -28,6 +28,7 @@ public class DeferredDependencyTests
 
     [Test]
     [DependsOn(nameof(Deferred))]
+    [DeferredRowConstraint]
     [MethodDataSource(nameof(DependentRows), DeferEnumeration = true)]
     public async Task Depends_On_Deferred(int row)
     {
@@ -53,6 +54,30 @@ public class DeferredDependencyTests
         // DependsOn includes the two direct rows and their three transitive dependencies.
         await Assert.That(TestContext.Current!.Dependencies.DependsOn.Count).IsEqualTo(5);
         await Assert.That(TestContext.Current.Dependencies.DependsOn.All(test => test.TestMethodArguments.Length == 1)).IsTrue();
+    }
+}
+
+// Only real rows can supply this key. Copying the placeholder's constraints would miss it.
+public sealed class DeferredRowConstraintAttribute : Attribute, ITestDiscoveryEventReceiver, ITestRegisteredEventReceiver
+{
+    public int Order => 0;
+
+    public async ValueTask OnTestDiscovered(DiscoveredTestContext context)
+    {
+        if (context.TestDetails.TestMethodArguments is [int row])
+        {
+            await Assert.That(context.TestContext.Dependencies.DependsOn.Count).IsEqualTo(3);
+            context.AddParallelConstraint(new NotInParallelConstraint([$"row-{row}"]));
+        }
+    }
+
+    public async ValueTask OnTestRegistered(TestRegisteredContext context)
+    {
+        if (context.TestDetails.TestMethodArguments is [int row])
+        {
+            var constraint = context.TestContext.Parallelism.Constraints.OfType<NotInParallelConstraint>().Single();
+            await Assert.That(constraint.NotInParallelConstraintKeys.Single()).IsEqualTo($"row-{row}");
+        }
     }
 }
 

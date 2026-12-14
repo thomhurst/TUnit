@@ -306,6 +306,10 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
 
         var expanded = new List<(AbstractExecutableTest, IReadOnlyList<AbstractExecutableTest>)>(placeholders.Count);
 
+        // Hold shared instances across expansion and dependency resolution until registration
+        // has counted every row that uses them (#7263).
+        await using var registration = _objectTracker.BeginRegistrationScope().ConfigureAwait(false);
+
         foreach (var placeholder in placeholders)
         {
             placeholder.StartTime = DateTimeOffset.UtcNow;
@@ -336,6 +340,15 @@ internal sealed class TestSessionCoordinator : ITestExecutor, IDisposable, IAsyn
         _dependencyResolver.ReplaceDeferredTests(expanded);
         _dependencyResolver.ResolveAllDependencies();
         _serviceProvider.TestBuilderPipeline.PopulateAllDependencies(_dependencyResolver.RegisteredTests, refresh: true);
+
+        // Only placeholders existed during discovery. Each real row needs its own discovery
+        // callbacks (including NotInParallel) with its arguments and resolved dependencies.
+        foreach (var (_, children) in expanded)
+        {
+            await _serviceProvider.TestFilterService.RegisterTestsAsync(children, isForExecution: true,
+                deferredDiscovery: _serviceProvider.TestBuilderPipeline).ConfigureAwait(false);
+        }
+
         return expanded;
     }
 

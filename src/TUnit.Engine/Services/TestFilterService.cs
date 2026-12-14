@@ -6,6 +6,7 @@ using Microsoft.Testing.Platform.Requests;
 using TUnit.Core;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Logging;
+using TUnit.Engine.Building;
 using TUnit.Engine.Extensions;
 using TUnit.Engine.Logging;
 using TUnit.Engine.Services.TestExecution;
@@ -113,10 +114,16 @@ internal class TestFilterService(TUnitFrameworkLogger logger, TestArgumentRegist
         };
     }
 
-    private async Task RegisterTest(AbstractExecutableTest test, bool isForExecution)
+    private async Task RegisterTest(AbstractExecutableTest test, bool isForExecution, TestBuilderPipeline? deferredDiscovery)
     {
         try
         {
+            // A failing discovery receiver must fail only this row and still track its arguments.
+            if (deferredDiscovery != null)
+            {
+                await deferredDiscovery.InvokePostResolutionEventsAsync(test).ConfigureAwait(false);
+            }
+
             await RegisterTestCore(test, isForExecution).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -268,7 +275,7 @@ internal class TestFilterService(TUnitFrameworkLogger logger, TestArgumentRegist
     /// TestArgumentRegistrationService) use ConcurrentDictionary internally.
     /// ITestRegisteredEventReceiver implementations must be thread-safe.
     /// </summary>
-    public async Task RegisterTestsAsync(IEnumerable<AbstractExecutableTest> tests, bool isForExecution)
+    public async Task RegisterTestsAsync(IEnumerable<AbstractExecutableTest> tests, bool isForExecution, TestBuilderPipeline? deferredDiscovery = null)
     {
         var testList = tests as IReadOnlyList<AbstractExecutableTest> ?? tests.ToList();
 
@@ -276,7 +283,7 @@ internal class TestFilterService(TUnitFrameworkLogger logger, TestArgumentRegist
         {
             foreach (var test in testList)
             {
-                await RegisterTest(test, isForExecution).ConfigureAwait(false);
+                await RegisterTest(test, isForExecution, deferredDiscovery).ConfigureAwait(false);
             }
             return;
         }
@@ -284,7 +291,7 @@ internal class TestFilterService(TUnitFrameworkLogger logger, TestArgumentRegist
         await Parallel.ForEachAsync(
             testList,
             new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount },
-            async (test, _) => await RegisterTest(test, isForExecution).ConfigureAwait(false)
+            async (test, _) => await RegisterTest(test, isForExecution, deferredDiscovery).ConfigureAwait(false)
         ).ConfigureAwait(false);
     }
 
