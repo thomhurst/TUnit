@@ -376,6 +376,24 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Reading_Static_Readonly_Field_Reaches_Declaring_Type_Initializer()
+    {
+        var before = Suite.Replace("Helper();", "_ = Cache.Value;")
+            .Replace("void Other() { }", "void Other() { _ = Cache.Constant; }") + """
+            static class Cache
+            {
+                public static readonly int Value;
+                public const int Constant = 0;
+                static Cache() { Value = Calculate(); }
+                static int Calculate() => 1;
+            }
+            """;
+        var (source, selected) = PlanSuite(before, before.Replace("=> 1", "=> 2"));
+        await Assert.That(source.ReachesChange("Shop.OrderTests::Totals")).IsTrue();
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
     public async Task Constructor_And_Static_Field_Initializers_Are_Calls()
     {
         const string before = """

@@ -461,6 +461,13 @@ internal sealed class SourceImpact
                     entries.Add(Key(member));
                 }
 
+                // Access can trigger type initialization even when the field has no inline initializer.
+                if (member is IFieldSymbol { IsStatic: true, IsConst: false, IsImplicitlyDeclared: false })
+                {
+                    Calls(Key(member)).Add(prefix + ".cctor");
+                    Calls(prefix + ".cctor");
+                }
+
                 if (member is IFieldSymbol { IsStatic: true, IsConst: false, IsReadOnly: false, IsImplicitlyDeclared: false } or
                     IPropertySymbol { IsStatic: true, SetMethod: not null })
                 {
