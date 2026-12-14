@@ -608,6 +608,17 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("partial class Value", "public new int Pick() => 1;")]
+    [Arguments("partial class Value", "[TUnit.Core.Test] public void Run() { }")]
+    [Arguments("class Value : Base", "[TUnit.Core.Test] public void Run() { }")]
+    public async Task Removing_Method_With_Possible_Inherited_Fallback_Keeps_Project_Selection(string declaration, string method)
+    {
+        // A different file can supply the base list for the partial declaration.
+        var before = $"{declaration} {{ {method} }}";
+        await Assert.That(new SourceImpact().Compare(before, before.Replace(method, ""))).IsFalse();
+    }
+
+    [Test]
     public async Task Removing_An_Overload_Selects_Callers_That_Rebind()
     {
         var before = Suite.Replace("Helper();", "Helper(1);")

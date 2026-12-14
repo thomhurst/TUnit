@@ -257,13 +257,16 @@ internal sealed class SourceImpact
             return false;
         }
 
-        if (HasAttribute(method, "Test"))
+        // Removing even a test method can expose an inherited overload. Another partial
+        // declaration may supply the base list outside the changed file.
+        if (method.Parent is TypeDeclarationSyntax type &&
+            (type.BaseList != null || type.Modifiers.Any(SyntaxKind.PartialKeyword)))
         {
-            return true;
+            return false;
         }
 
-        return method.AttributeLists.Count == 0 && !PatternMembers.Contains(method.Identifier.ValueText) &&
-            method.Parent is not TypeDeclarationSyntax { BaseList: not null };
+        return HasAttribute(method, "Test") ||
+            method.AttributeLists.Count == 0 && !PatternMembers.Contains(method.Identifier.ValueText);
     }
 
     // Entries hold, per assembly, the keys of members that run without an explicit call in the
