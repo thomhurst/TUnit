@@ -1456,6 +1456,7 @@ namespace
         public . StateBag { get; }
         public static . Configuration { get; }
         public new static .TestContext? Current { get; }
+        public static .TestContext? CurrentOrDefault { get; }
         public static string? OutputDirectory { get; }
         public static .<string, .<string>> Parameters { get; }
         public static string ResultsDirectory { get; }

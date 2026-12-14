@@ -135,14 +135,20 @@ public partial class TestContext : Context,
     /// </example>
     public static new TestContext? Current
     {
-        get => AmbientContexts.Current?.Test
+        get => CurrentOrDefault;
+        // Cascades to the class/assembly/session/discovery contexts in a single AsyncLocal write.
+        internal set => AmbientContexts.SetTest(value);
+    }
+
+    /// <summary>
+    /// Gets the current test context, or <c>null</c> if no test is associated with this async flow.
+    /// Use this in code that can run outside a test, such as loggers and data sources.
+    /// </summary>
+    public static TestContext? CurrentOrDefault => AmbientContexts.Current?.Test
 #if NET
             ?? ResolveFromActivityBaggage()
 #endif
             ;
-        // Cascades to the class/assembly/session/discovery contexts in a single AsyncLocal write.
-        internal set => AmbientContexts.SetTest(value);
-    }
 
 #if NET
     // Fallback: resolve test context from Activity.Current baggage when the AsyncLocal
@@ -188,7 +194,7 @@ public partial class TestContext : Context,
     /// <returns>A disposable scope that restores the previous context on disposal.</returns>
     public ContextScope MakeCurrent()
     {
-        var previous = Current;
+        var previous = CurrentOrDefault;
         Current = this;
         return new ContextScope(previous);
     }

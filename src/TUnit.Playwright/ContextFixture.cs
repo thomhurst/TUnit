@@ -61,7 +61,7 @@ public class ContextFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptI
 
     public virtual async Task InitializeAsync()
     {
-        var owner = TestContext.Current;
+        var owner = TestContext.CurrentOrDefault;
         var captureOwner = _lifecycle.CaptureOwner;
         _lifecycle.ClearCaptureOwner();
         _recording = null;

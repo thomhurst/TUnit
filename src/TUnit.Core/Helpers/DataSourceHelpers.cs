@@ -696,16 +696,17 @@ public static class DataSourceHelpers
         var dataSourceAttribute = (IDataSourceAttribute)dataSourceAttributes[0];
 
         // Create the data generator metadata with required fields
+        var currentTest = TestContext.CurrentOrDefault;
         var dataGeneratorMetadata = DataGeneratorMetadataCreator.CreateForPropertyInjection(
             propertyInfo,
             containingType,
             testInformation,
             dataSourceAttribute,
             testSessionId,
-            TestContext.Current,
-            TestContext.Current?.Metadata.TestDetails.ClassInstance,
-            TestContext.Current?.InternalEvents,
-            TestContext.Current?.StateBag.Items ?? new ConcurrentDictionary<string, object?>()
+            currentTest,
+            currentTest?.Metadata.TestDetails.ClassInstance,
+            currentTest?.InternalEvents,
+            currentTest?.StateBag.Items ?? new ConcurrentDictionary<string, object?>()
         );
 
         // Generate the data source value using the attribute's GetDataRowsAsync method

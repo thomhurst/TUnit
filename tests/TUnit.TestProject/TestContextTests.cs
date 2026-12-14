@@ -7,6 +7,24 @@ namespace TUnit.TestProject;
 public class TestContextTests
 {
     [Test]
+    public async Task CurrentOrDefault_Follows_The_Async_Flow()
+    {
+        var context = TestContext.Current!;
+        await Assert.That(TestContext.CurrentOrDefault).IsSameReferenceAs(context);
+
+        Task<(TestContext? Optional, TestContext? Legacy)> isolated;
+        using (ExecutionContext.SuppressFlow())
+        {
+            isolated = Task.Run(() => (TestContext.CurrentOrDefault, TestContext.Current));
+        }
+
+        var result = await isolated;
+        await Assert.That(result.Optional).IsNull();
+        await Assert.That(result.Legacy).IsNull();
+        await Assert.That(TestContext.CurrentOrDefault).IsSameReferenceAs(context);
+    }
+
+    [Test]
     public async Task ResultsDirectory_Is_Exposed()
     {
         var resultsDirectory = TestContext.ResultsDirectory;
@@ -38,7 +56,7 @@ public class TestContextTests
         // where AsyncLocal<TestContext> was never set.
         // Undo() must happen on the same thread as SuppressFlow(), so
         // launch the task inside the suppressed scope but await it outside.
-        Task<TestContext?> task;
+        Task<(TestContext? Current, TestContext? Optional)> task;
         var flowControl = ExecutionContext.SuppressFlow();
         try
         {
@@ -59,7 +77,7 @@ public class TestContextTests
                 using var activity = source.StartActivity("incoming-request");
                 activity?.SetBaggage(TUnitActivitySource.TagTestId, testId);
 
-                return TestContext.Current;
+                return (TestContext.Current, TestContext.CurrentOrDefault);
             });
         }
         finally
@@ -68,7 +86,8 @@ public class TestContextTests
         }
 
         var resolved = await task;
-        await Assert.That(resolved).IsSameReferenceAs(context);
+        await Assert.That(resolved.Current).IsSameReferenceAs(context);
+        await Assert.That(resolved.Optional).IsSameReferenceAs(context);
     }
 #endif
 }

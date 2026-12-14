@@ -253,7 +253,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
     /// <exception cref="InvalidOperationException">Thrown if called outside of a test context.</exception>
     public IAsyncDisposable WatchResourceLogs(string resourceName)
     {
-        var testContext = TestContext.Current ?? throw new InvalidOperationException(
+        var testContext = TestContext.CurrentOrDefault ?? throw new InvalidOperationException(
             "WatchResourceLogs must be called from within a test.");
 
         var cts = new CancellationTokenSource();
@@ -366,7 +366,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
         // flow, so it would read null there. Resolve the forwarding sink once here on the init
         // thread: the owning test's output, or stderr when init runs outside a test (session-shared
         // fixture). Only needed when forwarding.
-        var owner = forward ? TestContext.Current : null;
+        var owner = forward ? TestContext.CurrentOrDefault : null;
 
         if (retain)
         {
@@ -2211,7 +2211,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
                 Description = "Full Aspire resource startup timeline and logs.",
             };
 
-            if (TestContext.Current is { } testContext)
+            if (TestContext.CurrentOrDefault is { } testContext)
             {
                 testContext.Output.AttachArtifact(artifact);
             }

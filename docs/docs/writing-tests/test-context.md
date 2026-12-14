@@ -2,7 +2,9 @@
 
 All tests have a `TestContext` object available to them.
 
-This can be accessed statically via `TestContext.Current`.
+Inside a test, use `TestContext.Current` to access its context.
+
+For code that can also run outside a test, such as a logger or data source, use `TestContext.CurrentOrDefault`. It returns `null` when no test is associated with the current async flow. In 1.x, both properties behave the same way. To prepare for v2, replace `TestContext.Current is null` with `TestContext.CurrentOrDefault is null` and `TestContext.Current?.` with `TestContext.CurrentOrDefault?.`.
 
 Access information about the test, including things like the test name, containing class, custom properties, categories, etc.
 

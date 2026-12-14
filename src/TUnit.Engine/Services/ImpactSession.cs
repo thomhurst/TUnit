@@ -84,7 +84,7 @@ internal sealed class ImpactSession : IDisposable
 
     private void Hit(string method)
     {
-        if (TestContext.Current?.Metadata.TestDetails is { } test)
+        if (TestContext.CurrentOrDefault?.Metadata.TestDetails is { } test)
         {
             Add(test.TestId, method);
         }

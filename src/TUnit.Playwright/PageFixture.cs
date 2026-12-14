@@ -35,7 +35,7 @@ public class PageFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptInit
             _page = await context.NewPageAsync().ConfigureAwait(false);
             _pageContext = context;
         }
-        catch (Exception exception) when (ContextFixture.BrowserMonitor?.WrapIfDisconnected(exception, TestContext.Current) is { } wrapped)
+        catch (Exception exception) when (ContextFixture.BrowserMonitor?.WrapIfDisconnected(exception, TestContext.CurrentOrDefault) is { } wrapped)
         {
             throw wrapped;
         }
