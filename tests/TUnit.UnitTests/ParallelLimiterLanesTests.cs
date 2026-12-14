@@ -247,7 +247,7 @@ public class ParallelLimiterLanesTests
         }
 
         await Assert.That(seen.Count).IsEqualTo(12);
-        await Assert.That(seen.Distinct()).IsEquivalentTo(["scheduler"]);
+        await Assert.That(seen.All(value => value == "scheduler")).IsTrue();
     }
 
     [Test]
