@@ -8,7 +8,7 @@
 
 <script>window.tlumaConfig={source:"thomhurst/tunit",theme:"auto",brandColor:"green",button:"bottom-right",welcomePulse:!0,edgePadding:"1rem",autoOpen:!1,desktopFullscreenByDefault:!1}</script>
 <script src="https://tluma.ai/widget.js" async></script><link rel="stylesheet" href="/assets/css/styles.be4c87e3.css">
-<script src="/assets/js/runtime~main.f31e903a.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.68f6ba8d.js" defer="defer"></script>
 <script src="/assets/js/main.977b37ed.js" defer="defer"></script>
 </head>
 <body>
@@ -77,7 +77,7 @@ This prevents console spam while keeping IDEs responsive (each test has its own 
 Enable reflection mode for test discovery and execution (defaults to AOT-optimized mode)</p><p>--report-trx
 Enable generating TRX report</p><p>--report-trx-filename
 The name of the generated TRX report</p><p>--shard
-Run one shard of the filtered tests. Use i/n, starting at 1.</p><p>--test-parameter
+Experimental. Run one shard of the filtered tests. Use i/n, starting at 1.</p><p>--test-parameter
 Custom parameters to pass to TUnit</p><p>--treenode-filter
 Use a tree filter to filter down the tests to execute</p><p>--github-reporter-style
 Style for GitHub Actions test reporter output.
@@ -102,6 +102,7 @@ Path to output JUnit XML file
 The JUnit reporter is also togglable via TUNIT_ENABLE_JUNIT_REPORTER /
 TUNIT_DISABLE_JUNIT_REPORTER environment variables.</p></pre>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="split-a-test-run-across-ci-machines">Split a test run across CI machines<a href="#split-a-test-run-across-ci-machines" class="hash-link" aria-label="Direct link to Split a test run across CI machines" title="Direct link to Split a test run across CI machines" translate="no">​</a></h2>
+<p><strong><code>--shard</code> is experimental.</strong></p>
 <p>Run the same build with the same filters on every machine. Give each machine a different
 one-based index. For example, run one of these commands on each of two machines.</p>
 <div class="language-shell codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-shell codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">dotnet run -- --shard 1/2 --ignore-exit-code 8</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">dotnet run -- --shard 2/2 --ignore-exit-code 8</span><br></div></code></pre></div></div>
