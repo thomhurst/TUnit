@@ -55,6 +55,8 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         // Restore rewrites generated NuGet imports under obj. Hash the repository
         // inputs that control them instead of volatile SDK and intermediate files.
         hash.AppendData(typeof(TestIndex).Assembly.ManifestModule.ModuleVersionId.ToByteArray());
+        // Environment properties can change DefineConstants without changing any input files.
+        hash.AppendData(Encoding.UTF8.GetBytes(GraphStore.EnvironmentFingerprint));
         // Builds rewrite generated sources under obj, such as assembly info, and analyzer
         // assemblies under bin after this runs for discovery. They derive from the hashed
         // project inputs, so leave them out.

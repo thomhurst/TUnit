@@ -9,10 +9,9 @@ namespace TUnit.Cli;
 // project selection.
 internal sealed class SourceImpact
 {
-    // Edited and added methods, keyed as Namespace.Type::Method.
+    // All overloads share Namespace.Type::Method. Removing one can silently
+    // rebind an unchanged caller to another overload in the current compilation.
     public HashSet<string> Changed { get; } = new(StringComparer.Ordinal);
-    // Removed methods with the same keys. Their callers changed too, or the build fails.
-    public HashSet<string> Removed { get; } = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> _calls = [];
     private readonly HashSet<string> _uncertain = [];
     private readonly Dictionary<string, HashSet<string>> _entries = new(StringComparer.OrdinalIgnoreCase);
@@ -20,7 +19,7 @@ internal sealed class SourceImpact
     private Dictionary<string, List<string>>? _callers;
     private readonly Dictionary<string, HashSet<string>> _unbound = [];
     // A failed comparison returns a fresh instance, so recorded members imply a complete comparison.
-    public bool Precise => Changed.Count > 0 || Removed.Count > 0;
+    public bool Precise => Changed.Count > 0;
 
     // Members the compiler calls through a pattern instead of an explicit invocation.
     private static readonly HashSet<string> PatternMembers = new(StringComparer.Ordinal)
@@ -131,24 +130,19 @@ internal sealed class SourceImpact
         {
             if (!SyntaxFactory.AreEquivalent(oldMethods[identity], method))
             {
-                Record(Changed, method);
+                Record(method);
             }
         }
 
-        foreach (var method in added)
+        foreach (var method in added.Concat(removed))
         {
-            Record(Changed, method);
-        }
-
-        foreach (var method in removed)
-        {
-            Record(Removed, method);
+            Record(method);
         }
 
         return true;
 
-        static void Record(HashSet<string> target, MethodDeclarationSyntax method) =>
-            target.Add(Containers(method) + "::" + method.Identifier.ValueText);
+        void Record(MethodDeclarationSyntax method) =>
+            Changed.Add(Containers(method) + "::" + method.Identifier.ValueText);
 
         static bool UnsupportedDirectives(SyntaxNode node) => node.ContainsDirectives &&
             node.DescendantTrivia().Any(trivia => trivia.IsDirective &&
@@ -216,8 +210,7 @@ internal sealed class SourceImpact
         .Any(a => (a.Name is QualifiedNameSyntax q ? q.Right.Identifier.ValueText : a.Name is AliasQualifiedNameSyntax alias
             ? alias.Name.Identifier.ValueText : a.Name.ToString()) is var simple && (simple == name || simple == name + "Attribute"));
 
-    // A removed test only took its own outcomes with it. A removed helper must be an ordinary method
-    // that nothing could call without an explicit call, which its changed callers no longer make.
+    // Keep project selection for removals that can affect implicit calls or dispatch.
     private static bool RemovableMethod(MethodDeclarationSyntax method)
     {
         if (method.ExplicitInterfaceSpecifier != null || method.Modifiers.Any(m => m.ValueText is "override" or "virtual" or "abstract" or "extern" or "partial"))
@@ -492,6 +485,11 @@ internal sealed class SourceImpact
                     }
                 }
 
+                if (expression is AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax } assignment)
+                {
+                    TrackDeconstruction(model.GetDeconstructionInfo(assignment));
+                }
+
                 // Each collection element implicitly calls Add, including multi-argument elements.
                 if (expression.Parent is InitializerExpressionSyntax initializer &&
                     initializer.IsKind(SyntaxKind.CollectionInitializerExpression))
@@ -515,6 +513,19 @@ internal sealed class SourceImpact
                 }
 
                 Track(target, expression is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ElementAccessExpressionSyntax);
+            }
+
+            void TrackDeconstruction(DeconstructionInfo info)
+            {
+                if (info.Method != null)
+                {
+                    Track(info.Method, true);
+                }
+
+                foreach (var nested in info.Nested)
+                {
+                    TrackDeconstruction(nested);
+                }
             }
 
             void Track(ISymbol? referenced, bool requiresBinding)
@@ -605,7 +616,7 @@ internal sealed class SourceImpact
             return true;
         }
 
-        if (Removed.Concat(Changed).Any(key => Entry(key) || _static.Contains("type:" + TypeOf(key))) ||
+        if (Changed.Any(key => Entry(key) || _static.Contains("type:" + TypeOf(key))) ||
             Changed.Any(key => _calls.TryGetValue(key, out var calls) && calls.Overlaps(_static)))
         {
             return true;

@@ -88,6 +88,26 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("var (x, y) = new Pair();")]
+    [Arguments("var ((x, y), z) = (new Pair(), 0);")]
+    public async Task Deconstruction_Reaches_Changed_Helper(string statement)
+    {
+        var before = """
+            class Pair
+            {
+                public void Deconstruct(out int x, out int y) { x = Value(); y = 0; }
+                int Value() => 1;
+            }
+            class Caller { void Run() { STATEMENT } }
+            """.Replace("STATEMENT", statement);
+        var after = before.Replace("=> 1", "=> 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        await Assert.That(impact.ReachesChange("Caller::Run")).IsTrue();
+    }
+
+    [Test]
     public async Task Implicit_Disposal_Prevents_Pruning()
     {
         const string before = """
@@ -295,10 +315,32 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Removing_An_Overload_Selects_Callers_That_Rebind()
+    {
+        var before = Suite.Replace("Helper();", "Helper(1);")
+            .Replace("void Helper() { }", "int Helper(int n) => 1; int Helper(long n) => 2;");
+        var (_, selected) = PlanSuite(before, before.Replace("int Helper(int n) => 1;", ""));
+        await Assert.That(selected).IsEquivalentTo(["Totals"]);
+    }
+
+    [Test]
+    public async Task Removed_Overload_Keeps_Tests_With_Recorded_Hits()
+    {
+        var source = new SourceImpact();
+        const string before = "class Price { int Read(int n) => 1; int Read(long n) => 2; }";
+        await Assert.That(source.Compare(before, before.Replace("int Read(int n) => 1;", ""))).IsTrue();
+        var planner = new TestPlanner([SuiteProject], new(), [new Selection(SuiteProject.Path, true, "Price.cs", [])],
+            [], ["Price.cs"], source, coverage: true, semantic: false);
+        var test = SuiteTest("Totals");
+        var reason = planner.Reason(SuiteProject, test, new() { [test.Id] = ["Price::Read"] }, canPrune: true);
+        await Assert.That(reason).IsEqualTo("Observed Price::Read");
+    }
+
+    [Test]
     public async Task Removed_Test_Selects_No_Tests()
     {
         var (source, selected) = PlanSuite(Suite, Suite.Replace("[TUnit.Core.Test] public void Other() { }", ""));
-        await Assert.That(source.Removed).IsEquivalentTo(["Shop.OrderTests::Other"]);
+        await Assert.That(source.Changed).IsEquivalentTo(["Shop.OrderTests::Other"]);
         await Assert.That(source.Precise).IsTrue();
         await Assert.That(selected).IsEmpty();
     }
@@ -311,7 +353,7 @@ public class ImpactAnalysisTests
         await Assert.That(file.Changed).Contains("Shop.OrderTests::Totals");
         var deleted = new SourceImpact();
         await Assert.That(deleted.Compare(Suite, null)).IsTrue();
-        await Assert.That(deleted.Removed).Contains("Shop.OrderTests::Other");
+        await Assert.That(deleted.Changed).Contains("Shop.OrderTests::Other");
         var added = new SourceImpact();
         await Assert.That(added.Compare(Suite, Suite.Replace("class OrderTests", "class NewTests { [TUnit.Core.Test] public void Fresh() { } } class OrderTests"))).IsTrue();
         await Assert.That(added.Changed).IsEquivalentTo(["Shop.NewTests::Fresh"]);

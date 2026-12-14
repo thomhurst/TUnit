@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 from xml.sax.saxutils import quoteattr
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +82,7 @@ def build_variants(temp):
         <PropertyGroup>
           <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
           <EnableWindowsTargeting>true</EnableWindowsTargeting>
+          <DefineConstants Condition="'$(ImpactAlwaysRun)' == 'true'">$(DefineConstants);IMPACT_ALWAYS</DefineConstants>
           <ImplicitUsings>enable</ImplicitUsings>
         </PropertyGroup>
         <ItemGroup>
@@ -94,6 +96,9 @@ def build_variants(temp):
 public class Checks
 {
     [Test, CoversComponent(Names.Service)] public void Linked() { }
+#if IMPACT_ALWAYS
+    [AlwaysRun]
+#endif
     [Test] public void Conditional()
     {
         if (Environment.GetEnvironmentVariable("IMPACT_MARKER") is { } marker)
@@ -105,6 +110,13 @@ public class Checks
     (repo / "tunit.impact.json").write_text(json.dumps({"components": {
         "old": {"files": ["old/**"]}, "new": {"projects": ["1/P1.csproj"]}}}))
     commit(repo)
+    # Only an environment property changes. The same source now declares AlwaysRun.
+    with patch.dict(os.environ, ImpactAlwaysRun="false"):
+        impact(repo, "index")
+    with patch.dict(os.environ, ImpactAlwaysRun="true"):
+        plan = impact(repo, "run")
+        if "Tests/Tests.csproj" not in plan:
+            raise RuntimeError(f"Reused discovery after changing DefineConstants: {plan}")
     impact(repo, "index")
     names.write_text(names.read_text().replace('"old"', '"new"'))
     run(repo, "git", "commit", "-qam", "change declaration in dependency")
@@ -259,6 +271,10 @@ public class Price : IPrice { int IPrice.Read() => 42; }
     impact(repo, "record")
     if "Reusing recording" not in impact(repo, "record", "--incremental"):
         raise RuntimeError("Framework-specific dependencies prevented a complete recording")
+    with patch.dict(os.environ, ImpactFlavor="new-recording"):
+        if "Reusing recording" in impact(repo, "record", "--incremental"):
+            raise RuntimeError("Reused recording after changing the build environment")
+    impact(repo, "record")
     source.write_text(changed)
     impact(repo, "index")
     covered = impact(repo, "explain", "--coverage")
