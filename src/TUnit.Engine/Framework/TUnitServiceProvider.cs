@@ -218,7 +218,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
                 EventReceiverOrchestrator));
 
         var dependencyResolver = Register(new TestDependencyResolver());
-        DiscoveryService = Register(new TestDiscoveryService(TestExecutor, TestBuilderPipeline, TestFilterService, dependencyExpander, dependencyResolver));
+        DiscoveryService = Register(new TestDiscoveryService(TestExecutor, TestBuilderPipeline, TestFilterService, dependencyExpander, dependencyResolver, TestShard.FromOptions(CommandLineOptions)));
 #if NET
         DiscoveryService.Impact = Register(new ImpactSession(CommandLineOptions, Logger));
         MessageBus.Impact = DiscoveryService.Impact;

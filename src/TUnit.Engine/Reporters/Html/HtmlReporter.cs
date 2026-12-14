@@ -725,6 +725,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
 #endif
     {
         var assemblyName = GetAssemblyName();
+        var shardLabel = Shard is { } shard ? FormattableString.Invariant($"{shard.Index}/{shard.Count}") : null;
         var tunitVersion = typeof(HtmlReporter).Assembly.GetName().Version?.ToString() ?? "unknown";
 
         // Get the last update with a final state for each test
@@ -827,7 +828,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
             string[]? additionalTraceIdsForResult = null;
 #endif
 
-            var testResult = ExtractTestResult(kvp.Key, testNode, traceId, spanId, retryAttempt, additionalTraceIdsForResult, attempts, ci.RepositorySlug, ci.Workspace);
+            var testResult = ExtractTestResult(kvp.Key, testNode, traceId, spanId, retryAttempt, additionalTraceIdsForResult, attempts, ci.RepositorySlug, ci.Workspace, shardLabel);
 
             AccumulateStatus(summary, testResult);
 
@@ -1007,7 +1008,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
     #if NET
     [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
 #endif
-    internal static ReportTestResult ExtractTestResult(string testId, TestNode testNode, string? traceId, string? spanId, int retryAttempt, string[]? additionalTraceIds, ReportAttempt[]? attempts = null, string? ciRepo = null, string? ciWorkspace = null)
+    internal static ReportTestResult ExtractTestResult(string testId, TestNode testNode, string? traceId, string? spanId, int retryAttempt, string[]? additionalTraceIds, ReportAttempt[]? attempts = null, string? ciRepo = null, string? ciWorkspace = null, string? shardLabel = null)
     {
         IProperty? stateProperty = null;
         TestMethodIdentifierProperty? testMethodIdentifier = null;
@@ -1056,6 +1057,13 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
                     }
                     break;
             }
+        }
+
+        // Merged reports show the suite name only for duplicate class names.
+        if (shardLabel is not null)
+        {
+            customProperties ??= [];
+            customProperties.Add(new ReportKeyValue { Key = "TUnit.Shard", Value = shardLabel });
         }
 
         var categoriesArray = categories?.ToArray();
@@ -1194,8 +1202,15 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         return Path.GetFullPath(Path.Combine(_resultsDirectory, $"{sanitizedName}-{os}-{tfm}-report.html"));
     }
 
-    private static string GetAssemblyName()
-        => Assembly.GetEntryAssembly()?.GetName().Name ?? "TestResults";
+    internal TestShard? Shard { get; set; }
+
+    private string GetAssemblyName()
+    {
+        var name = Assembly.GetEntryAssembly()?.GetName().Name ?? "TestResults";
+        return Shard is { } shard
+            ? FormattableString.Invariant($"{name} (shard {shard.Index} of {shard.Count})")
+            : name;
+    }
 
     private static string GetShortOsName()
     {

@@ -134,6 +134,9 @@ Please note that for the coverage and trx report, you need to install [additiona
     --report-trx-filename
         The name of the generated TRX report
 
+    --shard
+        Run one shard of the filtered tests. Use i/n, starting at 1.
+
     --test-parameter
         Custom parameters to pass to TUnit
 
@@ -173,3 +176,37 @@ Please note that for the coverage and trx report, you need to install [additiona
         The JUnit reporter is also togglable via TUNIT_ENABLE_JUNIT_REPORTER /
         TUNIT_DISABLE_JUNIT_REPORTER environment variables.
 </pre>
+
+## Split a test run across CI machines
+
+Run the same build with the same filters on every machine. Give each machine a different
+one-based index. For example, run one of these commands on each of two machines.
+
+```shell
+dotnet run -- --shard 1/2 --ignore-exit-code 8
+dotnet run -- --shard 2/2 --ignore-exit-code 8
+```
+
+Microsoft.Testing.Platform returns exit code 8 when no tests run. The examples use
+`--ignore-exit-code 8` so an empty shard succeeds. This also hides a filter that matches
+nothing on any machine. Omit the flag if every shard must run tests.
+
+TUnit applies filters, includes prerequisites, then assigns each class to one shard using a
+stable hash of its fully qualified name. Classes connected by `[DependsOn]` stay together,
+including classes that share a prerequisite. This keeps class fixtures and data rows together.
+Sharding does not balance by duration. Large classes can make shards uneven, and
+some shards may be empty. Use `--list-tests`
+with `--shard` to preview a selection.
+
+`--impact-shadow` needs the full test run to check for missed failures. Omit
+`--shard` or use `--shard 1/1` in shadow mode.
+
+Session and assembly hooks run independently on each shard. `[NotInParallel]` keys and
+`[ParallelGroup]` affect scheduling only within a process. Isolate external resources per
+machine if tests share them.
+
+The HTML report names the shard and shows `TUnit.Shard` in each test's properties.
+For processes sharing a directory, set `TUNIT_AGGREGATE_REPORTS=true` and point
+`TUNIT_AGGREGATE_DIR` at a fresh directory for the run. On separate machines, upload
+each shard's JSON sidecars and [merge the artifacts](../guides/report-aggregation.md)
+with `tunit-report merge`. Give each shard a unique path if overriding the HTML filename.
