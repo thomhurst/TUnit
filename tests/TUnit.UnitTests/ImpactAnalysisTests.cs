@@ -10,6 +10,45 @@ namespace TUnit.UnitTests;
 
 public class ImpactAnalysisTests
 {
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Watch_Ignores_Cache_Publication_But_Refreshes_For_Repository_Inputs(bool absolute)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "checkout");
+        var location = Path.Combine("local", ".impact-cache");
+        var refresh = Tooling.WatchFilter(root, absolute ? Path.Combine(root, location) : location);
+        var cache = Path.Combine(location, CacheFile.Digest(root));
+        var baseline = Path.Combine(cache, "v2", "variant", "baseline.bin");
+        var temp = baseline + ".1234";
+        var source = Path.Combine("src", "Shop.cs");
+
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root, location))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root, cache))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root, temp))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root, temp))).IsFalse();
+        await Assert.That(refresh(new RenamedEventArgs(WatcherChangeTypes.Renamed, root, baseline, temp))).IsFalse();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Deleted, root, temp))).IsFalse();
+
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root, source))).IsTrue();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root,
+            Path.Combine(location + "-src", "Shop.cs")))).IsTrue();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root,
+            Path.Combine(cache + "-src", "Shop.cs")))).IsTrue();
+        await Assert.That(refresh(new RenamedEventArgs(WatcherChangeTypes.Renamed, root, temp, source))).IsTrue();
+        await Assert.That(refresh(new RenamedEventArgs(WatcherChangeTypes.Renamed, root, source, temp))).IsTrue();
+    }
+
+    [Test]
+    public async Task Watch_With_Repository_As_Cache_Location_Still_Observes_Source_Edits()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "checkout");
+        var refresh = Tooling.WatchFilter(root, ".");
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Changed, root, "Shop.cs"))).IsTrue();
+        await Assert.That(refresh(new FileSystemEventArgs(WatcherChangeTypes.Created, root,
+            Path.Combine(CacheFile.Digest(root), "v2", "baseline.bin")))).IsFalse();
+    }
+
     private sealed class FixedClock : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;

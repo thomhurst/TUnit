@@ -8,6 +8,9 @@ namespace TUnit.ImpactAnalysis;
 // not a malicious writer. CI imports are positive evidence only.
 internal static class CacheFile
 {
+    internal static string? ConfiguredDirectory(string root, string? location) =>
+        string.IsNullOrEmpty(location) ? null : Path.GetFullPath(Path.Combine(location, Digest(root)), root);
+
     private static ReadOnlySpan<byte> Header => "TUnitImpact02"u8;
 
     internal static async Task<T?> ReadAsync<T>(string path, CancellationToken token = default) where T : class

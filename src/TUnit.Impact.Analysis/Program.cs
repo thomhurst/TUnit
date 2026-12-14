@@ -82,9 +82,8 @@ try
     Compose.AddResources(config, repository.Root);
     TestIndex.Configuration = configuration;
     TestIndex.Runtime = runtime;
-    var cache = Environment.GetEnvironmentVariable("TUNIT_IMPACT_CACHE") is { Length: > 0 } cacheLocation
-        ? Path.Combine(cacheLocation, CacheFile.Digest(repository.Root))
-        : (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
+    var cache = CacheFile.ConfiguredDirectory(repository.Root, Environment.GetEnvironmentVariable("TUNIT_IMPACT_CACHE"))
+        ?? (await Repository.GitAsync(repository.Root, "rev-parse", "--git-path", "tunit-impact")).TrimEnd('\r', '\n');
     var cacheRoot = Path.Combine(Path.GetFullPath(cache), "v2");
     var variant = CacheFile.Digest(configuration + "\0" + runtime + "\0" + Environment.OSVersion.Platform);
     var dataRoot = Path.Combine(cacheRoot, variant);
