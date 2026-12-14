@@ -37,7 +37,7 @@ namespace TUnit.Core;
 /// </example>
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = true)]
-public sealed class ArgumentsAttribute : Attribute, IDataSourceAttribute, ITestRegisteredEventReceiver, IDataSourceRowMetadata
+public sealed class ArgumentsAttribute : Attribute, IDataSourceAttribute, ITestRegisteredEventReceiver, ITestDiscoveryEventReceiver, IDataSourceRowMetadata
 {
     /// <summary>
     /// Gets the array of argument values to pass to the test method.
@@ -71,6 +71,21 @@ public sealed class ArgumentsAttribute : Attribute, IDataSourceAttribute, ITestR
     /// </example>
     public string[]? Categories { get; set; }
 
+    /// <summary>
+    /// Gets or sets custom properties for this test case, for example <c>["Owner=QA", "Id=123"]</c>.
+    /// Repeated keys add values. Entries without a separator or with a blank key are ignored.
+    /// </summary>
+    public string[]? Properties { get; set; }
+
+    /// <summary>
+    /// Gets or sets the separator between a property key and its value. Defaults to <c>=</c>.
+    /// Only the first occurrence separates the key from the value.
+    /// </summary>
+    public string PropertySeparator { get; set; } = "=";
+
+    ValueTask ITestDiscoveryEventReceiver.OnTestDiscovered(DiscoveredTestContext context)
+        => ArgumentsAttribute.ApplyProperties(context, Properties, PropertySeparator);
+
     /// <inheritdoc />
     public bool SkipIfEmpty { get; set; }
 
@@ -85,6 +100,34 @@ public sealed class ArgumentsAttribute : Attribute, IDataSourceAttribute, ITestR
     /// generator does.
     /// </summary>
     internal bool IsNullValuesArray { get; }
+
+    internal static ValueTask ApplyProperties(DiscoveredTestContext context, string[]? properties, string separator)
+    {
+        if (properties is null || string.IsNullOrEmpty(separator))
+        {
+            return default;
+        }
+
+        foreach (var entry in properties)
+        {
+            if (entry is null)
+            {
+                continue;
+            }
+
+            var index = entry.IndexOf(separator, StringComparison.Ordinal);
+            if (index > 0)
+            {
+                var key = entry.Substring(0, index);
+                if (!string.IsNullOrWhiteSpace(key))
+                {
+                    context.AddProperty(key, entry.Substring(index + separator.Length));
+                }
+            }
+        }
+
+        return default;
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ArgumentsAttribute"/> class with the specified test argument values.
@@ -113,7 +156,7 @@ public sealed class ArgumentsAttribute : Attribute, IDataSourceAttribute, ITestR
         await Task.CompletedTask;
     }
 
-public ValueTask OnTestRegistered(TestRegisteredContext context)
+    public ValueTask OnTestRegistered(TestRegisteredContext context)
     {
         if (!string.IsNullOrEmpty(Skip))
         {
@@ -157,7 +200,7 @@ public ValueTask OnTestRegistered(TestRegisteredContext context)
 /// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Property | AttributeTargets.Parameter, AllowMultiple = true)]
-public sealed class ArgumentsAttribute<T>(T value) : TypedDataSourceAttribute<T>, ITestRegisteredEventReceiver, IDataSourceRowMetadata
+public sealed class ArgumentsAttribute<T>(T value) : TypedDataSourceAttribute<T>, ITestRegisteredEventReceiver, ITestDiscoveryEventReceiver, IDataSourceRowMetadata
 {
     /// <summary>
     /// Gets or sets a reason to skip this specific test case.
@@ -176,6 +219,21 @@ public sealed class ArgumentsAttribute<T>(T value) : TypedDataSourceAttribute<T>
     /// </summary>
     public string[]? Categories { get; set; }
 
+    /// <summary>
+    /// Gets or sets custom properties for this test case, for example <c>["Owner=QA", "Id=123"]</c>.
+    /// Repeated keys add values. Entries without a separator or with a blank key are ignored.
+    /// </summary>
+    public string[]? Properties { get; set; }
+
+    /// <summary>
+    /// Gets or sets the separator between a property key and its value. Defaults to <c>=</c>.
+    /// Only the first occurrence separates the key from the value.
+    /// </summary>
+    public string PropertySeparator { get; set; } = "=";
+
+    ValueTask ITestDiscoveryEventReceiver.OnTestDiscovered(DiscoveredTestContext context)
+        => ArgumentsAttribute.ApplyProperties(context, Properties, PropertySeparator);
+
     /// <inheritdoc />
     public override bool SkipIfEmpty { get; set; }
 
@@ -189,7 +247,7 @@ public sealed class ArgumentsAttribute<T>(T value) : TypedDataSourceAttribute<T>
         await default(ValueTask);
     }
 
-public ValueTask OnTestRegistered(TestRegisteredContext context)
+    public ValueTask OnTestRegistered(TestRegisteredContext context)
     {
         if (!string.IsNullOrEmpty(Skip))
         {

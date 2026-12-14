@@ -117,7 +117,9 @@ internal static class TestContextExtensions
                 skippedReceivers.Add(skippedReceiver);
             }
 
-            if (obj is ITestDiscoveryEventReceiver discoveryReceiver)
+            // Keep the discovery fast path for [Arguments] rows without custom properties.
+            if (obj is ITestDiscoveryEventReceiver discoveryReceiver
+                && obj is not IDataSourceRowMetadata { Properties: null or { Length: 0 } })
             {
                 discoveryReceivers ??= [];
                 discoveryReceivers.Add(discoveryReceiver);

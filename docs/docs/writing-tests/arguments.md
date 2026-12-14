@@ -115,6 +115,16 @@ public async Task CategorizedTests(int a, int b)
 }
 ```
 
+### Custom properties
+
+Use `[Arguments(1, Properties = ["Owner=QA", "Case=123"])]` to attach properties to one test case.
+Both `[Arguments]` and `[Arguments<T>]` add these values to `TestContext.Current!.Metadata.TestDetails.CustomProperties` during discovery.
+Repeated keys add values alongside any from `[Property]` and class-level rows.
+
+Only the first `=` separates the key and value, so `"Query=a=b"` gives `Query` the value `a=b`.
+For keys containing `=`, choose another separator, as in `[Arguments(1, Properties = ["a=b::value"], PropertySeparator = "::")]`.
+Empty values are valid. TUnit ignores entries with a blank key or no separator, and ignores the list if the separator is empty.
+
 ### Skipping Test Cases
 
 Use the `Skip` property to skip specific test cases:

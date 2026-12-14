@@ -9,5 +9,7 @@ internal interface IDataSourceRowMetadata
 
     string? Skip { get; }
 
+    string[]? Properties { get; }
+
     string[]? Categories { get; }
 }

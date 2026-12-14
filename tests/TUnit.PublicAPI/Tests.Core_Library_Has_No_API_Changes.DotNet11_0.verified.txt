@@ -81,31 +81,35 @@ namespace
         public override .ArgumentDisplayFormatter Formatter { get; }
     }
     [(.Class | .Method | .Property | .Parameter, AllowMultiple=true)]
-    public sealed class ArgumentsAttribute : , .IDataSourceAttribute, ., .
+    public sealed class ArgumentsAttribute : , .IDataSourceAttribute, ., ., .
     {
         public ArgumentsAttribute(params object?[]? values) { }
         public string[]? Categories { get; set; }
         public bool DeferEnumeration { get; set; }
         public string? DisplayName { get; set; }
         public int Order { get; }
+        public string[]? Properties { get; set; }
+        public string PropertySeparator { get; set; }
         public string? Skip { get; set; }
         public bool SkipIfEmpty { get; set; }
         public object?[] Values { get; }
-        [.(typeof(.ArgumentsAttribute.<GetDataRowsAsync>d__26))]
+        [.(typeof(.ArgumentsAttribute.<GetDataRowsAsync>d__36))]
         public .<<.<object?[]?>>> GetDataRowsAsync(.DataGeneratorMetadata dataGeneratorMetadata) { }
         public . OnTestRegistered(.TestRegisteredContext context) { }
     }
     [(.Class | .Method | .Property | .Parameter, AllowMultiple=true)]
-    public sealed class ArgumentsAttribute<T> : .TypedDataSourceAttribute<T>, ., .
+    public sealed class ArgumentsAttribute<T> : .TypedDataSourceAttribute<T>, ., ., .
     {
         public ArgumentsAttribute(T value) { }
         public string[]? Categories { get; set; }
         public override bool DeferEnumeration { get; set; }
         public string? DisplayName { get; set; }
         public int Order { get; }
+        public string[]? Properties { get; set; }
+        public string PropertySeparator { get; set; }
         public string? Skip { get; set; }
         public override bool SkipIfEmpty { get; set; }
-        [.(typeof(.ArgumentsAttribute<T>.<GetTypedDataRowsAsync>d__21))]
+        [.(typeof(.ArgumentsAttribute<T>.<GetTypedDataRowsAsync>d__30))]
         public override .<<.<T>>> GetTypedDataRowsAsync(.DataGeneratorMetadata dataGeneratorMetadata) { }
         public . OnTestRegistered(.TestRegisteredContext context) { }
     }
