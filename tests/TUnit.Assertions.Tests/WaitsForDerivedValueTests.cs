@@ -12,6 +12,9 @@ public class WaitsForDerivedValueTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PollingInterval = TimeSpan.FromMilliseconds(10);
 
+    /// <summary>The timeout of a wait that must fail: long enough that a slow runner still starts polling within it.</summary>
+    private static readonly TimeSpan FailingTimeout = TimeSpan.FromSeconds(2);
+
     public sealed record Order(string Status);
 
     /// <summary>The value is 5 on the first read, throws on the second and third, and is a real 0 from the fourth.</summary>
@@ -195,6 +198,25 @@ public class WaitsForDerivedValueTests
     }
 
     [Test]
+    public async Task WaitsFor_After_IsAssignableTo_Does_Not_Pass_On_A_Value_That_Is_Not_Assignable()
+    {
+        var reads = 0;
+
+        // The second and third reads are not an int; the mapping must not turn them into the default 0.
+        object Read() => ++reads switch
+        {
+            1 => 5,
+            < 4 => "starting",
+            _ => 0,
+        };
+
+        await Assert.That(() => Read()).IsAssignableTo<int>()
+            .And.WaitsFor(value => value.IsEqualTo(0), Timeout, PollingInterval);
+
+        await Assert.That(reads).IsEqualTo(4);
+    }
+
+    [Test]
     public async Task WaitsFor_Does_Not_Pass_While_The_Delegate_Throws()
     {
         var reads = 0;
@@ -213,7 +235,7 @@ public class WaitsForDerivedValueTests
         static int Read() => throw new InvalidOperationException("not ready");
 
         await Assert.That(async () => await Assert.That(() => Read())
-                .WaitsFor(value => value.IsEqualTo(0), TimeSpan.FromMilliseconds(100), PollingInterval))
+                .WaitsFor(value => value.IsEqualTo(0), FailingTimeout, PollingInterval))
             .Throws<AssertionException>()
             .And.HasMessageContaining("Last error: the value could not be evaluated: InvalidOperationException: not ready");
     }
@@ -227,7 +249,7 @@ public class WaitsForDerivedValueTests
         Task<object> Read() => ++reads == 1 ? Task.FromResult<object>(1) : never.Task;
 
         await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
-                .And.WaitsFor(value => value.IsEqualTo(2), TimeSpan.FromMilliseconds(100), PollingInterval))
+                .And.WaitsFor(value => value.IsEqualTo(2), FailingTimeout, PollingInterval))
             .Throws<AssertionException>()
             .And.HasMessageContaining("the value was still being evaluated when the timeout ran out");
     }
