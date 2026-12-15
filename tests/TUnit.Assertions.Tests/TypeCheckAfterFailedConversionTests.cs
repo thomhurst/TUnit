@@ -1,8 +1,8 @@
 namespace TUnit.Assertions.Tests;
 
 /// <summary>
-/// A type check chained after a failed <c>IsTypeOf&lt;T&gt;()</c> or <c>IsAssignableTo&lt;T&gt;()</c> (after <c>.Or</c>)
-/// has no converted value to check. It fails with the failed conversion; it does not check the exception of that
+/// A type check or message check chained after a failed <c>IsTypeOf&lt;T&gt;()</c> or <c>IsAssignableTo&lt;T&gt;()</c>
+/// (after <c>.Or</c>) has no converted value to check. It fails with the failed conversion; it does not check the exception of that
 /// conversion as it checks an exception that a delegate threw.
 /// </summary>
 public class TypeCheckAfterFailedConversionTests
@@ -97,6 +97,30 @@ public class TypeCheckAfterFailedConversionTests
             .Throws<AssertionException>();
 
         await Assert.That(exception!.Message).Contains("but Value is of type Int32, not assignable to String");
+    }
+
+    [Test]
+    public async Task Message_Checks_After_A_Failed_Conversion_Do_Not_Pass_On_The_Message_Of_The_Cast_Exception()
+    {
+        var equalTo = await Assert.That(async () =>
+                await Assert.That((object) 5).IsAssignableTo<string>().Or
+                    .HasMessageEqualTo("Value is of type Int32, not assignable to String"))
+            .Throws<AssertionException>();
+        var startingWith = await Assert.That(async () =>
+                await Assert.That((object) 5).IsTypeOf<string>().Or.HasMessageStartingWith("Value is"))
+            .Throws<AssertionException>();
+
+        await Assert.That(equalTo!.Message).Contains(NotAssignableToString);
+        await Assert.That(startingWith!.Message).Contains(NotString);
+    }
+
+    [Test]
+    public async Task Message_Checks_On_A_Thrown_InvalidCastException_Still_Check_Its_Message()
+    {
+        static string ThrowInvalidCast() => throw new InvalidCastException("boom");
+
+        await Assert.That(ThrowInvalidCast).IsTypeOf<string>().Or.HasMessageEqualTo("boom");
+        await Assert.That(ThrowInvalidCast).IsAssignableTo<string>().Or.HasMessageStartingWith("bo");
     }
 
     [Test]

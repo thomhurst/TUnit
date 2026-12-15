@@ -439,9 +439,9 @@ public class IsTypeOfRuntimeAssertion<TValue> : Assertion<TValue>
 
 /// <summary>
 /// Raised while mapping the value to the type of <c>IsTypeOf&lt;T&gt;()</c> or <c>IsAssignableTo&lt;T&gt;()</c> when it is
-/// not of that type. The type checks take an exception in their context as the value to check, as a delegate may have
-/// thrown it; this type tells them that an earlier type check left no value instead. Internal, so no delegate can
-/// throw it.
+/// not of that type. The type checks and the <c>HasMessage</c> checks take an exception in their context as the value to
+/// check, as a delegate may have thrown it; this type tells them that an earlier type check left no value instead.
+/// Internal, so no delegate can throw it.
 /// </summary>
 internal sealed class TypeConversionException(string message) : InvalidCastException(message)
 {
@@ -451,8 +451,8 @@ internal sealed class TypeConversionException(string message) : InvalidCastExcep
     internal string FailureMessage => $"the value could not be converted: {Message}";
 
     /// <summary>
-    /// The result of a type check when <paramref name="exception"/> is a failed conversion, or <see langword="null"/>
-    /// when the type check has a value or a thrown exception to check.
+    /// The result of a check when <paramref name="exception"/> is a failed conversion, or <see langword="null"/> when the
+    /// check has a value or a thrown exception to check.
     /// </summary>
     internal static AssertionResult? FailedCheck(Exception? exception) =>
         exception is TypeConversionException conversion ? AssertionResult.Failed(conversion.FailureMessage) : null;
