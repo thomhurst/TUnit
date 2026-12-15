@@ -363,6 +363,19 @@ public class WaitsForDerivedValueTests
     }
 
     [Test]
+    public async Task WaitsFor_After_IsTypeOf_Names_The_Failed_Conversion_When_The_Value_Never_Converts()
+    {
+        var reads = 0;
+
+        object Read() => ++reads == 1 ? 5 : "starting";
+
+        await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
+                .And.WaitsFor(value => value.IsEqualTo(0), FailingTimeout, PollingInterval))
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("Last error: the value could not be converted: Value is of type String, not Int32");
+    }
+
+    [Test]
     public async Task WaitsFor_After_IsTypeOf_Stops_At_The_Timeout_When_A_Read_Never_Completes()
     {
         var reads = 0;
@@ -374,6 +387,24 @@ public class WaitsForDerivedValueTests
                 .And.WaitsFor(value => value.IsEqualTo(2), FailingTimeout, PollingInterval))
             .Throws<AssertionException>()
             .And.HasMessageContaining("the value was still being evaluated when the timeout ran out");
+    }
+
+    [Test]
+    public async Task WaitsFor_Does_Not_Attach_An_Earlier_Error_When_The_Last_Read_Never_Completes()
+    {
+        var reads = 0;
+        var never = new TaskCompletionSource<int>();
+
+        // The first read happens before polling, the second fails the nested assertion, and the third never completes.
+        // Not chained after And, which builds a new exception without the inner one.
+        Task<int> Read() => ++reads <= 2 ? Task.FromResult(1) : never.Task;
+
+        var exception = await Assert.That(async () => await Assert.That(() => Read())
+                .WaitsFor(value => value.IsEqualTo(2), FailingTimeout, PollingInterval))
+            .Throws<AssertionException>();
+
+        await Assert.That(exception!.Message).Contains("the value was still being evaluated when the timeout ran out");
+        await Assert.That(exception.InnerException).IsNull();
     }
 
     [Test]

@@ -21,7 +21,7 @@ public class TypeOfAssertion<TFrom, TTo> : Assertion<TTo>
                     return casted;
                 }
 
-                throw new InvalidCastException(
+                throw new TypeConversionException(
                     $"Value is of type {value?.GetType().Name ?? "null"}, not {typeof(TTo).Name}");
             }))
     {
@@ -67,6 +67,11 @@ public class IsNotTypeOfAssertion<TValue, TExpected> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
+
         if (exception != null)
         {
             return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().Name}", exception));
@@ -100,7 +105,7 @@ public class IsAssignableToAssertion<TTarget, TValue> : Assertion<TTarget>
     // The original (pre-map) context. Both this and the mapped base context share the same
     // cached underlying evaluation, so the source is still evaluated only once. We read from
     // it during the check to preserve the original value/exception type for validation and
-    // error messages (the mapped evaluation fails with an InvalidCastException when the cast doesn't apply).
+    // error messages (the mapped evaluation fails with a TypeConversionException when the cast doesn't apply).
     private readonly AssertionContext<TValue> _sourceContext;
     private readonly Type _targetType = typeof(TTarget);
 
@@ -108,7 +113,7 @@ public class IsAssignableToAssertion<TTarget, TValue> : Assertion<TTarget>
         AssertionContext<TValue> context)
         : base(context.Map<TTarget>(value => value is TTarget casted
             ? casted
-            : throw new InvalidCastException(
+            : throw new TypeConversionException(
                 $"Value is of type {value?.GetType().Name ?? "null"}, not assignable to {typeof(TTarget).Name}")))
     {
         _sourceContext = context;
@@ -119,6 +124,11 @@ public class IsAssignableToAssertion<TTarget, TValue> : Assertion<TTarget>
     protected override async Task<AssertionResult> CheckAsync(EvaluationMetadata<TTarget> _)
     {
         var (value, exception) = await _sourceContext.GetAsync();
+
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return failed;
+        }
 
         object? objectToCheck;
 
@@ -213,6 +223,11 @@ public class IsNotAssignableToAssertion<TTarget, TValue> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
+
         object? objectToCheck = null;
 
         // If we have an exception (from Throws/ThrowsExactly), check that
@@ -275,6 +290,11 @@ public class IsAssignableFromAssertion<TSource, TValue> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
+
         object? objectToCheck = null;
 
         if (exception != null)
@@ -334,6 +354,11 @@ public class IsNotAssignableFromAssertion<TSource, TValue> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
+
         object? objectToCheck = null;
 
         if (exception != null)
@@ -384,6 +409,11 @@ public class IsTypeOfRuntimeAssertion<TValue> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (TypeConversionException.FailedCheck(exception) is { } failed)
+        {
+            return Task.FromResult(failed);
+        }
+
         if (exception != null)
         {
             return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().Name}", exception));
@@ -405,4 +435,25 @@ public class IsTypeOfRuntimeAssertion<TValue> : Assertion<TValue>
     }
 
     protected override string GetExpectation() => $"to be of type {_expectedType.Name}";
+}
+
+/// <summary>
+/// Raised while mapping the value to the type of <c>IsTypeOf&lt;T&gt;()</c> or <c>IsAssignableTo&lt;T&gt;()</c> when it is
+/// not of that type. The type checks take an exception in their context as the value to check, as a delegate may have
+/// thrown it; this type tells them that an earlier type check left no value instead. Internal, so no delegate can
+/// throw it.
+/// </summary>
+internal sealed class TypeConversionException(string message) : InvalidCastException(message)
+{
+    /// <summary>
+    /// Describes the failure of an assertion that has no value to check because of this exception.
+    /// </summary>
+    internal string FailureMessage => $"the value could not be converted: {Message}";
+
+    /// <summary>
+    /// The result of a type check when <paramref name="exception"/> is a failed conversion, or <see langword="null"/>
+    /// when the type check has a value or a thrown exception to check.
+    /// </summary>
+    internal static AssertionResult? FailedCheck(Exception? exception) =>
+        exception is TypeConversionException conversion ? AssertionResult.Failed(conversion.FailureMessage) : null;
 }

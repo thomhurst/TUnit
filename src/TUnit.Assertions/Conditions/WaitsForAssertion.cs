@@ -78,7 +78,9 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
             }
             catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
             {
+                // The message reports this read, so an error of an earlier attempt must not go with it.
                 evaluationTimedOut = true;
+                lastException = null;
                 break;
             }
             catch (Exception ex)
@@ -137,11 +139,13 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
             _ when evaluationTimedOut => "Last error: the value was still being evaluated when the timeout ran out",
             null => "No attempts were made",
             AssertionException => $"Last error: {ExtractAssertionMessage(lastException)}",
+            TypeConversionException conversion => $"Last error: {conversion.FailureMessage}",
             _ => $"Last error: the value could not be evaluated: {lastException.GetType().Name}: {lastException.Message}",
         };
 
         // Inner exception is the last AssertionException, or the exception that kept the last value from being
-        // evaluated, kept whole because it carries the message useful for debugging.
+        // evaluated, kept whole because it carries the message useful for debugging. There is none when the last read
+        // was still running.
         return AssertionResult.Failed(
             $"assertion did not pass within {_timeout.TotalMilliseconds:F0}ms after {attemptCount} attempts. {lastErrorMessage}", lastException);
     }
