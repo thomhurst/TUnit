@@ -522,4 +522,70 @@ public class WaitsForDerivedValueTests
         await Assert.That((await source.GetAsync()).Value).IsEqualTo("1");
         await Assert.That((await length.GetAsync()).Value).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task WaitsFor_After_IsTypeOf_Honors_Cancellation_When_The_Last_Read_Throws()
+    {
+        var reads = 0;
+        using var cancellation = new CancellationTokenSource();
+
+        object Read()
+        {
+            if (++reads == 1)
+            {
+                return 1;
+            }
+
+            cancellation.Cancel();
+            throw new OperationCanceledException(cancellation.Token);
+        }
+
+        // The polling interval leaves no time for a second attempt, so the wait ends right after the first one.
+        await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
+                .And.WaitsFor(value => value.IsEqualTo(2), Timeout, Timeout, cancellation.Token))
+            .Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task WaitsFor_Honors_Cancellation_During_The_Last_Attempt_When_Its_Assertion_Fails()
+    {
+        var reads = 0;
+        using var cancellation = new CancellationTokenSource();
+
+        int Read()
+        {
+            if (++reads == 2)
+            {
+                cancellation.Cancel();
+            }
+
+            return 1;
+        }
+
+        await Assert.That(async () => await Assert.That(() => Read())
+                .WaitsFor(value => value.IsEqualTo(2), Timeout, Timeout, cancellation.Token))
+            .Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task WaitsFor_Passes_When_The_Attempt_That_Was_Cancelled_Meanwhile_Passes()
+    {
+        var reads = 0;
+        using var cancellation = new CancellationTokenSource();
+
+        int Read()
+        {
+            if (++reads == 2)
+            {
+                cancellation.Cancel();
+            }
+
+            return reads;
+        }
+
+        var value = await Assert.That(() => Read())
+            .WaitsFor(value => value.IsEqualTo(2), Timeout, Timeout, cancellation.Token);
+
+        await Assert.That(value).IsEqualTo(2);
+    }
 }

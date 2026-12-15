@@ -136,6 +136,10 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
             }
         }
 
+        // Cancelled during the last attempt: that is cancellation, not a failed wait, also when no time was left for
+        // another attempt. An attempt that passed has already returned.
+        _cancellationToken.ThrowIfCancellationRequested();
+
         stopwatch.Stop();
 
         var lastErrorMessage = lastException switch
