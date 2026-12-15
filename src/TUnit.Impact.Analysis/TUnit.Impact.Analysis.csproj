@@ -13,10 +13,10 @@
     <Compile Include="../TUnit.Engine/Services/ImpactManifest.cs" Link="ImpactManifest.cs" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" Publish="true" VersionOverride="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" PrivateAssets="all" Publish="true" VersionOverride="5.12.0" />
-    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" Publish="true" VersionOverride="18.7.1" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" Publish="true" VersionOverride="18.9.6" ExcludeAssets="runtime" />
     <PackageReference Include="Mono.Cecil" PrivateAssets="all" Publish="true" />
-    <PackageReference Include="Microsoft.Build" VersionOverride="18.7.1" PrivateAssets="all" Publish="true" ExcludeAssets="runtime" />
-    <PackageReference Include="Microsoft.NET.StringTools" VersionOverride="18.7.1" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.Build" VersionOverride="18.9.6" PrivateAssets="all" Publish="true" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.NET.StringTools" VersionOverride="18.9.6" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.Build.Locator" PrivateAssets="all" Publish="true" />
     <InternalsVisibleTo Include="TUnit.UnitTests" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />

@@ -28,7 +28,7 @@ jobs:
             11.0.x
       - name: Set validation history directory
         run: echo "TUNIT_IMPACT_HISTORY=$RUNNER_TEMP/impact-history" >> "$GITHUB_ENV"
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/impact-history
           key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -46,7 +46,7 @@ jobs:
           base: ${{ github.event.pull_request.base.sha || 'origin/main' }}
           project: tests/${{ matrix.suite }}/${{ matrix.suite }}.csproj
           shadow: 'true'
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@v6
         if: always()
         with:
           path: ${{ runner.temp }}/impact-history
