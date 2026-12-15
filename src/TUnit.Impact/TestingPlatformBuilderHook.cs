@@ -7,6 +7,12 @@ public static class TestingPlatformBuilderHook
 {
     public static void AddExtensions(ITestApplicationBuilder builder, string[] args)
     {
+        // Native AOT can compile a previously built managed host with this call already present.
+        if (AppContext.TryGetSwitch("TUnit.Impact.DisableRegistration", out var disabled) && disabled)
+        {
+            return;
+        }
+
         builder.CommandLine.AddProvider(() => new ImpactCommandProvider());
 #pragma warning disable TPEXP // MTP tool registration is experimental.
         if (builder is IArtifactPostProcessingApplicationBuilder tools)

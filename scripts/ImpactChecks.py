@@ -315,6 +315,48 @@ def native_registration(host):
             raise RuntimeError(f"Unexpected Native AOT registration for {options}: hook={hook}, worker={worker}")
 
 
+def native_publish(temp, feed, version):
+    if os.name != "posix":
+        return  # Match the native launcher check in standalone_cli.
+
+    host = temp / "native-host"
+    host.mkdir()
+    shutil.copy(ROOT / "global.json", host)
+    (host / "Example.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFramework>net11.0</TargetFramework>
+          <OutputType>Exe</OutputType>
+          <PublishAot>true</PublishAot>
+          <RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources>
+        </PropertyGroup>
+        <ItemGroup>
+          <PackageReference Include="TUnit" Version="1.94.0" />
+          <PackageReference Include="TUnit.Impact" Version="{version}-beta" />
+        </ItemGroup>
+        </Project>""")
+    (host / "Tests.cs").write_text("public class Tests { [Test] public void Smoke() { } }")
+    rid = run(host, "dotnet", "msbuild", "-getProperty:NETCoreSdkRuntimeIdentifier").strip()
+
+    def check(directory, enabled):
+        exe = str(directory / "Example")
+        help_text = run(host, exe, "--help")
+        worker = directory / "TUnit.Impact" / "TUnit.Impact.Analysis.dll"
+        if ("--impact" in help_text) != enabled or worker.is_file() != enabled:
+            raise RuntimeError(f"Unexpected Impact registration in {directory}, worker={worker.is_file()}: {help_text}")
+        tests = run(host, exe, "--list-tests")
+        if "Smoke" not in tests:
+            raise RuntimeError(f"Missing native smoke test in {directory}: {tests}")
+
+    run(host, "dotnet", "build", "-c", "Release", "-r", rid)
+    check(host / "bin/Release/net11.0" / rid, True)
+    run(host, "dotnet", "publish", "-c", "Release", "-r", rid, "--no-build", "-o", "bin/reused")
+    check(host / "bin/reused", False)
+    for name, enabled in [("direct", False), ("opt-in", True)]:
+        run(host, "dotnet", "msbuild", "-t:Publish", "-p:Configuration=Release", f"-p:RuntimeIdentifier={rid}",
+            f"-p:PublishDir=bin/{name}/", f"-p:TUnitImpactEnableNative={str(enabled).lower()}")
+        check(host / "bin" / name, enabled)
+
+
 def semantic_release(temp, feed, version):
     repo = temp / "semantic-release"
     repo.mkdir()
@@ -1000,6 +1042,7 @@ if __name__ == "__main__":
             benchmark(Path(directory))
         else:
             standalone_cli(Path(directory), feed, version)
+            native_publish(Path(directory), feed, version)
             semantic_release(Path(directory), feed, version)
             package_frameworks(Path(directory))
             component_plan(Path(directory))
