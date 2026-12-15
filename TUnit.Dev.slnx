@@ -87,6 +87,7 @@
     <Project Path="tests/TUnit.TestProject.HtmlReportDefaults/TUnit.TestProject.HtmlReportDefaults.csproj" />
     <Project Path="tests/TUnit.TestProject.Library/TUnit.TestProject.Library.csproj" />
     <Project Path="src/TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" />
+    <Project Path="src/TUnit.Impact.Cli/TUnit.Impact.Cli.csproj" />
     <Project Path="tests/TUnit.UnitTests/TUnit.UnitTests.csproj" />
   </Folder>
 </Solution>

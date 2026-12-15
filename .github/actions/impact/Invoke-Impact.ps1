@@ -7,14 +7,18 @@ if ((git rev-parse --is-shallow-repository) -eq 'true') {
     throw 'Use actions/checkout with fetch-depth set to 0 so Impact can compute the merge base.'
 }
 $destination = Join-Path $env:RUNNER_TEMP "impact-$([guid]::NewGuid())"
-$hostDll = (Resolve-Path -LiteralPath $env:IMPACT_HOST).Path
+$impact = if ($env:IMPACT_HOST) {
+    @((Resolve-Path -LiteralPath $env:IMPACT_HOST).Path, 'impact', '--action')
+} else {
+    @('tool', 'run', 'tunit-impact', '--')
+}
 New-Item -ItemType Directory -Path $destination | Out-Null
 $options = @('--base', $env:IMPACT_BASE, '--mode', $env:IMPACT_MODE)
 if ($env:IMPACT_PROJECT) { $options += @('--project', $env:IMPACT_PROJECT) }
 if ($env:IMPACT_OBSERVATIONS -and (Test-Path -LiteralPath $env:IMPACT_OBSERVATIONS)) {
-    dotnet $hostDll impact --action cache --cache import --archive $env:IMPACT_OBSERVATIONS
+    dotnet @impact cache --cache import --archive $env:IMPACT_OBSERVATIONS
 }
-$plan = @(dotnet $hostDll impact --action list --json @options | ConvertFrom-Json)
+$plan = @(dotnet @impact list --json @options | ConvertFrom-Json)
 $allProjects = @($plan | ForEach-Object project)
 $projects = @($plan | Where-Object isTest | ForEach-Object project)
 $confidence = @($plan | ForEach-Object confidence | Sort-Object -Unique)
@@ -36,12 +40,12 @@ $matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object {
 "count=$($projects.Count)" >> $env:GITHUB_OUTPUT
 "Impact selected $($projects.Count) test projects. Confidence categories include $($confidence -join ', ')." >> $env:GITHUB_STEP_SUMMARY
 if ($env:IMPACT_OBSERVATIONS) {
-    dotnet $hostDll impact --action cache --cache export --archive $env:IMPACT_OBSERVATIONS
+    dotnet @impact cache --cache export --archive $env:IMPACT_OBSERVATIONS
 }
 if ($env:IMPACT_SHADOW -eq 'true') {
     $report = Join-Path $destination 'validation.json'
     $PSNativeCommandUseErrorActionPreference = $false
-    dotnet $hostDll impact --action run --shadow --parallel $env:IMPACT_PARALLEL --report $report @options
+    dotnet @impact run --shadow --parallel $env:IMPACT_PARALLEL --report $report @options
     $code = $LASTEXITCODE
     if (Test-Path -LiteralPath $report) {
         $result = Get-Content -Raw $report | ConvertFrom-Json

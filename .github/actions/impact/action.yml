@@ -2,8 +2,8 @@ name: TUnit Impact (experimental)
 description: Plan affected test projects and optionally validate the plan in a trusted checkout
 inputs:
   host:
-    description: Path to a built TUnit test DLL with the TUnit.Impact package
-    required: true
+    description: Optional built test DLL with TUnit.Impact. Omit to use the restored local tunit-impact tool.
+    required: false
   base:
     description: Git revision with a reachable merge base
     default: origin/main
