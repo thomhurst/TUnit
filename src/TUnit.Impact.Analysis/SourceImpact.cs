@@ -664,6 +664,17 @@ internal sealed class SourceImpact
                     entries.Add(Key(group.ReducedFrom ?? group));
                 }
 
+                // nameof(...) calls nothing, and array, string and pointer element access binds no symbol
+                // and calls nothing, so a missing symbol for either is not a run-time call. A dynamic
+                // or unresolved receiver, or a type-parameter receiver, can still bind at run time.
+                if (requiresBinding && target == null &&
+                    (expression is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } ||
+                     expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
+                         model.GetTypeInfo(expression, token).Type is { TypeKind: not (TypeKind.Dynamic or TypeKind.Error or TypeKind.TypeParameter) }))
+                {
+                    requiresBinding = false;
+                }
+
                 Track(target, requiresBinding);
             }
 

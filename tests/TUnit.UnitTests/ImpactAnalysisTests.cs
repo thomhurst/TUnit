@@ -360,6 +360,32 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Nameof_And_Builtin_Index_Are_Not_Run_Time_Calls()
+    {
+        const string before = """
+            class Caller
+            {
+                string Name() => nameof(Caller);
+                int First(int[] values) => values[0];
+                int Dynamic() { dynamic values = 1; return values[0]; }
+                int Plain() => Seed();
+                int Seed() => 1;
+            }
+            """;
+        var after = before.Replace("int Seed() => 1", "int Seed() => 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        // nameof and builtin indexing cannot call user code, so neither taints its caller.
+        await Assert.That(impact.CallsReachChange("Caller::Name", project)).IsFalse();
+        await Assert.That(impact.CallsReachChange("Caller::First", project)).IsFalse();
+        // A dynamic receiver still binds at run time, and the changed helper is reached.
+        await Assert.That(impact.CallsReachChange("Caller::Dynamic", project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", project)).IsTrue();
+    }
+
+    [Test]
     [Arguments("==", "Equal")]
     [Arguments("!=", "Different")]
     public async Task Tuple_Comparison_Keeps_Suite_When_Element_Operator_Helper_Changes(string comparison, string helper)
