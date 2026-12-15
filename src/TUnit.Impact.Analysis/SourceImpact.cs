@@ -648,8 +648,10 @@ internal sealed class SourceImpact
                 }
 
                 // Index and Range can lower to a size read plus an integer indexer or Slice call.
-                if (expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
-                    model.GetOperation(expression, token) is IImplicitIndexerReferenceOperation access)
+                var elementOperation = expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax
+                    ? model.GetOperation(expression, token)
+                    : null;
+                if (elementOperation is IImplicitIndexerReferenceOperation access)
                 {
                     Track(access.LengthSymbol, true);
                     Track(access.IndexerSymbol, true);
@@ -664,13 +666,13 @@ internal sealed class SourceImpact
                     entries.Add(Key(group.ReducedFrom ?? group));
                 }
 
-                // nameof(...) calls nothing, and array, string and pointer element access binds no symbol
-                // and calls nothing, so a missing symbol for either is not a run-time call. A dynamic
-                // or unresolved receiver, or a type-parameter receiver, can still bind at run time.
+                // nameof(...) calls nothing, and array and string element access binds no symbol and calls
+                // nothing, so a missing symbol for either is not a run-time call. An escaped identifier can
+                // name a member or value, and a dynamic or unresolved access can still bind at run time, so
+                // only the operator and the array operation qualify.
                 if (requiresBinding && target == null &&
-                    (expression is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } ||
-                     expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
-                         model.GetTypeInfo(expression, token).Type is { TypeKind: not (TypeKind.Dynamic or TypeKind.Error or TypeKind.TypeParameter) }))
+                    (elementOperation is IArrayElementReferenceOperation ||
+                     model.GetOperation(expression, token) is INameOfOperation))
                 {
                     requiresBinding = false;
                 }

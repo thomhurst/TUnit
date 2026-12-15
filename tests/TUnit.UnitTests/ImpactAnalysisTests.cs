@@ -386,6 +386,35 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Escaped_Nameof_And_Dynamic_Element_Arrays_Keep_Their_Right_Binding()
+    {
+        const string before = """
+            class Caller
+            {
+                static int Seed() => 1;
+                int Escaped() { dynamic @nameof = (System.Func<dynamic, int>)(value => 1); return @nameof(1); }
+                int DynamicArray(dynamic[] values) => values[0];
+                T GenericArray<T>(T[] values) => values[0];
+                int DynamicReceiver() { dynamic values = 1; return values[0]; }
+                int Plain(int[] values) => values[0];
+            }
+            """;
+        var after = before.Replace("static int Seed() => 1", "static int Seed() => 2");
+        var impact = new SourceImpact();
+        await Assert.That(impact.Compare(before, after)).IsTrue();
+        Index(impact, after);
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } };
+        // An @nameof identifier can invoke a real callable through a dynamic argument, and
+        // array reads over dynamic or type-parameter elements are still plain array reads.
+        await Assert.That(impact.CallsReachChange("Caller::Escaped", project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::DynamicArray", project)).IsFalse();
+        await Assert.That(impact.CallsReachChange("Caller::GenericArray", project)).IsFalse();
+        // A dynamic receiver is still a run-time access, and a plain array read stays clean.
+        await Assert.That(impact.CallsReachChange("Caller::DynamicReceiver", project)).IsTrue();
+        await Assert.That(impact.CallsReachChange("Caller::Plain", project)).IsFalse();
+    }
+
+    [Test]
     [Arguments("==", "Equal")]
     [Arguments("!=", "Different")]
     public async Task Tuple_Comparison_Keeps_Suite_When_Element_Operator_Helper_Changes(string comparison, string helper)
