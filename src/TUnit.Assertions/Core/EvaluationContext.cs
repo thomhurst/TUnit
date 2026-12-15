@@ -131,7 +131,16 @@ public sealed class EvaluationContext<TValue> : IEvaluationParent
     /// Used for type transformations like IsTypeOf&lt;T&gt;().
     /// The mapping function is only called if evaluation succeeds (no exception).
     /// </summary>
-    public EvaluationContext<TNew> Map<TNew>(Func<TValue?, TNew?> mapper)
+    public EvaluationContext<TNew> Map<TNew>(Func<TValue?, TNew?> mapper) => MapCore(mapper, this);
+
+    /// <summary>
+    /// Maps like <see cref="Map{TNew}(Func{TValue, TNew})"/> for a mapper that returns a value captured earlier
+    /// (<c>HasSingleItem().Item</c>) rather than one computed from this context's value. The new context has no
+    /// parent, so re-evaluating it returns the captured value without reading the source again.
+    /// </summary>
+    internal EvaluationContext<TNew> MapCaptured<TNew>(Func<TValue?, TNew?> mapper) => MapCore(mapper, null);
+
+    private EvaluationContext<TNew> MapCore<TNew>(Func<TValue?, TNew?> mapper, IEvaluationParent? parent)
     {
         return new EvaluationContext<TNew>(async () =>
         {
@@ -149,7 +158,7 @@ public sealed class EvaluationContext<TValue> : IEvaluationParent
             {
                 return (default(TNew), ex);
             }
-        }, this);
+        }, parent);
     }
 
     /// <summary>

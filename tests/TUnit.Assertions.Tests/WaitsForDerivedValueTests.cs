@@ -105,6 +105,33 @@ public class WaitsForDerivedValueTests
     }
 
     [Test]
+    public async Task WaitsFor_After_HasSingleItem_Checks_The_Captured_Item_Without_Reading_The_Source_Again()
+    {
+        var reads = 0;
+
+        // The source hands out its one collection once, as a queue does.
+        IEnumerable<int> Read() => ++reads == 1 ? [42] : throw new InvalidOperationException("already taken");
+
+        await Assert.That(() => Read()).HasSingleItem().Item.WaitsFor(value => value.IsEqualTo(42), Timeout, PollingInterval);
+
+        await Assert.That(reads).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task WaitsFor_On_A_Member_Of_The_Single_Item_Reads_The_Member_Again()
+    {
+        var reads = 0;
+        var order = new LiveOrder();
+
+        IEnumerable<LiveOrder> Read() => ++reads == 1 ? [order] : throw new InvalidOperationException("already taken");
+
+        await Assert.That(() => Read()).HasSingleItem().Item
+            .Member(o => o.Status, status => status.WaitsFor(value => value.IsEqualTo("ready"), Timeout, PollingInterval));
+
+        await Assert.That(reads).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task WaitsFor_After_Throws_Does_Not_Run_The_Action_Again()
     {
         var calls = 0;
