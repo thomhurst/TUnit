@@ -44,18 +44,9 @@ public class AsyncDelegateAssertion : IAssertionSource<object?>, IDelegateAssert
         var taskExpressionBuilder = AssertionExpressionBuilder.Create(expression);
         var taskEvaluationContext = new EvaluationContext<Task>(() =>
         {
-            // This allows IsCompleted, IsCanceled, IsFaulted, etc. to check task properties synchronously.
-            // A delegate that throws before returning its task is reported as the evaluation's exception,
-            // as the other delegate evaluators do, so a WaitsFor that reads it again fails only that attempt.
-            try
-            {
-                var task = action();
-                return Task.FromResult<(Task?, Exception?)>((task, null));
-            }
-            catch (Exception ex)
-            {
-                return Task.FromResult<(Task?, Exception?)>((null, ex));
-            }
+            // This allows IsCompleted, IsCanceled, IsFaulted, etc. to check task properties synchronously
+            var task = action();
+            return Task.FromResult<(Task?, Exception?)>((task, null));
         });
         TaskContext = new AssertionContext<Task>(taskEvaluationContext, taskExpressionBuilder);
     }

@@ -275,6 +275,48 @@ public class WaitsForDerivedValueTests
     }
 
     [Test]
+    public async Task Task_State_Check_On_A_Delegate_That_Throws_Before_Its_Task_Reports_That_Exception()
+    {
+        static Task Start() => throw new InvalidOperationException("not ready");
+
+        // Outside WaitsFor, the delegate's own exception still ends the check, as it did before.
+        await Assert.That(async () => await Assert.That(Start).IsCompleted())
+            .Throws<InvalidOperationException>()
+            .WithMessage("not ready");
+    }
+
+    [Test]
+    public async Task WaitsFor_After_IsTypeOf_Stops_At_The_Timeout_When_A_Read_Blocks_Before_Its_Task()
+    {
+        var reads = 0;
+        using var gate = new ManualResetEventSlim(false);
+
+        Task<object> Read()
+        {
+            if (++reads == 1)
+            {
+                return Task.FromResult<object>(1);
+            }
+
+            // Blocks the calling thread before a task exists, until the test releases it.
+            gate.Wait();
+            return Task.FromResult<object>(1);
+        }
+
+        try
+        {
+            await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
+                    .And.WaitsFor(value => value.IsEqualTo(2), FailingTimeout, PollingInterval))
+                .Throws<AssertionException>()
+                .And.HasMessageContaining("the value was still being evaluated when the timeout ran out");
+        }
+        finally
+        {
+            gate.Set();
+        }
+    }
+
+    [Test]
     public async Task WaitsFor_Does_Not_Pass_While_The_Delegate_Throws()
     {
         var reads = 0;

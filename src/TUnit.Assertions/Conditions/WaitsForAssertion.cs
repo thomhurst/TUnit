@@ -67,8 +67,10 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
             (TValue? Value, Exception? Exception) evaluation;
             try
             {
-                // A read that never completes must not hold the wait past its timeout or the caller's cancellation.
-                evaluation = await Context.Evaluation.ReevaluateAsync().WaitAsync(linkedCts.Token);
+                // A read that never completes must not hold the wait past its timeout or the caller's cancellation,
+                // also when the delegate blocks its thread before it returns a task, so the read starts on the pool.
+                evaluation = await Task.Run(() => Context.Evaluation.ReevaluateAsync(), CancellationToken.None)
+                    .WaitAsync(linkedCts.Token);
             }
             catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
             {
@@ -78,6 +80,12 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
             {
                 evaluationTimedOut = true;
                 break;
+            }
+            catch (Exception ex)
+            {
+                // An evaluator that throws instead of returning its exception (such as the task of a delegate that
+                // throws before returning it) fails this attempt, as a returned exception does.
+                evaluation = (default, ex);
             }
 
             if (evaluation.Exception is not null)
