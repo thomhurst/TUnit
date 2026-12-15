@@ -297,6 +297,141 @@ def package_frameworks(temp):
                 raise RuntimeError(f"Wrong framework scope for {contents}: {rows}")
 
 
+def native_registration(host):
+    # Evaluate the restored package without requiring a native compiler on every CI runner.
+    publish = "-p:_IsPublishing=true"
+    for options, enabled in [
+        ((), True),  # Managed build of a project that sets PublishAot.
+        ((publish,), False),
+        ((publish, "-p:TUnitImpactEnableNative=true"), True),
+    ]:
+        items = json.loads(run(host, "dotnet", "msbuild", "-p:PublishAot=true", *options,
+                               "-getItem:TestingPlatformBuilderHook,None"))["Items"]
+        hook = any(item.get("TypeFullName") == "TUnit.Impact.TestingPlatformBuilderHook"
+                   for item in items["TestingPlatformBuilderHook"])
+        worker = any(item["Filename"] == "TUnit.Impact.Analysis" and item["Extension"] == ".dll"
+                     for item in items["None"])
+        if hook != enabled or worker != enabled:
+            raise RuntimeError(f"Unexpected Native AOT registration for {options}: hook={hook}, worker={worker}")
+
+
+def native_publish(temp, feed, version):
+    if os.name != "posix":
+        return  # Match the native launcher check in standalone_cli.
+
+    host = temp / "native-host"
+    host.mkdir()
+    shutil.copy(ROOT / "global.json", host)
+    (host / "Example.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFramework>net11.0</TargetFramework>
+          <OutputType>Exe</OutputType>
+          <PublishAot>true</PublishAot>
+          <RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources>
+        </PropertyGroup>
+        <ItemGroup>
+          <PackageReference Include="TUnit" Version="1.94.0" />
+          <PackageReference Include="TUnit.Impact" Version="{version}-beta" />
+        </ItemGroup>
+        </Project>""")
+    (host / "Tests.cs").write_text("public class Tests { [Test] public void Smoke() { } }")
+    rid = run(host, "dotnet", "msbuild", "-getProperty:NETCoreSdkRuntimeIdentifier").strip()
+
+    def check(directory, enabled):
+        exe = str(directory / "Example")
+        help_text = run(host, exe, "--help")
+        worker = directory / "TUnit.Impact" / "TUnit.Impact.Analysis.dll"
+        if ("--impact" in help_text) != enabled or worker.is_file() != enabled:
+            raise RuntimeError(f"Unexpected Impact registration in {directory}, worker={worker.is_file()}: {help_text}")
+        tests = run(host, exe, "--list-tests")
+        if "Smoke" not in tests:
+            raise RuntimeError(f"Missing native smoke test in {directory}: {tests}")
+
+    run(host, "dotnet", "build", "-c", "Release", "-r", rid)
+    check(host / "bin/Release/net11.0" / rid, True)
+    run(host, "dotnet", "publish", "-c", "Release", "-r", rid, "--no-build", "-o", "bin/reused")
+    check(host / "bin/reused", False)
+    for name, enabled in [("direct", False), ("opt-in", True)]:
+        run(host, "dotnet", "msbuild", "-t:Publish", "-p:Configuration=Release", f"-p:RuntimeIdentifier={rid}",
+            f"-p:PublishDir=bin/{name}/", f"-p:TUnitImpactEnableNative={str(enabled).lower()}")
+        check(host / "bin" / name, enabled)
+
+
+def semantic_release(temp, feed, version):
+    repo = temp / "semantic-release"
+    repo.mkdir()
+    shutil.copy(ROOT / "global.json", repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    (repo / "Example.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFramework>net11.0</TargetFramework>
+          <OutputType>Exe</OutputType>
+          <IsTestProject>true</IsTestProject>
+          <Nullable>enable</Nullable>
+          <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+          <RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources>
+        </PropertyGroup>
+        <ItemGroup>
+          <PackageReference Include="TUnit" Version="1.94.0" />
+          <PackageReference Include="TUnit.Impact" Version="{version}-beta" />
+          <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+        </ItemGroup>
+        </Project>""")
+    generated = """
+using System.Text.RegularExpressions;
+public static partial class Patterns
+{
+#if DEBUG
+#error Expected the host's Release configuration
+#endif
+    [GeneratedRegex("test")] public static partial Regex Pattern();
+}
+"""
+    context = """
+using Microsoft.EntityFrameworkCore;
+public class Row { public int Id { get; set; } }
+public class ExampleContext : DbContext
+{
+    public DbSet<Row> Rows { get; set; }
+}
+"""
+    namesake = "file static class LocalExtensions { public static void Print(this int value) { } }"
+    source = repo / "Example.cs"
+    baseline = """
+using System;
+using TUnit.Core;
+public static class PublicExtensions
+{
+    public static void Print(this string value) => Console.WriteLine(value);
+}
+public class Cases
+{
+    static void Invoke(Action action) => action();
+    [Test] public void Edited() { Console.WriteLine(1); }
+    [Test] public void Other() { Invoke("text".Print); }
+}
+"""
+    edited = baseline.replace("WriteLine(1)", "WriteLine(3)")
+    host = ("dotnet", "bin/Release/net11.0/Example.dll", "--impact", "--base", "HEAD",
+            "--impact-semantic", "--impact-explain", "--list-tests")
+    for case, code in [("generated regex", generated), ("file-local extension", namesake), ("DbSet", context)]:
+        (repo / "Extra.cs").write_text(code)
+        source.write_text(baseline)
+        commit(repo)
+        source.write_text(edited)
+        run(repo, "dotnet", "build", "-c", "Release")
+        result = run(repo, *host)
+        if "Impact selected 1 of 2" not in result or ".Edited." not in result or ".Other." in result:
+            raise RuntimeError(f"Expected only the edited test with {case}: {result}")
+
+    native_registration(repo)
+    # Keep the same host and introduce an unsuppressed nullable warning alongside the suppressed one.
+    source.write_text(edited.replace("WriteLine(3)", "WriteLine(((string?)null).Length)"))
+    result = run(repo, *host)
+    if "Impact selected 2 of 2" not in result:
+        raise RuntimeError(f"Expected conservative selection for a real compilation error: {result}")
+
+
 def build_variants(temp, feed, version):
     repo = (temp / "variants").resolve()
     repo.mkdir()
@@ -907,6 +1042,8 @@ if __name__ == "__main__":
             benchmark(Path(directory))
         else:
             standalone_cli(Path(directory), feed, version)
+            native_publish(Path(directory), feed, version)
+            semantic_release(Path(directory), feed, version)
             package_frameworks(Path(directory))
             component_plan(Path(directory))
             branches(Path(directory))

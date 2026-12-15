@@ -1,13 +1,26 @@
 <Project>
   <!-- Keep the selector and its dependencies out of the test application's assembly graph. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' and '$(TUnitImpactEnableNative)' != 'true'">
+    <_TUnitImpactSkipNative>true</_TUnitImpactSkipNative>
+  </PropertyGroup>
   <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp'">
+    <!-- Only the native compiler consumes this switch. Managed builds can also set PublishAot. -->
+    <IlcArg Include="--runtimeknob:TUnit.Impact.DisableRegistration=true"
+            Condition="'$(_TUnitImpactSkipNative)' == 'true'" />
+  </ItemGroup>
+  <!-- Omit the call entirely when the SDK identifies a publish before compilation. -->
+  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and
+                        ('$(_TUnitImpactSkipNative)' != 'true' or '$(_IsPublishing)' != 'true')">
     <TestingPlatformBuilderHook Include="DB3DB1B3-7AE1-49B1-8726-68E426A5299A">
       <DisplayName>TUnit Impact</DisplayName>
       <TypeFullName>TUnit.Impact.TestingPlatformBuilderHook</TypeFullName>
     </TestingPlatformBuilderHook>
     <None Include="$(MSBuildThisFileDirectory)../tools/net10.0/**/*"
           Link="TUnit.Impact/%(RecursiveDir)%(Filename)%(Extension)"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
-          ExcludeFromSingleFile="true" Visible="false" />
+          CopyToOutputDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" Visible="false">
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <CopyToPublishDirectory Condition="'$(_TUnitImpactSkipNative)' == 'true'">Never</CopyToPublishDirectory>
+    </None>
   </ItemGroup>
 </Project>

@@ -10,7 +10,9 @@
     <ToolCommandName>tunit-impact</ToolCommandName>
     <Description>Experimental repository-wide TUnit test selection from Git changes before building test projects.</Description>
     <PackageVersion Condition="'$(PackageVersion)' != ''">$(PackageVersion)-beta</PackageVersion>
-    <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)-beta</PackageVersion>
+    <PackageVersion Condition="'$(PackageVersion)' == '' and '$(Version)' != ''">$(Version)-beta</PackageVersion>
+    <!-- Unversioned CI restores run before the SDK supplies its default Version. -->
+    <VersionSuffix Condition="'$(PackageVersion)' == '' and '$(Version)' == ''">beta</VersionSuffix>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../TUnit.Engine/Services/ImpactRequest.cs" Link="ImpactRequest.cs" />

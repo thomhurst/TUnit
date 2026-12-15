@@ -1,5 +1,7 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.MSBuild;
 using System.Security.Cryptography;
 using System.Text;
@@ -49,6 +51,31 @@ internal sealed class WorkspaceAnalysis
         var relative = Path.GetRelativePath(root, location);
         // On Windows a path on another drive or share stays absolute.
         return Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
+    {
+        static bool IsError(Diagnostic diagnostic) => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed;
+
+        var error = compilation.GetDiagnostics(token).FirstOrDefault(IsError);
+        if (error is not { IsWarningAsError: true })
+        {
+            return error;
+        }
+
+        // Compilation.GetDiagnostics does not run SDK/package suppressors (e.g. EF Core's
+        // initialized DbSet properties). Only promoted warnings need a second pass.
+        var suppressors = project.AnalyzerReferences
+            .SelectMany(reference => reference.GetAnalyzers(project.Language))
+            .Where(analyzer => analyzer is DiagnosticSuppressor)
+            .ToImmutableArray();
+        if (suppressors.IsEmpty)
+        {
+            return error;
+        }
+
+        var diagnostics = await compilation.WithAnalyzers(suppressors, project.AnalyzerOptions).GetAllDiagnosticsAsync(token);
+        return diagnostics.FirstOrDefault(IsError);
     }
 
     public async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects,
@@ -178,6 +205,22 @@ internal sealed class WorkspaceAnalysis
                     }
                 }
 
+                // Suppressors can change whether a compilation is safe to cache.
+                foreach (var analyzer in project.AnalyzerReferences)
+                {
+                    if (analyzer.FullPath is { } path)
+                    {
+                        Add(path);
+                        Add(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                }
+
+                foreach (var document in project.AnalyzerConfigDocuments.Concat<TextDocument>(project.AdditionalDocuments))
+                {
+                    Add(document.FilePath ?? document.Name);
+                    hash.AppendData((await document.GetTextAsync(token)).GetChecksum().AsSpan());
+                }
+
                 foreach (var tree in compilation.SyntaxTrees)
                 {
                     Add(tree.FilePath);
@@ -194,7 +237,7 @@ internal sealed class WorkspaceAnalysis
                     CacheMisses++;
                     // Binding every method body for diagnostics dwarfs reading a warm call index.
                     // Only successful compilations can publish one, including generated trees.
-                    var diagnostic = compilation.GetDiagnostics(token).FirstOrDefault(d => d.Severity == DiagnosticSeverity.Error);
+                    var diagnostic = await FirstErrorAsync(project, compilation, token);
                     if (diagnostic != null)
                     {
                         Console.Error.WriteLine($"Cannot resolve {project.Name}. {diagnostic} Keeping project-level selection.");
