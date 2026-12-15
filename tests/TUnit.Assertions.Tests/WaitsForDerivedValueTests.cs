@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using TUnit.Assertions.Conditions;
 using TUnit.Assertions.Core;
 using TUnit.Core.Executors;
 
@@ -429,5 +431,95 @@ public class WaitsForDerivedValueTests
         await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
                 .And.WaitsFor(value => value.IsEqualTo(2), Timeout, PollingInterval, cancellation.Token))
             .Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task WaitsFor_After_Or_Returns_The_Value_That_Passed_When_An_Abandoned_Read_Completes_Later()
+    {
+        var reads = 0;
+        var abandoned = new TaskCompletionSource<int>();
+
+        // The first wait times out on its first read, which completes only after the second wait has read 3.
+        Task<int> Read() => ++reads == 2 ? abandoned.Task : Task.FromResult(reads);
+
+        var value = await Assert.That(() => Read())
+            .WaitsFor(value => value.IsEqualTo(99), FailingTimeout, PollingInterval)
+            .Or.WaitsFor(value =>
+            {
+                abandoned.TrySetResult(2);
+                return value.IsEqualTo(3);
+            }, Timeout, PollingInterval);
+
+        await Assert.That(value).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task WaitsFor_After_IsTypeOf_And_Or_Returns_The_Value_That_Passed_When_An_Abandoned_Read_Completes_Later()
+    {
+        var reads = 0;
+        var abandoned = new TaskCompletionSource<object>();
+
+        Task<object> Read() => ++reads == 2 ? abandoned.Task : Task.FromResult<object>(reads);
+
+        var value = await Assert.That(() => Read()).IsTypeOf<int>()
+            .And.Member(number => number, number => number
+                .WaitsFor(value => value.IsEqualTo(99), FailingTimeout, PollingInterval)
+                .Or.WaitsFor(value =>
+                {
+                    abandoned.TrySetResult(2);
+                    return value.IsEqualTo(3);
+                }, Timeout, PollingInterval));
+
+        await Assert.That(value).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task A_Read_Abandoned_At_The_Timeout_Does_Not_Change_The_Value_Or_Its_Source()
+    {
+        var reads = 0;
+        var abandoned = new TaskCompletionSource<string>();
+
+        Task<string> Read() => ++reads == 1 ? Task.FromResult("1") : abandoned.Task;
+
+        var source = new EvaluationContext<string>(async () => (await Read(), null));
+        var length = new AssertionContext<int>(source.Map(text => text!.Length), new StringBuilder());
+
+        await Assert.That(async () => await new WaitsForAssertion<int>(
+                length, value => value.IsEqualTo(2), FailingTimeout, PollingInterval))
+            .Throws<AssertionException>();
+        abandoned.SetResult("22");
+
+        await Assert.That((await source.GetAsync()).Value).IsEqualTo("1");
+        await Assert.That((await length.GetAsync()).Value).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Read_Abandoned_On_Cancellation_Does_Not_Change_The_Value_Or_Its_Source()
+    {
+        var reads = 0;
+        var abandoned = new TaskCompletionSource<string>();
+        using var cancellation = new CancellationTokenSource();
+
+        Task<string> Read()
+        {
+            if (++reads == 1)
+            {
+                return Task.FromResult("1");
+            }
+
+            cancellation.Cancel();
+            return abandoned.Task;
+        }
+
+        var source = new EvaluationContext<string>(async () => (await Read(), null));
+        var length = new AssertionContext<int>(source.Map(text => text!.Length), new StringBuilder());
+
+        await Assert.That(async () => await new WaitsForAssertion<int>(
+                length, value => value.IsEqualTo(2), Timeout, PollingInterval, cancellation.Token))
+            .Throws<OperationCanceledException>();
+        abandoned.SetResult("22");
+
+        await Assert.That((await source.GetAsync()).Value).IsEqualTo("1");
+        await Assert.That((await length.GetAsync()).Value).IsEqualTo(1);
     }
 }

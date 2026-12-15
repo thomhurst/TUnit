@@ -98,7 +98,14 @@ public sealed class EvaluationContext<TValue> : IEvaluationParent
     /// cached value, so that context is re-evaluated first, which re-reads the source behind it.
     /// </summary>
     /// <returns>The freshly evaluated value and any exception that occurred</returns>
-    public async Task<(TValue? Value, Exception? Exception)> ReevaluateAsync()
+    public Task<(TValue? Value, Exception? Exception)> ReevaluateAsync() => ReevaluateAsync(null);
+
+    /// <summary>
+    /// Re-evaluates like <see cref="ReevaluateAsync()"/> for one read of <paramref name="session"/>. A read that
+    /// completes after the session abandoned its reads returns its result without caching it, here or in the contexts
+    /// this one is mapped from.
+    /// </summary>
+    internal async Task<(TValue? Value, Exception? Exception)> ReevaluateAsync(PollingSession? session)
     {
         if (_evaluator == null)
         {
@@ -108,23 +115,42 @@ public sealed class EvaluationContext<TValue> : IEvaluationParent
         var startTime = DateTimeOffset.Now;
         if (_parent != null)
         {
-            await _parent.ReevaluateAsync();
+            await _parent.ReevaluateAsync(session);
         }
 
         var (value, exception) = await _evaluator();
         var endTime = DateTimeOffset.Now;
 
-        _value = value;
-        _exception = exception;
-        _startTime = startTime;
-        _endTime = endTime;
-        _evaluated = true;
+        if (session is null)
+        {
+            Cache(value, exception, startTime, endTime);
+        }
+        else
+        {
+            // Under the session's lock, so a read cannot cache its result after the session abandoned it.
+            lock (session)
+            {
+                if (!session.IsAbandoned)
+                {
+                    Cache(value, exception, startTime, endTime);
+                }
+            }
+        }
 
         return (value, exception);
     }
 
     /// <inheritdoc/>
-    Task IEvaluationParent.ReevaluateAsync() => ReevaluateAsync();
+    Task IEvaluationParent.ReevaluateAsync(PollingSession? session) => ReevaluateAsync(session);
+
+    private void Cache(TValue? value, Exception? exception, DateTimeOffset startTime, DateTimeOffset endTime)
+    {
+        _value = value;
+        _exception = exception;
+        _startTime = startTime;
+        _endTime = endTime;
+        _evaluated = true;
+    }
 
     /// <summary>
     /// Creates a derived context by mapping the value to a different type.

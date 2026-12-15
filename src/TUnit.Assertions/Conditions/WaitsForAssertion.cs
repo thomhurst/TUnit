@@ -57,6 +57,7 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
             ? CancellationTokenSource.CreateLinkedTokenSource(_cancellationToken)
             : new CancellationTokenSource();
         linkedCts.CancelAfter(_timeout);
+        var session = new PollingSession();
 
         while (stopwatch.Elapsed < _timeout)
         {
@@ -70,14 +71,17 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
                 // A read whose task never completes must not hold the wait past its timeout or the caller's
                 // cancellation. The read itself stays on the caller's context, so a value only that thread may read
                 // (an STA or UI object) still reads; a delegate that blocks its thread is not interrupted.
-                evaluation = await Context.Evaluation.ReevaluateAsync().WaitAsync(linkedCts.Token);
+                evaluation = await Context.Evaluation.ReevaluateAsync(session).WaitAsync(linkedCts.Token);
             }
             catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
             {
+                session.Abandon();
                 throw;
             }
             catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
             {
+                session.Abandon();
+
                 // The message reports this read, so an error of an earlier attempt must not go with it.
                 evaluationTimedOut = true;
                 lastException = null;
