@@ -105,7 +105,8 @@ public class IsAssignableToAssertion<TTarget, TValue> : Assertion<TTarget>
     // The original (pre-map) context. Both this and the mapped base context share the same
     // cached underlying evaluation, so the source is still evaluated only once. We read from
     // it during the check to preserve the original value/exception type for validation and
-    // error messages (the mapped evaluation fails with a TypeConversionException when the cast doesn't apply).
+    // error messages (the mapped evaluation fails with a TypeConversionException when the cast doesn't apply,
+    // except for null when TTarget can be null: the check fails, but what follows .Or still sees the null).
     private readonly AssertionContext<TValue> _sourceContext;
     private readonly Type _targetType = typeof(TTarget);
 
@@ -113,8 +114,10 @@ public class IsAssignableToAssertion<TTarget, TValue> : Assertion<TTarget>
         AssertionContext<TValue> context)
         : base(context.Map<TTarget>(value => value is TTarget casted
             ? casted
-            : throw new TypeConversionException(
-                $"Value is of type {value?.GetType().Name ?? "null"}, not assignable to {typeof(TTarget).Name}")))
+            : value is null && default(TTarget) is null
+                ? default
+                : throw new TypeConversionException(
+                    $"Value is of type {value?.GetType().Name ?? "null"}, not assignable to {typeof(TTarget).Name}")))
     {
         _sourceContext = context;
     }

@@ -165,6 +165,37 @@ public class TypeCheckAfterFailedConversionTests
     }
 
     [Test]
+    public async Task A_Null_Value_After_A_Failed_IsAssignableTo_Is_Still_Null()
+    {
+        object? value = null;
+
+        // IsAssignableTo fails on null, but null is a value of these types, so what follows Or checks it.
+        await Assert.That(value).IsAssignableTo<string>().Or.IsNull();
+        await Assert.That(value).IsAssignableTo<int?>().Or.IsNull();
+        await Assert.That(value).IsAssignableTo<Version>().Or.IsEqualTo(null);
+
+        await Assert.That(async () => await Assert.That(value).IsAssignableTo<string>())
+            .Throws<AssertionException>()
+            .And.HasMessageContaining("but value was null");
+    }
+
+    [Test]
+    public async Task A_Value_That_Is_Not_Assignable_Is_Not_The_Default_Of_The_Type()
+    {
+        object? none = null;
+
+        var notNull = await Assert.That(async () =>
+                await Assert.That((object) 5).IsAssignableTo<string>().Or.IsNull())
+            .Throws<AssertionException>();
+        var notZero = await Assert.That(async () =>
+                await Assert.That(none).IsAssignableTo<int>().Or.IsEqualTo(0))
+            .Throws<AssertionException>();
+
+        await Assert.That(notNull!.Message).Contains("threw");
+        await Assert.That(notZero!.Message).Contains("threw");
+    }
+
+    [Test]
     public async Task Type_Checks_On_A_Value_That_Converts_Are_Unchanged()
     {
         var assignable = await Assert.That((object) 5).IsAssignableTo<int>();
