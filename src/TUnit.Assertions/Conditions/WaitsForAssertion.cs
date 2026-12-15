@@ -67,10 +67,10 @@ public class WaitsForAssertion<TValue> : Assertion<TValue>
             (TValue? Value, Exception? Exception) evaluation;
             try
             {
-                // A read that never completes must not hold the wait past its timeout or the caller's cancellation,
-                // also when the delegate blocks its thread before it returns a task, so the read starts on the pool.
-                evaluation = await Task.Run(() => Context.Evaluation.ReevaluateAsync(), CancellationToken.None)
-                    .WaitAsync(linkedCts.Token);
+                // A read whose task never completes must not hold the wait past its timeout or the caller's
+                // cancellation. The read itself stays on the caller's context, so a value only that thread may read
+                // (an STA or UI object) still reads; a delegate that blocks its thread is not interrupted.
+                evaluation = await Context.Evaluation.ReevaluateAsync().WaitAsync(linkedCts.Token);
             }
             catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested)
             {

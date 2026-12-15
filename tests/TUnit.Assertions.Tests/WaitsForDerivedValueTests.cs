@@ -1,5 +1,6 @@
 using System.Globalization;
 using TUnit.Assertions.Core;
+using TUnit.Core.Executors;
 
 namespace TUnit.Assertions.Tests;
 
@@ -43,7 +44,7 @@ public class WaitsForDerivedValueTests
     {
         var reads = 0;
 
-        await Assert.That(() => (object)(++reads >= 3 ? 5 : 0)).IsTypeOf<int>()
+        await Assert.That(() => (object) (++reads >= 3 ? 5 : 0)).IsTypeOf<int>()
             .And.WaitsFor(value => value.IsEqualTo(5), Timeout, PollingInterval);
 
         await Assert.That(reads).IsGreaterThanOrEqualTo(3);
@@ -77,7 +78,7 @@ public class WaitsForDerivedValueTests
     {
         var reads = 0;
 
-        await Assert.That(() => (int?)(++reads >= 3 ? 5 : 0)).IsNotNull()
+        await Assert.That(() => (int?) (++reads >= 3 ? 5 : 0)).IsNotNull()
             .And.WaitsFor(value => value.IsEqualTo(5), Timeout, PollingInterval);
 
         await Assert.That(reads).IsGreaterThanOrEqualTo(3);
@@ -88,7 +89,7 @@ public class WaitsForDerivedValueTests
     {
         var reads = 0;
 
-        var value = await Assert.That(() => (object)(++reads >= 3 ? 5 : 0)).IsTypeOf<int>()
+        var value = await Assert.That(() => (object) (++reads >= 3 ? 5 : 0)).IsTypeOf<int>()
             .And.WaitsFor(current => current.IsEqualTo(5), Timeout, PollingInterval);
 
         await Assert.That(value).IsEqualTo(5);
@@ -124,7 +125,7 @@ public class WaitsForDerivedValueTests
     {
         var reads = 0;
 
-        await Assert.That(() => (object)new Order(++reads >= 3 ? "ready" : "starting")).IsTypeOf<Order>()
+        await Assert.That(() => (object) new Order(++reads >= 3 ? "ready" : "starting")).IsTypeOf<Order>()
             .And.Member(order => order.Status, status => status.WaitsFor(value => value.IsEqualTo("ready"), Timeout, PollingInterval));
 
         await Assert.That(reads).IsGreaterThanOrEqualTo(3);
@@ -136,7 +137,7 @@ public class WaitsForDerivedValueTests
         var reads = 0;
         var attempts = 0;
 
-        await Assert.That(() => (object)(++reads >= 3 ? 5 : 0)).IsTypeOf<int>()
+        await Assert.That(() => (object) (++reads >= 3 ? 5 : 0)).IsTypeOf<int>()
             .And.WaitsFor(
                 value =>
                 {
@@ -267,7 +268,7 @@ public class WaitsForDerivedValueTests
         Task Start() => ++calls == 2 ? throw new InvalidOperationException("not ready") : Task.CompletedTask;
 
         // The task context of a delegate that returns a task.
-        await ((IAssertionSource<Task>)Assert.That(Start)).Member(task => task.Status, status => status.WaitsFor(
+        await ((IAssertionSource<Task>) Assert.That(Start)).Member(task => task.Status, status => status.WaitsFor(
             value => value.IsEqualTo(TaskStatus.RanToCompletion), Timeout, PollingInterval));
 
         // The second call throws before it returns a task; that attempt fails and the third call passes.
@@ -286,34 +287,28 @@ public class WaitsForDerivedValueTests
     }
 
     [Test]
-    public async Task WaitsFor_After_IsTypeOf_Stops_At_The_Timeout_When_A_Read_Blocks_Before_Its_Task()
+    [TestExecutor<DedicatedThreadExecutor>]
+    public async Task WaitsFor_Reads_The_Delegate_On_The_Thread_Of_The_Test()
     {
+        // The executor runs the test and each continuation of it on one thread, as an STA or UI thread does, so a
+        // value that only that thread may read must still be read there on every attempt.
+        var testThread = Environment.CurrentManagedThreadId;
         var reads = 0;
-        using var gate = new ManualResetEventSlim(false);
+        var readsOnAnotherThread = 0;
 
-        Task<object> Read()
+        int Read()
         {
-            if (++reads == 1)
+            if (Environment.CurrentManagedThreadId != testThread)
             {
-                return Task.FromResult<object>(1);
+                readsOnAnotherThread++;
             }
 
-            // Blocks the calling thread before a task exists, until the test releases it.
-            gate.Wait();
-            return Task.FromResult<object>(1);
+            return ++reads >= 3 ? 1 : 0;
         }
 
-        try
-        {
-            await Assert.That(async () => await Assert.That(() => Read()).IsTypeOf<int>()
-                    .And.WaitsFor(value => value.IsEqualTo(2), FailingTimeout, PollingInterval))
-                .Throws<AssertionException>()
-                .And.HasMessageContaining("the value was still being evaluated when the timeout ran out");
-        }
-        finally
-        {
-            gate.Set();
-        }
+        await Assert.That(() => Read()).WaitsFor(value => value.IsEqualTo(1), Timeout, PollingInterval);
+
+        await Assert.That(readsOnAnotherThread).IsEqualTo(0);
     }
 
     [Test]
