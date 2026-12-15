@@ -15,7 +15,7 @@ public class SimulatedContainer : IAsyncDiscoveryInitializer
 
     public IReadOnlyList<string> Data => _data;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (IsInitialized)
         {
@@ -25,7 +25,7 @@ public class SimulatedContainer : IAsyncDiscoveryInitializer
         // Simulate container startup and data population
         _data.AddRange(["TestCase1", "TestCase2", "TestCase3"]);
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

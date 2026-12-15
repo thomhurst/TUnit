@@ -37,10 +37,10 @@ public class InitializableProperty : IAsyncInitializer
 {
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -49,7 +49,7 @@ public class PropertyWithNestedDependencies : IAsyncInitializer
     public NestedDependency? NestedDependency { get; set; }
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should be called AFTER nested dependencies are initialized
         if (NestedDependency?.IsInitialized != true ||
@@ -59,7 +59,7 @@ public class PropertyWithNestedDependencies : IAsyncInitializer
         }
 
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -68,7 +68,7 @@ public class NestedDependency : IAsyncInitializer
     public DeepDependency? DeepDependency { get; set; }
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should be called AFTER deep dependency is initialized
         if (DeepDependency?.IsInitialized != true)
@@ -77,7 +77,7 @@ public class NestedDependency : IAsyncInitializer
         }
 
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -85,10 +85,10 @@ public class DeepDependency : IAsyncInitializer
 {
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

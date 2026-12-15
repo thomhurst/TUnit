@@ -18,7 +18,7 @@ public class AbortedStartupTests
         using var abort = new CancellationTokenSource();
         await using var fixture = new AbortDuringStartupFixture(abort);
 
-        await Assert.That(fixture.InitializeAsync).Throws<OperationCanceledException>();
+        await Assert.That(async () => await fixture.InitializeAsync(abort.Token)).Throws<OperationCanceledException>();
         await Assert.That(fixture.TeardownFinished.Task.IsCompletedSuccessfully).IsTrue();
     }
 
@@ -27,7 +27,7 @@ public class AbortedStartupTests
     {
         await using var fixture = new LatePublicationFixture();
 
-        await Assert.That(fixture.InitializeAsync).Throws<ObjectDisposedException>();
+        await Assert.That(async () => await fixture.InitializeAsync(CancellationToken.None)).Throws<ObjectDisposedException>();
         await Assert.That(() => fixture.Services.GetService(typeof(IServiceProvider)))
             .Throws<ObjectDisposedException>();
         await Assert.That(() => fixture.App).Throws<InvalidOperationException>();

@@ -40,11 +40,11 @@ public class PropertyGetterSideEffectTests
 
         public bool IsInitialized { get; private set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             IsInitialized = true;
             Console.WriteLine("FixtureWithSideEffects.InitializeAsync called");
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 
@@ -84,12 +84,12 @@ public class NestedAsyncInitializerDiscoveryTests
     {
         public bool IsInitialized { get; private set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _childInitCount);
             IsInitialized = true;
             Console.WriteLine($"ChildInitializer.InitializeAsync called (count: {_childInitCount})");
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 
@@ -103,12 +103,12 @@ public class NestedAsyncInitializerDiscoveryTests
 
         public bool IsInitialized { get; private set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _parentInitCount);
             IsInitialized = true;
             Console.WriteLine($"ParentWithNestedInitializer.InitializeAsync called (count: {_parentInitCount})");
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 

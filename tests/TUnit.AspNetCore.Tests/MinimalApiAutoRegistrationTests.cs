@@ -32,10 +32,10 @@ public class MinimalApiAutoRegistrationTests
 
 public class MinimalApiTestFactory : TestWebApplicationFactory<Program>, IAsyncInitializer
 {
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // Eagerly start the server to surface configuration errors early
         _ = Server;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }

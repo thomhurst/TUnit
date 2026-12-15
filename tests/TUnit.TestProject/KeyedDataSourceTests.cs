@@ -11,10 +11,10 @@ public class KeyAwareFixture : IKeyedDataSource, IAsyncInitializer
 
     public string KeyDuringInit { get; private set; } = string.Empty;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         KeyDuringInit = Key;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

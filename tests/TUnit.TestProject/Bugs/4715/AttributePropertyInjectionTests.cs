@@ -17,7 +17,7 @@ namespace TUnit.TestProject.Bugs._4715;
 
 public class FailingHost4715Attr : IAsyncDiscoveryInitializer
 {
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         throw new TimeoutException("Simulated: AppHost startup timed out.");
     }
@@ -28,9 +28,9 @@ public class Factory4715Attr : IAsyncDiscoveryInitializer
     [ClassDataSource<FailingHost4715Attr>(Shared = SharedType.PerTestSession)]
     public required FailingHost4715Attr AppHost { get; init; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

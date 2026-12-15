@@ -55,8 +55,9 @@ public interface ITestStartEventReceiver : IEventReceiver
     /// Called when a test is about to start execution.
     /// </summary>
     /// <param name="context">The test context containing information about the test being executed.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask OnTestStart(TestContext context);
+    ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the execution stage of this event receiver relative to instance-level hooks.

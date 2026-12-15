@@ -1,3 +1,4 @@
+Imports System.Threading
 Imports System.Threading.Tasks
 Imports TUnit.Assertions
 Imports TUnit.Assertions.Extensions
@@ -67,8 +68,8 @@ Public Class InitializableClass
 
     Public Property IsInitialized As Boolean
 
-    Public Function InitializeAsync() As Task Implements IAsyncInitializer.InitializeAsync
+    Public Function InitializeAsync(cancellationToken As CancellationToken) As ValueTask Implements IAsyncInitializer.InitializeAsync
         IsInitialized = True
-        Return Task.CompletedTask
+        Return ValueTask.CompletedTask
     End Function
 End Class

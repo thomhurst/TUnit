@@ -43,7 +43,8 @@ public class TemporaryConstructorRowStateTests(int row)
     {
         public Task<object> Create(
             [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
-            ClassConstructorMetadata metadata)
+            ClassConstructorMetadata metadata,
+            CancellationToken cancellationToken)
         {
             var state = metadata.TestBuilderContext.StateBag;
             if (!state.TryAdd("constructorVisited", true))

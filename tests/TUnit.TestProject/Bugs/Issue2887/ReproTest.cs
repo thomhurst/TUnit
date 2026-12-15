@@ -7,7 +7,7 @@ public interface IServiceProvider;
 
 public sealed class DependencyInjectionClassConstructor : IClassConstructor
 {
-    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata)
+    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata, CancellationToken cancellationToken)
     {
         throw new NotImplementedException();
     }

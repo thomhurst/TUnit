@@ -59,11 +59,11 @@ public class PerTestCaseSource : IAsyncInitializer
     private static int _setUps = 0;
     public static int SetUps => _setUps;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _setUps);
         MyString = ["123", "321", "9210"];
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public static void Reset()

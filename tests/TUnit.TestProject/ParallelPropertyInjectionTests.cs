@@ -13,7 +13,7 @@ public class ParallelPropertyInjectionTests
         public DateTime InitializedAt { get; private set; }
         public TimeSpan InitializationDuration { get; private set; }
         
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var startTime = DateTime.UtcNow;
             // Simulate Redis container startup
@@ -29,7 +29,7 @@ public class ParallelPropertyInjectionTests
         public DateTime InitializedAt { get; private set; }
         public TimeSpan InitializationDuration { get; private set; }
         
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var startTime = DateTime.UtcNow;
             // Simulate SQL container startup
@@ -45,7 +45,7 @@ public class ParallelPropertyInjectionTests
         public DateTime InitializedAt { get; private set; }
         public TimeSpan InitializationDuration { get; private set; }
         
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var startTime = DateTime.UtcNow;
             // Simulate message bus container startup

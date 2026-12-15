@@ -34,10 +34,10 @@ public class DataScopeRetryLifecycleTests
     {
         public bool Initialized { get; private set; }
         public int DisposeCount;
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Initialized = true;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
         public void Dispose()
         {

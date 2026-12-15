@@ -251,17 +251,17 @@ public class EventReceiverRegistrationTests
         public int SkippedCalls { get; private set; }
         public override int GetHashCode() => throw new InvalidOperationException("Per-test receivers should not be hashed");
         public override bool Equals(object? obj) => throw new InvalidOperationException("Per-test receivers should not be compared");
-        public ValueTask OnTestStart(TestContext context)
+        public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
         {
             StartCalls++;
             return ValueTask.CompletedTask;
         }
-        public ValueTask OnTestEnd(TestContext context)
+        public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
         {
             EndCalls++;
             return ValueTask.CompletedTask;
         }
-        public ValueTask OnTestSkipped(TestContext context)
+        public ValueTask OnTestSkipped(TestContext context, CancellationToken cancellationToken)
         {
             SkippedCalls++;
             return ValueTask.CompletedTask;
@@ -271,7 +271,7 @@ public class EventReceiverRegistrationTests
     private sealed class ReceiverAttribute : Attribute, ITestStartEventReceiver
     {
         public int Calls { get; private set; }
-        public ValueTask OnTestStart(TestContext context)
+        public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
         {
             Calls++;
             return ValueTask.CompletedTask;

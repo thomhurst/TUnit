@@ -25,12 +25,12 @@ public class InMemoryDatabase : IAsyncInitializer, IAsyncDisposable
     public bool IsInitialized { get; private set; }
     public string? ConnectionString { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine(@"Initializing InMemoryDatabase");
         IsInitialized = true;
         ConnectionString = "Server=localhost;Database=test";
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()
@@ -56,11 +56,11 @@ public class GenericInitializerFixture<T> : IAsyncInitializer where T : class
     public InMemoryDatabase? Database { get; init; }
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine($"Initializing GenericInitializerFixture<{typeof(T).Name}>");
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -83,11 +83,11 @@ public class SecondaryDatabase : IAsyncInitializer
 {
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine(@"Initializing SecondaryDatabase");
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -334,7 +334,7 @@ public class CustomWebApplicationFactory<TProgram> : IAsyncInitializer, IAsyncDi
     [ClassDataSource<InMemoryDatabase>(Shared = SharedType.PerTestSession)]
     public InMemoryDatabase? TestDatabase { get; init; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine($"CustomWebApplicationFactory<{typeof(TProgram).Name}>.InitializeAsync starting");
 

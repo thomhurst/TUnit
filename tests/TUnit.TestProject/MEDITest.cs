@@ -76,10 +76,10 @@ public class MEDIClass : IAsyncInitializer, IAsyncDisposable
     public bool IsDisposed { get; private set; }
     public int DisposeCount { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

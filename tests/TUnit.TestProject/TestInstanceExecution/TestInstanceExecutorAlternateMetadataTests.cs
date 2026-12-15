@@ -21,7 +21,7 @@ public class TestInstanceExecutorGenericTests<T> : IAsyncInitializer, IAsyncDisp
         _value = value;
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         _state.CheckThread("fixture:initialize:start");
         await Task.Yield();

@@ -51,6 +51,7 @@ public interface ITestExecutor
     /// <param name="context">The test context containing information about the test being executed, including test details, 
     /// dependency information, and result tracking.</param>
     /// <param name="action">A function that represents the test body to be executed, which returns a <see cref="ValueTask"/>.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>
     /// A <see cref="ValueTask"/> that represents the asynchronous execution of the test.
     /// When the returned task completes, the test execution has finished.
@@ -70,5 +71,5 @@ public interface ITestExecutor
     /// the caller to ensure correct test result reporting.
     /// </para>
     /// </remarks>
-    ValueTask ExecuteTest(TestContext context, Func<ValueTask> action);
+    ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 }

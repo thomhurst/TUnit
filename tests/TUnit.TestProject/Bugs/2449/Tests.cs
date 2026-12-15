@@ -29,6 +29,6 @@ public sealed class SampleDataClass : IAsyncInitializer, IAsyncDisposable
 {
     public bool Value { get; } = true;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     public ValueTask DisposeAsync() => default;
 }

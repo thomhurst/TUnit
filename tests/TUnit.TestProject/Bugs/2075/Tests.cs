@@ -13,9 +13,9 @@ public class ServiceProviderFactory : IAsyncInitializer
         .AddSingleton<DbContext>()
         .BuildServiceProvider();
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

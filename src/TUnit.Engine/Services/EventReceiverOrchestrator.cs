@@ -171,7 +171,7 @@ internal sealed class EventReceiverOrchestrator
             var receivers = context.GetTestStartReceivers(stage.Value);
             foreach (var receiver in receivers)
             {
-                await receiver.OnTestStart(context);
+                await receiver.OnTestStart(context, cancellationToken);
             }
         }
         else
@@ -180,20 +180,20 @@ internal sealed class EventReceiverOrchestrator
             var earlyReceivers = context.GetTestStartReceivers(EventReceiverStage.Early);
             foreach (var receiver in earlyReceivers)
             {
-                await receiver.OnTestStart(context);
+                await receiver.OnTestStart(context, cancellationToken);
             }
 
             var lateReceivers = context.GetTestStartReceivers(EventReceiverStage.Late);
             foreach (var receiver in lateReceivers)
             {
-                await receiver.OnTestStart(context);
+                await receiver.OnTestStart(context, cancellationToken);
             }
         }
 #else
         var receivers = context.GetTestStartReceivers();
         foreach (var receiver in receivers)
         {
-            await receiver.OnTestStart(context);
+            await receiver.OnTestStart(context, cancellationToken);
         }
 #endif
         // Delegate events have no stage; dispatch once, with the default (late) receivers.
@@ -257,7 +257,7 @@ internal sealed class EventReceiverOrchestrator
             {
                 try
                 {
-                    await receiver.OnTestEnd(context);
+                    await receiver.OnTestEnd(context, cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -275,7 +275,7 @@ internal sealed class EventReceiverOrchestrator
             {
                 try
                 {
-                    await receiver.OnTestEnd(context);
+                    await receiver.OnTestEnd(context, cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -290,7 +290,7 @@ internal sealed class EventReceiverOrchestrator
             {
                 try
                 {
-                    await receiver.OnTestEnd(context);
+                    await receiver.OnTestEnd(context, cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -306,7 +306,7 @@ internal sealed class EventReceiverOrchestrator
         {
             try
             {
-                await receiver.OnTestEnd(context);
+                await receiver.OnTestEnd(context, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -354,7 +354,7 @@ internal sealed class EventReceiverOrchestrator
 
         foreach (var receiver in receivers)
         {
-            await receiver.OnTestSkipped(context);
+            await receiver.OnTestSkipped(context, cancellationToken);
         }
 
         if (context.InternalEventsIfCreated?.OnTestSkipped is { } onSkipped)
@@ -449,7 +449,7 @@ internal sealed class EventReceiverOrchestrator
 
         foreach (var receiver in receivers)
         {
-            await receiver.OnFirstTestInTestSession(sessionContext, context);
+            await receiver.OnFirstTestInTestSession(sessionContext, context, cancellationToken);
         }
     }
 
@@ -481,7 +481,7 @@ internal sealed class EventReceiverOrchestrator
 
         foreach (var receiver in receivers)
         {
-            await receiver.OnFirstTestInAssembly(assemblyContext, context);
+            await receiver.OnFirstTestInAssembly(assemblyContext, context, cancellationToken);
         }
     }
 
@@ -513,7 +513,7 @@ internal sealed class EventReceiverOrchestrator
 
         foreach (var receiver in receivers)
         {
-            await receiver.OnFirstTestInClass(classContext, context);
+            await receiver.OnFirstTestInClass(classContext, context, cancellationToken);
         }
     }
 
@@ -596,7 +596,7 @@ internal sealed class EventReceiverOrchestrator
         {
             try
             {
-                await receiver.OnLastTestInAssembly(assemblyContext, context);
+                await receiver.OnLastTestInAssembly(assemblyContext, context, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -644,7 +644,7 @@ internal sealed class EventReceiverOrchestrator
         {
             try
             {
-                await receiver.OnLastTestInClass(classContext, context);
+                await receiver.OnLastTestInClass(classContext, context, cancellationToken);
             }
             catch (Exception ex)
             {

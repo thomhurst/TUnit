@@ -10,7 +10,7 @@ public class FirstEventTracker : IFirstTestInAssemblyEventReceiver, IFirstTestIn
     
     public int Order => 0;
 
-    public ValueTask OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext)
+    public ValueTask OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         var assembly = context.Assembly.GetName().FullName ?? "Unknown";
         var className = testContext.Metadata.TestDetails.ClassType.FullName ?? "Unknown";
@@ -21,7 +21,7 @@ public class FirstEventTracker : IFirstTestInAssemblyEventReceiver, IFirstTestIn
         return default;
     }
 
-    public ValueTask OnFirstTestInClass(ClassHookContext context, TestContext testContext)
+    public ValueTask OnFirstTestInClass(ClassHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         var assembly = context.AssemblyContext.Assembly.GetName().FullName ?? "Unknown";
         var className = context.ClassType.FullName ?? "Unknown";

@@ -23,7 +23,7 @@ public sealed class TrackedResource : IDisposable, ITestRegisteredEventReceiver,
 
     public void Dispose() => Interlocked.Increment(ref DisposeCount);
 
-    public ValueTask OnLastTestInClass(ClassHookContext context, TestContext testContext)
+    public ValueTask OnLastTestInClass(ClassHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         if (context.ClassType == typeof(DependencySkippedCleanupTests))
         {
@@ -32,7 +32,7 @@ public sealed class TrackedResource : IDisposable, ITestRegisteredEventReceiver,
         return default;
     }
 
-    public ValueTask OnLastTestInAssembly(AssemblyHookContext context, TestContext testContext)
+    public ValueTask OnLastTestInAssembly(AssemblyHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref LastInAssembly);
         return default;

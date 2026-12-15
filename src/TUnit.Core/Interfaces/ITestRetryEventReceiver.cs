@@ -38,6 +38,7 @@ public interface ITestRetryEventReceiver : IEventReceiver
     /// </summary>
     /// <param name="context">The test context containing information about the test being retried.</param>
     /// <param name="retryAttempt">The 1-based retry attempt number. The first retry is 1, the second is 2, and so on.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask OnTestRetry(TestContext context, int retryAttempt);
+    ValueTask OnTestRetry(TestContext context, int retryAttempt, CancellationToken cancellationToken);
 }

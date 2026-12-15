@@ -23,7 +23,7 @@ public class LateReceiverSeesTeardownFailure
     {
         public int Order => 0;
 
-        public async ValueTask OnTestEnd(TestContext context)
+        public async ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
         {
             // The engine test passes a run id, so it only asserts files written by its own run.
             var runId = Environment.GetEnvironmentVariable("TUNIT_7289_RUN_ID") ?? Guid.NewGuid().ToString("N");

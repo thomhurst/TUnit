@@ -64,7 +64,7 @@ public class TestShardTests
             var builder = new TestBuilderContext { TestMetadata = metadata.MethodMetadata };
             var context = new TestContext(name, current.ServiceProvider, current.ClassContext, builder, CancellationToken.None);
             contexts.Add(context);
-            return new ExecutableTest(_ => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
+            return new ExecutableTest((_, _) => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
             {
                 TestId = name,
                 Arguments = [],

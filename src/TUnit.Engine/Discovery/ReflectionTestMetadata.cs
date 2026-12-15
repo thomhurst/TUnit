@@ -32,7 +32,7 @@ internal sealed class ReflectionTestMetadata : TestMetadata
     }
 
     [field: AllowNull, MaybeNull]
-    public override Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory
+    public override Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory
     {
         get
         {
@@ -40,12 +40,12 @@ internal sealed class ReflectionTestMetadata : TestMetadata
         }
     }
 
-    private AbstractExecutableTest CreateExecutableTest(ExecutableTestCreationContext context, TestMetadata metadata)
+    private AbstractExecutableTest CreateExecutableTest(ExecutableTestCreationContext context, TestMetadata metadata, CancellationToken cancellationToken)
     {
         // Create instance factory that uses reflection
-        Task<object> CreateInstance(TestContext testContext) => CreateInstanceCore(testContext, dispatchConstruction: true);
+        Task<object> CreateInstance(TestContext testContext, CancellationToken cancellationToken) => CreateInstanceCore(testContext, dispatchConstruction: true, cancellationToken);
 
-        async Task<object> CreateInstanceCore(TestContext testContext, bool dispatchConstruction)
+        async Task<object> CreateInstanceCore(TestContext testContext, bool dispatchConstruction, CancellationToken cancellationToken)
         {
             // If we have a factory from discovery, use it (for lazy instance creation)
             if (context.TestClassInstanceFactory != null)
@@ -55,7 +55,7 @@ internal sealed class ReflectionTestMetadata : TestMetadata
 
             if (dispatchConstruction && testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
             {
-                return await CreateWithExecutor(executor, testContext);
+                return await CreateWithExecutor(executor, testContext, cancellationToken);
             }
             // Otherwise fall back to creating instance normally
             // Try to create instance with ClassConstructor attribute
@@ -64,7 +64,8 @@ internal sealed class ReflectionTestMetadata : TestMetadata
                 attributes,
                 TestClassType,
                 metadata.TestSessionId,
-                testContext);
+                testContext,
+                cancellationToken);
 
             if (classConstructorInstance != null)
             {
@@ -88,9 +89,9 @@ internal sealed class ReflectionTestMetadata : TestMetadata
 
         // Keep the capturing action off the path used by ordinary executors, while preserving
         // the async boundary around caller-supplied factory delegates.
-        Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext) =>
+        Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext, CancellationToken cancellationToken) =>
             testContext.CreateTestInstanceAsync(executor,
-                () => new(CreateInstanceCore(testContext, dispatchConstruction: false))).AsTask();
+                (cancellationToken) => new(CreateInstanceCore(testContext, dispatchConstruction: false, cancellationToken))).AsTask();
 
         // Create test invoker with CancellationToken support. The engine passes the test's token to
         // every CancellationToken parameter, wherever it is declared; row values bind to the others.

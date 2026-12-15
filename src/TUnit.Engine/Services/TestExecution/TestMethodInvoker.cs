@@ -13,7 +13,7 @@ internal sealed class TestMethodInvoker
         if (test.Context.InternalDiscoveredTest?.TestExecutor is { } testExecutor)
         {
             return testExecutor.ExecuteTest(test.Context,
-                () => new ValueTask(test.InvokeTestAsync(test.Context.Metadata.TestDetails.ClassInstance, cancellationToken)));
+                () => new ValueTask(test.InvokeTestAsync(test.Context.Metadata.TestDetails.ClassInstance, cancellationToken)), cancellationToken);
         }
 
         return new ValueTask(test.InvokeTestAsync(test.Context.Metadata.TestDetails.ClassInstance, cancellationToken));

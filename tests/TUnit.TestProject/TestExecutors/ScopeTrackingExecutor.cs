@@ -17,7 +17,7 @@ public abstract class ScopeTrackingExecutor : ITestExecutor
 
     protected abstract string ScopeName { get; }
 
-    public async ValueTask ExecuteTest(TestContext context, Func<ValueTask> action)
+    public async ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken)
     {
         lock (Lock)
         {

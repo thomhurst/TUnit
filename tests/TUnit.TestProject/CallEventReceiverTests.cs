@@ -38,7 +38,7 @@ public class CallEventReceiverTests : IFirstTestInAssemblyEventReceiver
         await Assert.That(invoked).IsEqualTo(1);
     }
 
-    public async ValueTask OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext)
+    public async ValueTask OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         var invoked = Interlocked.Increment(ref Counts.GetOrCreateValue(context).FirstTestInAssembly);
 

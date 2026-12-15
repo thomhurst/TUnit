@@ -156,7 +156,7 @@ internal sealed class TestBuilderPipeline
             // Dynamic test metadata bypasses normal test building
             if (metadata is IDynamicTestMetadata)
             {
-                return await GenerateDynamicTests(metadata).ConfigureAwait(false);
+                return await GenerateDynamicTests(metadata, cancellationToken).ConfigureAwait(false);
             }
 
             var tests = await _testBuilder.BuildTestsFromMetadataAsync(metadata, buildingContext, cancellationToken).ConfigureAwait(false);
@@ -169,7 +169,7 @@ internal sealed class TestBuilderPipeline
         }
     }
 
-    private async Task<AbstractExecutableTest[]> GenerateDynamicTests(TestMetadata metadata)
+    private async Task<AbstractExecutableTest[]> GenerateDynamicTests(TestMetadata metadata, CancellationToken cancellationToken)
     {
         // Use pre-extracted repeat count from metadata (avoids instantiating attributes)
         var repeatCount = metadata.RepeatCount ?? 0;
@@ -259,7 +259,7 @@ internal sealed class TestBuilderPipeline
                 TestClassInstanceFactory = testData.TestClassInstanceFactory
             };
 
-            return metadata.CreateExecutableTestFactory(executableTestContext, metadata);
+            return metadata.CreateExecutableTestFactory(executableTestContext, metadata, cancellationToken);
         },
             Environment.ProcessorCount).ConfigureAwait(false);
     }

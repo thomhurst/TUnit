@@ -10,7 +10,7 @@ public class DockerNetwork : IAsyncInitializer, IAsyncDisposable
         .WithName($"tunit-{Guid.NewGuid():N}")
         .Build();
 
-    public async Task InitializeAsync() => await Instance.CreateAsync();
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken) => await Instance.CreateAsync(cancellationToken);
 
     public async ValueTask DisposeAsync() => await Instance.DisposeAsync();
 }

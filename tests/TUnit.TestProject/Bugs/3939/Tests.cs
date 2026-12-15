@@ -12,14 +12,14 @@ public sealed class ScopedClassConstructor : IClassConstructor, ITestEndEventRec
 {
     private object? _scope;
 
-    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata)
+    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata, CancellationToken cancellationToken)
     {
         // Simulate creating a DI scope - this should be available in OnTestEnd
         _scope = new object();
         return Task.FromResult<object>(new Tests());
     }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         // This should be called on the SAME instance that Create() was called on
         // If _scope is null, it means a different instance was used - this is the bug!

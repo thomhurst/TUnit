@@ -45,7 +45,7 @@ public class TestExecutionCancellationTests
 
 public sealed class CancellationObservingTestExecutor : ITestExecutor
 {
-    public async ValueTask ExecuteTest(TestContext context, Func<ValueTask> action)
+    public async ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken)
     {
         using var executorCancellationSource = new CancellationTokenSource();
         context.Execution.AddLinkedCancellationToken(executorCancellationSource.Token);

@@ -70,7 +70,7 @@ public class RetryDelegateCancellationTests
 
     private sealed class StubExecutableTest : AbstractExecutableTest
     {
-        public override Task<object> CreateInstanceAsync() => throw new NotSupportedException();
+        public override Task<object> CreateInstanceAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public override Task InvokeTestAsync(object instance, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

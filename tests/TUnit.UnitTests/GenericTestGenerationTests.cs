@@ -27,8 +27,8 @@ public class GenericTestGenerationTests
         };
         try
         {
-            var executable = metadata.CreateExecutableTestFactory(creation, metadata);
-            await Assert.That(await executable.CreateInstanceAsync()).IsSameReferenceAs(SkippedTestInstance.Instance);
+            var executable = metadata.CreateExecutableTestFactory(creation, metadata, CancellationToken.None);
+            await Assert.That(await executable.CreateInstanceAsync(CancellationToken.None)).IsSameReferenceAs(SkippedTestInstance.Instance);
             await Assert.That(calls).IsEqualTo(1);
             await Assert.That(executor.ReceivedCalls()).IsEmpty();
         }

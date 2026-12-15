@@ -38,7 +38,7 @@ public class NestedClassDataSourceDrivenTests3
             yield return () => innerClass;
         }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var innerClass = InnerClass ?? throw new InvalidOperationException("InnerClass was not injected.");
 
@@ -84,7 +84,7 @@ public class NestedClassDataSourceDrivenTests3
             };
         }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var innerClass = InnerClass ?? throw new InvalidOperationException("InnerClass was not injected.");
 
@@ -121,7 +121,7 @@ public class NestedClassDataSourceDrivenTests3
             };
         }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var innerClass = InnerClass ?? throw new InvalidOperationException("InnerClass was not injected.");
 
@@ -143,7 +143,7 @@ public class NestedClassDataSourceDrivenTests3
             yield return () => innerClass;
         }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var innerClass = InnerClass ?? throw new InvalidOperationException("InnerClass was not injected.");
 
@@ -157,10 +157,10 @@ public class NestedClassDataSourceDrivenTests3
     {
         public required SomeClass2 InnerClass { get; init; }
 
-        public override async Task InitializeAsync()
+        public override async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             await Assert.That(InnerClass.IsInitialized).IsTrue();
-            await base.InitializeAsync();
+            await base.InitializeAsync(cancellationToken);
         }
     }
 
@@ -168,10 +168,10 @@ public class NestedClassDataSourceDrivenTests3
     {
         public required SomeClass3 InnerClass { get; init; }
 
-        public override async Task InitializeAsync()
+        public override async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             await Assert.That(InnerClass.IsInitialized).IsTrue();
-            await base.InitializeAsync();
+            await base.InitializeAsync(cancellationToken);
         }
     }
 

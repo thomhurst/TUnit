@@ -12,6 +12,6 @@ type DependencyInjectionClassConstructor() =
         services.BuildServiceProvider()
 
     interface IClassConstructor with
-        member _.Create(typ, _) =
+        member _.Create(typ, _, _) =
             let instance = ActivatorUtilities.GetServiceOrCreateInstance(serviceProvider, typ)
             Task.FromResult(instance)

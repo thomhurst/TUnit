@@ -110,7 +110,7 @@ public sealed class InitializingLentClassRowFixture : IAsyncInitializer, IDispos
 
     public bool IsDisposed { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (IsDisposed)
         {
@@ -118,7 +118,7 @@ public sealed class InitializingLentClassRowFixture : IAsyncInitializer, IDispos
         }
 
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public void Dispose() => IsDisposed = true;

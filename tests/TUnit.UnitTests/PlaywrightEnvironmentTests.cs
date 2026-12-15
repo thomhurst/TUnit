@@ -86,7 +86,7 @@ public class PlaywrightEnvironmentTests
         // Set after construction: the variables are read when the browser launches.
         using (new EnvironmentScope(("BROWSER", "Firefox"), ("HEADED", "1")))
         {
-            await fixture.InitializeAsync();
+            await fixture.InitializeAsync(CancellationToken.None);
         }
 
         await Assert.That(launch.BrowserName).IsEqualTo(BrowserType.Firefox);
@@ -102,7 +102,7 @@ public class PlaywrightEnvironmentTests
 
         using (new EnvironmentScope(("BROWSER", "firefox"), ("HEADED", "1")))
         {
-            await fixture.InitializeAsync();
+            await fixture.InitializeAsync(CancellationToken.None);
         }
 
         await Assert.That(launch.BrowserName).IsEqualTo(BrowserType.Webkit);
@@ -118,7 +118,7 @@ public class PlaywrightEnvironmentTests
 
         using (new EnvironmentScope(("BROWSER", null), ("HEADED", null)))
         {
-            await fixture.InitializeAsync();
+            await fixture.InitializeAsync(CancellationToken.None);
         }
 
         await Assert.That(launch.BrowserName).IsEqualTo(BrowserType.Chromium);

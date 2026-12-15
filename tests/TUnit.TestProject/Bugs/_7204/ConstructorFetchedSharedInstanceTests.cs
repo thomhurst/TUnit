@@ -11,12 +11,12 @@ public sealed class ConstructorFetchedInitializer : IAsyncInitializer, IDisposab
 {
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // Synchronous, before any await: the fetch must not change a collection the engine is reading.
         SharedDataSources.GetOrCreate<SharedAfterDisposalFixture>(SharedType.Keyed, key: "7204-constructor-inner");
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public void Dispose()

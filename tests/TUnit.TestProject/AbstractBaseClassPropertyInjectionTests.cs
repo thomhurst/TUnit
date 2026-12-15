@@ -75,12 +75,12 @@ public class UserProfileModel : IAsyncInitializer
     public string Name { get; private set; } = "";
     public bool IsInitialized { get; private set; }
     
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine("Initializing UserProfileModel");
         IsInitialized = true;
         Name = "Test User";
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -90,13 +90,13 @@ public class AddressModel : IAsyncInitializer
     public string City { get; private set; } = "";
     public bool IsInitialized { get; private set; }
     
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine("Initializing AddressModel");
         IsInitialized = true;
         Street = "123 Test St";
         City = "Test City";
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -106,12 +106,12 @@ public class ContactInfoModel : IAsyncInitializer
     public string Phone { get; private set; } = "";
     public bool IsInitialized { get; private set; }
     
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine("Initializing ContactInfoModel");
         IsInitialized = true;
         Email = "test@example.com";
         Phone = "123-456-7890";
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }

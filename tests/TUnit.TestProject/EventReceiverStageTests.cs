@@ -19,7 +19,7 @@ public class EarlyTestStartReceiverAttribute : Attribute, ITestStartEventReceive
     public EventReceiverStage Stage => EventReceiverStage.Early;
 #endif
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("EarlyTestStart");
         return default;
@@ -36,7 +36,7 @@ public class LateTestStartReceiverAttribute : Attribute, ITestStartEventReceiver
     public EventReceiverStage Stage => EventReceiverStage.Late;
 #endif
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("LateTestStart");
         return default;
@@ -51,7 +51,7 @@ public class DefaultTestStartReceiverAttribute : Attribute, ITestStartEventRecei
 
     // No Stage property override - uses default (Late)
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("DefaultTestStart");
         return default;
@@ -68,7 +68,7 @@ public class EarlyTestEndReceiverAttribute : Attribute, ITestEndEventReceiver
     public EventReceiverStage Stage => EventReceiverStage.Early;
 #endif
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("EarlyTestEnd");
         return default;
@@ -85,7 +85,7 @@ public class LateTestEndReceiverAttribute : Attribute, ITestEndEventReceiver
     public EventReceiverStage Stage => EventReceiverStage.Late;
 #endif
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("LateTestEnd");
         return default;
@@ -100,7 +100,7 @@ public class DefaultTestEndReceiverAttribute : Attribute, ITestEndEventReceiver
 
     // No Stage property override - uses default (Late)
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("DefaultTestEnd");
         return default;
@@ -117,7 +117,7 @@ public class EarlyTestStartReceiver_Order1Attribute : Attribute, ITestStartEvent
     public EventReceiverStage Stage => EventReceiverStage.Early;
 #endif
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("EarlyTestStart_Order1");
         return default;
@@ -133,7 +133,7 @@ public class EarlyTestStartReceiver_Order2Attribute : Attribute, ITestStartEvent
     public EventReceiverStage Stage => EventReceiverStage.Early;
 #endif
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         EventReceiverStageTracker.ExecutionOrder.Add("EarlyTestStart_Order2");
         return default;

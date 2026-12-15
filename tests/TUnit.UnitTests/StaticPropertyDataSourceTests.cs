@@ -52,9 +52,9 @@ public class StaticPropertyDataSourceTests
     {
         public bool IsInitialized { get; private set; }
         
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
-            await Task.Delay(1);
+            await Task.Delay(1, cancellationToken);
             IsInitialized = true;
         }
         

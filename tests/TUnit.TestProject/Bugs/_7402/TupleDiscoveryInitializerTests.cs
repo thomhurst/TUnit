@@ -38,10 +38,10 @@ public class TupleDiscoveryInitializerTests
         public int InitializationsAtRegistration { get; private set; }
         public int Order => 0;
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Initializations++;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
 
         public ValueTask OnTestRegistered(TestRegisteredContext context)

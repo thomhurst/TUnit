@@ -14,7 +14,7 @@ internal sealed class FailedExecutableTest : AbstractExecutableTest
         _exception = exception;
     }
 
-    public override Task<object> CreateInstanceAsync()
+    public override Task<object> CreateInstanceAsync(CancellationToken cancellationToken)
     {
         throw new InvalidOperationException(
             $"Failed to expand data source for test '{Context.GetDisplayName()}': {_exception.Message}",

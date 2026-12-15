@@ -24,7 +24,7 @@ public class Context : IAsyncInitializer
 {
     public Guid Id { get; } = Guid.NewGuid();
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine(@"in context init async");
         await Task.Delay(2);

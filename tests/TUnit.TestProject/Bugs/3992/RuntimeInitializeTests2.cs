@@ -39,10 +39,10 @@ public sealed class DiscoveryInitializeTests
 
     public class DummyContainer : IAsyncDiscoveryInitializer, IAsyncDisposable
     {
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             NumberOfInits++;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
 
         public static int NumberOfInits { get; private set; }

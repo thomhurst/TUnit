@@ -6,8 +6,9 @@ open TUnit.Core.Interfaces
 
 type DataClass() =
     interface IAsyncInitializer with
-        member _.InitializeAsync() : Task =
+        member _.InitializeAsync(cancellationToken: System.Threading.CancellationToken) : ValueTask = ValueTask(
             Console.Out.WriteLineAsync("Classes can be injected into tests, and they can perform some initialisation logic such as starting an in-memory server or a test container.")
+        )
 
     interface IAsyncDisposable with
         member _.DisposeAsync() : ValueTask =

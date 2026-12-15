@@ -13,11 +13,11 @@ public class DataClass : IAsyncInitializer, IAsyncDisposable
     public int InitCount => _initCount;
     public int DisposeCount => _disposeCount;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         _initCount++;
         Value = 42;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

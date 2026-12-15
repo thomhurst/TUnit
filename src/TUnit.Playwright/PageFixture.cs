@@ -21,7 +21,7 @@ public class PageFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptInit
 
     public IPage Page => _page!;
 
-    public virtual async Task InitializeAsync()
+    public virtual async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // Preserve explicitly initialized contexts while allowing retries to recreate one.
         if (ContextFixture.Context is null)
@@ -51,7 +51,7 @@ public class PageFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptInit
 
     int IEventReceiver.Order => 0;
 
-    ValueTask ITestEndEventReceiver.OnTestEnd(TestContext context)
+    ValueTask ITestEndEventReceiver.OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         if (ContextFixture.BrowserMonitor is { } monitor)
         {

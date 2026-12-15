@@ -399,7 +399,7 @@ public class DataRowScopeCollectionTests
     {
         public int DisposeCount;
         public int InitializeCount;
-        public Task InitializeAsync() { InitializeCount++; return Task.CompletedTask; }
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) { InitializeCount++; return ValueTask.CompletedTask; }
         public ValueTask DisposeAsync() { DisposeCount++; return default; }
     }
 

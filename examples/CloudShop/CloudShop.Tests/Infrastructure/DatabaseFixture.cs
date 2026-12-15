@@ -18,7 +18,7 @@ public class DatabaseFixture : IAsyncInitializer, IAsyncDisposable
     public NpgsqlDataSource DataSource => _dataSource
         ?? throw new InvalidOperationException("Database not initialized");
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         var connectionString = await App.GetConnectionStringAsync("postgresdb");
         var builder = new NpgsqlConnectionStringBuilder(connectionString)

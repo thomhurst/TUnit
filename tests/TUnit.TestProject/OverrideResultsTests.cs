@@ -63,7 +63,7 @@ public class OverrideResultsTests
 
     public class OverridePassAttribute : Attribute, ITestEndEventReceiver
     {
-        public ValueTask OnTestEnd(TestContext afterTestContext)
+        public ValueTask OnTestEnd(TestContext afterTestContext, CancellationToken cancellationToken)
         {
             afterTestContext.Execution.OverrideResult(TestState.Passed, "Overridden to passed");
             return default(ValueTask);
@@ -74,7 +74,7 @@ public class OverrideResultsTests
 
     public class OverrideToSkippedAttribute : Attribute, ITestEndEventReceiver
     {
-        public ValueTask OnTestEnd(TestContext afterTestContext)
+        public ValueTask OnTestEnd(TestContext afterTestContext, CancellationToken cancellationToken)
         {
             afterTestContext.Execution.OverrideResult(TestState.Skipped, "Overridden to skipped");
             return default(ValueTask);
@@ -85,7 +85,7 @@ public class OverrideResultsTests
 
     public class OverrideToFailedAttribute : Attribute, ITestEndEventReceiver
     {
-        public ValueTask OnTestEnd(TestContext afterTestContext)
+        public ValueTask OnTestEnd(TestContext afterTestContext, CancellationToken cancellationToken)
         {
             afterTestContext.Execution.OverrideResult(TestState.Failed, "Overridden to failed");
             return default(ValueTask);
@@ -96,7 +96,7 @@ public class OverrideResultsTests
 
     public class PreserveOriginalExceptionAttribute : Attribute, ITestEndEventReceiver
     {
-        public ValueTask OnTestEnd(TestContext afterTestContext)
+        public ValueTask OnTestEnd(TestContext afterTestContext, CancellationToken cancellationToken)
         {
             afterTestContext.Execution.OverrideResult(TestState.Passed, "Test passed after retry");
             return default(ValueTask);

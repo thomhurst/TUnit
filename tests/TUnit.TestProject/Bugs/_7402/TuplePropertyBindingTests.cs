@@ -34,7 +34,7 @@ public class TuplePropertyBindingTests
 
     public readonly record struct Fixture(int Value) : IAsyncInitializer
     {
-        public Task InitializeAsync() => Task.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 }
 

@@ -77,12 +77,13 @@ internal sealed class PlaywrightFixtureLifecycle
             }
 
             // Cache failures within an attempt, just like ordinary fixture initialization.
-            _initialization = InvokeAsync(fixture);
+            _initialization = InvokeAsync(fixture, context.Execution.CancellationToken);
             return _initialization;
         }
     }
 
-    private static async Task InvokeAsync(IAsyncInitializer fixture) => await fixture.InitializeAsync().ConfigureAwait(false);
+    private static async Task InvokeAsync(IAsyncInitializer fixture, CancellationToken cancellationToken) =>
+        await fixture.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Waits for setup to finish. Cancellation can stop the caller waiting while asynchronous

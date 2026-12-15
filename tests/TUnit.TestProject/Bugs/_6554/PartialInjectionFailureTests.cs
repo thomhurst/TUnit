@@ -19,7 +19,7 @@ public sealed class EndRecordingResource : ITestEndEventReceiver
 {
     public static bool OnTestEndRan { get; private set; }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         OnTestEndRan = true;
         return default;

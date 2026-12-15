@@ -15,7 +15,7 @@ public class PlaywrightCompositionLifecycleTests : ITestStartEventReceiver
 
     public int Order => 0;
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         _starts++;
         return default;
@@ -112,12 +112,12 @@ public class PlaywrightCompositionLifecycleTests : ITestStartEventReceiver
 
     private sealed class StubBrowserFixture : BrowserFixture
     {
-        public override Task InitializeAsync() => Task.CompletedTask;
+        public override ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 
     private sealed class StubPlaywrightFixture : PlaywrightFixture
     {
-        public override Task InitializeAsync() => Task.CompletedTask;
+        public override ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 }
 

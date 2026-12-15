@@ -58,19 +58,19 @@ public class LastTestEventReceiverAttribute : Attribute,
 {
     public int Order => 0;
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         LastTestEventReceiverTests.Events.Add($"TestStart: {context. Metadata.DisplayName}");
         return default;
     }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         LastTestEventReceiverTests.Events.Add($"TestEnd: {context. Metadata.DisplayName}");
         return default;
     }
 
-    public ValueTask OnLastTestInClass(ClassHookContext context, TestContext testContext)
+    public ValueTask OnLastTestInClass(ClassHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         LastTestEventReceiverTests.Events.Add("LastTestInClass");
         return default;
@@ -102,7 +102,7 @@ public class LastTestInAssemblyEventReceiverAttribute : Attribute,
 {
     public int Order => 0;
 
-    public ValueTask OnLastTestInAssembly(AssemblyHookContext context, TestContext testContext)
+    public ValueTask OnLastTestInAssembly(AssemblyHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         LastTestInAssemblyEventReceiverTests.Events.Add("LastTestInAssembly");
         return default;
@@ -150,14 +150,14 @@ public class SkipEventReceiverAttribute : Attribute,
 {
     public int Order => 0;
 
-    public ValueTask OnTestSkipped(TestContext context)
+    public ValueTask OnTestSkipped(TestContext context, CancellationToken cancellationToken)
     {
         SkippedEventReceiverTests.Events.Add("TestSkipped");
         SkippedEventReceiverTests.CapturedSkipReason = context.Execution.SkipReason;
         return default;
     }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         SkippedEventReceiverTests.Events.Add("TestEnd");
         return default;
@@ -216,14 +216,14 @@ public class RuntimeSkipEventReceiverAttribute : Attribute,
 {
     public int Order => 0;
 
-    public ValueTask OnTestSkipped(TestContext context)
+    public ValueTask OnTestSkipped(TestContext context, CancellationToken cancellationToken)
     {
         RuntimeSkipEventReceiverTests.Events.Add("TestSkipped");
         RuntimeSkipEventReceiverTests.CapturedSkipReason = context.Execution.SkipReason;
         return default;
     }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         RuntimeSkipEventReceiverTests.Events.Add("TestEnd");
         return default;

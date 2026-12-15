@@ -266,12 +266,12 @@ public class PlaywrightVideoTests
         await Task.WhenAll(ObjectInitializer.InitializeAsync(fixture).AsTask(), ObjectInitializer.InitializeAsync(fixture).AsTask());
         var firstPage = fixture.Page;
         await Assert.That(ObjectInitializer.IsInitialized(fixture)).IsTrue();
-        await attribute.OnTestEnd(scope.Context);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
         scope.Context.CurrentRetryAttempt = 1;
         await ObjectInitializer.InitializeAsync(fixture);
         await Assert.That(fixture.Page).IsNotSameReferenceAs(firstPage);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
         await fixture.DisposeAsync();
         await fixture.ContextFixture.DisposeAsync();
 
@@ -312,7 +312,7 @@ public class PlaywrightVideoTests
         scope.BrowserContext.Configure().NewPageAsync().Returns(Task.FromException<IPage>(new InvalidOperationException("page failed")));
 
         await Assert.That(async () => await ObjectInitializer.InitializeAsync(fixture)).Throws<InvalidOperationException>();
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
         await fixture.ContextFixture.DisposeAsync();
 
         await scope.BrowserContext.Received(1).CloseAsync();
@@ -332,10 +332,10 @@ public class PlaywrightVideoTests
         await Assert.That(async () => await ObjectInitializer.InitializeAsync(fixture)).Throws<InvalidOperationException>();
         await Assert.That(async () => await ObjectInitializer.InitializeAsync(fixture)).Throws<InvalidOperationException>();
         await scope.Browser.Received(1).NewContextAsync(Arg.Any<BrowserNewContextOptions>());
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
         scope.Context.CurrentRetryAttempt = 1;
         await ObjectInitializer.InitializeAsync(fixture);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         await Assert.That(scope.Context.Output.Artifacts.Single().File.Name).IsEqualTo("Video-attempt2.webm");
     }
@@ -359,7 +359,7 @@ public class PlaywrightVideoTests
         await Assert.That(async () => await ObjectInitializer.InitializeAsync(fixture))
             .Throws<InvalidOperationException>().WithMessageContaining("private to one test");
 
-        await attribute.OnTestEnd(first.Context);
+        await attribute.OnTestEnd(first.Context, first.Context.CancellationToken);
         await fixture.DisposeAsync();
         await fixture.ContextFixture.DisposeAsync();
         await Assert.That(second.Context.Output.Artifacts.Count).IsEqualTo(0);
@@ -375,7 +375,7 @@ public class PlaywrightVideoTests
         await ObjectInitializer.InitializeAsync(fixture);
         owner.Context.CurrentRetryAttempt = 5;
         using var other = new VideoTestScope("Other");
-        await attribute.OnTestEnd(owner.Context);
+        await attribute.OnTestEnd(owner.Context, owner.Context.CancellationToken);
 
         await Assert.That(owner.Context.Output.Artifacts.Single().File.Name).IsEqualTo("Owner.webm");
         await Assert.That(other.Context.Output.Artifacts.Count).IsEqualTo(0);
@@ -395,7 +395,7 @@ public class PlaywrightVideoTests
             options.RecordVideoDir == scope.Directory && options.ViewportSize!.Width == 640));
         await Assert.That(original.RecordVideoDir).IsNull();
         await Assert.That(original.ViewportSize).IsNull();
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
     }
 
     private sealed class CustomContextFixture(BrowserNewContextOptions options) : ContextFixture
@@ -436,8 +436,8 @@ public class PlaywrightVideoTests
     {
         using var scope = new VideoTestScope();
         var fixture = scope.CreateFixture();
-        await fixture.ContextFixture.InitializeAsync();
-        await fixture.InitializeAsync();
+        await fixture.ContextFixture.InitializeAsync(CancellationToken.None);
+        await fixture.InitializeAsync(CancellationToken.None);
 
         await scope.Browser.Received(1).NewContextAsync(Arg.Any<BrowserNewContextOptions>());
         await fixture.DisposeAsync();
@@ -454,7 +454,7 @@ public class PlaywrightVideoTests
         await ObjectInitializer.InitializeAsync(fixture);
         fixture.Page.CloseAsync().Returns(Task.FromException(new InvalidOperationException("page close failed")));
 
-        await Assert.That(async () => await attribute.OnTestEnd(scope.Context)).Throws<AggregateException>();
+        await Assert.That(async () => await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken)).Throws<AggregateException>();
 
         await scope.BrowserContext.Received(1).CloseAsync();
         await Assert.That(scope.Context.Output.Artifacts.Count).IsEqualTo(1);
@@ -473,7 +473,7 @@ public class PlaywrightVideoTests
         var initialize = ObjectInitializer.InitializeAsync(fixture, cancellation.Token).AsTask();
         cancellation.Cancel();
         await Assert.That(async () => await initialize).Throws<OperationCanceledException>();
-        var cleanup = attribute.OnTestEnd(scope.Context).AsTask();
+        var cleanup = attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken).AsTask();
 
         try
         {
@@ -502,7 +502,7 @@ public class PlaywrightVideoTests
 
         await Assert.That(async () => await ObjectInitializer.InitializeAsync(fixture))
             .Throws<InvalidOperationException>().WithMessageContaining("SharedType.None");
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
         await scope.Browser.DidNotReceive().NewContextAsync(Arg.Any<BrowserNewContextOptions>());
     }
 

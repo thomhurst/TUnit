@@ -357,7 +357,7 @@ public class ExternalObjectOwnershipTests
     public class Initializer : IAsyncInitializer, IDisposable
     {
         public int DisposeCount { get; private set; }
-        public Task InitializeAsync() => Task.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
         public void Dispose() => DisposeCount++;
     }
 

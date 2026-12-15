@@ -8,7 +8,7 @@ public abstract class BaseClassWithAsyncInitializer : IAsyncInitializer, IAsyncD
 
     public bool WasInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should not throw - Host should be set before InitializeAsync is called
         if (Host == null)
@@ -17,7 +17,7 @@ public abstract class BaseClassWithAsyncInitializer : IAsyncInitializer, IAsyncD
         }
 
         WasInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

@@ -31,10 +31,10 @@ public class ClassDataSourceSharedNoneRegressionTests
         private static int _initCounter = 0;
         public int InitNumber { get; private set; } = -1;
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             InitNumber = Interlocked.Increment(ref _initCounter);
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
 
         public int Value { get; set; } = 99;

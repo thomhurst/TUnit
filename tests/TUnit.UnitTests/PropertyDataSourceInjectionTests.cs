@@ -72,9 +72,9 @@ public class PropertyDataSourceInjectionTests
     {
         public bool IsInitialized { get; private set; }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
-            await Task.Delay(1);
+            await Task.Delay(1, cancellationToken);
             IsInitialized = true;
         }
 
@@ -182,9 +182,9 @@ public class CustomService : IAsyncInitializer
     [CustomDataSource<NestedService>]
     public required NestedService? NestedService { get; set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        await Task.Delay(1);
+        await Task.Delay(1, cancellationToken);
         IsInitialized = true;
     }
 
@@ -202,9 +202,9 @@ public class NestedService : IAsyncInitializer
     [CustomDataSource<DeeplyNestedService>]
     public required DeeplyNestedService? DeeplyNestedService { get; set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        await Task.Delay(1);
+        await Task.Delay(1, cancellationToken);
         IsInitialized = true;
     }
 
@@ -218,9 +218,9 @@ public class DeeplyNestedService : IAsyncInitializer
 {
     public bool IsInitialized { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        await Task.Delay(1);
+        await Task.Delay(1, cancellationToken);
         IsInitialized = true;
     }
 

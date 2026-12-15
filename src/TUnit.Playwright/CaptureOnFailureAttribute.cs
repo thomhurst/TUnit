@@ -77,5 +77,5 @@ public class CaptureOnFailureAttribute(string path = "playwright-artifacts")
     }
 
     /// <inheritdoc />
-    public ValueTask OnTestEnd(TestContext context) => PlaywrightRecordingScope.CompleteAsync(context);
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken) => PlaywrightRecordingScope.CompleteAsync(context);
 }

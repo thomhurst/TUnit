@@ -67,7 +67,7 @@ public class ClassConstructorDataSourceTest(ClassConstructorFixture fixture)
 
 public sealed class ClassConstructorDataSourceProbe : IClassConstructor
 {
-    public Task<object> Create(Type type, ClassConstructorMetadata classConstructorMetadata)
+    public Task<object> Create(Type type, ClassConstructorMetadata classConstructorMetadata, CancellationToken cancellationToken)
     {
         if (type == typeof(ClassConstructorDataSourceTest) &&
             classConstructorMetadata.TestBuilderContext.DataSourceAttribute is not ArgumentsAttribute)

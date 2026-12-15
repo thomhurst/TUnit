@@ -12,7 +12,7 @@ public class SimpleFixture : IAsyncInitializer
 {
     public int? Value { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(10);
         Value = 123;
@@ -29,7 +29,7 @@ public class OuterFixture : IAsyncInitializer
     [ClassDataSource<InnerFixture>]
     public required InnerFixture Inner { get; init; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(10);
         OuterValue = 100;
@@ -40,7 +40,7 @@ public class InnerFixture : IAsyncInitializer
 {
     public int? InnerValue { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(10);
         InnerValue = 200;
@@ -57,7 +57,7 @@ public class Level1Fixture : IAsyncInitializer
     [ClassDataSource<Level2Fixture>]
     public required Level2Fixture Level2 { get; init; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(5);
         Level1Value = 1;
@@ -71,7 +71,7 @@ public class Level2Fixture : IAsyncInitializer
     [ClassDataSource<Level3Fixture>]
     public required Level3Fixture Level3 { get; init; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(5);
         Level2Value = 2;
@@ -82,7 +82,7 @@ public class Level3Fixture : IAsyncInitializer
 {
     public int? Level3Value { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(5);
         Level3Value = 3;
@@ -96,7 +96,7 @@ public class FirstFixture : IAsyncInitializer
 {
     public string? Name { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(10);
         Name = "First";
@@ -110,7 +110,7 @@ public class SecondFixture : IAsyncInitializer
 {
     public string? Name { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(10);
         Name = "Second";
@@ -127,7 +127,7 @@ public class SharedFixture : IAsyncInitializer
 
     public int MyInitCount { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(5);
         MyInitCount = Interlocked.Increment(ref _initCount);
@@ -152,7 +152,7 @@ public class MethodLevelFixture : IAsyncInitializer
 {
     public int? MethodValue { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(5);
         MethodValue = 999;

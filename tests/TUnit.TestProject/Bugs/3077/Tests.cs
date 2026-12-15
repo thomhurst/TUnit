@@ -6,18 +6,18 @@ namespace TUnit.TestProject.Bugs._3077;
 
 public sealed class ExampleConstructor : IClassConstructor, ITestStartEventReceiver, ITestEndEventReceiver
 {
-    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata)
+    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata, CancellationToken cancellationToken)
     {
         return Task.FromResult<object>(new Tests());
     }
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         ((Tests)context.Metadata.TestDetails.ClassInstance).SomeValue = "Initialized";
         return default;
     }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         return default;
     }

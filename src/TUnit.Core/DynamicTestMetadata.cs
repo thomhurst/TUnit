@@ -37,12 +37,12 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
     public IReadOnlyDictionary<string, object?>? Properties => _dynamicResult.Properties;
 
     [field: AllowNull, MaybeNull]
-    public override Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory
+    public override Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory
     {
         get => field ??= CreateExecutableTest;
     }
 
-    private AbstractExecutableTest CreateExecutableTest(ExecutableTestCreationContext context, TestMetadata metadata)
+    private AbstractExecutableTest CreateExecutableTest(ExecutableTestCreationContext context, TestMetadata metadata, CancellationToken cancellationToken)
     {
         var modifiedContext = new ExecutableTestCreationContext
         {
@@ -74,11 +74,11 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
         }
 
         // Create instance factory
-        var createInstance = async (TestContext testContext) =>
+        var createInstance = async (TestContext testContext, CancellationToken cancellationToken) =>
         {
             if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
             {
-                return await CreateWithExecutor(executor, testContext);
+                return await CreateWithExecutor(executor, testContext, cancellationToken);
             }
 
             // If we have a factory from discovery, use it
@@ -97,7 +97,7 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
                     TestBuilderContext = testBuilderContext
                 };
 
-                return await testContext.ClassConstructor.Create(metadata.TestClassType, classConstructorMetadata);
+                return await testContext.ClassConstructor.Create(metadata.TestClassType, classConstructorMetadata, cancellationToken);
             }
 
             // Fall back to default instance factory
@@ -115,11 +115,11 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
 
         // Dynamic tests bypass the normal builder's constructor-argument initialization and use
         // its simple factory. Keep dispatch here, where the correct test context is explicit.
-        async Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext)
+        async Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext, CancellationToken cancellationToken)
         {
             if (modifiedContext.TestClassInstanceFactory is { } factory)
             {
-                return await testContext.CreateTestInstanceAsync(executor, () => new(factory()));
+                return await testContext.CreateTestInstanceAsync(executor, (cancellationToken) => new(factory()));
             }
 
             if (testContext.ClassConstructor is { } constructor)
@@ -130,12 +130,12 @@ public sealed class DynamicTestMetadata : TestMetadata, IDynamicTestMetadata
                     TestBuilderContext = TestBuilderContext.FromTestContext(testContext, null)
                 };
                 return await testContext.CreateTestInstanceAsync(executor,
-                    () => new(constructor.Create(metadata.TestClassType, classConstructorMetadata)));
+                    (cancellationToken) => new(constructor.Create(metadata.TestClassType, classConstructorMetadata, cancellationToken)));
             }
 
             // PrepareTestAsync assigns the resolved properties after construction.
             return await testContext.CreateTestInstanceAsync(executor,
-                () => new ValueTask<object>(metadata.InstanceFactory(Type.EmptyTypes, modifiedContext.ClassArguments)));
+                (cancellationToken) => new ValueTask<object>(metadata.InstanceFactory(Type.EmptyTypes, modifiedContext.ClassArguments)));
         }
 
         var invokeTest = metadata.TestInvoker ?? throw new InvalidOperationException("Test invoker is null");

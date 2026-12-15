@@ -11,7 +11,7 @@ namespace TUnit.TestProject.Bugs._4715;
 
 public class SlowFailingAppHost4715 : IAsyncInitializer
 {
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // Simulate a slow initialization that eventually times out
         // In the real scenario, this might be waiting for a Docker container to start
@@ -25,9 +25,9 @@ public class SlowWebApplicationFactory4715 : IAsyncInitializer
     [ClassDataSource<SlowFailingAppHost4715>(Shared = SharedType.PerTestSession)]
     public required SlowFailingAppHost4715 AppHost { get; init; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

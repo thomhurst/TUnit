@@ -23,10 +23,10 @@ public class MutableWholeTupleReviewTests
     public struct Fixture : IAsyncInitializer
     {
         public bool Initialized;
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Initialized = true;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 }

@@ -4305,9 +4305,9 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
             _displayName = displayName;
         }
 
-        public override Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory
+        public override Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory
         {
-            get => (context, metadata) => new FailedExecutableTest(_exception)
+            get => (context, metadata, cancellationToken) => new FailedExecutableTest(_exception)
             {
                 TestId = context.TestId,
                 Metadata = metadata,

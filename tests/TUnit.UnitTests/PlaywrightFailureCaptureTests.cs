@@ -53,7 +53,7 @@ public class PlaywrightFailureCaptureTests
 
         // A later teardown hook could still fail the test, so the decision waits for test end.
         await scope.BrowserContext.DidNotReceive().CloseAsync(Arg.Any<BrowserContextCloseOptions>());
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         await scope.BrowserContext.Received(1).CloseAsync(Arg.Any<BrowserContextCloseOptions>());
         await scope.Tracing.Received(1).StopAsync(Arg.Is<TracingStopOptions?>(options => options == null || options.Path == null));
@@ -75,7 +75,7 @@ public class PlaywrightFailureCaptureTests
         await scope.Test.BrowserTearDown(scope.Context);
         // The engine marks the test failed when a teardown hook throws, before late receivers run.
         scope.SetResult(TestState.Failed);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         var prefix = PlaywrightArtifactNames.ForTest(scope.Context, 0);
         await Assert.That(scope.ArtifactNames()).IsEquivalentTo(new[] { prefix + ".png", prefix + ".trace.zip" });
@@ -113,7 +113,7 @@ public class PlaywrightFailureCaptureTests
         var page = fixture.Page;
         scope.SetResult(TestState.Failed);
 
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         await page.Received(1).CloseAsync(Arg.Any<PageCloseOptions>());
         await scope.BrowserContext.Received(1).CloseAsync(Arg.Any<BrowserContextCloseOptions>());
@@ -134,7 +134,7 @@ public class PlaywrightFailureCaptureTests
         cancellation.Cancel();
         await Assert.That(async () => await initialize).Throws<OperationCanceledException>();
         scope.SetResult(TestState.Cancelled);
-        var cleanup = attribute.OnTestEnd(scope.Context).AsTask();
+        var cleanup = attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken).AsTask();
 
         creation.TrySetResult(scope.BrowserContext);
         await cleanup;
@@ -168,7 +168,7 @@ public class PlaywrightFailureCaptureTests
 
         using var second = new CaptureScope("Second");
         second.SetResult(TestState.Failed, new PlaywrightException("Target page, context or browser has been closed"));
-        await ((ITestEndEventReceiver)fixture).OnTestEnd(second.Context);
+        await ((ITestEndEventReceiver)fixture).OnTestEnd(second.Context, second.Context.CancellationToken);
 
         await Assert.That(second.Context.GetErrorOutput()).Contains("browser disconnected at");
         await fixture.DisposeAsync();
@@ -195,7 +195,7 @@ public class PlaywrightFailureCaptureTests
         await Assert.That(TakeWorkerIndex()).IsNotEqualTo(workerIndex);
 
         scope.SetResult(finalState);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         await scope.BrowserContext.Received(1).CloseAsync(Arg.Any<BrowserContextCloseOptions>());
         await Assert.That(TakeWorkerIndex() == workerIndex).IsEqualTo(returnedToPool);
@@ -221,7 +221,7 @@ public class PlaywrightFailureCaptureTests
         await ObjectInitializer.InitializeAsync(fixture);
         var firstPage = fixture.Page;
         scope.SetResult(TestState.Failed);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
         await scope.BrowserContext.Received(1).CloseAsync(Arg.Any<BrowserContextCloseOptions>());
 
         scope.Context.CurrentRetryAttempt = 1;
@@ -231,7 +231,7 @@ public class PlaywrightFailureCaptureTests
         await Assert.That(fixture.ContextFixture.Context).IsNotNull();
         await scope.Browser.Received(2).NewContextAsync(Arg.Any<BrowserNewContextOptions>());
         scope.SetResult(TestState.Passed);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
         await fixture.DisposeAsync();
     }
 
@@ -246,7 +246,7 @@ public class PlaywrightFailureCaptureTests
         await ObjectInitializer.InitializeAsync(fixture);
         var firstPage = fixture.Page;
         first.SetResult(TestState.Failed);
-        await attribute.OnTestEnd(first.Context);
+        await attribute.OnTestEnd(first.Context, first.Context.CancellationToken);
         await first.BrowserContext.Received(1).CloseAsync(Arg.Any<BrowserContextCloseOptions>());
 
         using var second = new CaptureScope("Second");
@@ -260,7 +260,7 @@ public class PlaywrightFailureCaptureTests
         // The fixture is now shared by two tests, so the second test is not captured and its
         // context keeps the shared lifetime: open after its test end, closed with the fixture.
         second.SetResult(TestState.Failed);
-        await attribute.OnTestEnd(second.Context);
+        await attribute.OnTestEnd(second.Context, second.Context.CancellationToken);
         await Assert.That(second.Context.Output.Artifacts.Count).IsEqualTo(0);
         await first.Tracing.Received(1).StartAsync(Arg.Any<TracingStartOptions>());
         await first.BrowserContext.Received(1).CloseAsync(Arg.Any<BrowserContextCloseOptions>());
@@ -367,7 +367,7 @@ public class PlaywrightFailureCaptureTests
         await ObjectInitializer.InitializeAsync(fixture);
         var firstPage = fixture.Page;
         scope.SetResult(TestState.Failed);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         Received.InOrder(() =>
         {
@@ -381,7 +381,7 @@ public class PlaywrightFailureCaptureTests
         scope.SetResult(TestState.Passed);
         await ObjectInitializer.InitializeAsync(fixture);
         await Assert.That(fixture.Page).IsNotSameReferenceAs(firstPage);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         var prefix = PlaywrightArtifactNames.ForTest(scope.Context, 0);
         await Assert.That(scope.ArtifactNames()).IsEquivalentTo(new[] { prefix + ".png", prefix + ".trace.zip" });
@@ -399,7 +399,7 @@ public class PlaywrightFailureCaptureTests
 
         await ObjectInitializer.InitializeAsync(fixture);
         scope.SetResult(TestState.Failed);
-        await attribute.OnTestEnd(scope.Context);
+        await attribute.OnTestEnd(scope.Context, scope.Context.CancellationToken);
 
         await scope.Tracing.DidNotReceive().StartAsync(Arg.Any<TracingStartOptions>());
         await scope.BrowserContext.DidNotReceive().CloseAsync(Arg.Any<BrowserContextCloseOptions>());
@@ -476,7 +476,7 @@ public class PlaywrightFailureCaptureTests
 
         try
         {
-            await fixture.InitializeAsync();
+            await fixture.InitializeAsync(scope.Context.CancellationToken);
         }
         finally
         {
@@ -493,10 +493,10 @@ public class PlaywrightFailureCaptureTests
 
     private sealed class RelaunchingBrowserFixture(IBrowser replacement) : BrowserFixture
     {
-        public override Task InitializeAsync()
+        public override ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Browser = replacement;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 

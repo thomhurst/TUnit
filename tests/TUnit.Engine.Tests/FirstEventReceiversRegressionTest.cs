@@ -17,7 +17,7 @@ public class FirstEventReceiversRegressionTest : IFirstTestInAssemblyEventReceiv
 
     public int Order => 0;
 
-    ValueTask IFirstTestInAssemblyEventReceiver.OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext)
+    ValueTask IFirstTestInAssemblyEventReceiver.OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         var assemblyName = context.Assembly.GetName().FullName ?? "Unknown";
         // Only track events for the TUnit.Engine.Tests assembly to avoid cross-test contamination
@@ -30,7 +30,7 @@ public class FirstEventReceiversRegressionTest : IFirstTestInAssemblyEventReceiv
         return ValueTask.CompletedTask;
     }
 
-    ValueTask IFirstTestInClassEventReceiver.OnFirstTestInClass(ClassHookContext context, TestContext testContext)
+    ValueTask IFirstTestInClassEventReceiver.OnFirstTestInClass(ClassHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         var className = context.ClassType.FullName ?? "Unknown";
         // Only track events for the FirstEventReceiversRegressionTest class to avoid cross-test contamination

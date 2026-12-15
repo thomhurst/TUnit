@@ -18,7 +18,8 @@ public class DedicatedThreadExecutorTests
 
         await executor.ExecuteTest(TestContext.Current!, completesSynchronously
             ? static () => default
-            : static async () => await Task.Delay(50));
+            : static async () => await Task.Delay(50)
+            , TestContext.Current!.CancellationToken);
 
         await Assert.That(executor.CleanUpFinished).IsTrue();
     }
@@ -36,7 +37,7 @@ public class DedicatedThreadExecutorTests
                 {
                     await Task.Delay(50);
                     throw new InvalidOperationException("test");
-                });
+                }, TestContext.Current!.CancellationToken);
             }
             finally
             {
@@ -61,7 +62,7 @@ public class DedicatedThreadExecutorTests
                 {
                     await Task.Delay(50);
                     throw new OperationCanceledException();
-                });
+                }, TestContext.Current!.CancellationToken);
             }
             finally
             {
@@ -86,7 +87,7 @@ public class DedicatedThreadExecutorTests
                 {
                     testRan = true;
                     return default;
-                });
+                }, TestContext.Current!.CancellationToken);
             }
             finally
             {
@@ -105,7 +106,7 @@ public class DedicatedThreadExecutorTests
         var executor = new RecordingExecutor { CleanUpException = new InvalidOperationException("clean up") };
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => executor.ExecuteTest(TestContext.Current!, static () => default).AsTask());
+            () => executor.ExecuteTest(TestContext.Current!, static () => default, TestContext.Current!.CancellationToken).AsTask());
 
         await Assert.That(exception!.Message).IsEqualTo("clean up");
     }
@@ -118,7 +119,7 @@ public class DedicatedThreadExecutorTests
         var executor = new RecordingExecutor { CleanUpException = cleanUpException };
 
         var exception = await Assert.ThrowsAsync<AggregateException>(
-            () => executor.ExecuteTest(TestContext.Current!, () => throw testException).AsTask());
+            () => executor.ExecuteTest(TestContext.Current!, () => throw testException, TestContext.Current!.CancellationToken).AsTask());
 
         await Assert.That(exception!.InnerExceptions.Count).IsEqualTo(2);
         await Assert.That(exception.InnerExceptions[0]).IsSameReferenceAs(testException);
@@ -136,7 +137,7 @@ public class DedicatedThreadExecutorTests
             {
                 await Task.Yield();
                 throw new OperationCanceledException();
-            }).AsTask());
+            }, TestContext.Current!.CancellationToken).AsTask());
 
         await Assert.That(exception!.InnerExceptions.Count).IsEqualTo(2);
         await Assert.That(exception.InnerExceptions[0]).IsTypeOf<TaskCanceledException>();
@@ -153,7 +154,7 @@ public class DedicatedThreadExecutorTests
         {
             dedicatedThread = Thread.CurrentThread;
             return default;
-        }).ConfigureAwait(false);
+        }, TestContext.Current!.CancellationToken).ConfigureAwait(false);
 
         await Assert.That(Thread.CurrentThread).IsNotSameReferenceAs(dedicatedThread);
     }

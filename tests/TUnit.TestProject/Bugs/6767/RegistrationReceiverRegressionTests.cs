@@ -36,7 +36,7 @@ internal sealed class EligibleExecutorAttribute : Attribute, ITestExecutor, ITes
         return default;
     }
 
-    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action) => action();
+    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) => action();
 }
 
 internal sealed class InstallEligibleExecutorAttribute(int order) : Attribute, ITestRegisteredEventReceiver
@@ -74,7 +74,7 @@ internal sealed class SelfInstallingExecutorAttribute : Attribute, ITestExecutor
         return default;
     }
 
-    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action) => action();
+    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) => action();
 }
 
 [EngineTest(ExpectedResult.Pass)]

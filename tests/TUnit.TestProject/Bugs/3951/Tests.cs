@@ -14,7 +14,7 @@ public class MyType;
 public class ErrContext: IAsyncInitializer, IAsyncDisposable
 {
     public ValueTask DisposeAsync() => default;
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 public class ErrFixture<T> : IAsyncDisposable, IAsyncInitializer
@@ -22,7 +22,7 @@ public class ErrFixture<T> : IAsyncDisposable, IAsyncInitializer
     [ClassDataSource<ErrContext>(Shared = SharedType.PerClass)]
     public required ErrContext Fixture { get; set; }
     public ValueTask DisposeAsync() => default;
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 /// <summary>

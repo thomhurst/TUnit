@@ -127,7 +127,7 @@ public class TestStartLoggerAttribute : Attribute, ITestStartEventReceiver, ISco
 
     public int Order => 0;
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         ScopedEventReceiverTests.RecordStartEvent(context.Metadata.TestDetails.MethodName, _source);
         return default;
@@ -147,7 +147,7 @@ public class TestEndLoggerAttribute : Attribute, ITestEndEventReceiver, IScopedA
 
     public int Order => 0;
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         ScopedEventReceiverTests.RecordEndEvent(context.Metadata.TestDetails.MethodName, _source);
         return default;

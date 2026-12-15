@@ -36,10 +36,10 @@ public class Issue5753Container : IAsyncInitializer
 
     public Issue5753InjectedService? ServiceCapturedDuringInitialization { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         ServiceCapturedDuringInitialization = Service;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -47,10 +47,10 @@ public class Issue5753InjectedService : IAsyncInitializer
 {
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

@@ -47,14 +47,14 @@ public class TestContextDataSourceAttributeTests
         public SharedType? ObservedShared { get; private set; }
         public string? ObservedKey { get; private set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             var attribute = TestContext.Current?.Metadata.MethodDataSource as ClassDataSourceAttribute<SharedTypeAwareFixture>;
 
             ObservedShared = attribute?.Shared;
             ObservedKey = attribute?.Key;
 
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 }

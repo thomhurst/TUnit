@@ -15,7 +15,7 @@ public class AfterTestAttributeTests
 
     public class WriteFileAfterTestAttribute : Attribute, ITestEndEventReceiver
     {
-        public async ValueTask OnTestEnd(TestContext testContext)
+        public async ValueTask OnTestEnd(TestContext testContext, CancellationToken cancellationToken)
         {
             Console.WriteLine(@"Writing file inside WriteFileAfterTestAttribute!");
 

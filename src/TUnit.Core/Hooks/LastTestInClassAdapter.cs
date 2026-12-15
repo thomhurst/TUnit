@@ -53,6 +53,6 @@ public class LastTestInClassAdapter(ILastTestInClassEventReceiver lastTestInClas
 
     public async ValueTask ExecuteAsync(ClassHookContext context, CancellationToken cancellationToken)
     {
-        await lastTestInClassEventReceiver.OnLastTestInClass(context, testContext);
+        await lastTestInClassEventReceiver.OnLastTestInClass(context, testContext, cancellationToken);
     }
 }

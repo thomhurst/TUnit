@@ -1,12 +1,13 @@
 ﻿Imports System
+Imports System.Threading
 Imports System.Threading.Tasks
 Imports TUnit.Core.Interfaces
 
 Public Class DataClass
     Implements IAsyncInitializer, IAsyncDisposable
 
-    Public Function InitializeAsync() As Task Implements IAsyncInitializer.InitializeAsync
-        Return Console.Out.WriteLineAsync("Classes can be injected into tests, and they can perform some initialisation logic such as starting an in-memory server or a test container.")
+    Public Function InitializeAsync(cancellationToken As Threading.CancellationToken) As ValueTask Implements IAsyncInitializer.InitializeAsync
+        Return New ValueTask(Console.Out.WriteLineAsync("Classes can be injected into tests, and they can perform some initialisation logic such as starting an in-memory server or a test container."))
     End Function
 
     Public Function DisposeAsync() As ValueTask Implements IAsyncDisposable.DisposeAsync

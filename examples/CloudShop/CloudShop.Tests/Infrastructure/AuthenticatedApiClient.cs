@@ -24,7 +24,7 @@ public abstract class AuthenticatedApiClient : IAsyncInitializer
     protected abstract string UserPassword { get; }
     protected abstract string UserRole { get; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Client = App.CreateHttpClient("apiservice");
         Client.DefaultRequestHeaders.Accept.Add(

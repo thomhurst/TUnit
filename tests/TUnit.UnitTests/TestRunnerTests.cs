@@ -708,7 +708,7 @@ public class TestRunnerTests
 
     private sealed class StubExecutableTest : AbstractExecutableTest
     {
-        public override Task<object> CreateInstanceAsync() => Task.FromResult<object>(new object());
+        public override Task<object> CreateInstanceAsync(CancellationToken cancellationToken) => Task.FromResult<object>(new object());
 
         public override Task InvokeTestAsync(object instance, CancellationToken cancellationToken)
         {

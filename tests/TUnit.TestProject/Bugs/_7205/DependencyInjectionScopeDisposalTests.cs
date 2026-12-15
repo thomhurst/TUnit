@@ -159,7 +159,7 @@ public sealed class InjectedFixtureAlias(NestedProbeService service) : IAsyncIni
 {
     public InjectedProbeFixture Fixture => service.Fixture;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 public sealed class InjectedProbeFixture : IAsyncInitializer, IDisposable
@@ -177,10 +177,10 @@ public sealed class InjectedProbeFixture : IAsyncInitializer, IDisposable
 
     public int DisposeCount => _disposeCount;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public void Dispose() => Interlocked.Increment(ref _disposeCount);
@@ -192,10 +192,10 @@ public sealed class NestedProbeDependency : IAsyncInitializer, IDisposable
     public NestedProbeIntermediate Child { get; } = new();
     public bool IsInitialized { get; private set; }
     public int DisposeCount => _disposeCount;
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
     public void Dispose()
     {
@@ -208,17 +208,17 @@ public sealed class NestedProbeDependency : IAsyncInitializer, IDisposable
 public sealed class NestedProbeIntermediate : IAsyncInitializer
 {
     public NestedProbeLeaf Leaf { get; } = new();
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 public sealed class NestedProbeLeaf : IAsyncInitializer, IDisposable
 {
     public bool IsInitialized { get; private set; }
     public int DisposeCount { get; private set; }
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
     public void Dispose() => DisposeCount++;
 }

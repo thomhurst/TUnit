@@ -34,11 +34,11 @@ public class PulsarTestContainer : IAsyncInitializer, IAsyncDisposable
     public bool IsDisposed { get; private set; }
     public int InitializationOrder { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         InitializationOrder = InitializationOrderTracker.RecordInitialization(nameof(PulsarTestContainer));
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()
@@ -58,7 +58,7 @@ public class PulsarConnection : IAsyncInitializer, IAsyncDisposable
     public bool IsDisposed { get; private set; }
     public int InitializationOrder { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should fail if Container.InitializeAsync() hasn't been called yet
         if (!Container.IsInitialized)
@@ -69,7 +69,7 @@ public class PulsarConnection : IAsyncInitializer, IAsyncDisposable
 
         InitializationOrder = InitializationOrderTracker.RecordInitialization(nameof(PulsarConnection));
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()
@@ -89,7 +89,7 @@ public class WebAppFactory : IAsyncInitializer, IAsyncDisposable
     public bool IsDisposed { get; private set; }
     public int InitializationOrder { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should fail if Container.InitializeAsync() hasn't been called yet
         if (!Container.IsInitialized)
@@ -100,7 +100,7 @@ public class WebAppFactory : IAsyncInitializer, IAsyncDisposable
 
         InitializationOrder = InitializationOrderTracker.RecordInitialization(nameof(WebAppFactory));
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()
@@ -182,11 +182,11 @@ public class DeepDependencyLevel1 : IAsyncInitializer, IAsyncDisposable
     public bool IsInitialized { get; private set; }
     public int InitializationOrder { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         InitializationOrder = InitializationOrderTracker.RecordInitialization($"{nameof(DeepDependencyLevel1)}_{GetHashCode()}");
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync() => default;
@@ -201,7 +201,7 @@ public class DeepDependencyLevel2 : IAsyncInitializer, IAsyncDisposable
     public bool IsInitialized { get; private set; }
     public int InitializationOrder { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (!Level1.IsInitialized)
         {
@@ -209,7 +209,7 @@ public class DeepDependencyLevel2 : IAsyncInitializer, IAsyncDisposable
         }
         InitializationOrder = InitializationOrderTracker.RecordInitialization($"{nameof(DeepDependencyLevel2)}_{GetHashCode()}");
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync() => default;
@@ -224,7 +224,7 @@ public class DeepDependencyLevel3 : IAsyncInitializer, IAsyncDisposable
     public bool IsInitialized { get; private set; }
     public int InitializationOrder { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (!Level2.IsInitialized)
         {
@@ -236,7 +236,7 @@ public class DeepDependencyLevel3 : IAsyncInitializer, IAsyncDisposable
         }
         InitializationOrder = InitializationOrderTracker.RecordInitialization($"{nameof(DeepDependencyLevel3)}_{GetHashCode()}");
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync() => default;
@@ -251,7 +251,7 @@ public class DeepDependencyLevel4 : IAsyncInitializer, IAsyncDisposable
     public bool IsInitialized { get; private set; }
     public int InitializationOrder { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (!Level3.IsInitialized)
         {
@@ -259,7 +259,7 @@ public class DeepDependencyLevel4 : IAsyncInitializer, IAsyncDisposable
         }
         InitializationOrder = InitializationOrderTracker.RecordInitialization($"{nameof(DeepDependencyLevel4)}_{GetHashCode()}");
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync() => default;
@@ -310,14 +310,14 @@ public class FixtureWithMethodDataSource : IAsyncInitializer, IAsyncDisposable
 
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (!Container.IsInitialized)
         {
             throw new InvalidOperationException("FixtureWithMethodDataSource initialized before its Container!");
         }
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync() => default;
@@ -368,10 +368,10 @@ public class PerClassContainer : IAsyncInitializer, IAsyncDisposable
     public bool IsInitialized { get; private set; }
     public string InstanceId { get; } = Guid.NewGuid().ToString();
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync() => default;
@@ -385,14 +385,14 @@ public class PerClassDependency : IAsyncInitializer, IAsyncDisposable
 
     public bool IsInitialized { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (!Container.IsInitialized)
         {
             throw new InvalidOperationException("PerClassDependency initialized before Container!");
         }
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync() => default;

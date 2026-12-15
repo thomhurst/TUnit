@@ -35,7 +35,7 @@ public class MockDatabaseContainer : IAsyncInitializer
         InstanceId = Interlocked.Increment(ref _instanceCount);
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _initializeCount);
         IsInitialized = true;
@@ -47,7 +47,7 @@ public class MockDatabaseContainer : IAsyncInitializer
         }
 
         Console.WriteLine($"[MockDatabaseContainer #{InstanceId}] InitializeAsync called - ConnectionString: {ConnectionString}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public string GetConnectionString()
@@ -99,7 +99,7 @@ public class MockWebApplicationFactory : IAsyncInitializer
         InstanceId = Interlocked.Increment(ref _instanceCount);
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _initializeCount);
 
@@ -109,7 +109,7 @@ public class MockWebApplicationFactory : IAsyncInitializer
         IsInitialized = true;
 
         Console.WriteLine($"[MockWebApplicationFactory #{InstanceId}] InitializeAsync called - Using connection: {ConfiguredConnectionString}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public static void Reset()
@@ -233,14 +233,14 @@ public class DeepNestedDependency : IAsyncInitializer
         InstanceId = Interlocked.Increment(ref _instanceCount);
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _initializeCount);
         IsInitialized = true;
         Value = $"DeepValue_{InstanceId}";
         DeepNestingInitializationTracker.RecordInitialization("Deep");
         Console.WriteLine($"[DeepNestedDependency #{InstanceId}] InitializeAsync called");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public string GetValue()
@@ -280,7 +280,7 @@ public class MiddleDependency : IAsyncInitializer
         InstanceId = Interlocked.Increment(ref _instanceCount);
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _initializeCount);
 
@@ -289,7 +289,7 @@ public class MiddleDependency : IAsyncInitializer
         IsInitialized = true;
         DeepNestingInitializationTracker.RecordInitialization("Middle");
         Console.WriteLine($"[MiddleDependency #{InstanceId}] InitializeAsync called - CombinedValue: {CombinedValue}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public string GetCombinedValue()
@@ -329,7 +329,7 @@ public class TopLevelDependency : IAsyncInitializer
         InstanceId = Interlocked.Increment(ref _instanceCount);
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _initializeCount);
 
@@ -338,7 +338,7 @@ public class TopLevelDependency : IAsyncInitializer
         IsInitialized = true;
         DeepNestingInitializationTracker.RecordInitialization("Top");
         Console.WriteLine($"[TopLevelDependency #{InstanceId}] InitializeAsync called - FinalValue: {FinalValue}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public static void Reset()

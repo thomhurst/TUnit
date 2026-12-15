@@ -44,7 +44,7 @@ public class TestBuildContextOutputCaptureTests
             Console.WriteLine("AsyncDataSource constructor: Creating instance");
         }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Console.WriteLine("AsyncDataSource.InitializeAsync: Starting initialization");
             await Task.Delay(10); // Simulate async work

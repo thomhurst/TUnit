@@ -70,12 +70,12 @@ public class SimulatedDatabaseContainer : IAsyncInitializer
     public bool IsInitialized { get; private set; }
     public string? ConnectionString { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine("SimulatedDatabaseContainer.InitializeAsync STARTING");
 
         // Simulate container startup time
-        await Task.Delay(50);
+        await Task.Delay(50, cancellationToken);
 
         IsInitialized = true;
         ConnectionString = "Host=container;Port=5432;Database=testdb;Username=test;Password=test";

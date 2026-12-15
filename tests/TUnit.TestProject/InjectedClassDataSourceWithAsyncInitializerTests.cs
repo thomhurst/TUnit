@@ -39,10 +39,10 @@ public class InjectedClassDataSourceWithAsyncInitializerTests(InjectedClassDataS
 
     public class MyClass : IAsyncInitializer
     {
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Console.WriteLine(@"IAsyncInitializer.InitializeAsync");
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 }

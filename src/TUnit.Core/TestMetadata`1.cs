@@ -13,7 +13,7 @@ public class TestMetadata<
 {
     private Func<Type[], object?[], T>? _instanceFactory;
     private Func<T, object?[], Task>? _testInvoker;
-    private Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest>? _cachedExecutableTestFactory;
+    private Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest>? _cachedExecutableTestFactory;
 
     /// <summary>
     /// Strongly typed instance factory
@@ -77,7 +77,7 @@ public class TestMetadata<
     /// no closure, and per-test state is stored on the returned <see cref="ExecutableTest{T}"/>
     /// instead of in captured lambdas.
     /// </summary>
-    public override Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory
+    public override Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory
     {
         get
         {
@@ -93,7 +93,7 @@ public class TestMetadata<
 
             if (InstanceFactory != null && (InvokeTypedTest != null || IndexedInvokeBody != null))
             {
-                Interlocked.CompareExchange<Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest>?>(
+                Interlocked.CompareExchange<Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest>?>(
                     ref _cachedExecutableTestFactory, CreateTypedExecutableTest, null);
                 return _cachedExecutableTestFactory!;
             }
@@ -106,13 +106,14 @@ public class TestMetadata<
     }
 
     [DoesNotReturn]
-    private static Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> ThrowMissingInvoker() =>
+    private static Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> ThrowMissingInvoker() =>
         throw new InvalidOperationException(
             $"InstanceFactory and an invoker (InvokeTypedTest or IndexedInvokeBody) must be set for {typeof(T).Name}");
 
     private static AbstractExecutableTest CreateTypedExecutableTest(
         ExecutableTestCreationContext context,
-        TestMetadata metadata)
+        TestMetadata metadata,
+        CancellationToken cancellationToken)
     {
         var typedMetadata = (TestMetadata<T>)metadata;
         return new ExecutableTest<T>(typedMetadata, context)

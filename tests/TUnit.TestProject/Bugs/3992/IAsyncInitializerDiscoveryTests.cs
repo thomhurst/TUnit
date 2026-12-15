@@ -17,12 +17,12 @@ public class IAsyncInitializerDiscoveryTests
     {
         public bool IsInitialized { get; private set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _initializationCount);
             IsInitialized = true;
             Console.WriteLine($"InitializeAsync called (count: {_initializationCount})");
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 

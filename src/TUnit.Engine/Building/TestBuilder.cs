@@ -65,7 +65,7 @@ internal sealed class TestBuilder : ITestBuilder
     }
 
     private async Task<object> CreateInstance(TestMetadata metadata, Type[] resolvedClassGenericArgs,
-        object?[] classData, TestBuilderContext builderContext, TestContext context, bool dispatchConstruction = true)
+        object?[] classData, TestBuilderContext builderContext, TestContext context, CancellationToken cancellationToken, bool dispatchConstruction = true)
     {
         if (dispatchConstruction)
         {
@@ -76,7 +76,7 @@ internal sealed class TestBuilder : ITestBuilder
 
             if (context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor)
             {
-                return await CreateInstanceWithExecutor(executor, context, metadata, resolvedClassGenericArgs, classData, builderContext);
+                return await CreateInstanceWithExecutor(executor, context, metadata, resolvedClassGenericArgs, classData, builderContext, cancellationToken);
             }
         }
 
@@ -88,7 +88,8 @@ internal sealed class TestBuilder : ITestBuilder
             attributes,
             metadata.TestClassType,
             builderContext,
-            metadata.TestSessionId);
+            metadata.TestSessionId,
+            cancellationToken);
 
         if (instance != null)
         {
@@ -127,20 +128,20 @@ internal sealed class TestBuilder : ITestBuilder
     // initialization and executor selection, so shared arguments are never moved or initialized twice.
     // Ordinary execution retains the original single async construction operation above.
     private Task<object> CreateInstanceWithExecutor(ITestInstanceExecutor executor, TestContext context,
-        TestMetadata metadata, Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext)
+        TestMetadata metadata, Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext, CancellationToken cancellationToken)
         => context.CreateTestInstanceAsync(executor,
-            () => new(CreateInstance(metadata, resolvedClassGenericArgs, classData, builderContext, context,
+            (cancellationToken) => new(CreateInstance(metadata, resolvedClassGenericArgs, classData, builderContext, context, cancellationToken,
                 dispatchConstruction: false))).AsTask();
 
     // Replaces the construction closure with explicit state so the execution context can be bound
     // after building the test. This avoids depending on ambient TestContext during construction.
     private sealed class TestInstanceFactory(TestBuilder builder, TestMetadata metadata,
-        Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext)
+        Type[] resolvedClassGenericArgs, object?[] classData, TestBuilderContext builderContext, CancellationToken cancellationToken)
     {
         public TestContext? Context { get; set; }
 
         public Task<object> Create() => builder.CreateInstance(metadata, resolvedClassGenericArgs, classData, builderContext,
-            Context ?? throw new InvalidOperationException("The test instance factory cannot run before its TestContext is bound."));
+            Context ?? throw new InvalidOperationException("The test instance factory cannot run before its TestContext is bound."), cancellationToken);
     }
 
     [RequiresUnreferencedCode("Test building in reflection mode uses generic type resolution which requires unreferenced code")]
@@ -486,7 +487,7 @@ internal sealed class TestBuilder : ITestBuilder
                                     else
                                     {
                                         testInstanceFactory = new TestInstanceFactory(this, metadata,
-                                            resolvedClassGenericArgs, classData, contextAccessor.Current);
+                                            resolvedClassGenericArgs, classData, contextAccessor.Current, cancellationToken);
                                         instanceFactory = testInstanceFactory.Create;
                                     }
 
@@ -1469,7 +1470,7 @@ internal sealed class TestBuilder : ITestBuilder
             ResolvedClassGenericArguments = testData.ResolvedClassGenericArguments
         };
 
-        var test = metadata.CreateExecutableTestFactory(creationContext, metadata);
+        var test = metadata.CreateExecutableTestFactory(creationContext, metadata, cancellationToken);
 
         // Set InternalExecutableTest so it's available during registration for error handling
         context.InternalExecutableTest = test;
@@ -2362,7 +2363,8 @@ internal sealed class TestBuilder : ITestBuilder
             classDataAttributeIndex,
             classDataLoopIndex,
             classData,
-            testBuilderContext);
+            testBuilderContext,
+            cancellationToken);
 
         if (!instanceResult.Success || instanceResult.Instance is null)
         {
@@ -2399,7 +2401,7 @@ internal sealed class TestBuilder : ITestBuilder
 
     [RequiresUnreferencedCode("Generic type resolution for instance creation uses reflection")]
     private async Task<InstanceCreationResult> CreateInstanceForMethodDataSources(
-        TestMetadata metadata, int classDataAttributeIndex, int classDataLoopIndex, object?[] classData, TestBuilderContext testBuilderContext)
+        TestMetadata metadata, int classDataAttributeIndex, int classDataLoopIndex, object?[] classData, TestBuilderContext testBuilderContext, CancellationToken cancellationToken)
     {
         try
         {
@@ -2409,7 +2411,8 @@ internal sealed class TestBuilder : ITestBuilder
                 attributes,
                 metadata.TestClassType,
                 testBuilderContext,
-                metadata.TestSessionId);
+                metadata.TestSessionId,
+                cancellationToken);
 
             if (instance != null)
             {

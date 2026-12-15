@@ -12,7 +12,7 @@ namespace TUnit.TestProject.Bugs._4715;
 // Scenario 1: Nested property with IAsyncInitializer that throws during execution
 public class FailingAppHost4715 : IAsyncInitializer
 {
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         throw new TimeoutException("Simulated: The operation has timed out (e.g., Docker container failed to start).");
     }
@@ -23,10 +23,10 @@ public class WebApplicationFactory4715 : IAsyncInitializer
     [ClassDataSource<FailingAppHost4715>(Shared = SharedType.PerTestSession)]
     public required FailingAppHost4715 AppHost { get; init; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should never be reached because AppHost.InitializeAsync() throws first
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -48,7 +48,7 @@ public class PropertyInjectionInitFailureTests
 // Scenario 2: Same as above but with IAsyncDiscoveryInitializer (initialized during discovery phase)
 public class FailingDiscoveryAppHost4715 : IAsyncDiscoveryInitializer
 {
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         throw new TimeoutException("Simulated discovery init failure: The operation has timed out.");
     }
@@ -59,9 +59,9 @@ public class DiscoveryWebApplicationFactory4715 : IAsyncDiscoveryInitializer
     [ClassDataSource<FailingDiscoveryAppHost4715>(Shared = SharedType.PerTestSession)]
     public required FailingDiscoveryAppHost4715 AppHost { get; init; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

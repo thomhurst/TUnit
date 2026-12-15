@@ -38,7 +38,7 @@ public class LinkedTokenTimeoutTests
 
 internal sealed class LinkedTimeoutExecutor : ITestExecutor
 {
-    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action)
+    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken)
     {
         context.Execution.AddLinkedCancellationToken(CancellationToken.None);
         return action();

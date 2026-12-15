@@ -4,10 +4,10 @@ namespace TUnit.TestProject.Bugs._2738;
 
 public class DatabaseFactory : IAsyncInitializer
 {
-    public Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // setup database
-        return Task.Delay(10);
+        await Task.Delay(10, cancellationToken);
     }
 
     public static int DoStuff() => 12;

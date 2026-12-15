@@ -28,7 +28,7 @@ public class TestInstanceExecutorGeneratedTests : IAsyncInitializer, IAsyncDispo
         }
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         _state.CheckThread("fixture:initialize:start");
         await Task.Yield();
@@ -97,7 +97,7 @@ public class TestInstanceExecutorPropertyDependency : IAsyncInitializer, IAsyncD
         }
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         TestInstanceExecutorState.CheckOutsideDispatcher("property dependency initialization");
         await Task.Yield();
@@ -110,7 +110,7 @@ public class TestInstanceExecutorNestedDependency : IAsyncInitializer
 {
     public int InitializationCount { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         TestInstanceExecutorState.CheckOutsideDispatcher("nested dependency initialization");
         await Task.Yield();
@@ -150,7 +150,8 @@ public class TestInstanceExecutorFactory : IClassConstructor, ITestStartEventRec
 
     public async Task<object> Create(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
-        ClassConstructorMetadata metadata)
+        ClassConstructorMetadata metadata,
+        CancellationToken cancellationToken)
     {
         var state = TestInstanceExecutorState.Current;
         state.Factory = this;
@@ -173,7 +174,7 @@ public class TestInstanceExecutorFactory : IClassConstructor, ITestStartEventRec
         return result;
     }
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         var state = TestInstanceExecutorState.For(context);
         TestInstanceExecutorState.Require(ReferenceEquals(state.Factory, this), "The original factory receiver was replaced.");
@@ -181,7 +182,7 @@ public class TestInstanceExecutorFactory : IClassConstructor, ITestStartEventRec
         return default;
     }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         var state = TestInstanceExecutorState.For(context);
         TestInstanceExecutorState.Require(ReferenceEquals(state.Factory, this), "The original factory receiver was replaced.");
@@ -220,7 +221,7 @@ public class TestInstanceExecutorSharedDependency : IAsyncInitializer
 {
     public int InitializationCount { get; private set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         TestInstanceExecutorState.CheckOutsideDispatcher("shared constructor data initialization");
         await Task.Yield();
@@ -237,7 +238,7 @@ public class TestInstanceExecutorRetryTests : IAsyncInitializer, IAsyncDisposabl
 
     public TestInstanceExecutorRetryTests() => _state.CheckThread("fixture:constructor");
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         _state.CheckThread("fixture:initialize:start");
         await Task.Yield();
@@ -308,7 +309,7 @@ public class TestInstanceExecutorFailureRetryTests : IAsyncInitializer, IAsyncDi
         }
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         _state.CheckThread("fixture:initialize:start");
         await Task.Yield();

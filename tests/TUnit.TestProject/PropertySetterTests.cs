@@ -84,12 +84,12 @@ public class PropertySetterTests
 
     public class InnerModel : IAsyncInitializer, IAsyncDisposable
     {
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Console.WriteLine(@"Initializing Property");
             IsInitialized = true;
             Foo = "Bar";
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
 
         public bool IsInitialized { get; private set; }
@@ -105,12 +105,12 @@ public class PropertySetterTests
 
     public record StaticInnerModel : IAsyncInitializer, IAsyncDisposable
     {
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Console.WriteLine(@"Initializing Static Property");
             IsInitialized = true;
             Foo = "Bar";
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
 
         public bool IsInitialized { get; private set; }

@@ -100,7 +100,8 @@ public sealed class ThrowingClassConstructor : TUnit.Core.Interfaces.IClassConst
 
     public Task<object> Create(
         [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
-        ClassConstructorMetadata classConstructorMetadata) => throw new InvalidOperationException("Unused class constructor invoked");
+        ClassConstructorMetadata classConstructorMetadata,
+        CancellationToken cancellationToken) => throw new InvalidOperationException("Unused class constructor invoked");
 }
 
 [GenerateGenericTest(typeof(string))]

@@ -8,10 +8,10 @@ namespace TUnit.AspNetCore.Tests;
 /// </summary>
 public class TestWebAppFactory : TestWebApplicationFactory<Program>, IAsyncInitializer
 {
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // Eagerly start the server to catch configuration errors early
         _ = Server;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }

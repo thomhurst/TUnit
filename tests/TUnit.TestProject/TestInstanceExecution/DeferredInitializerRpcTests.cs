@@ -74,7 +74,7 @@ public class DeferredInitializerRpcFixture : IAsyncInitializer, IDisposable
     [ClassDataSource<DeferredInitializerRpcDependency>]
     public DeferredInitializerRpcDependency? Dependency { get; set; }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         if (FixtureRpcProbe.Mode is not ("individual" or "synchronous" or "abort" or "fail-fast")) return;
         Dependency!.UsedByInitializer = true;

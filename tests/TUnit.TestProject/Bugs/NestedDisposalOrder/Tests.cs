@@ -68,10 +68,10 @@ public sealed class ContextFactoryFixture2 : IAsyncInitializer, IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         NestedDisposalOrderTracker.RecordInit(nameof(ContextFactoryFixture2));
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -86,10 +86,10 @@ public sealed class AppSeedFixture2 : IAsyncInitializer, IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         NestedDisposalOrderTracker.RecordInit(nameof(AppSeedFixture2));
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -104,10 +104,10 @@ public sealed class AppServiceFixture2 : IAsyncInitializer, IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         NestedDisposalOrderTracker.RecordInit(nameof(AppServiceFixture2));
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

@@ -14,7 +14,7 @@ public sealed class FailingInjectionArgument : ITestEndEventReceiver, IAsyncDisp
 
     public int Order => 0;
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         EndRan = true;
         DisposedBeforeEnd = Disposed;

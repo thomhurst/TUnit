@@ -28,13 +28,13 @@ public class DatabaseContainer4431 : IAsyncInitializer
     public bool IsInitialized { get; private set; }
     public string? ConnectionString { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine("DatabaseContainer4431.InitializeAsync starting");
         IsInitialized = true;
         ConnectionString = "Server=container;Database=test";
         Console.WriteLine("DatabaseContainer4431.InitializeAsync completed");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -239,11 +239,11 @@ public class SecondDatabaseContainer4431 : IAsyncInitializer
     public bool IsInitialized { get; private set; }
     public string? ConnectionString { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
         ConnectionString = "Server=secondary;Database=other";
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

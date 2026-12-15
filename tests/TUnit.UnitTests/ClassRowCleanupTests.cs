@@ -360,7 +360,7 @@ public class ClassRowCleanupTests
             tests.AddRange(await builder.BuildTestsFromMetadataAsync(metadata, new TestBuildingContext(false, null)));
             await Assert.That(tests.Count).IsEqualTo(1);
             var executable = tests[0];
-            await executable.CreateInstanceAsync();
+            await executable.CreateInstanceAsync(CancellationToken.None);
             await Assert.That(executable.Context.InternalEventsIfCreated?.OnDispose).IsNotNull();
             foreach (var invocation in executable.Context.InternalEvents.OnDispose!.InvocationList)
                 await invocation.InvokeAsync(this, executable.Context);
@@ -380,7 +380,8 @@ public class ClassRowCleanupTests
     {
         public Task<object> Create(
             [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
-            ClassConstructorMetadata metadata)
+            ClassConstructorMetadata metadata,
+            CancellationToken cancellationToken)
         {
             metadata.TestBuilderContext.Events.OnDispose += (_, context) =>
             {
@@ -1066,10 +1067,10 @@ public class ClassRowCleanupTests
 
     private sealed class DiscoveryInitializer(Action initialize) : IAsyncDiscoveryInitializer
     {
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             initialize();
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 

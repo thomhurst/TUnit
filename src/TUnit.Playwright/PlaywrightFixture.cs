@@ -9,7 +9,7 @@ public class PlaywrightFixture : IAsyncInitializer, IAsyncDisposable
 
     protected virtual string TestIdAttribute => "data-testid";
 
-    public virtual async Task InitializeAsync()
+    public virtual async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Playwright = await Microsoft.Playwright.Playwright.CreateAsync().ConfigureAwait(false);
         Playwright.Selectors.SetTestIdAttribute(TestIdAttribute);

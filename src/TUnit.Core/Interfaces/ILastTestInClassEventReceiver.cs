@@ -34,6 +34,7 @@ public interface ILastTestInClassEventReceiver : IEventReceiver
     /// </remarks>
     /// <param name="context">The class hook context containing information about the class and its test methods.</param>
     /// <param name="testContext">The context of the last test that triggered this event.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask OnLastTestInClass(ClassHookContext context, TestContext testContext);
+    ValueTask OnLastTestInClass(ClassHookContext context, TestContext testContext, CancellationToken cancellationToken);
 }

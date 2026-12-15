@@ -59,7 +59,7 @@ public class ContextFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptI
     /// </remarks>
     protected virtual IReadOnlyList<string>? TraceContextOrigins => null;
 
-    public virtual async Task InitializeAsync()
+    public virtual async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         var owner = TestContext.Current;
         var captureOwner = _lifecycle.CaptureOwner;
@@ -68,7 +68,7 @@ public class ContextFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptI
         _capture = null;
         var options = PlaywrightContextOptions.ApplyRecording(GetContextOptions(), owner);
         var traceContext = PlaywrightTraceContextRoute.Create(PropagateTraceContext, TraceContextOrigins, options);
-        var browser = await BrowserFixture.GetBrowserForNewContextAsync().ConfigureAwait(false);
+        var browser = await BrowserFixture.GetBrowserForNewContextAsync(cancellationToken).ConfigureAwait(false);
         var monitor = BrowserMonitor = PlaywrightBrowserMonitor.RecordUse(owner, browser);
         try
         {
@@ -111,7 +111,7 @@ public class ContextFixture : IAsyncInitializer, IAsyncDisposable, ITestAttemptI
 
     int IEventReceiver.Order => 0;
 
-    ValueTask ITestEndEventReceiver.OnTestEnd(TestContext context)
+    ValueTask ITestEndEventReceiver.OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         if (BrowserMonitor is { } monitor)
         {

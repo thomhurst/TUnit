@@ -33,9 +33,9 @@ internal sealed class ExecutableTest<
         _resolvedClassGenericArguments = context.ResolvedClassGenericArguments;
     }
 
-    public override Task<object> CreateInstanceAsync() => CreateInstanceCoreAsync(dispatchConstruction: true);
+    public override Task<object> CreateInstanceAsync(CancellationToken cancellationToken) => CreateInstanceCoreAsync(dispatchConstruction: true, cancellationToken);
 
-    private async Task<object> CreateInstanceCoreAsync(bool dispatchConstruction)
+    private async Task<object> CreateInstanceCoreAsync(bool dispatchConstruction, CancellationToken cancellationToken)
     {
         if (_testClassInstanceFactory != null)
         {
@@ -63,7 +63,8 @@ internal sealed class ExecutableTest<
             attributes,
             _metadata.TestClassType,
             _metadata.TestSessionId,
-            Context);
+            Context,
+            cancellationToken);
 
         if (instance != null)
         {
@@ -73,7 +74,7 @@ internal sealed class ExecutableTest<
         return _metadata.InstanceFactory!(_resolvedClassGenericArguments, ClassArguments);
     }
 
-    private ValueTask<object> CreateInstanceForExecutorAsync() => new(CreateInstanceCoreAsync(dispatchConstruction: false));
+    private ValueTask<object> CreateInstanceForExecutorAsync(CancellationToken cancellationToken) => new(CreateInstanceCoreAsync(dispatchConstruction: false, cancellationToken));
 
     public override async Task InvokeTestAsync(object instance, CancellationToken cancellationToken)
     {

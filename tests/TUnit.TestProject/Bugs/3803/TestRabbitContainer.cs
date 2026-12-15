@@ -26,12 +26,12 @@ public class TestRabbitContainer : IAsyncInitializer, IAsyncDisposable
         Console.WriteLine($"[TestRabbitContainer] Constructor called - Instance #{InstanceId}");
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _initializeCount);
         IsInitialized = true;
         Console.WriteLine($"[TestRabbitContainer] InitializeAsync called - Instance #{InstanceId}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

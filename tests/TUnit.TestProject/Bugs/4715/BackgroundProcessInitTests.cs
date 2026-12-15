@@ -14,7 +14,7 @@ public class BackgroundProcessHost4715 : IAsyncDiscoveryInitializer, IAsyncDispo
     private CancellationTokenSource? _cts;
     private Task? _backgroundTask;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // Simulate starting a background process (like Aspire's Application.StartAsync())
         _cts = new CancellationTokenSource();
@@ -65,9 +65,9 @@ public class BackgroundFactory4715 : IAsyncDiscoveryInitializer
     [ClassDataSource<BackgroundProcessHost4715>(Shared = SharedType.PerTestSession)]
     public required BackgroundProcessHost4715 AppHost { get; init; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

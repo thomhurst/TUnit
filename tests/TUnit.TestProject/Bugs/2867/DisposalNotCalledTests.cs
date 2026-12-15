@@ -25,11 +25,11 @@ public class DisposalNotCalledTests
             Console.WriteLine($"[TestWebApplicationFactory] Created instance {Id} (total: {_createdCount})");
         }
         
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             IsInitialized = true;
             Console.WriteLine($"[TestWebApplicationFactory] Initialized instance {Id}");
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
         
         public ValueTask DisposeAsync()

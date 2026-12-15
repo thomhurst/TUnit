@@ -18,7 +18,7 @@ public sealed class DisposalRecordingResource : ITestEndEventReceiver, IAsyncDis
 
     public static bool IsDisposed { get; private set; }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         OnTestEndRan = true;
         WasDisposedBeforeOnTestEnd = IsDisposed;

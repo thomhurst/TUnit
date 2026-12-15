@@ -17,7 +17,7 @@ public class InMemoryPostgreSqlDatabase : IAsyncInitializer, IAsyncDisposable
         .WithNetwork(DockerNetwork.Instance)
         .Build();
 
-    public async Task InitializeAsync() => await Container.StartAsync();
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken) => await Container.StartAsync(cancellationToken);
 
     public async ValueTask DisposeAsync() => await Container.DisposeAsync();
 }

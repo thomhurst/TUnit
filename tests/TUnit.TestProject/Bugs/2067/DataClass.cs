@@ -15,10 +15,10 @@ public class DataClass :
     public bool IsEnded { get; set; }
     public bool IsDisposed { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask OnTestRegistered(TestRegisteredContext context)
@@ -28,14 +28,14 @@ public class DataClass :
     }
 
 
-    public ValueTask OnTestStart(TestContext beforeTestContext)
+    public ValueTask OnTestStart(TestContext beforeTestContext, CancellationToken cancellationToken)
     {
         IsStarted = true;
         return default(ValueTask);
     }
 
 
-    public ValueTask OnTestEnd(TestContext testContext)
+    public ValueTask OnTestEnd(TestContext testContext, CancellationToken cancellationToken)
     {
         IsEnded = true;
         return default(ValueTask);

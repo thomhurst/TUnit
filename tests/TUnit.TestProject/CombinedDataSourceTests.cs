@@ -432,7 +432,7 @@ public class CombinedDataSourceTests
         public DateTime InitializationTime { get; private set; }
         public int Value { get; set; }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             // Simulate async initialization work
             await Task.Delay(10);
@@ -461,7 +461,7 @@ public class CombinedDataSourceTests
         public string ConnectionString { get; set; } = "Server=localhost;Database=TestDB";
         public int ConnectionAttempts { get; private set; }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             // Simulate database connection
             await Task.Delay(5);
@@ -496,7 +496,7 @@ public class CombinedDataSourceTests
         public bool IsInitialized { get; private set; }
         public string Name { get; set; } = string.Empty;
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             // Simulate async initialization that depends on injected properties
             await Task.Delay(5);
@@ -548,7 +548,7 @@ public class CombinedDataSourceTests
 
         public bool IsValidated { get; private set; }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             // Simulate validation that requires the injected Location
             await Task.Delay(5);
@@ -575,7 +575,7 @@ public class CombinedDataSourceTests
         public string Name { get; set; } = string.Empty;
         public bool IsGeolocated { get; private set; }
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             // Simulate geolocation service call
             await Task.Delay(3);

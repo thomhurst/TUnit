@@ -27,17 +27,17 @@ public class NestedInitializerExceptionPropagationTests(
         public FailingNestedInitializer NestedInitializer =>
             throw new InvalidOperationException("Simulated container startup failure");
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 
     public class FailingNestedInitializer : IAsyncInitializer
     {
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 }

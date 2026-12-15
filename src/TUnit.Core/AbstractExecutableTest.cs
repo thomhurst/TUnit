@@ -15,7 +15,7 @@ public abstract class AbstractExecutableTest
 
     public object?[] ClassArguments { get; init; } = [];
 
-    public abstract Task<object> CreateInstanceAsync();
+    public abstract Task<object> CreateInstanceAsync(CancellationToken cancellationToken);
 
     public abstract Task InvokeTestAsync(object instance, CancellationToken cancellationToken);
 

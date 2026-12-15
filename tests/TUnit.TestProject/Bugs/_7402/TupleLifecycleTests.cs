@@ -57,26 +57,26 @@ public class TupleLifecycleTests
         public int Starts { get; private set; }
         public int Ends { get; private set; }
         public int Order => 0;
-        public ValueTask OnTestStart(TestContext context)
+        public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
         {
             Starts++;
             return default;
         }
-        public ValueTask OnTestEnd(TestContext context)
+        public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
         {
             Ends++;
             return default;
         }
         public int Initializations { get; private set; }
         public int Disposals { get; private set; }
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             if (Dependency is null)
             {
                 throw new InvalidOperationException("Tuple element dependency must be injected before initialization.");
             }
             Initializations++;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
         public ValueTask DisposeAsync()
         {
@@ -132,10 +132,10 @@ public class MutableTupleInitializerTests
     public struct Fixture : IAsyncInitializer
     {
         public bool Initialized;
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Initialized = true;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 }
@@ -168,7 +168,7 @@ public class MutableTupleReceiverTests
     {
         public bool Initialized;
         public int Order => 0;
-        public ValueTask OnTestStart(TestContext context)
+        public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
         {
             Initialized = true;
             return default;

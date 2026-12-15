@@ -238,7 +238,7 @@ public class DeferredDiscoveryCleanupTests
         var builder = new TestBuilderContext { TestMetadata = current.TestDetails.MethodMetadata };
         var context = new TestContext("Unstarted", current.ServiceProvider, current.ClassContext, builder, CancellationToken.None);
         context.Metadata.TestDetails = current.Metadata.TestDetails;
-        return new ExecutableTest(_ => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
+        return new ExecutableTest((_, _) => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException())
         {
             TestId = context.Id, Arguments = [], Context = context
         };

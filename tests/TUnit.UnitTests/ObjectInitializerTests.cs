@@ -288,7 +288,7 @@ public class ObjectInitializerTests
     private sealed class CancellableAttemptInitializer : CancellableInitializer, ITestAttemptInitializer
     {
         public bool IsInitialized => false;
-        public override Task InitializeAsync() => throw new InvalidOperationException("The attempt initializer should run.");
+        public override ValueTask InitializeAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("The attempt initializer should run.");
         public ValueTask InitializeForTestAttemptAsync(TestContext context, CancellationToken cancellationToken) => new(WaitForCancellationAsync(cancellationToken));
     }
 
@@ -297,7 +297,7 @@ public class ObjectInitializerTests
         internal readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Unwinding = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public virtual Task InitializeAsync() => WaitForCancellationAsync(TestContext.Current!.Execution.CancellationToken);
+        public virtual ValueTask InitializeAsync(CancellationToken cancellationToken) => new(WaitForCancellationAsync(cancellationToken));
 
         protected async Task WaitForCancellationAsync(CancellationToken cancellationToken)
         {
@@ -414,7 +414,7 @@ public class ObjectInitializerTests
 
         public void ReleasePrefix() => _prefixGate.Set();
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _initializeCount);
             PrefixEntered.TrySetResult(true);
@@ -442,7 +442,7 @@ public class ObjectInitializerTests
 
         public void Fail(Exception exception) => _gate.SetException(exception);
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _initializeCount);
             onStart?.Invoke();
@@ -456,7 +456,7 @@ public class ObjectInitializerTests
 
         public int InitializeCount => Volatile.Read(ref _initializeCount);
 
-        public async Task InitializeAsync()
+        public async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _initializeCount);
             await Task.Yield();
@@ -469,10 +469,10 @@ public class ObjectInitializerTests
 
         public int InitializeCount => Volatile.Read(ref _initializeCount);
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _initializeCount);
-            return throwSynchronously ? throw exception : ThrowAfterYieldAsync();
+            return throwSynchronously ? throw exception : new ValueTask(ThrowAfterYieldAsync());
         }
 
         private async Task ThrowAfterYieldAsync()

@@ -126,7 +126,7 @@ public sealed class ConcurrentPropertyService(ConcurrentPropertyScope scope) : I
     public ConcurrentPropertyScope Scope { get; } = scope;
     public bool Initialized;
     public int DisposeCount;
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         await Task.Yield();
         Initialized = true;

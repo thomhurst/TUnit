@@ -17,10 +17,10 @@ public record InitialisableClass : IAsyncInitializer, IAsyncDisposable
         private set;
     }
 
-    public virtual Task InitializeAsync()
+    public virtual ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         InitializedCount += 1;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public int InitializedCount

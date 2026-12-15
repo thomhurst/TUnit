@@ -388,8 +388,8 @@ public class MutableTupleWithOptionalParameterTests
         public bool Initialized;
         public bool Started;
         public int Order => 0;
-        public Task InitializeAsync() { Initialized = true; return Task.CompletedTask; }
-        public ValueTask OnTestStart(TestContext context) { Started = true; return default; }
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) { Initialized = true; return ValueTask.CompletedTask; }
+        public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken) { Started = true; return default; }
     }
 
     private static async Task Check(Fixture fixture, int number)
@@ -407,12 +407,12 @@ public class MutableTupleWithOptionalParameterTests
         public int Order => 0;
         [ClassDataSource<Dependency>]
         public Dependency? Dependency { get; set; }
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Initialized = true;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
-        public ValueTask OnTestStart(TestContext context)
+        public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
         {
             Started = true;
             return default;

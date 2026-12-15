@@ -23,7 +23,7 @@ public class InitializerExceptionPropagationTests(
 
     public class FailingInitializerFactory : IAsyncInitializer
     {
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             throw new InvalidOperationException("Simulated initialization failure (e.g., Docker container failed to start)");
         }

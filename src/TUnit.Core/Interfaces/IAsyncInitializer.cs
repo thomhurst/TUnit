@@ -13,6 +13,7 @@ public interface IAsyncInitializer
     /// <summary>
     /// Asynchronously initializes the instance.
     /// </summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>
     /// A <see cref="Task"/> representing the asynchronous initialization operation.
     /// </returns>
@@ -35,5 +36,5 @@ public interface IAsyncInitializer
     /// For cleanup operations, consider implementing <see cref="IAsyncDisposable"/> alongside this interface.
     /// </para>
     /// </remarks>
-    Task InitializeAsync();
+    ValueTask InitializeAsync(CancellationToken cancellationToken);
 }

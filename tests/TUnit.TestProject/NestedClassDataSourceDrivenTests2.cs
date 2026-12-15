@@ -43,10 +43,10 @@ public class NestedClassDataSourceDrivenTests2
         [ClassDataSource<SomeClass2>(Shared = SharedType.PerAssembly)]
         public required SomeClass2 InnerClass { get; init; }
 
-        public override async Task InitializeAsync()
+        public override async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             await Assert.That(InnerClass.IsInitialized).IsTrue();
-            await base.InitializeAsync();
+            await base.InitializeAsync(cancellationToken);
         }
     }
 
@@ -55,10 +55,10 @@ public class NestedClassDataSourceDrivenTests2
         [ClassDataSource<SomeClass3>(Shared = SharedType.PerAssembly)]
         public required SomeClass3 InnerClass { get; init; }
 
-        public override async Task InitializeAsync()
+        public override async ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             await Assert.That(InnerClass.IsInitialized).IsTrue();
-            await base.InitializeAsync();
+            await base.InitializeAsync(cancellationToken);
         }
     }
 

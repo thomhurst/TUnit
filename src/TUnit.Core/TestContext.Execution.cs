@@ -16,11 +16,11 @@ public partial class TestContext
 
     internal CancellationToken SessionCancellationToken => ClassContext.AssemblyContext.TestSessionContext.SessionCancellationToken;
 
-    internal ValueTask<object> CreateTestInstanceAsync(ITestInstanceExecutor executor, Func<ValueTask<object>> create)
+    internal ValueTask<object> CreateTestInstanceAsync(ITestInstanceExecutor executor, Func<CancellationToken, ValueTask<object>> create)
     {
         // The attempt owns the instance as soon as the native factory returns, even if the
         // executor subsequently fails while unwinding its execution scope.
-        return executor.CreateTestInstance(this, async () => Metadata.TestDetails.ClassInstance = await create().ConfigureAwait(false), SessionCancellationToken);
+        return executor.CreateTestInstance(this, async () => Metadata.TestDetails.ClassInstance = await create(SessionCancellationToken).ConfigureAwait(false), SessionCancellationToken);
     }
 
     // Internal backing fields and properties

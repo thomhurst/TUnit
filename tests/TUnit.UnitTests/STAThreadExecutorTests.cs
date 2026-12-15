@@ -13,7 +13,7 @@ public class STAThreadExecutorTests
 #pragma warning disable CA1416 // Deliberately exercising the Windows-only executor off Windows.
         var executor = new STAThreadExecutor();
 
-        var exception = await Assert.That(() => executor.ExecuteBeforeTestDiscoveryHook(null!, null!, () => default).AsTask())
+        var exception = await Assert.That(() => executor.ExecuteBeforeTestDiscoveryHook(null!, null!, () => default, TestContext.Current!.CancellationToken).AsTask())
             .Throws<TUnitException>();
 #pragma warning restore CA1416
 

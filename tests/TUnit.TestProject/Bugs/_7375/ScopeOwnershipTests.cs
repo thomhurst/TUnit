@@ -22,7 +22,7 @@ public sealed class NestedInitializer : IDisposable, TUnit.Core.Interfaces.IAsyn
     public int DisposeCount { get; private set; }
     public int InitializeCount { get; private set; }
     public void Dispose() => DisposeCount++;
-    public Task InitializeAsync() { InitializeCount++; return Task.CompletedTask; }
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) { InitializeCount++; return ValueTask.CompletedTask; }
 }
 
 public sealed class UntrackedService : IDisposable, TUnit.Core.Interfaces.IAsyncInitializer
@@ -30,7 +30,7 @@ public sealed class UntrackedService : IDisposable, TUnit.Core.Interfaces.IAsync
     public NestedInitializer Nested { get; } = new();
     public int DisposeCount { get; private set; }
     public void Dispose() => DisposeCount++;
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 }
 
 public sealed class UntrackingScopeAttribute : DependencyInjectionDataSourceAttribute<UntrackingScope>
@@ -187,7 +187,7 @@ public class NonDisposableSelfResolvingScopeObserverTests
 public sealed class NestedScope : IDisposable, TUnit.Core.Interfaces.IAsyncInitializer
 {
     public int DisposeCount { get; private set; }
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     public void Dispose()
     {
         if (++DisposeCount > 1) throw new InvalidOperationException("Scope disposed twice");

@@ -57,7 +57,7 @@ public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstanc
     public ValueTask DisposeTestInstance(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) =>
         Execute(context, "executor:dispose", action, cancellationToken);
 
-    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action) =>
+    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) =>
         Execute(context, "executor:body", action);
 
     private static void CheckSessionToken(TestContext context, CancellationToken token) =>

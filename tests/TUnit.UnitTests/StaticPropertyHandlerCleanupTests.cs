@@ -58,7 +58,7 @@ public class StaticPropertyHandlerCleanupTests
     {
         public NestedLeaseFixture Child { get; set; } = new();
         public int DisposeCount;
-        public Task InitializeAsync() => Task.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
         public void Dispose() { DisposeCount++; Child.Dispose(); }
     }
 
@@ -639,7 +639,7 @@ public class StaticPropertyHandlerCleanupTests
     {
         public int DisposeCount;
         public int InitializeCount;
-        public Task InitializeAsync() { InitializeCount++; return Task.CompletedTask; }
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) { InitializeCount++; return ValueTask.CompletedTask; }
         public void Dispose() { DisposeCount++; }
     }
 

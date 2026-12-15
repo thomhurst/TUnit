@@ -20,13 +20,15 @@ public static class ClassConstructorHelper
         IReadOnlyList<Attribute> attributes,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type testClassType,
         string testSessionId,
-        TestContext testContext)
+        TestContext testContext,
+        CancellationToken cancellationToken)
     {
         return await TryCreateInstanceWithClassConstructor(
             attributes,
             testClassType,
             TestBuilderContext.FromTestContext(testContext, GetDataSourceAttribute(attributes)),
-            testSessionId);
+            testSessionId,
+            cancellationToken);
     }
 
     /// <summary>
@@ -41,7 +43,8 @@ public static class ClassConstructorHelper
         IReadOnlyList<Attribute> attributes,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type testClassType,
         TestBuilderContext testBuilderContext,
-        string testSessionId)
+        string testSessionId,
+        CancellationToken cancellationToken)
     {
         var classConstructorAttribute = GetClassConstructorAttribute(attributes);
 
@@ -62,7 +65,7 @@ public static class ClassConstructorHelper
             TestBuilderContext = testBuilderContext
         };
 
-        return await classConstructor.Create(testClassType, classConstructorMetadata);
+        return await classConstructor.Create(testClassType, classConstructorMetadata, cancellationToken);
     }
 
     /// <summary>

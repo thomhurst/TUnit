@@ -6,9 +6,9 @@ public class DataClass : IAsyncInitializer, IAsyncDisposable
 {
     public bool Disposed { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

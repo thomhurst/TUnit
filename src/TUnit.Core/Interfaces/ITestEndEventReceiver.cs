@@ -31,8 +31,9 @@ public interface ITestEndEventReceiver : IEventReceiver
     /// Called when a test has completed execution.
     /// </summary>
     /// <param name="context">The test context containing information about the completed test, including its result.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask OnTestEnd(TestContext context);
+    ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the execution stage of this event receiver relative to instance-level hooks.

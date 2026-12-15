@@ -38,6 +38,7 @@ public interface ITestSkippedEventReceiver : IEventReceiver
     /// </summary>
     /// <param name="context">The test context containing information about the skipped test,
     /// including the skip reason accessible via the context.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask OnTestSkipped(TestContext context);
+    ValueTask OnTestSkipped(TestContext context, CancellationToken cancellationToken);
 }

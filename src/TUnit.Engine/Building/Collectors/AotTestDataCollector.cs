@@ -470,9 +470,9 @@ internal sealed class AotTestDataCollector : ITestDataCollector
 
     private sealed class FailedDynamicTestMetadata(Exception exception) : TestMetadata
     {
-        public override Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory
+        public override Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory
         {
-            get => (context, metadata) => new FailedExecutableTest(exception)
+            get => (context, metadata, cancellationToken) => new FailedExecutableTest(exception)
             {
                 TestId = context.TestId,
                 Metadata = metadata,

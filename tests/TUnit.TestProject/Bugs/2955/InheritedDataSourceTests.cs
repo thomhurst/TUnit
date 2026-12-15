@@ -11,11 +11,11 @@ public class Data1 : IAsyncInitializer
 {
     public string Value { get; set; } = string.Empty;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Value = "Data1 Initialized";
         Console.WriteLine($"Data1 InitializeAsync called - Value: {Value}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
@@ -26,24 +26,24 @@ public class Data2 : IAsyncInitializer
 
     public string Value { get; set; } = string.Empty;
 
-    public virtual Task InitializeAsync()
+    public virtual ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should be called after Data1 has been injected and initialized
         Value = $"Data2 Initialized (Data1: {Data1?.Value ?? "NULL"})";
         Console.WriteLine($"Data2 InitializeAsync called - Value: {Value}, Data1: {Data1?.Value ?? "NULL"}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 
 // Data3 inherits from Data2, so it should inherit the Data1 property with its ClassDataSource attribute
 public class Data3 : Data2
 {
-    public override Task InitializeAsync()
+    public override ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // This should be called after Data1 has been injected and initialized
         Value = $"Data3 Initialized (Data1: {Data1?.Value ?? "NULL"})";
         Console.WriteLine($"Data3 InitializeAsync called - Value: {Value}, Data1: {Data1?.Value ?? "NULL"}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

@@ -29,7 +29,7 @@ public class FsCheckPropertyTestExecutor : ITestExecutor
         _propertyAttribute = propertyAttribute;
     }
 
-    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action)
+    public ValueTask ExecuteTest(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken)
     {
         var testDetails = context.Metadata.TestDetails;
         var classInstance = testDetails.ClassInstance;

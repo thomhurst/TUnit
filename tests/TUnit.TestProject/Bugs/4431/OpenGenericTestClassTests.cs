@@ -18,10 +18,10 @@ public class SimpleDataSource4431 : IAsyncInitializer
 {
     public string ConnectionString { get; private set; } = null!;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         ConnectionString = "Server=localhost;Database=test";
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }
 

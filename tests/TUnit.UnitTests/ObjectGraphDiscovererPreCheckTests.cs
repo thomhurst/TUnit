@@ -130,7 +130,7 @@ public class ObjectGraphDiscovererPreCheckTests
 
     public class MarkerInitializer : NonInitializerBase, IMarker, IInitializerMarker
     {
-        public Task InitializeAsync() => Task.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 
     public class PlainHolder
@@ -176,7 +176,7 @@ public class ObjectGraphDiscovererPreCheckTests
         public MarkerInitializer Typed { get; } = new();
         public object Untyped { get; } = new MarkerInitializer();
 
-        public Task InitializeAsync() => Task.CompletedTask;
+        public ValueTask InitializeAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 
     public class InjectedMarkerInterfaceHolder

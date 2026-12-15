@@ -73,15 +73,15 @@ public interface ITUnitPlugin :
     ValueTask ITestDiscoveryEventReceiver.OnTestDiscovered(DiscoveredTestContext context) => default;
 
     /// <inheritdoc />
-    ValueTask ITestStartEventReceiver.OnTestStart(TestContext context) => default;
+    ValueTask ITestStartEventReceiver.OnTestStart(TestContext context, CancellationToken cancellationToken) => default;
 
     /// <inheritdoc />
-    ValueTask ITestEndEventReceiver.OnTestEnd(TestContext context) => default;
+    ValueTask ITestEndEventReceiver.OnTestEnd(TestContext context, CancellationToken cancellationToken) => default;
 
     /// <inheritdoc />
-    ValueTask ITestSkippedEventReceiver.OnTestSkipped(TestContext context) => default;
+    ValueTask ITestSkippedEventReceiver.OnTestSkipped(TestContext context, CancellationToken cancellationToken) => default;
 
     /// <inheritdoc />
-    ValueTask ITestRetryEventReceiver.OnTestRetry(TestContext context, int retryAttempt) => default;
+    ValueTask ITestRetryEventReceiver.OnTestRetry(TestContext context, int retryAttempt, CancellationToken cancellationToken) => default;
 #endif
 }

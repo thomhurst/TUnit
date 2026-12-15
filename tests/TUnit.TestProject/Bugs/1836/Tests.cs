@@ -19,13 +19,13 @@ public class TestDbContext : IAsyncInitializer, IAsyncDisposable, ITestEndEventR
         return [];
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         _isConnectionOpen = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public ValueTask OnTestEnd(TestContext testContext)
+    public ValueTask OnTestEnd(TestContext testContext, CancellationToken cancellationToken)
     {
         if (!_isConnectionOpen)
         {

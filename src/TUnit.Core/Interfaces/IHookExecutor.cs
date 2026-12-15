@@ -27,8 +27,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The context for the test discovery phase.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteBeforeTestDiscoveryHook(MethodMetadata hookMethodInfo, BeforeTestDiscoveryContext context, Func<ValueTask> action);
+    ValueTask ExecuteBeforeTestDiscoveryHook(MethodMetadata hookMethodInfo, BeforeTestDiscoveryContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes a "before test session" hook.
@@ -36,8 +37,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The test session context.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteBeforeTestSessionHook(MethodMetadata hookMethodInfo, TestSessionContext context, Func<ValueTask> action);
+    ValueTask ExecuteBeforeTestSessionHook(MethodMetadata hookMethodInfo, TestSessionContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes a "before assembly" hook.
@@ -45,8 +47,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The assembly hook context.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteBeforeAssemblyHook(MethodMetadata hookMethodInfo, AssemblyHookContext context, Func<ValueTask> action);
+    ValueTask ExecuteBeforeAssemblyHook(MethodMetadata hookMethodInfo, AssemblyHookContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes a "before class" hook.
@@ -54,8 +57,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The class hook context.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteBeforeClassHook(MethodMetadata hookMethodInfo, ClassHookContext context, Func<ValueTask> action);
+    ValueTask ExecuteBeforeClassHook(MethodMetadata hookMethodInfo, ClassHookContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes a "before test" hook.
@@ -63,8 +67,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The test context for the test about to execute.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteBeforeTestHook(MethodMetadata hookMethodInfo, TestContext context, Func<ValueTask> action);
+    ValueTask ExecuteBeforeTestHook(MethodMetadata hookMethodInfo, TestContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes an "after test discovery" hook.
@@ -72,8 +77,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The test discovery context.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteAfterTestDiscoveryHook(MethodMetadata hookMethodInfo, TestDiscoveryContext context, Func<ValueTask> action);
+    ValueTask ExecuteAfterTestDiscoveryHook(MethodMetadata hookMethodInfo, TestDiscoveryContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes an "after test session" hook.
@@ -81,8 +87,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The test session context.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteAfterTestSessionHook(MethodMetadata hookMethodInfo, TestSessionContext context, Func<ValueTask> action);
+    ValueTask ExecuteAfterTestSessionHook(MethodMetadata hookMethodInfo, TestSessionContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes an "after assembly" hook.
@@ -90,8 +97,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The assembly hook context.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteAfterAssemblyHook(MethodMetadata hookMethodInfo, AssemblyHookContext context, Func<ValueTask> action);
+    ValueTask ExecuteAfterAssemblyHook(MethodMetadata hookMethodInfo, AssemblyHookContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes an "after class" hook.
@@ -99,8 +107,9 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The class hook context.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteAfterClassHook(MethodMetadata hookMethodInfo, ClassHookContext context, Func<ValueTask> action);
+    ValueTask ExecuteAfterClassHook(MethodMetadata hookMethodInfo, ClassHookContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 
     /// <summary>
     /// Executes an "after test" hook.
@@ -108,6 +117,7 @@ public interface IHookExecutor
     /// <param name="hookMethodInfo">Metadata about the hook method being executed.</param>
     /// <param name="context">The test context for the completed test.</param>
     /// <param name="action">The hook body to execute.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask ExecuteAfterTestHook(MethodMetadata hookMethodInfo, TestContext context, Func<ValueTask> action);
+    ValueTask ExecuteAfterTestHook(MethodMetadata hookMethodInfo, TestContext context, Func<ValueTask> action, CancellationToken cancellationToken);
 }

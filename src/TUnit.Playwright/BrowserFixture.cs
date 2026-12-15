@@ -42,7 +42,7 @@ public class BrowserFixture : IAsyncInitializer, IAsyncDisposable
     protected virtual BrowserTypeLaunchOptions GetLaunchOptions() =>
         TUnitPlaywrightSettings.Default.DefaultBrowserTypeLaunchOptions ?? new BrowserTypeLaunchOptions();
 
-    public virtual async Task InitializeAsync()
+    public virtual async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         var browserName = BrowserName;
         var browserType = PlaywrightFixture.Playwright[browserName]
@@ -57,7 +57,7 @@ public class BrowserFixture : IAsyncInitializer, IAsyncDisposable
     /// Returns the browser for a new context. When the browser disconnected and
     /// <see cref="TUnitPlaywrightSettings.RelaunchDisconnectedBrowser"/> is set, launches it again first.
     /// </summary>
-    internal async Task<IBrowser> GetBrowserForNewContextAsync()
+    internal async Task<IBrowser> GetBrowserForNewContextAsync(CancellationToken cancellationToken = default)
     {
         var browser = Browser;
         if (!TUnitPlaywrightSettings.Default.RelaunchDisconnectedBrowser || browser is null ||
@@ -66,14 +66,14 @@ public class BrowserFixture : IAsyncInitializer, IAsyncDisposable
             return browser!;
         }
 
-        await _relaunch.WaitAsync().ConfigureAwait(false);
+        await _relaunch.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             // Another test may have relaunched the browser while this one waited.
             if (ReferenceEquals(Browser, browser))
             {
                 await CloseDisconnectedBrowserAsync(browser).ConfigureAwait(false);
-                await InitializeAsync().ConfigureAwait(false);
+                await InitializeAsync(cancellationToken).ConfigureAwait(false);
             }
 
             return Browser;

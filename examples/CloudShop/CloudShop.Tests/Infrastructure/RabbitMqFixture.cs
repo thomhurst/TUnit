@@ -21,7 +21,7 @@ public class RabbitMqFixture : IAsyncInitializer, IAsyncDisposable
     public IConnection Connection => _connection
         ?? throw new InvalidOperationException("RabbitMQ not initialized");
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         var connectionString = await App.GetConnectionStringAsync("rabbitmq");
         var factory = new ConnectionFactory { Uri = new Uri(connectionString) };

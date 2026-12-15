@@ -4,12 +4,7 @@ namespace TUnit.Analyzers.Tests;
 
 public class ClassConstructorDataSourceAnalyzerTests
 {
-    [Test]
-    public async Task Class_Attribute_No_Error()
-    {
-        await Verifier
-            .VerifyAnalyzerAsync(
-                """
+    private const string Source = """
                 using System;
                 using System.Diagnostics.CodeAnalysis;
                 using System.Threading.Tasks;
@@ -31,12 +26,19 @@ public class ClassConstructorDataSourceAnalyzerTests
 
                 public class MyClassConstructor : IClassConstructor
                 {
-                    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata)
+                    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata, System.Threading.CancellationToken cancellationToken)
                     {
                         return Task.FromResult(Activator.CreateInstance(type, 1)!);
                     }
                 }
-                """,
+                """;
+
+    [Test]
+    public async Task Class_Attribute_No_Error()
+    {
+        await Verifier
+            .VerifyAnalyzerAsync(
+                Source,
                 test => test.CompilerDiagnostics = Microsoft.CodeAnalysis.Testing.CompilerDiagnostics.None
             );
     }
@@ -69,7 +71,7 @@ public class ClassConstructorDataSourceAnalyzerTests
 
                 public class MyClassConstructor : IClassConstructor
                 {
-                    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata)
+                    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata, System.Threading.CancellationToken cancellationToken)
                     {
                         return Task.FromResult(Activator.CreateInstance(type, 1)!);
                     }

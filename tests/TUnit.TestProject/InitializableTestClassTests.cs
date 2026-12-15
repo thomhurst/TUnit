@@ -6,10 +6,10 @@ namespace TUnit.TestProject;
 [EngineTest(ExpectedResult.Pass)]
 public class InitializableTestClassTests : IAsyncInitializer
 {
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         IsInitialized = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public bool IsInitialized

@@ -623,7 +623,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
     /// }
     /// </code>
     /// </summary>
-    public virtual async Task InitializeAsync()
+    public virtual async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -837,7 +837,7 @@ public class AspireFixture<TAppHost> : IAsyncInitializer, IAsyncDisposable, ITes
     /// per-request correlation, rely on the OTLP receiver (<see cref="EnableTelemetryCollection"/>),
     /// which routes a SUT's logs to the originating test live, via trace context.
     /// </remarks>
-    public async ValueTask OnTestEnd(TestContext context)
+    public async ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         var app = _app;
         if (!DumpResourceLogsOnFailure || app is null || context.Execution.Result?.State != TestState.Failed)

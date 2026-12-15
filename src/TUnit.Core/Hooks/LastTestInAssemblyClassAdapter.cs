@@ -52,6 +52,6 @@ public class LastTestInAssemblyAdapter(ILastTestInAssemblyEventReceiver lastTest
 
     public async ValueTask ExecuteAsync(AssemblyHookContext context, CancellationToken cancellationToken)
     {
-        await lastTestInAssemblyEventReceiver.OnLastTestInAssembly(context, testContext);
+        await lastTestInAssemblyEventReceiver.OnLastTestInAssembly(context, testContext, cancellationToken);
     }
 }

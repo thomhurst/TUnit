@@ -11,19 +11,19 @@ public class EventReceiverAttribute : Attribute, ITestStartEventReceiver, ITestE
     
     public int Order => 0;
     
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         Events.Add($"TestStart: {context. Metadata.DisplayName}");
         return default(ValueTask);
     }
     
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         Events.Add($"TestEnd: {context. Metadata.DisplayName}");
         return default(ValueTask);
     }
     
-    public ValueTask OnTestSkipped(TestContext context)
+    public ValueTask OnTestSkipped(TestContext context, CancellationToken cancellationToken)
     {
         Events.Add($"TestSkipped: {context. Metadata.DisplayName}");
         return default(ValueTask);

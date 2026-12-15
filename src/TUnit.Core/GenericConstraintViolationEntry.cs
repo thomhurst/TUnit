@@ -132,8 +132,8 @@ internal sealed class GenericConstraintViolationTestMetadata : TestMetadata
     }
 
     // Every row of the data sources fails test building, so an executable test is never created.
-    public override Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory
-        => static (_, metadata) => throw new InvalidOperationException(
+    public override Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory
+        => static (_, metadata, cancellationToken) => throw new InvalidOperationException(
             $"Test '{metadata.TestName}' on '{metadata.TestClassType.Name}' only reports generic constraint violations and cannot be executed.");
 }
 

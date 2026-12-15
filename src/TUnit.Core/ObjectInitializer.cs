@@ -140,7 +140,7 @@ internal static class ObjectInitializer
             {
                 // Only the caller that published the task runs InitializeAsync - inline up to its
                 // first await, as before, but with no lock held (#6904).
-                _ = RunInitializerAsync(asyncInitializer, completionSource);
+                _ = RunInitializerAsync(asyncInitializer, completionSource, cancellationToken);
             }
         }
 
@@ -151,11 +151,11 @@ internal static class ObjectInitializer
         await initializationTask.WaitAsync(cancellationToken);
     }
 
-    private static async Task RunInitializerAsync(IAsyncInitializer asyncInitializer, TaskCompletionSource<bool> completionSource)
+    private static async Task RunInitializerAsync(IAsyncInitializer asyncInitializer, TaskCompletionSource<bool> completionSource, CancellationToken cancellationToken)
     {
         try
         {
-            await asyncInitializer.InitializeAsync().ConfigureAwait(false);
+            await asyncInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

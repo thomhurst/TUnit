@@ -53,5 +53,5 @@ public class RecordVideoAttribute(string path = "playwright-artifacts", int widt
     }
 
     /// <inheritdoc />
-    public ValueTask OnTestEnd(TestContext context) => PlaywrightRecordingScope.CompleteAsync(context);
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken) => PlaywrightRecordingScope.CompleteAsync(context);
 }

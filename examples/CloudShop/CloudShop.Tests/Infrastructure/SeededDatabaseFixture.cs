@@ -17,7 +17,7 @@ public class SeededDatabaseFixture : IAsyncInitializer
 
     public List<ProductResponse> SeededProducts { get; } = [];
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         // Seed extra test products via the API
         var testProducts = new[]

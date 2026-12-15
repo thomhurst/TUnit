@@ -30,7 +30,7 @@ public class CrashedExecutableLogTests
         var fixture = new CrashingProbeFixture(retain: false);
         try
         {
-            await Assert.That(fixture.InitializeAsync).Throws<InvalidOperationException>();
+            await Assert.That(async () => await fixture.InitializeAsync(CancellationToken.None)).Throws<InvalidOperationException>();
 
             // The startup-failure dump reads logs live (no retention), via the persisted console stream.
             var dump = fixture.ProgressMessages.FirstOrDefault(m => m.Contains("resource diagnostics"));
@@ -50,7 +50,7 @@ public class CrashedExecutableLogTests
         var fixture = new CrashingProbeFixture(retain: true);
         try
         {
-            await Assert.That(fixture.InitializeAsync).Throws<InvalidOperationException>();
+            await Assert.That(async () => await fixture.InitializeAsync(CancellationToken.None)).Throws<InvalidOperationException>();
         }
         finally
         {

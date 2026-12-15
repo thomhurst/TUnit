@@ -34,14 +34,14 @@ public class WebApplicationFactory : IAsyncInitializer, IAsyncDisposable
         Console.WriteLine($"[WebApplicationFactory] Constructor called - Instance #{InstanceId}");
     }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _initializeCount);
         IsInitialized = true;
         Console.WriteLine($"[WebApplicationFactory] InitializeAsync called - Instance #{InstanceId}");
         Console.WriteLine($"  -> RabbitContainer Instance: #{RabbitContainer.InstanceId}");
         Console.WriteLine($"  -> SqlContainer Instance: #{SqlContainer.InstanceId}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

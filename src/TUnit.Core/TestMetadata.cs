@@ -139,7 +139,7 @@ public abstract class TestMetadata
     /// Both AOT and reflection modes must provide delegates with identical signatures.
     /// The delegates encapsulate all mode-specific behavior.
     /// </summary>
-    public abstract Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory { get; }
+    public abstract Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory { get; }
 
     /// <summary>
     /// Cached treenode filter path built from this metadata's assembly/namespace/class/method.

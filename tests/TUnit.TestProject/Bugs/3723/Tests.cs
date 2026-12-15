@@ -8,7 +8,8 @@ public sealed class StateBagClassConstructor : IClassConstructor
 {
     public Task<object> Create(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type,
-        ClassConstructorMetadata classConstructorMetadata)
+        ClassConstructorMetadata classConstructorMetadata,
+        CancellationToken cancellationToken)
     {
         classConstructorMetadata.TestBuilderContext.StateBag["TestKey"] = "TestValue";
         classConstructorMetadata.TestBuilderContext.StateBag["Counter"] = 0;

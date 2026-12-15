@@ -15,11 +15,11 @@ public class ApiClientFixture : IAsyncInitializer
 
     public HttpClient Client { get; private set; } = null!;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Client = App.CreateHttpClient("apiservice");
         Client.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/json"));
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 }

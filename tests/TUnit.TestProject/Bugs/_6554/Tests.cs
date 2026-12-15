@@ -22,19 +22,19 @@ public sealed class EventRecordingResource : IAsyncInitializer, ITestStartEventR
     public int OnTestStartCount { get; private set; }
     public int OnTestEndCount { get; private set; }
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         InitializeAsyncRan = true;
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
-    public ValueTask OnTestStart(TestContext context)
+    public ValueTask OnTestStart(TestContext context, CancellationToken cancellationToken)
     {
         OnTestStartCount++;
         return default;
     }
 
-    public ValueTask OnTestEnd(TestContext context)
+    public ValueTask OnTestEnd(TestContext context, CancellationToken cancellationToken)
     {
         OnTestEndCount++;
         return default;

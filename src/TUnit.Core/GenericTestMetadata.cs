@@ -19,11 +19,11 @@ public sealed class GenericTestMetadata : TestMetadata
     /// Factory delegate that creates an ExecutableTest for this metadata.
     /// Uses ConcreteInstantiations when available (AOT-compatible), otherwise falls back to reflection.
     /// </summary>
-    public override Func<ExecutableTestCreationContext, TestMetadata, AbstractExecutableTest> CreateExecutableTestFactory
+    public override Func<ExecutableTestCreationContext, TestMetadata, CancellationToken, AbstractExecutableTest> CreateExecutableTestFactory
     {
         get
         {
-            return (context, metadata) =>
+            return (context, metadata, cancellationToken) =>
             {
                 var genericMetadata = (GenericTestMetadata)metadata;
 
@@ -48,7 +48,7 @@ public sealed class GenericTestMetadata : TestMetadata
                         if (genericMetadata.ConcreteInstantiations.TryGetValue(typeKey, out var concreteMetadata))
                         {
                             // Use the concrete metadata's factory to create the executable test
-                            return concreteMetadata.CreateExecutableTestFactory(context, concreteMetadata);
+                            return concreteMetadata.CreateExecutableTestFactory(context, concreteMetadata, cancellationToken);
                         }
                     }
                     else
@@ -65,7 +65,7 @@ public sealed class GenericTestMetadata : TestMetadata
                 }
 
                 // Fall back to runtime resolution (existing logic)
-                Task<object> CreateInstance(TestContext testContext)
+                Task<object> CreateInstance(TestContext testContext, CancellationToken cancellationToken)
                 {
                     if (context.TestClassInstanceFactory is { } factory)
                     {
@@ -73,15 +73,15 @@ public sealed class GenericTestMetadata : TestMetadata
                     }
 
                     return testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor executor
-                        ? CreateWithExecutor(executor, testContext)
-                        : CreateInstanceCore(testContext);
+                        ? CreateWithExecutor(executor, testContext, cancellationToken)
+                        : CreateInstanceCore(testContext, cancellationToken);
                 }
 
                 // Keep the capturing action off the path used by ordinary executors.
-                Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext) =>
-                    testContext.CreateTestInstanceAsync(executor, () => new(CreateInstanceCore(testContext))).AsTask();
+                Task<object> CreateWithExecutor(ITestInstanceExecutor executor, TestContext testContext, CancellationToken cancellationToken) =>
+                    testContext.CreateTestInstanceAsync(executor, (cancellationToken) => new(CreateInstanceCore(testContext, cancellationToken))).AsTask();
 
-                async Task<object> CreateInstanceCore(TestContext testContext)
+                async Task<object> CreateInstanceCore(TestContext testContext, CancellationToken cancellationToken)
                 {
                     // Try to create instance with ClassConstructor attribute
                     var attributes = metadata.GetOrCreateAttributes();
@@ -93,7 +93,8 @@ public sealed class GenericTestMetadata : TestMetadata
                         attributes,
                         TestClassType,
                         metadata.TestSessionId,
-                        testContext);
+                        testContext,
+                        cancellationToken);
 
                     if (classInstance != null)
                     {

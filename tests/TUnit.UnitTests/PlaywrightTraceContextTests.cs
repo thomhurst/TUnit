@@ -146,7 +146,7 @@ public class PlaywrightTraceContextTests
             BrowserFixture = new BrowserFixture { Browser = browser, PlaywrightFixture = null! }
         };
 
-        await fixture.InitializeAsync();
+        await fixture.InitializeAsync(CancellationToken.None);
 
         var (pattern, handler) = CapturedRoute(context);
         await Assert.That(pattern.IsMatch("https://app.test/")).IsTrue();
@@ -182,7 +182,7 @@ public class PlaywrightTraceContextTests
             BrowserFixture = new BrowserFixture { Browser = browser, PlaywrightFixture = null! }
         };
 
-        await Assert.That(fixture.InitializeAsync).Throws<PlaywrightException>();
+        await Assert.That(async () => await fixture.InitializeAsync(CancellationToken.None)).Throws<PlaywrightException>();
         await context.Received(1).CloseAsync();
         await Assert.That(fixture.Context).IsNull();
     }

@@ -30,7 +30,7 @@ public class DependencyInjectionClassConstructor2 : IClassConstructor, ITestEndE
     private IServiceProvider? _serviceProvider;
     private AsyncServiceScope _scope;
 
-    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata)
+    public Task<object> Create([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type type, ClassConstructorMetadata classConstructorMetadata, CancellationToken cancellationToken)
     {
         _serviceProvider = CreateServiceProvider();
         _scope = _serviceProvider.CreateAsyncScope();
@@ -39,7 +39,7 @@ public class DependencyInjectionClassConstructor2 : IClassConstructor, ITestEndE
         return Task.FromResult(instance);
     }
 
-    public ValueTask OnTestEnd(TestContext testContext)
+    public ValueTask OnTestEnd(TestContext testContext, CancellationToken cancellationToken)
     {
         return _scope.DisposeAsync();
     }

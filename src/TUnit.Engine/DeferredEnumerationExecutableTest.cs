@@ -21,7 +21,7 @@ internal sealed class DeferredEnumerationExecutableTest : AbstractExecutableTest
         ExpansionCompletedWithoutChildren = true;
     }
 
-    public override Task<object> CreateInstanceAsync() =>
+    public override Task<object> CreateInstanceAsync(CancellationToken cancellationToken) =>
         throw new InvalidOperationException(
             $"Deferred enumeration placeholder '{TestId}' was scheduled directly. It must be expanded by DeferredTestExpander before execution.");
 

@@ -9,11 +9,11 @@ public class Issue3219DataClass : IAsyncInitializer, IAsyncDisposable
 {
     public int Value { get; private set; } = 0;
 
-    public Task InitializeAsync()
+    public ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         Value = 42;
         Console.WriteLine($"Issue3219DataClass initialized, Value = {Value}");
-        return Task.CompletedTask;
+        return ValueTask.CompletedTask;
     }
 
     public async ValueTask DisposeAsync()

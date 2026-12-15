@@ -40,7 +40,7 @@ public record InstanceHookMethod : HookMethod, IExecutableHook<TestContext>
         }
 
         return ResolveEffectiveExecutor(context).ExecuteBeforeTestHook(MethodInfo, context,
-            () => HookBodyInvoker.InvokeAsync(Body!, context.Metadata.TestDetails.ClassInstance, context, cancellationToken)
+            () => HookBodyInvoker.InvokeAsync(Body!, context.Metadata.TestDetails.ClassInstance, context, cancellationToken), cancellationToken
         );
     }
 }

@@ -26,13 +26,13 @@ public sealed class FirstEventRecordingResource : IFirstTestInTestSessionEventRe
     public static bool OnFirstTestInSessionRan { get; private set; }
     public static bool OnFirstTestInAssemblyRan { get; private set; }
 
-    public ValueTask OnFirstTestInTestSession(TestSessionContext current, TestContext testContext)
+    public ValueTask OnFirstTestInTestSession(TestSessionContext current, TestContext testContext, CancellationToken cancellationToken)
     {
         OnFirstTestInSessionRan = true;
         return default;
     }
 
-    public ValueTask OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext)
+    public ValueTask OnFirstTestInAssembly(AssemblyHookContext context, TestContext testContext, CancellationToken cancellationToken)
     {
         OnFirstTestInAssemblyRan = true;
         return default;

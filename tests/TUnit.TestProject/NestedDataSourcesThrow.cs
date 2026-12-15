@@ -23,10 +23,10 @@ public class NestedDataSourcesThrow
 
         public bool IsInitialized { get; set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             IsInitialized = true;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 
@@ -37,10 +37,10 @@ public class NestedDataSourcesThrow
 
         public bool IsInitialized { get; set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             IsInitialized = true;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 
@@ -52,10 +52,10 @@ public class NestedDataSourcesThrow
         }
         public bool IsInitialized { get; set; }
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             IsInitialized = true;
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 }

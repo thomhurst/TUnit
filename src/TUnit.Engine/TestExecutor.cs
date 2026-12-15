@@ -664,7 +664,7 @@ internal class TestExecutor
         => testExecutor.ExecuteTest(executableTest.Context,
             () => new ValueTask(executableTest.InvokeTestAsync(
                 executableTest.Context.Metadata.TestDetails.ClassInstance,
-                executableTest.Context.Execution.CancellationToken)));
+                executableTest.Context.Execution.CancellationToken)), executableTest.Context.Execution.CancellationToken);
 
     private static async ValueTask ExecuteTestAsync(AbstractExecutableTest executableTest, CancellationToken cancellationToken)
     {

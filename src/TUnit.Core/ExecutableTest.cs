@@ -7,7 +7,7 @@ namespace TUnit.Core;
 /// </summary>
 public sealed class ExecutableTest : AbstractExecutableTest
 {
-    private readonly Func<TestContext, Task<object>> _createInstance;
+    private readonly Func<TestContext, CancellationToken, Task<object>> _createInstance;
     private readonly Func<object, object?[], TestContext, CancellationToken, Task> _invokeTest;
 
     /// <summary>
@@ -17,16 +17,16 @@ public sealed class ExecutableTest : AbstractExecutableTest
     /// <param name="createInstance">Delegate that creates the test instance with all necessary initialization</param>
     /// <param name="invokeTest">Delegate that invokes the test method with proper parameter handling</param>
     public ExecutableTest(
-        Func<TestContext, Task<object>> createInstance,
+        Func<TestContext, CancellationToken, Task<object>> createInstance,
         Func<object, object?[], TestContext, CancellationToken, Task> invokeTest)
     {
         _createInstance = createInstance ?? throw new ArgumentNullException(nameof(createInstance));
         _invokeTest = invokeTest ?? throw new ArgumentNullException(nameof(invokeTest));
     }
 
-    public override async Task<object> CreateInstanceAsync()
+    public override async Task<object> CreateInstanceAsync(CancellationToken cancellationToken)
     {
-        return await _createInstance(Context);
+        return await _createInstance(Context, cancellationToken);
     }
 
     public override async Task InvokeTestAsync(object instance, CancellationToken cancellationToken)

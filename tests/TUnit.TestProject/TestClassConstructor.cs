@@ -5,7 +5,7 @@ namespace TUnit.TestProject;
 
 public class TestClassConstructor : IClassConstructor
 {
-    public Task<object> Create(Type type, ClassConstructorMetadata classConstructorMetadata)
+    public Task<object> Create(Type type, ClassConstructorMetadata classConstructorMetadata, CancellationToken cancellationToken)
     {
         // For ClassConstructorTest, create it with a DummyReferenceTypeClass instance
         if (type == typeof(ClassConstructorTest))

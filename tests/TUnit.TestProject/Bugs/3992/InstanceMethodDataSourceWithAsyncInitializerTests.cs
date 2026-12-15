@@ -53,7 +53,7 @@ public class InstanceMethodDataSourceWithAsyncInitializerTests
         /// </summary>
         public IEnumerable<string> GetTestCases() => PredefinedTestCases;
 
-        public Task InitializeAsync()
+        public ValueTask InitializeAsync(CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _initializationCount);
             Console.WriteLine($"[SimulatedContainerFixture] InitializeAsync called on instance {InstanceId} (count: {_initializationCount})");
@@ -61,7 +61,7 @@ public class InstanceMethodDataSourceWithAsyncInitializerTests
             // Simulate expensive container startup - this should NOT happen during discovery
             IsInitialized = true;
 
-            return Task.CompletedTask;
+            return ValueTask.CompletedTask;
         }
     }
 

@@ -34,6 +34,7 @@ public interface ILastTestInAssemblyEventReceiver : IEventReceiver
     /// </remarks>
     /// <param name="context">The assembly hook context containing information about the assembly and its test classes.</param>
     /// <param name="testContext">The context of the last test that triggered this event.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask OnLastTestInAssembly(AssemblyHookContext context, TestContext testContext);
+    ValueTask OnLastTestInAssembly(AssemblyHookContext context, TestContext testContext, CancellationToken cancellationToken);
 }

@@ -16,7 +16,7 @@ public class RedisFixture : IAsyncInitializer, IAsyncDisposable
     public IConnectionMultiplexer Connection { get; private set; } = null!;
     public IDatabase Database => Connection.GetDatabase();
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync(CancellationToken cancellationToken)
     {
         var connectionString = await App.GetConnectionStringAsync("redis");
         Connection = await ConnectionMultiplexer.ConnectAsync(connectionString);

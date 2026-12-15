@@ -34,6 +34,7 @@ public interface IFirstTestInTestSessionEventReceiver : IEventReceiver
     /// </remarks>
     /// <param name="current">The current test session context containing information about the session and its tests.</param>
     /// <param name="testContext">The context of the first test that triggered this event.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
-    ValueTask OnFirstTestInTestSession(TestSessionContext current, TestContext testContext);
+    ValueTask OnFirstTestInTestSession(TestSessionContext current, TestContext testContext, CancellationToken cancellationToken);
 }
