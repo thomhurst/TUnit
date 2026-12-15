@@ -186,6 +186,7 @@ internal sealed class TestScheduler : ITestScheduler
             // lock entirely. Once enabled, the flag is monotonic — dynamic batches
             // that introduce NIP later (see ExecuteDynamicBatchAsync) keep it on.
             MarkGlobalNotInParallelTests(groupedTests);
+            MarkKeyedNotInParallelTests(groupedTests);
 
             // Execute tests according to their grouping
             await ExecuteGroupedTestsAsync(groupedTests, cancellationToken).ConfigureAwait(false);
@@ -652,6 +653,7 @@ internal sealed class TestScheduler : ITestScheduler
         var groupedDynamicTests = await _groupingService.GroupTestsByConstraintsAsync(dynamicTests.ToArray()).ConfigureAwait(false);
         MarkDependencyRelatedTestsForExecutionDedup(dynamicTests);
         MarkGlobalNotInParallelTests(groupedDynamicTests);
+        MarkKeyedNotInParallelTests(groupedDynamicTests);
         await ExecuteAllPhasesAsync(groupedDynamicTests, cancellationToken).ConfigureAwait(false);
     }
 
@@ -717,6 +719,24 @@ internal sealed class TestScheduler : ITestScheduler
         for (var i = 0; i < grouped.NotInParallel.Length; i++)
         {
             grouped.NotInParallel[i].RequiresGlobalNotInParallelLock = true;
+        }
+    }
+
+    // Records each keyed test's keys before any test runs: a test that depends on a keyed test
+    // runs it inline, outside the keyed scheduler, and takes these keys for it (TestRunner).
+    private static void MarkKeyedNotInParallelTests(GroupedTests grouped)
+    {
+        foreach (var (test, keys, _) in grouped.KeyedNotInParallel)
+        {
+            test.ConstraintKeys = keys;
+        }
+
+        foreach (var group in grouped.ConstrainedParallelGroups.Values)
+        {
+            foreach (var (test, keys, _) in group.KeyedTests)
+            {
+                test.ConstraintKeys = keys;
+            }
         }
     }
 

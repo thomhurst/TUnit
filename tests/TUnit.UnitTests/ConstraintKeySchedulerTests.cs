@@ -136,7 +136,7 @@ public class ConstraintKeySchedulerTests
             new NotInParallelLock(),
             limiter);
 
-        return new ConstraintKeyScheduler(runner, logger, new HashSetPool(), limiter);
+        return new ConstraintKeyScheduler(runner, logger, limiter);
     }
 
     // Runs each test body synchronously, as a non-async [Test] method would, and returns an

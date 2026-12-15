@@ -603,6 +603,107 @@ public class TestRunnerTests
         public int Limit => 1;
     }
 
+    // #8095: a keyed [NotInParallel] test reached through [DependsOn] bypasses the keyed
+    // scheduler, so the runner must take its key itself.
+    [Test]
+    public async Task ExecuteTestAsync_KeyedDependencyReachedInline_WaitsForItsKey()
+    {
+        var runner = CreateRunner(out var coordinator);
+        var keyed = CreateTest("keyed-dependency");
+        keyed.ConstraintKeys = ["X"];
+        var dependent = CreateTest("dependent-of-keyed", [keyed]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+
+        // Another key-X test holds the key, as the keyed scheduler would while it runs.
+        var holder = KeyHolder("holder", "X");
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(holder)).IsTrue();
+
+        var execution = runner.ExecuteTestAsync(dependent, CancellationToken.None).AsTask();
+
+        await Assert.That(execution.IsCompleted).IsFalse();
+        await Assert.That(coordinator.GetCallCount(keyed)).IsEqualTo(0);
+
+        runner.ConstraintKeyGate.Release(holder.ConstraintKeys);
+        await execution.WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(keyed)).IsEqualTo(1);
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(1);
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(KeyHolder("after", "X"))).IsTrue();
+    }
+
+    [Test]
+    public async Task ExecuteTestAsync_FlowAlreadyHoldingTheKey_RunsKeyedDependencyInline()
+    {
+        var runner = CreateRunner(out var coordinator);
+        var keyed = CreateTest("keyed-dependency-held");
+        keyed.ConstraintKeys = ["X"];
+        var dependent = CreateTest("keyed-dependent-held", [keyed]);
+        dependent.ConstraintKeys = ["X"];
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+
+        // The keyed scheduler took X for the dependent and its dependencies before running it.
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(KeyHolder("dependent-of-keyed-held", "X"))).IsTrue();
+
+        await runner.ExecuteTestWithoutExecutionTaskAsync(dependent, slotOwner: null, CancellationToken.None, observeSlotWait: null, heldKeys: ["X"])
+            .AsTask().WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(keyed)).IsEqualTo(1);
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ExecuteTestAsync_UnkeyedDependent_GivesBackItsDependencysKeyBeforeItsOwnBody()
+    {
+        var runner = CreateRunner(out var coordinator);
+        var keyed = CreateTest("keyed-dependency-trim");
+        keyed.ConstraintKeys = ["X"];
+        var dependent = CreateTest("unkeyed-dependent-trim", [keyed]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+        var dependentBody = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        coordinator.SetExecutionTask(dependent, dependentBody.Task);
+
+        var execution = runner.ExecuteTestAsync(dependent, CancellationToken.None).AsTask();
+
+        // The dependency has run and the dependent's body is in progress: X is free again.
+        await Assert.That(coordinator.GetCallCount(keyed)).IsEqualTo(1);
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(KeyHolder("other", "X"))).IsTrue();
+
+        dependentBody.SetResult();
+        await execution.WaitAsync(HangTimeout);
+    }
+
+    [Test]
+    public async Task ExecuteTestAsync_CancelledWhileWaitingForKey_DoesNotRunTheDependency()
+    {
+        var runner = CreateRunner(out var coordinator);
+        var keyed = CreateTest("keyed-dependency-cancel");
+        keyed.ConstraintKeys = ["X"];
+        var dependent = CreateTest("dependent-cancel", [keyed]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+        var holder = KeyHolder("holder-cancel", "X");
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(holder)).IsTrue();
+        using var cts = new CancellationTokenSource();
+
+        var execution = runner.ExecuteTestAsync(dependent, cts.Token).AsTask();
+        cts.Cancel();
+        await execution.WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(keyed)).IsEqualTo(0);
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(0);
+
+        // The cancelled waiter left the queue, so the key goes straight to the next taker.
+        runner.ConstraintKeyGate.Release(holder.ConstraintKeys);
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(KeyHolder("after-cancel", "X"))).IsTrue();
+    }
+
+    private static WaitingTest KeyHolder(string testId, params string[] keys) => new()
+    {
+        TestId = testId,
+        ConstraintKeys = keys,
+        StartSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously),
+        Priority = 0
+    };
+
     private static TestRunner CreateRunner(out FakeTestCoordinator coordinator, NotInParallelLock? executionLock = null, MaxParallelismLimiter? limiter = null, ObjectTracker? objectTracker = null)
     {
         coordinator = new FakeTestCoordinator();

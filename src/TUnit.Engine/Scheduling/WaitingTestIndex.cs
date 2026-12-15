@@ -52,6 +52,11 @@ internal sealed class WaitingTestIndex
     public int Count => _allTests.Count;
 
     /// <summary>
+    /// Whether the test is still waiting.
+    /// </summary>
+    public bool Contains(WaitingTest waitingTest) => _allTests.Contains(waitingTest);
+
+    /// <summary>
     /// Adds a waiting test to all key indexes.
     /// </summary>
     public void Add(WaitingTest waitingTest)
