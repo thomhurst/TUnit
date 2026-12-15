@@ -60,11 +60,18 @@ internal static class TypedDataSourceInference
         var typeParameterCount = method.TypeParameters.Length;
         if (typeParameterCount == 1 && typeArguments.Length >= 1)
         {
-            // The row may bind through the parameter's own shape (#8070): an IEnumerable&lt;U&gt; parameter
-            // takes a List&lt;int&gt; row as U = int, and a List&lt;T&gt; parameter takes it as T = int. Match the
-            // row against the data parameters first, and fall back to binding the row type whole when no
-            // parameter shape explains it, so a bare T parameter keeps taking the row type as before.
-            return InferMethodTypeArgumentsFromRowType(method, typeArguments[0]) ?? [typeArguments[0]];
+            // A single-column source's row may bind through the parameter's own shape (#8070): an
+            // IEnumerable&lt;U&gt; parameter takes a List&lt;int&gt; row as U = int, and a List&lt;T&gt; parameter takes it
+            // as T = int. Match the row against the data parameters first, and fall back to binding the
+            // row type whole when no parameter shape explains it, so a bare T parameter keeps taking the
+            // row type as before. With more columns, typeArguments[0] is the first column's type, not the
+            // row, so it keeps binding whole to the lone type parameter without shape matching.
+            if (typeArguments.Length == 1)
+            {
+                return InferMethodTypeArgumentsFromRowType(method, typeArguments[0]) ?? [typeArguments[0]];
+            }
+
+            return [typeArguments[0]];
         }
 
         if (typeArguments is [INamedTypeSymbol { IsTupleType: true } tupleType]

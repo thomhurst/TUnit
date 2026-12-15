@@ -14,6 +14,7 @@ public class Issue8070Tests(TestMode testMode) : InvokableTestBase(testMode)
     [Arguments("TypedGeneratorSourceInfersThroughEnumerableParameter", new[] { "Check<int>()" })]
     [Arguments("TypedGeneratorSourceStillBindsWholeToBareTypeParameter", new[] { "Run<List<int>>()" })]
     [Arguments("TypedGeneratorSourceInfersThroughNestedTypeArgument", new[] { "Run<int>()" })]
+    [Arguments("TypedGeneratorSourceMultiColumnBindsFirstColumnWhole", new[] { "Run<(int, int)>((1, 2), 3)" })]
     public async Task Typed_Generator_Source_Infers_Through_Parameter_Shape(string classFilter, string[] expectedTestNames)
     {
         await RunTestsWithFilter(
