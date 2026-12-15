@@ -3627,8 +3627,8 @@ function renderRun() {
   // strip
   const strip = $('#strip');
   strip.innerHTML = tests.map(t => `<div class="tick ${esc(t.status)}" data-id="${esc(t.id)}"></div>`).join('');
-  strip.querySelectorAll('.tick').forEach(el => {
-    const t = tests.find(x => x.id === el.dataset.id);
+  strip.querySelectorAll('.tick').forEach((el, i) => {
+    const t = tests[i];
     el.addEventListener('mouseenter', (e) => showTooltip(e, `
       <div class="title">${esc(t.name)}</div>
       <div class="row"><span>class</span><b>${esc(t.cls)}</b></div>
@@ -3724,8 +3724,9 @@ function renderRun() {
       return `<div class="gantt-row"><div class="gantt-label">${w}</div><div class="gantt-track">${blocks}</div></div>`;
     }).join('')}
   `;
+  const testsById = new Map(tests.map(t => [t.id, t]));
   $('#ganttCanvas').querySelectorAll('.gantt-block').forEach(el => {
-    const t = tests.find(x => x.id === el.dataset.id);
+    const t = testsById.get(el.dataset.id);
     el.addEventListener('mouseenter', (e) => showTooltip(e, `
       <div class="title">${esc(t.name)}</div>
       <div class="row"><span>worker</span><b>${esc(t.worker)}</b></div>
