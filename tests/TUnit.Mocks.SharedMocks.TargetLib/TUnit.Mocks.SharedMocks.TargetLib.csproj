@@ -5,6 +5,7 @@
          also mock. The generated *_MockStaticExtension is public, so a consumer must reuse it
          rather than generate its own, or every IRemoteClock.Mock() call there is ambiguous
          (CS0121). TUnit.Mocks.Tests references this project and calls IRemoteClock.Mock(). -->
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsPackable>false</IsPackable>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>..\..\eng\strongname.snk</AssemblyOriginatorKeyFile>

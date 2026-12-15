@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Sdk Name="Aspire.AppHost.Sdk" Version="17.0.1" />
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
