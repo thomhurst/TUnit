@@ -3175,8 +3175,10 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
     /// <summary>
     /// Mirrors the generator's <c>InferTypesFromDataSourceAttribute</c> for generic methods: reads the type
     /// arguments of the <c>DataSourceGeneratorAttribute</c> / <c>AsyncDataSourceGeneratorAttribute</c> base.
-    /// One type parameter takes the first type argument; otherwise a single tuple argument with one element
-    /// per type parameter, or one type argument per type parameter. On a generic class, a source whose type
+    /// One type parameter takes the first type argument — matched against the data parameters first
+    /// (<see cref="InferTypesFromTypedRow"/>, #8070), binding the row type whole when no parameter shape
+    /// explains it; otherwise a single tuple argument with one element per type parameter, or one type
+    /// argument per type parameter. On a generic class, a source whose type
     /// arguments cover the class type parameters as well infers none: the generator closes the class and the
     /// method over them together, so the class was already closed over them here. A source deriving from
     /// <c>TypedDataSourceAttribute&lt;T&gt;</c> without a generator base, such as [Arguments&lt;T&gt;], matches
@@ -3230,7 +3232,10 @@ internal sealed class ReflectionTestDataCollector : ITestDataCollector
 
             if (genericParameterCount == 1 && typeArguments.Length >= 1)
             {
-                return [typeArguments[0]];
+                // The row may bind through the parameter's own shape (#8070): an IEnumerable<U> parameter
+                // takes a List<int> row as U = int. Match the row against the data parameters first, and
+                // fall back to binding the row type whole when no parameter shape explains it.
+                return InferTypesFromTypedRow(method, typeArguments[0], genericParameterCount) ?? [typeArguments[0]];
             }
 
             if (typeArguments is [{ } tuple]

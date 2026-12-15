@@ -14,7 +14,9 @@ internal static class TypedDataSourceInference
     /// <summary>
     /// Infers the type arguments of a generic test method on a non-generic class from a typed data source, whose
     /// type arguments come from its <c>DataSourceGeneratorAttribute</c> / <c>AsyncDataSourceGeneratorAttribute</c>
-    /// base. One type parameter takes the first type argument; otherwise a single tuple argument with one element
+    /// base. One type parameter takes the first type argument — matched against the data parameters first
+    /// (<see cref="InferMethodTypeArgumentsFromRowType"/>, #8070), binding the row type whole when no parameter
+    /// shape explains it; otherwise a single tuple argument with one element
     /// per type parameter, or one type argument per type parameter. A source deriving from
     /// <c>TypedDataSourceAttribute</c> without a generator base, such as <c>[Arguments&lt;T&gt;]</c>, instead
     /// matches its row type against the data parameters (<see cref="InferMethodTypeArgumentsFromRowType"/>).
@@ -58,7 +60,11 @@ internal static class TypedDataSourceInference
         var typeParameterCount = method.TypeParameters.Length;
         if (typeParameterCount == 1 && typeArguments.Length >= 1)
         {
-            return [typeArguments[0]];
+            // The row may bind through the parameter's own shape (#8070): an IEnumerable&lt;U&gt; parameter
+            // takes a List&lt;int&gt; row as U = int, and a List&lt;T&gt; parameter takes it as T = int. Match the
+            // row against the data parameters first, and fall back to binding the row type whole when no
+            // parameter shape explains it, so a bare T parameter keeps taking the row type as before.
+            return InferMethodTypeArgumentsFromRowType(method, typeArguments[0]) ?? [typeArguments[0]];
         }
 
         if (typeArguments is [INamedTypeSymbol { IsTupleType: true } tupleType]
