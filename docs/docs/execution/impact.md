@@ -58,7 +58,9 @@ dotnet test --impact --base origin/main --impact-shadow
 
 Each test host discovers tests and sends their IDs, links, build configuration and runtime identifier to a separate analyzer process. Run inside the Git checkout. If build configuration metadata is missing, the host runs all matching tests. For a solution run, add the package to each participating test project.
 
-Impact works with source-generated and reflection discovery. For Native AOT, publish the test project inside the checkout and run the published executable with `--impact`. Native AOT uses source-generated discovery. Keep the published `TUnit.Impact` directory beside the executable. The analyzer still needs Git and the .NET SDK. Running `dotnet test --impact` alone does not publish a native executable.
+Impact works with source-generated and reflection discovery. Native AOT publishes skip the Impact command-line options and analyzer directory by default. You can keep the package reference and run selection in a separate managed host.
+
+To enable Impact in the native executable itself, publish inside the checkout with `-p:PublishAot=true -p:TUnitImpactEnableNative=true`. Native AOT uses source-generated discovery. Keep the published `TUnit.Impact` directory beside the executable when running it with `--impact`. The analyzer still needs Git and the .NET SDK.
 
 ## Reuse a selection across runners
 
