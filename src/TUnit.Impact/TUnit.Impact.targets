@@ -1,7 +1,8 @@
 <Project>
   <!-- Keep the selector and its dependencies out of the test application's assembly graph. -->
-  <!-- A managed sibling can plan for native test runs without registering a managed hook at startup. -->
-  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and ('$(PublishAot)' != 'true' or '$(TUnitImpactEnableNative)' == 'true')">
+  <!-- PublishAot can be set project-wide even when dotnet test builds a managed host. -->
+  <ItemGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and
+                        ('$(PublishAot)' != 'true' or '$(_IsPublishing)' != 'true' or '$(TUnitImpactEnableNative)' == 'true')">
     <TestingPlatformBuilderHook Include="DB3DB1B3-7AE1-49B1-8726-68E426A5299A">
       <DisplayName>TUnit Impact</DisplayName>
       <TypeFullName>TUnit.Impact.TestingPlatformBuilderHook</TypeFullName>

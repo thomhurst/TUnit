@@ -299,7 +299,12 @@ def package_frameworks(temp):
 
 def native_registration(host):
     # Evaluate the restored package without requiring a native compiler on every CI runner.
-    for options, enabled in [((), False), (("-p:TUnitImpactEnableNative=true",), True)]:
+    publish = "-p:_IsPublishing=true"
+    for options, enabled in [
+        ((), True),  # Managed build of a project that sets PublishAot.
+        ((publish,), False),
+        ((publish, "-p:TUnitImpactEnableNative=true"), True),
+    ]:
         items = json.loads(run(host, "dotnet", "msbuild", "-p:PublishAot=true", *options,
                                "-getItem:TestingPlatformBuilderHook,None"))["Items"]
         hook = any(item.get("TypeFullName") == "TUnit.Impact.TestingPlatformBuilderHook"
