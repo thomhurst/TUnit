@@ -8,7 +8,7 @@
 
 <script>window.tlumaConfig={source:"thomhurst/tunit",theme:"auto",brandColor:"green",button:"bottom-right",welcomePulse:!0,edgePadding:"1rem",autoOpen:!1,desktopFullscreenByDefault:!1}</script>
 <script src="https://tluma.ai/widget.js" async></script><link rel="stylesheet" href="/assets/css/styles.be4c87e3.css">
-<script src="/assets/js/runtime~main.ce742cd6.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.aac652f3.js" defer="defer"></script>
 <script src="/assets/js/main.977b37ed.js" defer="defer"></script>
 </head>
 <body>
@@ -41,7 +41,8 @@
 <li class=""><code>--impact-semantic</code> enables the same C# call analysis as the repository tool&#x27;s <code>--semantic</code>.</li>
 </ul>
 <p>Each test host discovers tests and sends their IDs, links, build configuration and runtime identifier to a separate analyzer process. Run inside the Git checkout. If build configuration metadata is missing, the host runs all matching tests. For a solution run, add the package to each participating test project.</p>
-<p>Impact works with source-generated and reflection discovery. For Native AOT, publish the test project inside the checkout and run the published executable with <code>--impact</code>. Native AOT uses source-generated discovery. Keep the published <code>TUnit.Impact</code> directory beside the executable. The analyzer still needs Git and the .NET SDK. Running <code>dotnet test --impact</code> alone does not publish a native executable.</p>
+<p>Impact works with source-generated and reflection discovery. Native AOT publishes skip the Impact command-line options and analyzer directory by default. Managed builds still support <code>dotnet test --impact</code> even when the project sets <code>PublishAot=true</code>.</p>
+<p>To enable Impact in the native executable itself, publish inside the checkout with <code>-p:PublishAot=true -p:TUnitImpactEnableNative=true</code>. Native AOT uses source-generated discovery. Keep the published <code>TUnit.Impact</code> directory beside the executable when running it with <code>--impact</code>. The analyzer still needs Git and the .NET SDK.</p>
 <h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="reuse-a-selection-across-runners">Reuse a selection across runners<a href="#reuse-a-selection-across-runners" class="hash-link" aria-label="Direct link to Reuse a selection across runners" title="Direct link to Reuse a selection across runners" translate="no">​</a></h2>
 <p>Export once per built host and target framework, inside the build checkout. Use an unfiltered listing so the plan covers every shard. Add <code>--impact-semantic</code> here if you want C# call analysis. Set <code>RUNNER_TEMP</code> to an absolute directory outside the checkout so the plan does not become a changed input.</p>
 <div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">dotnet Shop.Tests.dll --impact --base origin/main --list-tests --impact-export &quot;$RUNNER_TEMP/selection.json&quot;</span><br></div></code></pre></div></div>
