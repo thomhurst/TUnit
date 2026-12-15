@@ -1,0 +1,110 @@
+using TUnit.Engine.Scheduling;
+
+namespace TUnit.UnitTests;
+
+/// <summary>
+/// #8096: a dynamic batch can enable the lock while tests that entered it disabled are still
+/// running. A global [NotInParallel] writer must wait for them as it waits for counted readers.
+/// </summary>
+public class NotInParallelLockTests
+{
+    private static readonly TimeSpan HangTimeout = TimeSpan.FromMinutes(2);
+
+    [Test]
+    public async Task Writer_AfterEnable_WaitsForReaderThatEnteredWhileDisabled()
+    {
+        using var notInParallel = new NotInParallelLock();
+        var reader = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+
+        notInParallel.Enable();
+        var writer = notInParallel.EnterAsync(exclusive: true, CancellationToken.None).AsTask();
+
+        await Assert.That(writer.IsCompleted).IsFalse();
+
+        reader.Dispose();
+        using var writerScope = await writer.WaitAsync(HangTimeout);
+    }
+
+    [Test]
+    public async Task Writer_AfterEnable_WaitsForEveryReaderThatEnteredWhileDisabled()
+    {
+        using var notInParallel = new NotInParallelLock();
+        var first = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+        var second = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+
+        notInParallel.Enable();
+        var writer = notInParallel.EnterAsync(exclusive: true, CancellationToken.None).AsTask();
+
+        first.Dispose();
+        await Assert.That(writer.IsCompleted).IsFalse();
+
+        second.Dispose();
+        using var writerScope = await writer.WaitAsync(HangTimeout);
+    }
+
+    [Test]
+    public async Task Writer_WithNoReaders_EntersAtOnce()
+    {
+        using var notInParallel = new NotInParallelLock();
+        var reader = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+        reader.Dispose();
+
+        notInParallel.Enable();
+        var writer = notInParallel.EnterAsync(exclusive: true, CancellationToken.None);
+
+        await Assert.That(writer.IsCompleted).IsTrue();
+        (await writer).Dispose();
+    }
+
+    [Test]
+    public async Task Reader_AfterEnable_QueuesBehindWriterDrainingUnlockedReaders()
+    {
+        using var notInParallel = new NotInParallelLock();
+        var early = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+
+        notInParallel.Enable();
+        var writer = notInParallel.EnterAsync(exclusive: true, CancellationToken.None).AsTask();
+        var late = notInParallel.EnterAsync(exclusive: false, CancellationToken.None).AsTask();
+
+        await Assert.That(late.IsCompleted).IsFalse();
+
+        early.Dispose();
+        var writerScope = await writer.WaitAsync(HangTimeout);
+        await Assert.That(late.IsCompleted).IsFalse();
+
+        writerScope.Dispose();
+        (await late.WaitAsync(HangTimeout)).Dispose();
+    }
+
+    [Test]
+    public async Task CancelledWriter_LeavesTheLockUsable()
+    {
+        using var notInParallel = new NotInParallelLock();
+        var reader = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+        notInParallel.Enable();
+
+        using var cts = new CancellationTokenSource();
+        var cancelled = notInParallel.EnterAsync(exclusive: true, cts.Token).AsTask();
+        cts.Cancel();
+        await Assert.That(async () => await cancelled.WaitAsync(HangTimeout)).Throws<OperationCanceledException>();
+
+        var writer = notInParallel.EnterAsync(exclusive: true, CancellationToken.None).AsTask();
+        await Assert.That(writer.IsCompleted).IsFalse();
+
+        reader.Dispose();
+        (await writer.WaitAsync(HangTimeout)).Dispose();
+    }
+
+    [Test]
+    public async Task ExclusiveWhileDisabled_DoesNotWait()
+    {
+        using var notInParallel = new NotInParallelLock();
+        var reader = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+
+        var writer = notInParallel.EnterAsync(exclusive: true, CancellationToken.None);
+
+        await Assert.That(writer.IsCompleted).IsTrue();
+        (await writer).Dispose();
+        reader.Dispose();
+    }
+}
