@@ -98,10 +98,11 @@ internal static class Recorder
         foreach (var output in test.Outputs)
         {
             TestIndex.Token.ThrowIfCancellationRequested();
-            var copy = Directory.CreateTempSubdirectory("impact-record-");
+            var source = Path.GetDirectoryName(Path.GetFullPath(output))!;
+            // Stay beside the output. Tests may look for repository files above their own directory.
+            var copy = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(source) ?? source, "impact-record-" + Guid.NewGuid().ToString("N")[..8]));
             try
             {
-                var source = Path.GetDirectoryName(output)!;
                 foreach (var path in Directory.EnumerateFiles(source, "*", new EnumerationOptions
                          { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
                 {
@@ -132,8 +133,7 @@ internal static class Recorder
 
                 complete &= requirements[output].IsSubsetOf(current);
                 instrumented.UnionWith(requirements[output].Where(current.Contains));
-                // TMPDIR can contain "..", which breaks the parent check in DirectoryInfo.CreateSubdirectory.
-                var directory = Directory.CreateDirectory(Path.Combine(copy.FullName, Guid.NewGuid().ToString("N")));
+                var directory = copy.CreateSubdirectory(Guid.NewGuid().ToString("N"));
                 var start = TestIndex.Dotnet(Path.Combine(copy.FullName, Path.GetFileName(output)));
                 start.Environment["TUNIT_IMPACT_RECORD_DIRECTORY"] = directory.FullName;
                 var host = 0;
