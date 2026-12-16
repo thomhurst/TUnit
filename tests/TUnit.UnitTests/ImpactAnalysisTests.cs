@@ -21,21 +21,117 @@ public class ImpactAnalysisTests
         await Assert.That(WorkspaceAnalysis.IsExternalProject(@"D:\repo", project)).IsEqualTo(external);
     }
 
-    [Test]
-    public async Task Semantic_Cache_Key_Ignores_Generated_Tree_Order_But_Not_Content()
+    private static SyntaxTree SourceFile(string path, string code) =>
+        CSharpSyntaxTree.ParseText(code, path: path, encoding: System.Text.Encoding.UTF8);
+
+    private static string SurfaceKey(params SyntaxTree[] trees)
     {
-        static SyntaxTree Tree(string path, string code) => CSharpSyntaxTree.ParseText(code, path: path, encoding: System.Text.Encoding.UTF8);
-        static string Key(params SyntaxTree[] trees)
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        WorkspaceAnalysis.AppendSurface(hash, trees, CancellationToken.None);
+        return Convert.ToBase64String(hash.GetHashAndReset());
+    }
+
+    [Test]
+    public async Task Semantic_Cache_Key_Ignores_Generated_Tree_Order_But_Not_Declarations()
+    {
+        var first = SourceFile("obj/A.g.cs", "class A { }");
+        var second = SourceFile("obj/B.g.cs", "class B { }");
+        await Assert.That(SurfaceKey(second, first)).IsEqualTo(SurfaceKey(first, second));
+        await Assert.That(SurfaceKey(first, SourceFile("obj/B.g.cs", "class C { }"))).IsNotEqualTo(SurfaceKey(first, second));
+    }
+
+    [Test]
+    [Arguments("return 1;", "return 2 + Count;", true)]
+    [Arguments("Count = 1;", "Count = 2;", true)]
+    [Arguments("int Read()", "long Read()", false)]
+    [Arguments("= 5;", "= 6;", false)]
+    [Arguments("get => 7;", "get => 8;", false)]
+    [Arguments("[System.Obsolete]", "[System.Serializable]", false)]
+    // The directive changes the nullability of every later declaration.
+    [Arguments("return 1;", "return 1;\n#nullable disable\n", false)]
+    public async Task Only_Body_Edits_Keep_The_Indexes_Of_Other_Files(string before, string after, bool kept)
+    {
+        const string code = """
+            [System.Obsolete] class Price
+            {
+                const int Limit = 5;
+                int Count;
+                int Total { get => 7; }
+                Price() { Count = 1; }
+                int Read() { return 1; }
+            }
+            """;
+        await Assert.That(code).Contains(before);
+        await Assert.That(SurfaceKey(SourceFile("A.cs", code)) == SurfaceKey(SourceFile("A.cs", code.Replace(before, after)))).IsEqualTo(kept);
+    }
+
+    [Test]
+    [Arguments("", true)]
+    // Code after the directive has a different nullable context, so order matters.
+    [Arguments("\n#nullable disable\n", false)]
+    public async Task Semantic_Cache_Key_Ignores_The_Order_Of_Generated_Declarations(string between, bool same)
+    {
+        const string first = "namespace One { partial class A { void Log() { } } }";
+        const string second = "namespace Two { partial class B { void Log() { } } }";
+        const string header = "#nullable enable\n";
+        await Assert.That(SurfaceKey(SourceFile("Log.g.cs", header + first + between + second)) ==
+            SurfaceKey(SourceFile("Log.g.cs", header + second + between + first))).IsEqualTo(same);
+    }
+
+    [Test]
+    public async Task Semantic_Cache_Key_Sees_Text_That_The_Parser_Skipped()
+    {
+        await Assert.That(SurfaceKey(SourceFile("A.cs", "class A { } )")))
+            .IsNotEqualTo(SurfaceKey(SourceFile("A.cs", "class A { }")));
+    }
+
+    [Test]
+    public async Task Body_Edit_Binds_One_File_And_Matches_A_Full_Index()
+    {
+        const string price = "class Price { public static int Read() { return 1; } public static int Tax() => 2; }";
+        var caller = SourceFile("Caller.cs", "class Caller { int Run() => Price.Read(); }");
+        static Compilation Compile(params SyntaxTree[] trees) => CSharpCompilation.Create("App", trees,
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]);
+        static string[] Calls(WorkspaceAnalysis.ProjectIndex index)
         {
-            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-            WorkspaceAnalysis.AppendTrees(hash, trees, CancellationToken.None);
-            return Convert.ToBase64String(hash.GetHashAndReset());
+            var source = new SourceImpact();
+            foreach (var file in index.Files.Values)
+            {
+                source.Merge(file.Index);
+            }
+
+            return source.Snapshot().Calls.SelectMany(call => call.Value.Select(target => call.Key + ">" + target)).Order(StringComparer.Ordinal).ToArray();
         }
 
-        var first = Tree("obj/A.g.cs", "class A { }");
-        var second = Tree("obj/B.g.cs", "class B { }");
-        await Assert.That(Key(second, first)).IsEqualTo(Key(first, second));
-        await Assert.That(Key(first, Tree("obj/B.g.cs", "class C { }"))).IsNotEqualTo(Key(first, second));
+        static (WorkspaceAnalysis.ProjectIndex Index, int Bound) Refresh(Compilation compilation, WorkspaceAnalysis.ProjectIndex? cached) =>
+            WorkspaceAnalysis.Refresh(compilation, cached, WorkspaceAnalysis.HashFiles(compilation, CancellationToken.None), CancellationToken.None);
+
+        var (cold, all) = Refresh(Compile(SourceFile("Price.cs", price), caller), null);
+        await Assert.That(all).IsEqualTo(2);
+        var edited = Compile(SourceFile("Price.cs", price.Replace("return 1;", "return Tax();")), caller);
+        var (warm, bound) = Refresh(edited, cold);
+        await Assert.That(bound).IsEqualTo(1);
+        await Assert.That(Calls(warm)).Contains("Price::Read>Price::Tax").And.Contains("Caller::Run>Price::Read");
+        await Assert.That(Calls(warm)).IsEquivalentTo(Calls(Refresh(edited, null).Index));
+    }
+
+    [Test]
+    public async Task Unresolved_Project_Only_Keeps_Its_Dependents()
+    {
+        const string app = "class Price { public static int Get() => 1; }";
+        var source = new SourceImpact();
+        source.Compare(app, app.Replace("=> 1", "=> 2"));
+        Index(source, TestStubs + app + Suite.Replace("void Other() { }", "void Other() { Helper(); }"));
+        source.Unresolved.Add(Path.GetFullPath("Broken.csproj"));
+        var dependent = new ProjectInfo("Dependent.csproj") { IsTest = true, Assemblies = { "Fixture" }, References = { "Library.csproj" } };
+        ProjectInfo[] projects = [SuiteProject, dependent, new("Library.csproj") { References = { "Broken.csproj" } }, new("Broken.csproj")];
+        var planner = new TestPlanner(projects, new(),
+            [new Selection(SuiteProject.Path, true, "App.cs", []), new Selection(dependent.Path, true, "App.cs", [])], [],
+            ["App.cs"], source, false, pruneSemantic: true);
+        string? Reason(ProjectInfo project) => planner.Reason(project, SuiteTest("Other"), [], sharedSetup: planner.SetupMayReachChange(project, false));
+
+        await Assert.That(Reason(SuiteProject)).IsNull();
+        await Assert.That(Reason(dependent)).IsEqualTo("App.cs (the project or a dependency could not be analyzed)");
     }
 
     [Test]

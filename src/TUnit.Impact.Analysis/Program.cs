@@ -296,12 +296,12 @@ try
             Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} {candidates.Length} of {projects.Length} projects in scope.");
         }
 
-        source = await workspace.LoadAsync(source, candidates, configuration, runtime, dataRoot, token, progress);
+        source = await workspace.LoadAsync(source, candidates, projects, configuration, runtime, dataRoot, token, progress);
         // Explain a long wait even when nobody asked for progress.
         if (progress || timer.Elapsed.TotalSeconds >= 30)
         {
             Console.Error.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}, {timer.Elapsed.TotalSeconds:F1} s."));
+                $"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}, files indexed {workspace.FilesIndexed}, {timer.Elapsed.TotalSeconds:F1} s."));
         }
 
         if (benchmark)
@@ -310,7 +310,7 @@ try
             var symbols = source.Snapshot().Calls.Count;
             Console.WriteLine(JsonSerializer.Serialize(new { Version = 1, project, configuration, runtime,
                 Projects = projects.Length, ScopedProjects = candidates.Length, workspace.WorkspaceLoads, discovered, symbols,
-                graphMs, discoveryMs, semanticMs, workspace.CacheHits, workspace.CacheMisses }, options));
+                graphMs, discoveryMs, semanticMs, workspace.CacheHits, workspace.CacheMisses, workspace.FilesIndexed }, options));
             return symbols > 0 && discovered > 0 ? 0 : 1;
         }
     }

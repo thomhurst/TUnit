@@ -14,7 +14,35 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         config.Components.TryGetValue(name, out var component) ? component.Signals : Array.Empty<string>())
         .Concat(active).Concat(contractSignals ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    internal bool SetupMayReachChange(ProjectInfo project, bool confined) => source.SetupMayReachChange(project, confined, _projects);
+    private readonly Dictionary<string, bool> _unresolved = new(Repository.PathsComparer);
+
+    // Analysis is incomplete when the project or any of its transitive references failed to load or compile.
+    private bool Unresolved(ProjectInfo project)
+    {
+        if (source.Unresolved.Count == 0)
+        {
+            return false;
+        }
+
+        if (!_unresolved.TryGetValue(project.Path, out var result))
+        {
+            var closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
+            var pending = new Stack<string>(closure);
+            while (pending.TryPop(out var path))
+            {
+                foreach (var reference in (_projects.GetValueOrDefault(path)?.References ?? []).Where(closure.Add))
+                {
+                    pending.Push(reference);
+                }
+            }
+
+            _unresolved[project.Path] = result = closure.Any(path => source.Unresolved.Contains(Path.GetFullPath(path)));
+        }
+
+        return result;
+    }
+
+    internal bool SetupMayReachChange(ProjectInfo project, bool confined) => Unresolved(project) || source.SetupMayReachChange(project, confined, _projects);
 
     internal bool CoversChanges(string[] instrumented) =>
         changes.Length > 0 && changes.All(file =>
@@ -74,7 +102,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
                 {
                     "Project" => _affected.ContainsKey(value) || !_projects.ContainsKey(value),
                     "Files" => MatchesFiles(value),
-                    "Type" => MatchesType(value.Replace('+', '.')),
+                    "Type" => Unresolved(project) || MatchesType(value.Replace('+', '.')),
                     "Component" or "Resource" => active.Contains(value) || config.InferredComponents.Contains(value) ||
                         !config.Components.ContainsKey(value),
                     _ => true
@@ -110,6 +138,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
         return selected.Reason + (!pruneSemantic ? "" :
             !source.Precise ? " (semantic analysis cannot narrow this change)" :
+            Unresolved(project) ? " (the project or a dependency could not be analyzed)" :
             sharedSetup ? " (a hook, constructor, data source or dispatched member may reach the change)" :
             unresolved != null ? $" (cannot follow every call in {unresolved})" : "");
     }

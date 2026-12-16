@@ -847,7 +847,27 @@ public class SuiteTests
     if (reasons.keys() != {"Calls", "Asserts"} or reasons["Calls"] != "Call path to changed method"
             or "cannot follow every call in SuiteTests::Asserts" not in reasons["Asserts"]):
         raise RuntimeError(f"Unexpected selection despite a harmless restore warning: {tests}")
-    print("Narrowed an application edit despite a restore warning.", flush=True)
+    # One project fails to compile, but only in the analysis workspace. The suite that
+    # depends on it keeps all its tests. The other suite still narrows.
+    for directory in ("Broken", "Other"):
+        (repo / directory).mkdir()
+    (repo / "Broken/Broken.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+        "<DefineConstants Condition=\"'$(DesignTimeBuild)' == 'true'\">$(DefineConstants);BROKEN</DefineConstants>"
+        '</PropertyGroup></Project>')
+    (repo / "Broken/Broken.cs").write_text("#if BROKEN\n#error Broken\n#endif\npublic static class Broken { }")
+    (repo / "Other/Other.csproj").write_text((repo / "Suite/Suite.csproj").read_text().replace(
+        "</ItemGroup>", '<ProjectReference Include="../Broken/Broken.csproj"/></ItemGroup>', 1))
+    shutil.copy(repo / "Suite/Tests.cs", repo / "Other/Tests.cs")
+    commit(repo)
+    library.write_text(library.read_text().replace("=> 2;", "=> 3;"))
+    impact(repo, "index")
+    plan = {p["project"]: p["tests"] for p in json.loads(impact(repo, "list", "--semantic", "--json"))}
+    blocked = plan["Other/Other.csproj"]
+    if len(plan["Suite/Suite.csproj"]) != 2 or len(blocked) != 3 or not any(
+            "could not be analyzed" in reason for reason in blocked.values()):
+        raise RuntimeError(f"A broken project was not isolated: {plan}")
+    print("Narrowed an application edit despite a restore warning and an unrelated broken project.", flush=True)
 
 
 def parallel_suites(temp):
