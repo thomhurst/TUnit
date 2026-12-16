@@ -28,7 +28,7 @@ public class DateTimeIsDaylightSavingTimeAssertion : Assertion<System.DateTime>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = actualValue.IsDaylightSavingTime();

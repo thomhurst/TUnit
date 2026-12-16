@@ -28,7 +28,7 @@ public class FileInfoExistsAssertion : Assertion<System.IO.FileInfo>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -64,7 +64,7 @@ public class FileInfoIsReadOnlyAssertion : Assertion<System.IO.FileInfo>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)

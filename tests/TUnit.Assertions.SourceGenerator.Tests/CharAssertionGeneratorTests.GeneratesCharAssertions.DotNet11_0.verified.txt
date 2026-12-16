@@ -28,7 +28,7 @@ public class CharIsLetterWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsLetter(actualValue);
@@ -59,7 +59,7 @@ public class CharIsDigitWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsDigit(actualValue);
@@ -90,7 +90,7 @@ public class CharIsWhiteSpaceWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsWhiteSpace(actualValue);
@@ -121,7 +121,7 @@ public class CharIsUpperWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsUpper(actualValue);
@@ -152,7 +152,7 @@ public class CharIsLowerWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsLower(actualValue);
@@ -183,7 +183,7 @@ public class CharIsControlWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsControl(actualValue);
@@ -214,7 +214,7 @@ public class CharIsPunctuationWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsPunctuation(actualValue);
@@ -245,7 +245,7 @@ public class CharIsSymbolWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsSymbol(actualValue);
@@ -276,7 +276,7 @@ public class CharIsNumberWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsNumber(actualValue);
@@ -307,7 +307,7 @@ public class CharIsSeparatorWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsSeparator(actualValue);
@@ -338,7 +338,7 @@ public class CharIsSurrogateWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsSurrogate(actualValue);
@@ -369,7 +369,7 @@ public class CharIsHighSurrogateWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsHighSurrogate(actualValue);
@@ -400,7 +400,7 @@ public class CharIsLowSurrogateWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsLowSurrogate(actualValue);
@@ -431,7 +431,7 @@ public class CharIsLetterOrDigitWithCharAssertion : Assertion<char>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = char.IsLetterOrDigit(actualValue);

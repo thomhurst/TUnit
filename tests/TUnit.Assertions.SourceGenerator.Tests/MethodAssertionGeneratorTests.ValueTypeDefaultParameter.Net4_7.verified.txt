@@ -33,7 +33,7 @@ public sealed class Int_RespectsToken_CancellationToken_Assertion : Assertion<in
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value!.RespectsToken(_token);

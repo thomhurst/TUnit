@@ -34,7 +34,7 @@ public sealed class MethodOnConcreteNonSealedReceiver_HasItem_T_Assertion<T> : A
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

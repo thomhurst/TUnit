@@ -32,7 +32,7 @@ public sealed class ResultTValue_IsErrorOfType_Assertion<TValue, TError> : Asser
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

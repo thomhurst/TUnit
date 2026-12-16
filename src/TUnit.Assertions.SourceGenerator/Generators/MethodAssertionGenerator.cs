@@ -872,7 +872,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("        if (exception != null)");
         sb.AppendLine("        {");
-        sb.AppendLine($"            return {(needsAsync ? "" : "Task.FromResult(")}AssertionResult.Failed($\"threw {{exception.GetType().FullName}}\"){(needsAsync ? "" : ")")};");
+        sb.AppendLine($"            return {(needsAsync ? "" : "Task.FromResult(")}AssertionResult.Failed($\"threw {{exception.GetType().FullName}}\", exception){(needsAsync ? "" : ")")};");
         sb.AppendLine("        }");
         sb.AppendLine();
 
