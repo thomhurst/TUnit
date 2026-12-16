@@ -810,6 +810,96 @@ public class TestRunnerTests
         await Assert.That(coordinator.GetCallCount(second)).IsEqualTo(1);
     }
 
+    // The earlier waiter is not a candidate when X is released (it does not want X), but it
+    // wants Y: the later waiter must not take Y and start ahead of it.
+    [Test]
+    public async Task ConstraintKeyGate_ReleasedKey_DoesNotLetALaterWaiterTakeAKeyAnEarlierOneWants()
+    {
+        var gate = CreateRunner(out _).ConstraintKeyGate;
+        var holderX = KeyHolder("holder-x4", "X");
+        var holderZ = KeyHolder("holder-z4", "Z");
+        await Assert.That(gate.TryTakeOrQueue(holderX)).IsTrue();
+        await Assert.That(gate.TryTakeOrQueue(holderZ)).IsTrue();
+
+        var earlier = KeyHolder("earlier4", priority: 1, "Y", "Z");
+        var later = KeyHolder("later4", priority: 2, "X", "Y");
+        await Assert.That(gate.TryTakeOrQueue(earlier)).IsFalse();
+        await Assert.That(gate.TryTakeOrQueue(later)).IsFalse();
+
+        await Assert.That(gate.Release(holderX.ConstraintKeys)).IsNull();
+        await Assert.That(later.StartSignal.Task.IsCompleted).IsFalse();
+
+        var started = gate.Release(holderZ.ConstraintKeys);
+        await Assert.That(started!.Select(static t => t.TestId)).IsEquivalentTo(["earlier4"]);
+
+        started = gate.Release(earlier.ConstraintKeys);
+        await Assert.That(started!.Select(static t => t.TestId)).IsEquivalentTo(["later4"]);
+    }
+
+    // Waiters start in the order they queued, whatever their priority numbers: separate
+    // scheduler calls (dynamic batches) number their tests independently.
+    [Test]
+    public async Task ConstraintKeyGate_Waiters_StartInQueueOrder()
+    {
+        var gate = CreateRunner(out _).ConstraintKeyGate;
+        var holder = KeyHolder("holder-x5", "X");
+        await Assert.That(gate.TryTakeOrQueue(holder)).IsTrue();
+
+        var first = KeyHolder("first5", priority: 5, "X");
+        var second = KeyHolder("second5", priority: 0, "X");
+        await Assert.That(gate.TryTakeOrQueue(first)).IsFalse();
+        await Assert.That(gate.TryTakeOrQueue(second)).IsFalse();
+
+        var started = gate.Release(holder.ConstraintKeys);
+        await Assert.That(started!.Select(static t => t.TestId)).IsEquivalentTo(["first5"]);
+    }
+
+    // The keyed scheduler, like dependency recursion, must not queue a test for the key of a
+    // dependency that has already run.
+    [Test]
+    public async Task KeyedScheduler_DependencyAlreadyPassed_DoesNotQueueForItsKey()
+    {
+        var limiter = new MaxParallelismLimiter(() => 16);
+        var runner = CreateRunner(out var coordinator, limiter: limiter);
+        var scheduler = new ConstraintKeyScheduler(runner, ConstraintKeySchedulerTests.CreateQuietLogger(), limiter);
+        var keyed = CreateTest("scheduled-keyed-dependency");
+        keyed.ConstraintKeys = ["X"];
+        var dependent = CreateTest("scheduled-dependent", [keyed]);
+        TestScheduler.MarkDependencyRelatedTestsForExecutionDedup([dependent]);
+
+        await runner.ExecuteTestAsync(keyed, CancellationToken.None).AsTask().WaitAsync(HangTimeout);
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(KeyHolder("holder-scheduled", "X"))).IsTrue();
+
+        // Completes while another test still holds X.
+        await scheduler.ExecuteTestsWithConstraintsAsync([(dependent, ["D"], 0)], CancellationToken.None).AsTask().WaitAsync(HangTimeout);
+
+        await Assert.That(coordinator.GetCallCount(keyed)).IsEqualTo(1);
+        await Assert.That(coordinator.GetCallCount(dependent)).IsEqualTo(1);
+    }
+
+    // A later dynamic batch waits for this signal before it queues its own keyed tests, so it
+    // must come once the tests have queued, not once they have run.
+    [Test]
+    public async Task KeyedScheduler_SignalsQueued_BeforeTheQueuedTestsRun()
+    {
+        var limiter = new MaxParallelismLimiter(() => 16);
+        var runner = CreateRunner(out var coordinator, limiter: limiter);
+        var scheduler = new ConstraintKeyScheduler(runner, ConstraintKeySchedulerTests.CreateQuietLogger(), limiter);
+        var holder = KeyHolder("holder-queued", "Q");
+        await Assert.That(runner.ConstraintKeyGate.TryTakeOrQueue(holder)).IsTrue();
+        var test = CreateTest("queued-behind-holder");
+        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var call = scheduler.ExecuteTestsWithConstraintsAsync([(test, ["Q"], 0)], CancellationToken.None, queued).AsTask();
+
+        await queued.Task.WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(test)).IsEqualTo(0);
+
+        runner.ConstraintKeyGate.Release(holder.ConstraintKeys);
+        await call.WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(test)).IsEqualTo(1);
+    }
+
     private static WaitingTest KeyHolder(string testId, params string[] keys) => KeyHolder(testId, priority: 0, keys);
 
     private static WaitingTest KeyHolder(string testId, int priority, params string[] keys) => new()

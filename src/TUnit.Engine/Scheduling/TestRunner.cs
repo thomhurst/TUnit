@@ -134,6 +134,13 @@ public sealed class TestRunner
         return RegisterAndExecuteAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys, lease: null);
     }
 
+    /// <summary>
+    /// The keys of <paramref name="test"/> and of the dependencies a flow running it would
+    /// still run inline: not those of a dependency another flow has already started.
+    /// </summary>
+    internal IReadOnlyList<string> GetUnstartedSubtreeKeys(AbstractExecutableTest test)
+        => ConstraintKeyGate.GetUnstartedSubtreeKeys(test, _isRegistered);
+
     private IReadOnlyList<string>? GetMissingKeys(AbstractExecutableTest test, IReadOnlyList<string>? heldKeys)
     {
         var subtreeKeys = ConstraintKeyGate.GetSubtreeKeys(test);
@@ -145,7 +152,7 @@ public sealed class TestRunner
         // A dependency that another flow already started (or finished) is awaited, not run
         // here, so its keys are not needed: an unkeyed test must not wait behind a keyed
         // test for the key of a dependency that has already passed.
-        var neededKeys = ConstraintKeyGate.GetUnstartedSubtreeKeys(test, _isRegistered);
+        var neededKeys = GetUnstartedSubtreeKeys(test);
 
         List<string>? missing = null;
         foreach (var key in neededKeys)

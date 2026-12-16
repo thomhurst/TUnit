@@ -28,10 +28,12 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
     public async ValueTask ExecuteTestsWithConstraintsAsync(
         (AbstractExecutableTest Test, IReadOnlyList<string> ConstraintKeys, int Priority)[] tests,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TaskCompletionSource? queued = null)
     {
         if (tests == null || tests.Length == 0)
         {
+            queued?.TrySetResult();
             return;
         }
 
@@ -77,73 +79,82 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         // Active test tasks
         var activeTasks = new List<Task>();
 
-        // Process each test
-        foreach (var (test, constraintKeys, priority) in sortedTests)
+        try
         {
-            // Run continuations asynchronously: a releasing test signals waiters from its
-            // finally block, and an inline continuation would run the next (possibly
-            // synchronous) test on that thread before the remaining waiters are signalled.
-            var startSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            // The grouping step records the keys on the test; a caller that schedules
-            // directly (unit tests) may not have.
-            if (test.ConstraintKeys.Count == 0)
+            // Process each test
+            foreach (var (test, constraintKeys, priority) in sortedTests)
             {
-                test.ConstraintKeys = constraintKeys;
+                // Run continuations asynchronously: a releasing test signals waiters from its
+                // finally block, and an inline continuation would run the next (possibly
+                // synchronous) test on that thread before the remaining waiters are signalled.
+                var startSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                // The grouping step records the keys on the test; a caller that schedules
+                // directly (unit tests) may not have.
+                if (test.ConstraintKeys.Count == 0)
+                {
+                    test.ConstraintKeys = constraintKeys;
+                }
+
+                // The keys of the dependencies too: TestRunner runs those inline in this flow,
+                // which must then never wait for keys while it holds these (see ConstraintKeyGate).
+                // Not those of a dependency another flow has already started or finished: this
+                // flow awaits that one instead of running it, so it does not need its keys.
+                var heldKeys = _testRunner.GetUnstartedSubtreeKeys(test);
+
+                var canStart = gate.TryTakeOrQueue(new WaitingTest
+                {
+                    TestId = test.TestId,
+                    ConstraintKeys = heldKeys,
+                    StartSignal = startSignal,
+                    Priority = priority
+                });
+
+                // The keys are taken (or will be given to the waiter), and only the test task's
+                // finally block releases them: start that task even when a trace write throws.
+                if (canStart)
+                {
+                    try
+                    {
+                        if (_logger.IsTraceEnabled)
+                            await _logger.LogTraceAsync($"Starting test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // Start the test immediately
+                        startSignal.SetResult(true);
+
+                        // Dispatch to the thread pool: invoking directly would run a synchronous
+                        // test body on this loop's thread, serializing every test with distinct keys.
+                        // Pass CancellationToken.None so the delegate always runs: the keys are already
+                        // taken, and only its finally block releases them and signals waiting tests.
+                        var testTask = Task.Run(
+                            () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, wasQueued: false, cancellationToken),
+                            CancellationToken.None);
+                        test.ExecutionTask = testTask;
+                        activeTasks.Add(testTask);
+                    }
+                }
+                else
+                {
+                    try
+                    {
+                        // Test was already added to the waiting index inside the lock above
+                        if (_logger.IsTraceEnabled)
+                            await _logger.LogTraceAsync($"Queueing test {test.TestId} waiting for constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        var testTask = WaitAndExecuteTestAsync(test, constraintKeys, heldKeys, startSignal, gate, remainingLock, remaining, cancellationToken);
+                        test.ExecutionTask = testTask;
+                        activeTasks.Add(testTask);
+                    }
+                }
             }
-
-            // The keys of the dependencies too: TestRunner runs those inline in this flow,
-            // which must then never wait for keys while it holds these (see ConstraintKeyGate).
-            var heldKeys = ConstraintKeyGate.GetSubtreeKeys(test);
-
-            var canStart = gate.TryTakeOrQueue(new WaitingTest
-            {
-                TestId = test.TestId,
-                ConstraintKeys = heldKeys,
-                StartSignal = startSignal,
-                Priority = priority
-            });
-
-            // The keys are taken (or will be given to the waiter), and only the test task's
-            // finally block releases them: start that task even when a trace write throws.
-            if (canStart)
-            {
-                try
-                {
-                    if (_logger.IsTraceEnabled)
-                        await _logger.LogTraceAsync($"Starting test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-                }
-                finally
-                {
-                    // Start the test immediately
-                    startSignal.SetResult(true);
-
-                    // Dispatch to the thread pool: invoking directly would run a synchronous
-                    // test body on this loop's thread, serializing every test with distinct keys.
-                    // Pass CancellationToken.None so the delegate always runs: the keys are already
-                    // taken, and only its finally block releases them and signals waiting tests.
-                    var testTask = Task.Run(
-                        () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, wasQueued: false, cancellationToken),
-                        CancellationToken.None);
-                    test.ExecutionTask = testTask;
-                    activeTasks.Add(testTask);
-                }
-            }
-            else
-            {
-                try
-                {
-                    // Test was already added to the waiting index inside the lock above
-                    if (_logger.IsTraceEnabled)
-                        await _logger.LogTraceAsync($"Queueing test {test.TestId} waiting for constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-                }
-                finally
-                {
-                    var testTask = WaitAndExecuteTestAsync(test, constraintKeys, heldKeys, startSignal, gate, remainingLock, remaining, cancellationToken);
-                    test.ExecutionTask = testTask;
-                    activeTasks.Add(testTask);
-                }
-            }
+        }
+        finally
+        {
+            queued?.TrySetResult();
         }
 
         // Wait for all tests to complete

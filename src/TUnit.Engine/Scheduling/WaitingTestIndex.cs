@@ -10,6 +10,11 @@ internal sealed class WaitingTest
     public required TaskCompletionSource<bool> StartSignal { get; init; }
     public required int Priority { get; init; }
 
+    /// <summary>
+    /// When the test queued: a lower number queued earlier. Set by the gate.
+    /// </summary>
+    public long Sequence { get; set; }
+
     private string? _blocker;
     private long _started;
     private IDisposable? _reportedWait;
@@ -60,6 +65,29 @@ internal sealed class WaitingTestIndex
     /// Whether any waiting test wants <paramref name="key"/>.
     /// </summary>
     public bool HasWaiterFor(string key) => _keyToTests.ContainsKey(key);
+
+    /// <summary>
+    /// The waiting test that queued first among those that want <paramref name="key"/>,
+    /// or <c>null</c>.
+    /// </summary>
+    public WaitingTest? EarliestWaiterFor(string key)
+    {
+        if (!_keyToTests.TryGetValue(key, out var tests))
+        {
+            return null;
+        }
+
+        WaitingTest? earliest = null;
+        foreach (var test in tests)
+        {
+            if (earliest is null || test.Sequence < earliest.Sequence)
+            {
+                earliest = test;
+            }
+        }
+
+        return earliest;
+    }
 
     /// <summary>
     /// Adds a waiting test to all key indexes.

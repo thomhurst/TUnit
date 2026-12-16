@@ -27,6 +27,7 @@ internal sealed class ConstraintKeyGate
     private readonly WaitingTestIndex _waiting = new();
     private readonly HashSetPool _hashSetPool = new();
     private readonly MaxParallelismLimiter _maxParallelismLimiter;
+    private long _nextSequence;
 
     public ConstraintKeyGate(MaxParallelismLimiter maxParallelismLimiter)
     {
@@ -66,6 +67,7 @@ internal sealed class ConstraintKeyGate
                 waiter.SetBlocker(blocker, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, _waiting);
             }
 
+            waiter.Sequence = _nextSequence++;
             _waiting.Add(waiter);
             return false;
         }
@@ -170,7 +172,10 @@ internal sealed class ConstraintKeyGate
     }
 
     // Gives their keys to the waiting tests that want any of keys and can now take all of
-    // theirs, in priority order, and removes them from the queue. Called under the lock.
+    // theirs, in queue order, and removes them from the queue. Called under the lock.
+    // A candidate does not take a free key that an earlier waiter wants, whether or not that
+    // waiter is a candidate too: the same rule as TryTakeOrQueue, so a later test never
+    // starts ahead of an earlier one that shares a key with it.
     private List<WaitingTest>? StartCandidates(IReadOnlyList<string> keys)
     {
         List<WaitingTest>? toStart = null;
@@ -184,15 +189,17 @@ internal sealed class ConstraintKeyGate
             }
 
             var sortedCandidates = new List<WaitingTest>(candidates);
-            sortedCandidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
+            sortedCandidates.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
 
-            // Keys of earlier candidates that still wait: a later candidate must not take
-            // them, or it would start ahead of a test that comes before it.
-            HashSet<string>? reserved = null;
+            // The earliest waiter for each key, looked up once per pass. It stays right for
+            // the pass: when that waiter starts, its keys are locked, and the locked check
+            // comes first.
+            Dictionary<string, WaitingTest?>? earliestWaiters = null;
 
             foreach (var candidate in sortedCandidates)
             {
-                var blocker = FirstLockedKey(candidate.ConstraintKeys) ?? FirstKeyIn(candidate.ConstraintKeys, reserved);
+                var blocker = FirstLockedKey(candidate.ConstraintKeys)
+                    ?? FirstKeyWantedByEarlierWaiter(candidate, ref earliestWaiters);
                 if (IsObserved)
                 {
                     candidate.SetBlocker(blocker, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, _waiting);
@@ -204,14 +211,6 @@ internal sealed class ConstraintKeyGate
                     _waiting.Remove(candidate);
                     (toStart ??= []).Add(candidate);
                 }
-                else
-                {
-                    reserved ??= new HashSet<string>(StringComparer.Ordinal);
-                    for (var i = 0; i < candidate.ConstraintKeys.Count; i++)
-                    {
-                        reserved.Add(candidate.ConstraintKeys[i]);
-                    }
-                }
             }
         }
         finally
@@ -222,12 +221,19 @@ internal sealed class ConstraintKeyGate
         return toStart;
     }
 
-    // A key that is held, or that a queued test wants.
-    private string? FirstUnavailableKey(IReadOnlyList<string> keys)
+    private string? FirstKeyWantedByEarlierWaiter(WaitingTest candidate, ref Dictionary<string, WaitingTest?>? earliestWaiters)
     {
+        var keys = candidate.ConstraintKeys;
         for (var i = 0; i < keys.Count; i++)
         {
-            if (_lockedKeys.Contains(keys[i]) || _waiting.HasWaiterFor(keys[i]))
+            earliestWaiters ??= new Dictionary<string, WaitingTest?>(StringComparer.Ordinal);
+            if (!earliestWaiters.TryGetValue(keys[i], out var earliest))
+            {
+                earliest = _waiting.EarliestWaiterFor(keys[i]);
+                earliestWaiters[keys[i]] = earliest;
+            }
+
+            if (earliest is not null && !ReferenceEquals(earliest, candidate))
             {
                 return keys[i];
             }
@@ -236,16 +242,12 @@ internal sealed class ConstraintKeyGate
         return null;
     }
 
-    private static string? FirstKeyIn(IReadOnlyList<string> keys, HashSet<string>? set)
+    // A key that is held, or that a queued test wants.
+    private string? FirstUnavailableKey(IReadOnlyList<string> keys)
     {
-        if (set is null)
-        {
-            return null;
-        }
-
         for (var i = 0; i < keys.Count; i++)
         {
-            if (set.Contains(keys[i]))
+            if (_lockedKeys.Contains(keys[i]) || _waiting.HasWaiterFor(keys[i]))
             {
                 return keys[i];
             }
@@ -323,9 +325,11 @@ internal sealed class ConstraintKeyGate
     /// </summary>
     public static IReadOnlyList<string> GetUnstartedSubtreeKeys(AbstractExecutableTest test, Func<AbstractExecutableTest, bool> isRegistered)
     {
-        if (GetSubtreeKeys(test).Count == 0)
+        var subtreeKeys = GetSubtreeKeys(test);
+        if (subtreeKeys.Count == 0 || test.Dependencies.Length == 0)
         {
-            return [];
+            // No dependencies (the common case): the cached keys, without walking anything.
+            return subtreeKeys;
         }
 
         HashSet<string>? keys = null;

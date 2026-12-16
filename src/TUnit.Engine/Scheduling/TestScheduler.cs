@@ -482,7 +482,11 @@ internal sealed class TestScheduler : ITestScheduler
     /// groups start only then, so different groups never overlap. <c>null</c> for the main set.
     /// </param>
     /// <param name="groupsDone">Completed once this batch's groups have finished.</param>
-    private async Task ExecuteAllPhasesAsync(GroupedTests groupedTests, CancellationToken cancellationToken, Task? earlierGroups = null, TaskCompletionSource? groupsDone = null)
+    /// <param name="keyedQueued">
+    /// Completed once this batch's keyed tests (outside ParallelGroups) have taken or queued
+    /// for their keys.
+    /// </param>
+    private async Task ExecuteAllPhasesAsync(GroupedTests groupedTests, CancellationToken cancellationToken, Task? earlierGroups = null, TaskCompletionSource? groupsDone = null, TaskCompletionSource? keyedQueued = null)
     {
         // Unconstrained Parallel and KeyedNotInParallel buckets share no state — keyed tests
         // only block other tests sharing a key (per docs/parallelism.md). Running them
@@ -505,7 +509,11 @@ internal sealed class TestScheduler : ITestScheduler
         {
             if (_logger.IsTraceEnabled)
                 await _logger.LogTraceAsync($"Starting {groupedTests.KeyedNotInParallel.Length} keyed NotInParallel tests").ConfigureAwait(false);
-            keyedPhase = _constraintKeyScheduler.ExecuteTestsWithConstraintsAsync(groupedTests.KeyedNotInParallel, cancellationToken).AsTask();
+            keyedPhase = _constraintKeyScheduler.ExecuteTestsWithConstraintsAsync(groupedTests.KeyedNotInParallel, cancellationToken, keyedQueued).AsTask();
+        }
+        else
+        {
+            keyedQueued?.TrySetResult();
         }
 
         Task? parallelPhase = null;
@@ -584,14 +592,16 @@ internal sealed class TestScheduler : ITestScheduler
         var batches = new List<Task>();
 
         // ParallelGroups still run one batch after another: each batch's groups wait for
-        // those of the batches before it (see ExecuteAllPhasesAsync).
-        var groupsTail = Task.CompletedTask;
+        // those of the batches before it (see ExecuteAllPhasesAsync). Keyed tests queue for
+        // their keys in batch order too, so a later batch's test cannot take a key ahead of
+        // an earlier batch's: queueing never waits for a test, so this cannot block a batch.
+        var tail = (Groups: Task.CompletedTask, KeyedQueued: Task.CompletedTask);
         try
         {
             // Use async signaling instead of polling to eliminate IOCP overhead
             while (await WaitForDynamicTestsAsync(cancellationToken).ConfigureAwait(false))
             {
-                groupsTail = StartDynamicBatch(batches, groupsTail, "Executing {0} dynamic test(s)", cancellationToken);
+                tail = StartDynamicBatch(batches, tail, "Executing {0} dynamic test(s)", cancellationToken);
                 batches.RemoveAll(static batch => batch.Status == TaskStatus.RanToCompletion);
             }
 
@@ -603,7 +613,7 @@ internal sealed class TestScheduler : ITestScheduler
             }
 
             // Process any remaining tests after queue completion
-            _ = StartDynamicBatch(batches, groupsTail, "Executing {0} remaining dynamic test(s)", cancellationToken);
+            _ = StartDynamicBatch(batches, tail, "Executing {0} remaining dynamic test(s)", cancellationToken);
         }
         finally
         {
@@ -611,10 +621,10 @@ internal sealed class TestScheduler : ITestScheduler
         }
     }
 
-    // Returns the task that completes once this batch's ParallelGroups, and those of every
-    // batch before it, have finished.
+    // Returns the tasks that complete once this batch's ParallelGroups have finished, and once
+    // its keyed tests have queued for their keys, each also covering every batch before it.
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
-    private Task StartDynamicBatch(List<Task> batches, Task earlierGroups, string traceFormat, CancellationToken cancellationToken)
+    private (Task Groups, Task KeyedQueued) StartDynamicBatch(List<Task> batches, (Task Groups, Task KeyedQueued) earlier, string traceFormat, CancellationToken cancellationToken)
     {
         List<AbstractExecutableTest>? dynamicTests = null;
 
@@ -629,13 +639,14 @@ internal sealed class TestScheduler : ITestScheduler
 
         if (dynamicTests is null)
         {
-            return earlierGroups;
+            return earlier;
         }
 
         TrackDynamicTests(dynamicTests);
         var groupsDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        batches.Add(ExecuteDynamicBatchAsync(dynamicTests, traceFormat, earlierGroups, groupsDone, cancellationToken));
-        return groupsDone.Task;
+        var keyedQueued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        batches.Add(ExecuteDynamicBatchAsync(dynamicTests, traceFormat, earlier.Groups, groupsDone, earlier.KeyedQueued, keyedQueued, cancellationToken));
+        return (groupsDone.Task, keyedQueued.Task);
     }
 
     // Only the queue processor writes this, and the cancelled-run report reads it after the
@@ -662,7 +673,14 @@ internal sealed class TestScheduler : ITestScheduler
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
-    private async Task ExecuteDynamicBatchAsync(List<AbstractExecutableTest> dynamicTests, string traceFormat, Task earlierGroups, TaskCompletionSource groupsDone, CancellationToken cancellationToken)
+    private async Task ExecuteDynamicBatchAsync(
+        List<AbstractExecutableTest> dynamicTests,
+        string traceFormat,
+        Task earlierGroups,
+        TaskCompletionSource groupsDone,
+        Task earlierKeyedQueued,
+        TaskCompletionSource keyedQueued,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -693,13 +711,18 @@ internal sealed class TestScheduler : ITestScheduler
                 _ = CompleteAfterAsync(earlierGroups, groupsDone);
             }
 
+            // The earlier batches' keyed tests have only to queue, not to run, so this wait
+            // is short and never waits on a test.
+            await earlierKeyedQueued.ConfigureAwait(false);
+
             // With groups, ExecuteAllPhasesAsync awaits the earlier task before them and
             // completes groupsDone after them.
-            await ExecuteAllPhasesAsync(groupedDynamicTests, cancellationToken, earlierGroups, hasGroups ? groupsDone : null).ConfigureAwait(false);
+            await ExecuteAllPhasesAsync(groupedDynamicTests, cancellationToken, earlierGroups, hasGroups ? groupsDone : null, keyedQueued).ConfigureAwait(false);
         }
         finally
         {
-            // Failure paths. The earlier task never faults: each batch completes its own.
+            // Failure paths. The earlier tasks never fault: each batch completes its own.
+            await CompleteAfterAsync(earlierKeyedQueued, keyedQueued).ConfigureAwait(false);
             await CompleteAfterAsync(earlierGroups, groupsDone).ConfigureAwait(false);
         }
     }
