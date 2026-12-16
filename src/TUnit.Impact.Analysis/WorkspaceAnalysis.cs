@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -5,6 +6,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.MSBuild;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Xml.Linq;
 using TUnit.Engine.ImpactData;
 
@@ -53,6 +55,88 @@ internal sealed class WorkspaceAnalysis
         return Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
+    // Roslyn appends generated trees in an order that changes between processes. Hash them by
+    // path, or unchanged projects and all their dependents randomly miss the cache.
+    internal static void AppendTrees(IncrementalHash hash, IEnumerable<SyntaxTree> trees, CancellationToken token)
+    {
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
+        foreach (var tree in trees.OrderBy(tree => tree.FilePath, StringComparer.Ordinal))
+        {
+            Add(tree.FilePath);
+            Add(((CSharpParseOptions)tree.Options).LanguageVersion.ToString());
+            hash.AppendData(tree.GetText(token).GetChecksum().AsSpan());
+            Add(string.Join(",", tree.Options.PreprocessorSymbolNames));
+        }
+    }
+
+    /// <summary>
+    /// Whether a workspace failure repeats a NuGet message that restore recorded as a warning.
+    /// The workspace reports both warnings and errors as failures, without the code or severity.
+    /// </summary>
+    internal static bool IsRestoreWarning(string message, string projectPath, string assets)
+    {
+        if (!message.Contains(projectPath, Repository.PathComparison))
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(assets);
+        var root = document.RootElement;
+        // An ancestor directory can hold the assets of another project.
+        if (!root.TryGetProperty("project", out var project) || !project.TryGetProperty("restore", out var restore) ||
+            !restore.TryGetProperty("projectPath", out var owner) ||
+            !string.Equals(owner.GetString(), projectPath, Repository.PathComparison) ||
+            !root.TryGetProperty("logs", out var logs))
+        {
+            return false;
+        }
+
+        // An error with the same text must stay fatal.
+        var levels = logs.EnumerateArray()
+            .Where(log => log.TryGetProperty("message", out var text) && text.GetString() is { Length: > 0 } value &&
+                message.EndsWith(": " + value, StringComparison.Ordinal))
+            .Select(log => log.TryGetProperty("level", out var level) ? level.GetString() : null).ToArray();
+        return levels.Length > 0 && levels.All(level => level == "Warning");
+    }
+
+    private static bool IsRestoreWarning(string message, Solution solution)
+    {
+        foreach (var project in solution.Projects)
+        {
+            if (project.FilePath is not { } path || !message.Contains(path, Repository.PathComparison))
+            {
+                continue;
+            }
+
+            // The intermediate assembly sits below the directory that holds the restore output.
+            for (var directory = Path.GetDirectoryName(project.CompilationOutputInfo.AssemblyPath); directory != null;
+                 directory = Path.GetDirectoryName(directory))
+            {
+                var assets = Path.Combine(directory, "project.assets.json");
+                if (!File.Exists(assets))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (IsRestoreWarning(message, path, File.ReadAllText(assets)))
+                    {
+                        return true;
+                    }
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+                {
+                    // Severity is unknown, so keep the failure.
+                }
+
+                break;
+            }
+        }
+
+        return false;
+    }
+
     private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
     {
         static bool IsError(Diagnostic diagnostic) => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed;
@@ -96,13 +180,12 @@ internal sealed class WorkspaceAnalysis
         {
             using var workspace = MSBuildWorkspace.Create(properties);
             workspace.LoadMetadataForReferencedProjects = true;
-            var failed = false;
+            var failures = new ConcurrentQueue<string>();
             using var registration = workspace.RegisterWorkspaceFailedHandler(e =>
             {
                 if (e.Diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
                 {
-                    failed = true;
-                    Console.Error.WriteLine(e.Diagnostic.Message);
+                    failures.Enqueue(e.Diagnostic.Message);
                 }
             });
 
@@ -131,7 +214,7 @@ internal sealed class WorkspaceAnalysis
 
             var solution = workspace.CurrentSolution;
             var loaded = solution.Projects.Select(p => p.FilePath).ToHashSet(Repository.PathsComparer);
-            if (failed || projects.Any(p => !loaded.Contains(Path.GetFullPath(p.Path))))
+            if (Failed() || projects.Any(p => !loaded.Contains(Path.GetFullPath(p.Path))))
             {
                 Console.Error.WriteLine("Incomplete semantic workspace. Keeping project-level selection.");
                 return new SourceImpact();
@@ -221,13 +304,7 @@ internal sealed class WorkspaceAnalysis
                     hash.AppendData((await document.GetTextAsync(token)).GetChecksum().AsSpan());
                 }
 
-                foreach (var tree in compilation.SyntaxTrees)
-                {
-                    Add(tree.FilePath);
-                    Add(((CSharpParseOptions)tree.Options).LanguageVersion.ToString());
-                    hash.AppendData(tree.GetText(token).GetChecksum().AsSpan());
-                    Add(string.Join(",", tree.Options.PreprocessorSymbolNames));
-                }
+                AppendTrees(hash, compilation.SyntaxTrees, token);
 
                 var key = stamps[id] = Convert.ToHexString(hash.GetHashAndReset());
                 var file = Path.Combine(cache, $"symbols-{key}.bin");
@@ -261,7 +338,23 @@ internal sealed class WorkspaceAnalysis
                 source.Merge(index);
             }
 
-            return failed ? new SourceImpact() : source;
+            return Failed() ? new SourceImpact() : source;
+
+            // Restore warnings do not affect the compilation. FirstErrorAsync still checks that it binds.
+            bool Failed()
+            {
+                var failed = false;
+                while (failures.TryDequeue(out var message))
+                {
+                    if (!IsRestoreWarning(message, workspace.CurrentSolution))
+                    {
+                        failed = true;
+                        Console.Error.WriteLine(message);
+                    }
+                }
+
+                return failed;
+            }
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

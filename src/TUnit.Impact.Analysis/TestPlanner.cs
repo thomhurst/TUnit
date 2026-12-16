@@ -50,7 +50,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         }
 
         // A new call target can be absent from a valid baseline recording.
-        var reaches = semantic || coverage ? source.ReachesChange(MethodKey(test)) : null;
+        string? unresolved = null;
+        var reaches = semantic || coverage ? source.ReachesChange(MethodKey(test), out unresolved) : null;
         if (reaches == true)
         {
             return "Call path to changed method";
@@ -107,7 +108,10 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return null;
         }
 
-        return selected.Reason;
+        return selected.Reason + (!pruneSemantic ? "" :
+            !source.Precise ? " (semantic analysis cannot narrow this change)" :
+            sharedSetup ? " (a hook, constructor, data source or dispatched member may reach the change)" :
+            unresolved != null ? $" (cannot follow every call in {unresolved})" : "");
     }
 
     private bool MatchesType(string name) => !source.Precise || name.Contains('`') ||

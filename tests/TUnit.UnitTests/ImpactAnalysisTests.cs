@@ -22,6 +22,55 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Semantic_Cache_Key_Ignores_Generated_Tree_Order_But_Not_Content()
+    {
+        static SyntaxTree Tree(string path, string code) => CSharpSyntaxTree.ParseText(code, path: path, encoding: System.Text.Encoding.UTF8);
+        static string Key(params SyntaxTree[] trees)
+        {
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            WorkspaceAnalysis.AppendTrees(hash, trees, CancellationToken.None);
+            return Convert.ToBase64String(hash.GetHashAndReset());
+        }
+
+        var first = Tree("obj/A.g.cs", "class A { }");
+        var second = Tree("obj/B.g.cs", "class B { }");
+        await Assert.That(Key(second, first)).IsEqualTo(Key(first, second));
+        await Assert.That(Key(first, Tree("obj/B.g.cs", "class C { }"))).IsNotEqualTo(Key(first, second));
+    }
+
+    [Test]
+    [Arguments("Warning", "/repo/App.csproj", "Will not be pruned.", true)]
+    [Arguments("Error", "/repo/App.csproj", "Will not be pruned.", false)]
+    [Arguments("Warning", "/repo/Other.csproj", "Will not be pruned.", false)]
+    [Arguments("Warning", "/repo/App.csproj", "Something else.", false)]
+    public async Task Semantic_Workspace_Only_Ignores_Failures_That_Restore_Recorded_As_Warnings(
+        string level, string owner, string logged, bool ignored)
+    {
+        var assets = $$"""
+            { "project": { "restore": { "projectPath": "{{owner}}" } },
+              "logs": [{ "code": "NU1510", "level": "{{level}}", "message": "{{logged}}" }] }
+            """;
+        const string failure = "Msbuild failed when processing the file '/repo/App.csproj' with message: Will not be pruned.";
+        await Assert.That(WorkspaceAnalysis.IsRestoreWarning(failure, "/repo/App.csproj", assets)).IsEqualTo(ignored);
+    }
+
+    [Test]
+    public async Task Application_Edit_Explains_Which_Member_Kept_A_Test()
+    {
+        const string app = "class Price { public static int Get() => 1; }";
+        var source = new SourceImpact();
+        source.Compare(app, app.Replace("=> 1", "=> 2"));
+        Index(source, TestStubs + app + Suite.Replace("void Other() { }", "void Other() { Helper(); }"));
+        var planner = new TestPlanner([SuiteProject], new(), [new Selection(SuiteProject.Path, true, "App.cs", [])], [],
+            ["App.cs"], source, false, pruneSemantic: true);
+        await Assert.That(planner.Reason(SuiteProject, SuiteTest("Other"), [])).IsNull();
+        await Assert.That(planner.Reason(SuiteProject, SuiteTest("Async"), []))
+            .IsEqualTo("App.cs (cannot follow every call in Shop.OrderTests::Async)");
+        await Assert.That(planner.Reason(SuiteProject, SuiteTest("Async"), [], sharedSetup: true))
+            .Contains("a hook, constructor, data source or dispatched member");
+    }
+
+    [Test]
     public async Task Semantic_Test_Edit_Loads_Dependent_Suites_And_Their_Transitive_References()
     {
         var leaf = new ProjectInfo("Leaf.csproj") { IsTest = true, Inputs = { "Test.cs" }, References = { "Helper.csproj" } };
