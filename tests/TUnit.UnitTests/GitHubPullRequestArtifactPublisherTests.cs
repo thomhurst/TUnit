@@ -66,6 +66,7 @@ public class GitHubPullRequestArtifactPublisherTests
 
         await Assert.That(await run.PublishAsync()).IsNull();
         await Assert.That(run.Requests).IsEmpty();
+        await Assert.That(run.Output.ToString()).IsEmpty();
     }
 
     [Test]
@@ -92,6 +93,7 @@ public class GitHubPullRequestArtifactPublisherTests
         await Assert.That(await run.PublishAsync()).IsNull();
         await Assert.That(run.Requests.Count).IsEqualTo(GitHubPullRequestArtifactPublisher.MaxAttempts);
         await Assert.That(run.Delays.Count).IsEqualTo(GitHubPullRequestArtifactPublisher.MaxAttempts - 1);
+        await Assert.That(run.Output.ToString()).Contains("HTTP 502 (nope)");
     }
 
     [Test]
@@ -106,6 +108,17 @@ public class GitHubPullRequestArtifactPublisherTests
 
         await Assert.That(await run.PublishAsync()).IsNull();
         await Assert.That(run.Requests.Count).IsEqualTo(1);
+        await Assert.That(run.Output.ToString()).StartsWith("Warning:").And.Contains($"HTTP {(int)statusCode}");
+    }
+
+    [Test]
+    public async Task Missing_Permission_Warning_Names_The_Permission()
+    {
+        using var run = new Run(PullRequestEvent, Respond(HttpStatusCode.Forbidden));
+
+        await run.PublishAsync();
+
+        await Assert.That(run.Output.ToString()).Contains("pull-requests: write");
     }
 
     [Test]
@@ -194,6 +207,8 @@ public class GitHubPullRequestArtifactPublisherTests
 
         public List<TimeSpan> Delays { get; } = [];
 
+        public StringWriter Output { get; } = new();
+
         public async Task<string?> PublishAsync(CancellationToken cancellationToken = default)
         {
             using var client = new HttpClient(this, disposeHandler: false);
@@ -207,7 +222,8 @@ public class GitHubPullRequestArtifactPublisherTests
                 {
                     Delays.Add(duration);
                     return Task.CompletedTask;
-                });
+                },
+                Output);
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

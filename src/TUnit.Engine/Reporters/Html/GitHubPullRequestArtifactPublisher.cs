@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using TUnit.Engine.Configuration;
+using TUnit.Engine.Logging;
 
 namespace TUnit.Engine.Reporters.Html;
 
@@ -38,19 +39,19 @@ internal static class GitHubPullRequestArtifactPublisher
         Func<string, string?> getEnv,
         CancellationToken cancellationToken,
         HttpClient? httpClient = null,
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null,
+        TextWriter? output = null)
     {
+        // Console.Out is intercepted into per-session log sinks, which are gone once the session
+        // finishes, so anything written there at this point would never be seen.
+        output ??= StandardOutConsoleInterceptor.DefaultOut;
+
         try
         {
             if (getEnv(EnvironmentConstants.GitHubRepository) is not { Length: > 0 } repository
+                || getEnv(EnvironmentConstants.GitHubToken) is not { Length: > 0 } token
                 || ReadPullRequest(getEnv(EnvironmentConstants.GitHubEventPath)) is not { } pullRequest)
             {
-                return null;
-            }
-
-            if (getEnv(EnvironmentConstants.GitHubToken) is not { Length: > 0 } token)
-            {
-                Console.WriteLine($"Tip: To publish the HTML report to the pull request, see {DocsUrl}");
                 return null;
             }
 
@@ -68,6 +69,7 @@ internal static class GitHubPullRequestArtifactPublisher
                 token,
                 BuildRequestBody(html, pullRequest.HeadSha),
                 delay ?? Task.Delay,
+                output,
                 timeout.Token);
 
             if (artifactNumber is null)
@@ -77,17 +79,17 @@ internal static class GitHubPullRequestArtifactPublisher
 
             var serverUrl = TrimmedOrDefault(getEnv(EnvironmentConstants.GitHubServerUrl), EnvironmentConstants.GitHubDefaultServerUrl);
             var url = $"{serverUrl}/{repository}/pull/{pullNumber}/artifacts/{artifactNumber.Value.ToString(CultureInfo.InvariantCulture)}";
-            Console.WriteLine($"HTML report published to the pull request: {url}");
+            output.WriteLine($"HTML report published to the pull request: {url}");
             return url;
         }
         catch (OperationCanceledException)
         {
-            Console.WriteLine("Warning: Publishing the HTML report to the pull request was cancelled or timed out");
+            output.WriteLine("Warning: Publishing the HTML report to the pull request was cancelled or timed out");
             return null;
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Warning: Failed to publish the HTML report to the pull request: {ex.Message}");
+            output.WriteLine($"Warning: Failed to publish the HTML report to the pull request: {ex.Message}");
             return null;
         }
     }
@@ -187,6 +189,7 @@ internal static class GitHubPullRequestArtifactPublisher
         string token,
         byte[] body,
         Func<TimeSpan, CancellationToken, Task> delay,
+        TextWriter output,
         CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
@@ -221,7 +224,7 @@ internal static class GitHubPullRequestArtifactPublisher
 
                 if (!GitHubArtifactUploader.IsRetryable((int)response.StatusCode))
                 {
-                    Console.WriteLine($"Warning: Could not publish the HTML report to the pull request: {failure}");
+                    output.WriteLine($"Warning: Could not publish the HTML report to the pull request: {failure}");
                     return null;
                 }
 
@@ -237,7 +240,7 @@ internal static class GitHubPullRequestArtifactPublisher
 
             if (attempt == MaxAttempts)
             {
-                Console.WriteLine($"Warning: Could not publish the HTML report to the pull request after {MaxAttempts} attempts: {failure}");
+                output.WriteLine($"Warning: Could not publish the HTML report to the pull request after {MaxAttempts} attempts: {failure}");
                 return null;
             }
 
@@ -266,7 +269,7 @@ internal static class GitHubPullRequestArtifactPublisher
 
         return statusCode switch
         {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
+            HttpStatusCode.Forbidden =>
                 $"{description}. The token needs the 'pull-requests: write' permission, which runs for pull requests from forks don't get. See {DocsUrl}",
             HttpStatusCode.NotFound =>
                 $"{description}. Pull request artifacts may not be available on this GitHub host or repository",
