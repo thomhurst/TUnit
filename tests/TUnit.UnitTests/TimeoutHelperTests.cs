@@ -398,7 +398,9 @@ public class TimeoutHelperTests
                 {
                     // This factory does not return its task until the timeout is signalled.
                     // Starting the timer after the factory returned would miss this cancellation.
-                    token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
+                    // The wait bound only stops a hang: on a starved runner the 50 ms timer can
+                    // take seconds to fire, and a short bound would pass an uncancelled token below.
+                    token.WaitHandle.WaitOne(TimeSpan.FromMinutes(2));
                     if (throwsSynchronously)
                     {
                         token.ThrowIfCancellationRequested();
