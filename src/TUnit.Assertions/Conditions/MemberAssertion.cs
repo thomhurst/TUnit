@@ -358,9 +358,15 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
         catch (Exception secondException)
         {
             // Both failed, throw combined error
-            throw new AssertionException($"Both conditions failed:\n1) {firstException.Message}\n2) {secondException.Message}");
+            throw AssertionException.Create(
+                $"Both conditions failed:\n1) {firstException.Message}\n2) {secondException.Message}",
+                GetCause(firstException) ?? GetCause(secondException));
         }
     }
+
+    // An exception that is not an assertion failure, such as one thrown by a predicate, is the cause itself.
+    private static Exception? GetCause(Exception exception)
+        => exception is AssertionException ? exception.InnerException : exception;
 
     protected override string GetExpectation()
     {

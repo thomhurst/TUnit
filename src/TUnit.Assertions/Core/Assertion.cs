@@ -263,9 +263,7 @@ public abstract class Assertion<TValue> : IAssertion
             at {Context.ExpressionBuilder}
             """;
 
-        return result.Exception != null
-            ? new AssertionException(message, result.Exception)
-            : new AssertionException(message);
+        return AssertionException.Create(message, result.Exception);
     }
 
     /// <summary>
