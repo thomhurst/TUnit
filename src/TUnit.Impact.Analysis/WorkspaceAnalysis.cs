@@ -82,7 +82,7 @@ internal sealed class WorkspaceAnalysis
 
         using var document = JsonDocument.Parse(assets);
         var root = document.RootElement;
-        // An ancestor directory can hold the assets of another project.
+        // Projects can share a restore directory. The last one restored owns the file.
         if (!root.TryGetProperty("project", out var project) || !project.TryGetProperty("restore", out var restore) ||
             !restore.TryGetProperty("projectPath", out var owner) ||
             !string.Equals(owner.GetString(), projectPath, Repository.PathComparison) ||
@@ -99,28 +99,17 @@ internal sealed class WorkspaceAnalysis
         return levels.Length > 0 && levels.All(level => level == "Warning");
     }
 
-    private static bool IsRestoreWarning(string message, Solution solution)
+    internal static bool IsRestoreWarning(string message, ProjectInfo[] projects, DateTime loadStarted)
     {
-        foreach (var project in solution.Projects)
+        foreach (var project in projects)
         {
-            if (project.FilePath is not { } path || !message.Contains(path, Repository.PathComparison))
+            var path = Path.GetFullPath(project.Path);
+            foreach (var assets in project.RestoreAssets.Where(File.Exists))
             {
-                continue;
-            }
-
-            // The intermediate assembly sits below the directory that holds the restore output.
-            for (var directory = Path.GetDirectoryName(project.CompilationOutputInfo.AssemblyPath); directory != null;
-                 directory = Path.GetDirectoryName(directory))
-            {
-                var assets = Path.Combine(directory, "project.assets.json");
-                if (!File.Exists(assets))
-                {
-                    continue;
-                }
-
                 try
                 {
-                    if (IsRestoreWarning(message, path, File.ReadAllText(assets)))
+                    // A restore that ran after the load began may not describe the reported failure.
+                    if (File.GetLastWriteTimeUtc(assets) < loadStarted && IsRestoreWarning(message, path, File.ReadAllText(assets)))
                     {
                         return true;
                     }
@@ -129,8 +118,6 @@ internal sealed class WorkspaceAnalysis
                 {
                     // Severity is unknown, so keep the failure.
                 }
-
-                break;
             }
         }
 
@@ -181,6 +168,7 @@ internal sealed class WorkspaceAnalysis
             using var workspace = MSBuildWorkspace.Create(properties);
             workspace.LoadMetadataForReferencedProjects = true;
             var failures = new ConcurrentQueue<string>();
+            var loadStarted = DateTime.UtcNow;
             using var registration = workspace.RegisterWorkspaceFailedHandler(e =>
             {
                 if (e.Diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
@@ -346,7 +334,7 @@ internal sealed class WorkspaceAnalysis
                 var failed = false;
                 while (failures.TryDequeue(out var message))
                 {
-                    if (!IsRestoreWarning(message, workspace.CurrentSolution))
+                    if (!IsRestoreWarning(message, projects, loadStarted))
                     {
                         failed = true;
                         Console.Error.WriteLine(message);

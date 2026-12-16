@@ -223,7 +223,7 @@ tunit-impact run --coverage --shadow
 
 To select individual tests, `list` and `explain` need an index that matches the current sources. Editing application code makes the index of every dependent test project stale. Run `tunit-impact index` again after the edit. Impact skips semantic analysis for test projects without a current index and prints their names. `run` refreshes the index itself.
 
-For application edits, Impact keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. `explain` names the member that kept each test.
+For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. When a call is the reason, `explain` names the member that contains it. For shared setup or an unsupported edit, it gives a general reason.
 
 ### Edit, add or remove tests
 

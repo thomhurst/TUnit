@@ -55,6 +55,33 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Restore_Warnings_Are_Read_From_The_Evaluated_Assets_File_Unless_It_Changed_During_The_Load()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "src", "App.csproj");
+            // The restore directory is not a parent of the project or its intermediate output.
+            var assets = Path.Combine(directory.CreateSubdirectory("restore").FullName, "project.assets.json");
+            await File.WriteAllTextAsync(assets, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                project = new { restore = new { projectPath = path } },
+                logs = new[] { new { level = "Warning", message = "Will not be pruned." } }
+            }));
+            var written = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(assets, written);
+            ProjectInfo[] projects = [new(path) { RestoreAssets = { assets } }];
+            var failure = $"Msbuild failed when processing the file '{path}' with message: Will not be pruned.";
+            await Assert.That(WorkspaceAnalysis.IsRestoreWarning(failure, projects, written.AddHours(1))).IsTrue();
+            await Assert.That(WorkspaceAnalysis.IsRestoreWarning(failure, projects, written.AddHours(-1))).IsFalse();
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Test]
     public async Task Application_Edit_Explains_Which_Member_Kept_A_Test()
     {
         const string app = "class Price { public static int Get() => 1; }";
