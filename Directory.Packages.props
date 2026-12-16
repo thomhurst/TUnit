@@ -79,7 +79,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
-    <PackageVersion Include="MassTransit" Version="9.3.0" />
+    <PackageVersion Include="MassTransit" Version="9.3.1" />
     <PackageVersion Include="Serilog.Sinks.Seq" Version="9.2.0" />
     <PackageVersion Include="AWSSDK.SQS" Version="4.1.100" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
@@ -155,7 +155,7 @@
     <PackageVersion Include="PublicApiGenerator" Version="11.5.4" />
     <PackageVersion Include="RandomDataGenerator.Net" Version="1.0.19.1" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.5.15" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
     <PackageVersion Include="Sourcy.DotNet" Version="1.1.1">
       <PrivateAssets>all</PrivateAssets>
@@ -176,14 +176,14 @@
     <PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
     <PackageVersion Include="trxparser" Version="0.5.0" />
     <PackageVersion Include="TUnit.Assertions.FSharp" Version="1.95.0" />
-    <PackageVersion Include="Verify" Version="33.9.0" />
-    <PackageVersion Include="Verify.NUnit" Version="33.9.0" />
+    <PackageVersion Include="Verify" Version="33.9.2" />
+    <PackageVersion Include="Verify.NUnit" Version="33.9.2" />
     <PackageVersion Include="TUnit" Version="1.95.0" />
     <PackageVersion Include="TUnit.AspNetCore" Version="1.95.0" />
     <PackageVersion Include="TUnit.Core" Version="1.95.0" />
     <PackageVersion Include="TUnit.Engine" Version="1.95.0" />
     <PackageVersion Include="TUnit.Assertions" Version="1.95.0" />
-    <PackageVersion Include="Verify.TUnit" Version="33.9.0" />
+    <PackageVersion Include="Verify.TUnit" Version="33.9.2" />
     <PackageVersion Include="Vogen" Version="8.0.7" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.assert" Version="2.9.3" />
