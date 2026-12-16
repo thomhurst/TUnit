@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__REPORT_TITLE__</title>
-<script>
+<script data-report-script>
+  window.tunitReportScriptsRan = true;
   (function () {
     var t = null;
     try { t = localStorage.getItem('tunit-report-theme'); } catch (e) {}
@@ -1481,7 +1482,7 @@
 
 <script id="report-data" type="application/octet-stream">__REPORT_DATA__</script>
 
-<script type="module">
+<script type="module" data-report-script>
 /* ====================================================================
    TUnit HTML Report — split-pane renderer
    Self-contained. Reads gzipped+base64 JSON from #report-data
@@ -4066,5 +4067,19 @@ function init() {
 
 init();
 </script>
+<!-- Some hosts, such as GitHub's pull request artifact preview, insert this document with innerHTML,
+     which leaves its scripts inert but still runs event handlers. Re-create the scripts there so they
+     run. Does nothing when they already ran. -->
+<img hidden alt="" src="data:," onerror="
+  if (!window.tunitReportScriptsRan) {
+    for (const inert of document.querySelectorAll('script[data-report-script]')) {
+      const script = document.createElement('script');
+      for (const { name, value } of inert.attributes) script.setAttribute(name, value);
+      script.textContent = inert.textContent;
+      inert.replaceWith(script);
+    }
+  }
+  this.remove();
+">
 </body>
 </html>

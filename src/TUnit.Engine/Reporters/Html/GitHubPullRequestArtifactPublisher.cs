@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -144,15 +145,8 @@ internal static class GitHubPullRequestArtifactPublisher
             }
         }
 
-        var name = builder.ToString();
-        if (name.Length > MaxNameLength)
-        {
-            // Keep the end: it holds the operating system and framework that tell reports apart.
-            name = name.Substring(name.Length - MaxNameLength);
-        }
-
         // Names must start and end with a letter or number.
-        name = name.Trim(' ', '.', '-', '_');
+        var name = builder.ToString().Trim(' ', '.', '-', '_');
 
         if (name.Length == 0)
         {
@@ -160,7 +154,31 @@ internal static class GitHubPullRequestArtifactPublisher
         }
 
         // The API reads an all-digit name as an artifact number.
-        return name.All(static c => c is >= '0' and <= '9') ? $"report {name}" : name;
+        if (name.All(static c => c is >= '0' and <= '9'))
+        {
+            name = $"report {name}";
+        }
+
+        if (name.Length <= MaxNameLength)
+        {
+            return name;
+        }
+
+        // Keep the end, which holds the operating system and framework, and stand a hash in for the
+        // rest, so that names differing only in the part cut off (such as the job) stay different.
+        var hash = ShortHash(name);
+        return $"{hash} {name.Substring(name.Length - (MaxNameLength - hash.Length - 1))}";
+    }
+
+    private static string ShortHash(string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+#if NET
+        return Convert.ToHexStringLower(SHA256.HashData(bytes).AsSpan(0, 4));
+#else
+        using var sha256 = SHA256.Create();
+        return BitConverter.ToString(sha256.ComputeHash(bytes), 0, 4).Replace("-", "").ToLowerInvariant();
+#endif
     }
 
     private static byte[] BuildRequestBody(string html, string? commitSha)
@@ -228,7 +246,9 @@ internal static class GitHubPullRequestArtifactPublisher
                     return null;
                 }
 
-                if (response.Headers.RetryAfter?.Delta is { } requested && requested > retryDelay)
+                // Retry-After is either a number of seconds or a date.
+                var retryAfter = response.Headers.RetryAfter;
+                if ((retryAfter?.Delta ?? retryAfter?.Date - DateTimeOffset.UtcNow) is { } requested && requested > retryDelay)
                 {
                     retryDelay = requested < MaxRetryDelay ? requested : MaxRetryDelay;
                 }

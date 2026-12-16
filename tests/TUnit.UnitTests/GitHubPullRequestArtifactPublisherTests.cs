@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using TUnit.Engine.Reporters.Html;
 
 namespace TUnit.UnitTests;
@@ -122,14 +123,16 @@ public class GitHubPullRequestArtifactPublisherTests
     }
 
     [Test]
-    public async Task Caps_The_Delay_Requested_By_The_Server()
+    [Arguments("3600")]
+    [Arguments("Fri, 31 Dec 9999 23:59:59 GMT")]
+    public async Task Caps_The_Delay_Requested_By_The_Server(string retryAfter)
     {
         using var run = new Run(
             PullRequestEvent,
             () =>
             {
                 var response = new HttpResponseMessage((HttpStatusCode)429) { Content = new StringContent("{}") };
-                response.Headers.Add("Retry-After", "3600");
+                response.Headers.Add("Retry-After", retryAfter);
                 return response;
             },
             Created());
@@ -173,6 +176,40 @@ public class GitHubPullRequestArtifactPublisherTests
 
         await Assert.That(name.Length).IsEqualTo(GitHubPullRequestArtifactPublisher.MaxNameLength);
         await Assert.That(name).EndsWith("-linux-net10.0-report");
+    }
+
+    [Test]
+    public async Task Long_Artifact_Names_Stay_Different_Between_Jobs()
+    {
+        var fileName = new string('a', 300) + ".html";
+
+        await Assert.That(GitHubPullRequestArtifactPublisher.BuildArtifactName("build", fileName))
+            .IsNotEqualTo(GitHubPullRequestArtifactPublisher.BuildArtifactName("test", fileName));
+    }
+
+    [Test]
+    public async Task Long_Numeric_Artifact_Names_Stay_Within_The_Limit()
+    {
+        var name = GitHubPullRequestArtifactPublisher.BuildArtifactName(null, new string('1', GitHubPullRequestArtifactPublisher.MaxNameLength) + ".html");
+
+        await Assert.That(name.Length).IsLessThanOrEqualTo(GitHubPullRequestArtifactPublisher.MaxNameLength);
+        await Assert.That(name).Contains(" ");
+    }
+
+    // GitHub's preview leaves scripts inert; the report's bootstrap only revives the marked ones.
+    [Test]
+    public async Task Every_Executable_Report_Script_Is_Marked_For_The_Preview_Bootstrap()
+    {
+        var html = HtmlReportGenerator.GenerateHtml(TestReportData.Build("My.Tests"));
+
+        var scripts = Regex.Matches(html, "^<script[^>]*>", RegexOptions.Multiline)
+            .Select(match => match.Value)
+            .Where(tag => !tag.Contains("application/octet-stream"))
+            .ToArray();
+
+        await Assert.That(scripts).IsNotEmpty();
+        await Assert.That(scripts).All(tag => tag.Contains("data-report-script"));
+        await Assert.That(html).Contains("querySelectorAll('script[data-report-script]')");
     }
 
     private static Func<HttpResponseMessage> Created() => Respond(HttpStatusCode.Created, """{"number":7}""");

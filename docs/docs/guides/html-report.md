@@ -123,6 +123,7 @@ Things to know:
 - **Matrix jobs:** the default file name contains the assembly, operating system and target framework. If your matrix varies something else, give each leg its own [report file name](#configuration), otherwise the legs replace each other's report.
 - **Forks:** the token is read-only for `pull_request` runs from forks, so the report is not published there. Use [workflow artifacts](#enabling-automatic-artifact-upload) for those.
 - **Visibility:** anyone who can see the pull request can see the report, including test output. Don't write secrets to test output.
+- **Source code:** GitHub's preview blocks network requests, so the inline source snippets don't load there. Everything else in the report works, and the snippets still load when you open the report file itself.
 - **Failures:** if publishing fails, TUnit retries briefly, prints a warning and carries on. It never fails the test run.
 - **Availability:** pull request artifacts are a GitHub.com public preview and can change. Reviewers may have to turn on **Pull Request Artifacts** under **Feature preview** in their GitHub profile menu to see them.
 

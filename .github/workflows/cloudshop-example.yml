@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # TUnit publishes the HTML report to the pull request.
+      pull-requests: write
     timeout-minutes: 15
 
     steps:
@@ -53,3 +55,4 @@ jobs:
         run: dotnet run --project examples/CloudShop/CloudShop.Tests/CloudShop.Tests.csproj -c Release --no-build
         env:
           ASPIRE_ALLOW_UNSECURED_TRANSPORT: "true"
+          GITHUB_TOKEN: ${{ github.token }}
