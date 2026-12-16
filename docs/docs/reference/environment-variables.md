@@ -64,7 +64,7 @@ Accepts truthy values: `true`, `1`, `yes` (case-insensitive).
 
 ### TUNIT_DISABLE_ARTIFACT_UPLOAD
 
-Skips automatic upload of the HTML report but still generates the files.
+Skips automatic upload of the HTML report, both as a workflow artifact and to the [pull request](../guides/html-report.md#publishing-the-report-to-the-pull-request), but still generates the files.
 
 ```bash
 export TUNIT_DISABLE_ARTIFACT_UPLOAD=true
@@ -393,7 +393,7 @@ When the same setting is configured in multiple places, TUnit follows this prior
 | `TUNIT_ENABLE_JUNIT_REPORTER` | - | Enables JUnit reporter |
 | `TUNIT_DISABLE_HTML_REPORTER` | - | Disables HTML report generation (`context.Settings.Reporting.HtmlReportEnabled = false`) |
 | `TUNIT_DISABLE_JSON_REPORT` | - | Disables the machine-readable JSON sidecar (`context.Settings.Reporting.JsonReportEnabled = false`) |
-| `TUNIT_DISABLE_ARTIFACT_UPLOAD` | - | Keeps the HTML report file but skips the GitHub Actions artifact upload (`context.Settings.Reporting.ArtifactUploadEnabled = false`) |
+| `TUNIT_DISABLE_ARTIFACT_UPLOAD` | - | Keeps the HTML report file but skips the GitHub workflow artifact and pull request uploads (`context.Settings.Reporting.ArtifactUploadEnabled = false`) |
 | `JUNIT_XML_OUTPUT_PATH` | - | JUnit output path |
 | `TUNIT_MAX_PARALLEL_TESTS` | `--maximum-parallel-tests` | Max parallel tests |
 | `TUNIT_ADAPTIVE_PARALLELISM` | `--adaptive-parallelism` | Adjusts the parallel test limit while running (`1` to enable). Experimental |
