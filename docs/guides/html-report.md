@@ -74,7 +74,66 @@ When `Microsoft.Testing.Extensions.HtmlReport` is referenced, TUnit does not reg
 When TUnit detects it is running inside GitHub Actions (`GITHUB_ACTIONS=true`), it will:
 
 1. **Upload the report as a workflow artifact** (if the required runtime token is available)
-2. **Add a link to the GitHub step summary** so you can find the report directly from the workflow run page
+2. **Publish the report to the pull request** (if the run is for a pull request and the [token and permission](#publishing-the-report-to-the-pull-request) are set up)
+3. **Add a link to the GitHub step summary** so you can find the report directly from the workflow run page
+
+### Publishing the Report to the Pull Request[​](#publishing-the-report-to-the-pull-request "Direct link to Publishing the Report to the Pull Request")
+
+TUnit can attach the report to the pull request as a [pull request artifact](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts). GitHub renders it on the pull request's **Artifacts** tab, so reviewers can open it without downloading anything.
+
+Give the job the `pull-requests: write` permission, and pass `GITHUB_TOKEN` to the step that runs your tests. GitHub does not expose the token to `run:` steps by default, so you need both:
+
+```
+on: pull_request
+
+
+
+jobs:
+
+  test:
+
+    runs-on: ubuntu-latest
+
+    permissions:
+
+      contents: read
+
+      pull-requests: write
+
+    steps:
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+
+        with:
+
+          dotnet-version: '10.0.x'
+
+
+
+      - name: Run Tests
+
+        run: dotnet run --project MyTests
+
+        env:
+
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+Setting `permissions` removes every permission you don't list, so keep the others your job needs (such as `contents: read` for checkout).
+
+Things to know:
+
+* **Updates:** each new push adds a version to the same artifact instead of creating another one. The artifact is named after the job and the report file.
+* **Matrix jobs:** the default file name contains the assembly, operating system and target framework. If your matrix varies something else, give each leg its own [report file name](#configuration), otherwise the legs replace each other's report.
+* **Forks:** the token is read-only for `pull_request` runs from forks, so the report is not published there. Use [workflow artifacts](#enabling-automatic-artifact-upload) for those.
+* **Visibility:** anyone who can see the pull request can see the report, including test output. Don't write secrets to test output.
+* **Source code:** GitHub's preview blocks network requests, so the inline source snippets don't load there. Everything else in the report works, and the snippets still load when you open the report file itself.
+* **Failures:** if publishing fails, TUnit retries briefly, prints a warning and carries on. It never fails the test run.
+* **Availability:** pull request artifacts are a GitHub.com public preview and can change. Reviewers may have to turn on **Pull Request Artifacts** under **Feature preview** in their GitHub profile menu to see them.
+
+To turn publishing off, don't pass `GITHUB_TOKEN` to the test step, or [disable all uploads](#disabling-the-automatic-artifact-upload).
 
 ### Enabling Automatic Artifact Upload[​](#enabling-automatic-artifact-upload "Direct link to Enabling Automatic Artifact Upload")
 
@@ -144,7 +203,7 @@ The value must be a positive integer. If it exceeds your repository/organization
 
 ### Disabling the Automatic Artifact Upload[​](#disabling-the-automatic-artifact-upload "Direct link to Disabling the Automatic Artifact Upload")
 
-To keep generating the html report file but skip the automatic artifact upload, set the `TUNIT_DISABLE_ARTIFACT_UPLOAD` environment variable:
+To keep generating the html report file but skip both the automatic workflow artifact upload and [publishing to the pull request](#publishing-the-report-to-the-pull-request), set the `TUNIT_DISABLE_ARTIFACT_UPLOAD` environment variable:
 
 ```
 - name: Run Tests
@@ -172,6 +231,8 @@ After the workflow run completes:
 1. Go to the workflow run page
 2. Look for the artifact link in the step summary (Option A), or
 3. Find the report in the **Artifacts** section at the bottom of the page (all options)
+
+If the report was [published to the pull request](#publishing-the-report-to-the-pull-request), open the pull request's **Artifacts** tab instead.
 
 ## Distributed Tracing[​](#distributed-tracing "Direct link to Distributed Tracing")
 

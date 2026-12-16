@@ -190,6 +190,10 @@ jobs:
       # Explicitly use full style for all details
 ```
 
+### HTML Report on the Pull Request[​](#html-report-on-the-pull-request "Direct link to HTML Report on the Pull Request")
+
+TUnit can attach its HTML report to the pull request, where GitHub renders it on the **Artifacts** tab. This needs the `pull-requests: write` permission and `GITHUB_TOKEN` in the test step's environment. See [Publishing the Report to the Pull Request](/docs/guides/html-report.md#publishing-the-report-to-the-pull-request).
+
 ### Disabling the GitHub Reporter[​](#disabling-the-github-reporter "Direct link to Disabling the GitHub Reporter")
 
 If you need to disable the GitHub reporter entirely:
@@ -345,12 +349,13 @@ public static class UnobservedTaskExceptionLog
 
 TUnit reads a small set of CI environment variables to enable platform-specific behavior:
 
-| Variable              | Used for                                                             |
-| --------------------- | -------------------------------------------------------------------- |
-| `GITHUB_ACTIONS`      | Enables the GitHub Actions reporter and workflow summary integration |
-| `GITHUB_STEP_SUMMARY` | Destination file for the GitHub Actions job summary                  |
-| `GITLAB_CI`           | Detects GitLab CI runs                                               |
-| `CI_SERVER`           | Generic CI detection signal                                          |
+| Variable              | Used for                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------- |
+| `GITHUB_ACTIONS`      | Enables the GitHub Actions reporter and workflow summary integration                               |
+| `GITHUB_STEP_SUMMARY` | Destination file for the GitHub Actions job summary                                                |
+| `GITHUB_TOKEN`        | Publishes the HTML report to the pull request, when the workflow passes the token to the test step |
+| `GITLAB_CI`           | Detects GitLab CI runs                                                                             |
+| `CI_SERVER`           | Generic CI detection signal                                                                        |
 
 Other CI systems (Azure DevOps, Jenkins, CircleCI, Travis CI, AppVeyor, TeamCity, etc.) do not have TUnit-specific detection logic. They integrate through the standard Microsoft.Testing.Platform test result outputs such as `--report-trx` and `--report-junit`, which every major CI platform can ingest.
 
