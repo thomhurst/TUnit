@@ -3789,10 +3789,10 @@ boxen@^7.0.0:
     widest-line "^4.0.1"
     wrap-ansi "^8.1.0"
 
-brace-expansion@5.1.4, brace-expansion@^5.0.12:
-  version "5.1.4"
-  resolved "https://registry.yarnpkg.com/brace-expansion/-/brace-expansion-5.1.4.tgz#cc914f4877f487e9bcb5c758fc5c6ac53e2bb322"
-  integrity sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==
+brace-expansion@5.1.5, brace-expansion@^5.0.12:
+  version "5.1.5"
+  resolved "https://registry.yarnpkg.com/brace-expansion/-/brace-expansion-5.1.5.tgz#962bc9d760c2d8fe9e76ba313480ad9af9f1c0ea"
+  integrity sha512-+yXzsV+RwvCAGqV8W0WILg2cuoFtwpbbgup8JMlffopXf4sr/IJIewUK3tzaoO7oapMGKT4OEBFOh6bvxIy3rA==
   dependencies:
     balanced-match "^4.0.2"
 
