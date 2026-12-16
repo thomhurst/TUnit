@@ -33,7 +33,7 @@ jobs:
           path: ${{ runner.temp }}/impact-history
           key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: impact-v1-${{ matrix.suite }}-
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Build an MTP host with the Impact package
@@ -75,7 +75,7 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - run: python scripts/ImpactChecks.py
