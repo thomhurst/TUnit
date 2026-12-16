@@ -8,7 +8,14 @@ internal sealed record ImpactTest(string Id, string Class, string Method, Dictio
 internal sealed record ImpactManifest(string Assembly, ImpactTest[] Tests, [property: JsonRequired] int Version = 1);
 
 internal sealed record ImpactOutcome(string Id, bool Failed, bool Excluded, double Milliseconds, bool Skipped = false);
-internal sealed record ImpactRecording(int Version, int ProcessId, string Assembly, bool Complete, Dictionary<string, string[]> Hits);
+
+// Methods holds the IDs that the record command assigned while it instrumented the binaries.
+internal sealed record ImpactRecording(int Version, int ProcessId, string Assembly, bool Complete, Dictionary<string, string[]> Hits,
+    Dictionary<string, int[]> Methods)
+{
+    internal const int CurrentVersion = 2;
+}
+
 internal sealed record ImpactReceipt(string Assembly, ImpactOutcome[] Outcomes, bool Complete, string? Framework);
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]

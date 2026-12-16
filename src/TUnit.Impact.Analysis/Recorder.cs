@@ -1,3 +1,5 @@
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -109,6 +111,7 @@ internal static class Recorder
                 }
 
                 var current = new HashSet<string>(Repository.PathsComparer);
+                var methods = new MethodTable();
                 foreach (var group in projects.Where(p => !p.IsTest)
                     .SelectMany(p => p.Assemblies.Select(name => (Project: p, Name: name)))
                     .GroupBy(pair => pair.Name, StringComparer.OrdinalIgnoreCase))
@@ -116,7 +119,7 @@ internal static class Recorder
                     var assembly = Path.Combine(copy.FullName, Path.GetFileName(group.Key) + ".dll");
                     if (File.Exists(assembly) && group.Key is not ("TUnit.Engine" or "TUnit.Core"))
                     {
-                        if (group.Count() == 1 && Instrument(assembly, signingKey))
+                        if (group.Count() == 1 && Instrument(assembly, signingKey, methods))
                         {
                             current.Add(group.First().Project.Path);
                         }
@@ -143,15 +146,20 @@ internal static class Recorder
 
                 var result = JsonSerializer.Deserialize(await File.ReadAllTextAsync(files[0].FullName, TestIndex.Token),
                     ImpactJson.Default.ImpactRecording);
-                if (result is not { Version: 1 } || result.ProcessId != host || !test.Assemblies.Contains(result.Assembly))
+                if (result is not { Version: ImpactRecording.CurrentVersion } || result.ProcessId != host || !test.Assemblies.Contains(result.Assembly))
                 {
-                    throw new InvalidDataException($"Unexpected Impact recording from {output}.");
+                    throw new InvalidDataException($"Unexpected Impact recording from {output}. Use the matching Impact engine.");
                 }
 
                 // Child hosts may inherit the environment. Their test IDs have a different
                 // scope, so only trace-correlated remote evidence can cross that boundary.
                 complete &= result.Complete && directory.GetFiles("*.json").Length == 1;
                 var hits = result.Hits;
+                foreach (var id in result.Methods.Keys)
+                {
+                    hits.TryAdd(id, []);
+                }
+
                 observedIds ??= hits.Keys.ToHashSet();
                 complete &= observedIds.SetEquals(hits.Keys);
                 foreach (var (id, keys) in hits)
@@ -162,6 +170,7 @@ internal static class Recorder
                     }
 
                     values.UnionWith(keys);
+                    values.UnionWith(result.Methods.GetValueOrDefault(id, []).Select(methods.Name));
                 }
             }
             finally
@@ -180,9 +189,36 @@ internal static class Recorder
         Console.WriteLine($"Recorded dependencies for {observations.Count} tests in {test.Path}.");
     }
 
+    // Method names stay in this process. Embedding one string per method could overflow the
+    // user string heap of a large assembly, so instrumented code reports an ID instead.
+    internal sealed class MethodTable
+    {
+        private readonly Dictionary<string, int> _ids = [];
+        private readonly List<string> _names = [];
+
+        internal int Id(string name)
+        {
+            if (!_ids.TryGetValue(name, out var id))
+            {
+                id = _names.Count;
+                _ids.Add(name, id);
+                _names.Add(name);
+            }
+
+            return id;
+        }
+
+        internal string Name(int id) => id >= 0 && id < _names.Count
+            ? _names[id]
+            : throw new InvalidDataException($"Unknown method ID {id} in the Impact recording.");
+    }
+
+    // A string token has 24 bits for the heap offset.
+    private const int MaxUserStringHeapSize = 0x1000000;
+
     // Only rewrite disposable copies. A null callback during module initialization
     // must be harmless, before the test engine starts or after it has shut down.
-    private static bool Instrument(string path, string? signingKey)
+    internal static bool Instrument(string path, string? signingKey, MethodTable methods)
     {
         using var resolver = new DefaultAssemblyResolver();
         resolver.AddSearchDirectory(Path.GetDirectoryName(path)!);
@@ -213,7 +249,7 @@ internal static class Recorder
             {
                 var il = method.Body.GetILProcessor();
                 var first = method.Body.Instructions[0];
-                var hit = il.Create(OpCodes.Ldstr, stateMachines.GetValueOrDefault(type.FullName) ?? MethodName(method));
+                var hit = il.Create(OpCodes.Ldc_I4, methods.Id(stateMachines.GetValueOrDefault(type.FullName) ?? MethodName(method)));
                 il.InsertBefore(first, il.Create(OpCodes.Ldstr, "TUnit.Impact.Hit"));
                 il.InsertBefore(first, il.Create(OpCodes.Call, get));
                 il.InsertBefore(first, il.Create(OpCodes.Isinst, action));
@@ -241,6 +277,18 @@ internal static class Recorder
             return false;
         }
 
+        // Cecil rebuilds the heap and does not check its limit. Beyond it, tokens wrap and the
+        // application's own literals change, so never run such a copy.
+        rewritten.Position = 0;
+        using (var image = new PEReader(rewritten, PEStreamOptions.LeaveOpen))
+        {
+            if (System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(image).GetHeapSize(HeapIndex.UserString) > MaxUserStringHeapSize)
+            {
+                Console.Error.WriteLine($"Skipping {module.Name}. Its string literals leave no room for instrumentation.");
+                return false;
+            }
+        }
+
         File.WriteAllBytes(path, rewritten.ToArray());
         return true;
     }
@@ -257,7 +305,7 @@ internal static class Recorder
         var open = new TypeReference("System", "Action`1", module, types.CoreLibrary);
         open.GenericParameters.Add(new GenericParameter("T", open));
         var action = new GenericInstanceType(open);
-        action.GenericArguments.Add(types.String);
+        action.GenericArguments.Add(types.Int32);
         var invoke = new MethodReference("Invoke", types.Void, action) { HasThis = true };
         invoke.Parameters.Add(new ParameterDefinition(open.GenericParameters[0]));
         return (module.ImportReference(get), module.ImportReference(action), module.ImportReference(invoke));
