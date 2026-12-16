@@ -37,6 +37,19 @@ public class Combined_Failure_Inner_Exception_Tests
         await Assert.That(failure.InnerException).IsTypeOf<InvalidOperationException>();
     }
 
+    // A type check takes the thrown exception as its value, so its own failure has no inner exception.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Or_Keeps_The_Exception_When_Only_The_First_Side_Has_It(bool insideMultiple)
+    {
+        var failure = await Failure(
+            async () => await Assert.That(ThrowingInt).IsEqualTo(1).Or.IsAssignableTo<string>(), insideMultiple);
+
+        await Assert.That(failure.Message).Contains("or to be assignable to String");
+        await Assert.That(failure.InnerException).IsTypeOf<InvalidOperationException>();
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -73,6 +86,21 @@ public class Combined_Failure_Inner_Exception_Tests
 
         await Assert.That(failure.Message).Contains("Both conditions failed");
         await Assert.That(failure.InnerException).IsTypeOf<InvalidOperationException>();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Or_Member_Keeps_An_Exception_Thrown_By_A_Predicate(bool insideMultiple)
+    {
+        var value = "abc";
+
+        var failure = await Failure(
+            async () => await Assert.That(value).Satisfies(text => int.Parse(text!) == 1).Or.Member(x => x.Length, length => length.IsEqualTo(9)),
+            insideMultiple);
+
+        await Assert.That(failure.Message).Contains("Both conditions failed");
+        await Assert.That(failure.InnerException).IsTypeOf<FormatException>();
     }
 
     [Test]

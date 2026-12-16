@@ -85,7 +85,7 @@ public class OrAssertion<TValue> : Assertion<TValue>
                     var combinedException = AssertionException.Create($"""
                         Expected {combinedExpectation}
                         {restOfMessage}
-                        """, secondException.InnerException);
+                        """, secondException.InnerException ?? firstException.InnerException);
                     currentScope.AddException(combinedException);
                 }
                 else
@@ -122,7 +122,7 @@ public class OrAssertion<TValue> : Assertion<TValue>
                     throw AssertionException.Create($"""
                         Expected {combinedExpectation}
                         {restOfMessage}
-                        """, ex.InnerException);
+                        """, ex.InnerException ?? firstException.InnerException);
                 }
                 throw;
             }
