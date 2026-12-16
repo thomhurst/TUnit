@@ -22,8 +22,10 @@ public sealed class DictionaryValueSource<TValue> : ValueAssertion<TValue>
 /// <summary>
 /// Shared value lookup for the <c>ContainsKey(key).And.Value</c> drill-in, used by both the read-only
 /// and mutable continuations (which cannot share a base due to the IReadOnlyDictionary vs IDictionary
-/// constraint). Existence/null is already validated by the ContainsKey pre-work, so a miss returns
-/// default rather than throwing — letting the pre-work's clean failure surface.
+/// constraint). Existence/null is already validated by the ContainsKey pre-work, which runs first and reports
+/// the clean "to contain key" failure. A miss here means the dictionary was read again after that check (a
+/// <c>WaitsFor</c> poll) and no longer has the key, so it throws rather than return a default value that the
+/// next assertion would accept.
 /// </summary>
 internal static class DictionaryValueLookup
 {
@@ -33,7 +35,7 @@ internal static class DictionaryValueLookup
     {
         if (dictionary is null)
         {
-            return default;
+            throw new InvalidOperationException("The dictionary was null.");
         }
 
         if (comparer is not null)
@@ -46,19 +48,19 @@ internal static class DictionaryValueLookup
                 }
             }
 
-            return default;
+            throw MissingKey(key);
         }
 
         // No custom comparer: use the dictionary's own TryGetValue (O(1), and it honours the
         // dictionary's internal comparer — which a default-equality scan would not).
         if (dictionary is IReadOnlyDictionary<TKey, TValue> readOnly)
         {
-            return readOnly.TryGetValue(key, out var value) ? value : default;
+            return readOnly.TryGetValue(key, out var value) ? value : throw MissingKey(key);
         }
 
         if (dictionary is IDictionary<TKey, TValue> mutable)
         {
-            return mutable.TryGetValue(key, out var value) ? value : default;
+            return mutable.TryGetValue(key, out var value) ? value : throw MissingKey(key);
         }
 
         foreach (var pair in dictionary)
@@ -69,8 +71,11 @@ internal static class DictionaryValueLookup
             }
         }
 
-        return default;
+        throw MissingKey(key);
     }
+
+    private static KeyNotFoundException MissingKey<TKey>(TKey key) =>
+        new($"The dictionary does not contain the key {key}.");
 }
 
 /// <summary>
@@ -112,6 +117,11 @@ public sealed class DictionaryContainsKeyAndContinuation<TDictionary, TKey, TVal
             Context.ExpressionBuilder.Append(".Value");
             var valueContext = Context.MapWithPendingLinkAsPreWork<TValue>(
                 dictionary => DictionaryValueLookup.Extract<TKey, TValue>(dictionary, _expectedKey, _comparer));
+
+            // Skip the value check when ContainsKey fails (inside Assert.Multiple), as HasSingleItem().And.Item
+            // does: there is no value to check, and the lookup would only report the missing key again.
+            valueContext.PreservePendingPreWorkOnMap = true;
+            valueContext.SkipAssertionOnPreWorkFailure = true;
             return new DictionaryValueSource<TValue>(valueContext);
         }
     }
@@ -148,6 +158,11 @@ public sealed class MutableDictionaryContainsKeyAndContinuation<TDictionary, TKe
             Context.ExpressionBuilder.Append(".Value");
             var valueContext = Context.MapWithPendingLinkAsPreWork<TValue>(
                 dictionary => DictionaryValueLookup.Extract<TKey, TValue>(dictionary, _expectedKey, _comparer));
+
+            // Skip the value check when ContainsKey fails (inside Assert.Multiple), as HasSingleItem().And.Item
+            // does: there is no value to check, and the lookup would only report the missing key again.
+            valueContext.PreservePendingPreWorkOnMap = true;
+            valueContext.SkipAssertionOnPreWorkFailure = true;
             return new DictionaryValueSource<TValue>(valueContext);
         }
     }

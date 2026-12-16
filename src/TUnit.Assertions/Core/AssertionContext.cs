@@ -211,12 +211,14 @@ public sealed class AssertionContext<TValue>
     /// <summary>
     /// Maps like <see cref="Map{TNew}(Func{TValue, TNew})"/>, but runs a pending And/Or link as pre-work instead
     /// of combining with it. Used by drill-ins (<c>HasSingleItem().Item</c>, <c>ContainsKey(key).And.Value</c>)
-    /// whose mapped value only exists once the previous assertion has passed.
+    /// whose mapped value only exists once the previous assertion has passed. With <paramref name="readsSourceAgain"/>
+    /// <see langword="false"/>, the mapper returns a value the previous assertion captured (<c>HasSingleItem().Item</c>),
+    /// so re-evaluating the new context, as <c>WaitsFor</c> does, returns that value without reading the source again.
     /// </summary>
-    internal AssertionContext<TNew> MapWithPendingLinkAsPreWork<TNew>(Func<TValue?, TNew?> mapper)
+    internal AssertionContext<TNew> MapWithPendingLinkAsPreWork<TNew>(Func<TValue?, TNew?> mapper, bool readsSourceAgain = true)
     {
         var (pendingAssertion, _) = TakeLink();
-        var mapped = Map(mapper);
+        var mapped = readsSourceAgain ? Map(mapper) : Map(evaluation => evaluation.MapCaptured(mapper));
         if (pendingAssertion != null)
         {
             // Pre-work that Map carried over still runs first.
