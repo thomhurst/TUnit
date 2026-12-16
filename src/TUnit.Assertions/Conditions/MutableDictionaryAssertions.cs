@@ -294,7 +294,7 @@ public class MutableDictionaryAllKeysAssertion<TDictionary, TKey, TValue> : Muta
         {
             if (!_predicate(key))
             {
-                return Task.FromResult(AssertionResult.Failed($"key {key} did not satisfy the predicate"));
+                return Task.FromResult(AssertionResult.Failed($"key {MessageValue.Format(key)} did not satisfy the predicate"));
             }
         }
 
@@ -335,7 +335,7 @@ public class MutableDictionaryAllValuesAssertion<TDictionary, TKey, TValue> : Mu
         {
             if (!_predicate(value))
             {
-                return Task.FromResult(AssertionResult.Failed($"value {value} did not satisfy the predicate"));
+                return Task.FromResult(AssertionResult.Failed($"value {MessageValue.Format(value)} did not satisfy the predicate"));
             }
         }
 

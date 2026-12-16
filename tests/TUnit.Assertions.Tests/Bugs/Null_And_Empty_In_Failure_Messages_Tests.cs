@@ -116,11 +116,77 @@ public class Null_And_Empty_In_Failure_Messages_Tests
     }
 
     [Test]
+    public async Task Async_Enumerable_Items()
+    {
+        await AssertMessage(async () => await Assert.That(AsyncItems(null)).DoesNotContain(null), "to not contain null", "null was found in the collection");
+        await AssertMessage(async () => await Assert.That(AsyncItems("a")).Contains(""), "to contain \"\"", "\"\" was not found in the collection");
+    }
+
+    [Test]
+    public async Task Dictionary_Predicates()
+    {
+        IDictionary<string, string?> mutable = new Dictionary<string, string?> { [""] = null };
+
+        var keys = await Assert.ThrowsAsync<AssertionException>(async () => await Assert.That(mutable).AllKeys(_ => false));
+        await Assert.That(keys!.Message).Contains("but key \"\" did not satisfy the predicate");
+
+        var values = await Assert.ThrowsAsync<AssertionException>(async () => await Assert.That(mutable).AllValues(_ => false));
+        await Assert.That(values!.Message).Contains("but value null did not satisfy the predicate");
+    }
+
+    [Test]
+    public async Task Order_And_Range()
+    {
+        await AssertMessage(async () => await Assert.That("b").IsBetween("", "a"), "to be between [\"\", a]", "received b");
+        await AssertMessage(async () => await Assert.That("").IsGreaterThan("a"), "to be greater than a", "received \"\"");
+
+        var ordered = await Assert.ThrowsAsync<AssertionException>(async () => await Assert.That(new[] { "b", null }).IsInOrder());
+        await Assert.That(ordered!.Message).Contains("item at index 1 (null) was less than previous item (b)");
+
+        var orderedBy = await Assert.ThrowsAsync<AssertionException>(async () => await Assert.That(new[] { "b", "" }).IsOrderedBy(item => item));
+        await Assert.That(orderedBy!.Message).Contains("(key: \"\")");
+    }
+
+    [Test]
+    public async Task Assert_Null()
+    {
+        var value = "";
+
+        var exception = Assert.Throws<AssertionException>(() => Assert.Null(value));
+
+        await Assert.That(exception.Message).IsEqualTo("Expected value to be null, but it was \"\"");
+    }
+
+    [Test]
+    public async Task Items_Are_Printed_With_ToString_As_Before()
+    {
+        var exception = await Assert.ThrowsAsync<AssertionException>(async () => await Assert.That(new[] { new Formattable() }).IsEmpty());
+
+        await Assert.That(exception!.Message).Contains("collection contains items: [plain]");
+    }
+
+    [Test]
     public async Task Other_Values_Are_Printed_As_Before()
     {
         await AssertMessage(async () => await Assert.That("a").IsEqualTo("b"), "to be equal to \"b\"", "received \"a\"");
         await AssertMessage(async () => await Assert.That("a").IsNotEqualTo("a"), "to not be equal to a", "received a");
         await AssertMessage(async () => await Assert.That(true).IsEqualTo(false), "to be equal to False", "received True");
         await AssertMessage(async () => await Assert.That(1.5).IsNotEqualTo(1.5), $"to not be equal to {1.5}", $"received {1.5}");
+    }
+
+    private static async IAsyncEnumerable<string?> AsyncItems(params string?[]? items)
+    {
+        await Task.Yield();
+        foreach (var item in items ?? [null])
+        {
+            yield return item;
+        }
+    }
+
+    private sealed class Formattable : IFormattable
+    {
+        public override string ToString() => "plain";
+
+        public string ToString(string? format, IFormatProvider? formatProvider) => "formatted";
     }
 }

@@ -938,7 +938,7 @@ public class CollectionIsOrderedByAssertion<TCollection, TItem, TKey> : Sources.
 
             if (comparer.Compare(prevKey, currKey) > 0)
             {
-                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {currKey}) compared to previous item (key: {prevKey})"));
+                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {MessageValue.Format(currKey)}) compared to previous item (key: {MessageValue.Format(prevKey)})"));
             }
 
             prevKey = currKey;
@@ -1004,7 +1004,7 @@ public class CollectionIsOrderedByDescendingAssertion<TCollection, TItem, TKey> 
 
             if (comparer.Compare(prevKey, currKey) < 0)
             {
-                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {currKey}) compared to previous item (key: {prevKey})"));
+                return Task.FromResult(AssertionResult.Failed($"item at index {index} is out of order (key: {MessageValue.Format(currKey)}) compared to previous item (key: {MessageValue.Format(prevKey)})"));
             }
 
             prevKey = currKey;

@@ -230,7 +230,7 @@ internal static class CollectionEquivalencyChecker
             return string.Empty;
         }
 
-        return $" (closest match {bestCandidate} {formatted})";
+        return $" (closest match {MessageValue.Format(bestCandidate)} {formatted})";
     }
 
     private static CheckResult CheckUnorderedEquivalenceDictionary<TItem>(

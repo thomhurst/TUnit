@@ -339,7 +339,7 @@ public static class CollectionChecks
             if (comparer.Compare(previous, current) > 0)
             {
                 return AssertionResult.Failed(
-                    $"item at index {index} ({current}) was less than previous item ({previous})");
+                    $"item at index {index} ({MessageValue.Format(current)}) was less than previous item ({MessageValue.Format(previous)})");
             }
             previous = current;
             index++;
@@ -372,7 +372,7 @@ public static class CollectionChecks
             if (comparer.Compare(previous, current) < 0)
             {
                 return AssertionResult.Failed(
-                    $"item at index {index} ({current}) was greater than previous item ({previous})");
+                    $"item at index {index} ({MessageValue.Format(current)}) was greater than previous item ({MessageValue.Format(previous)})");
             }
             previous = current;
             index++;

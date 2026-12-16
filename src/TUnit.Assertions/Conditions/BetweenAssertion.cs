@@ -105,6 +105,6 @@ public class BetweenAssertion<TValue> : Assertion<TValue>
     {
         var minBracket = _minInclusive ? "[" : "(";
         var maxBracket = _maxInclusive ? "]" : ")";
-        return $"to be between {minBracket}{_minimum}, {_maximum}{maxBracket}";
+        return $"to be between {minBracket}{MessageValue.Format(_minimum)}, {MessageValue.Format(_maximum)}{maxBracket}";
     }
 }

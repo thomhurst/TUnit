@@ -229,18 +229,18 @@ public class AsyncEnumerableContainsAssertion<TItem> : AsyncEnumerableAssertionC
         {
             return contains
                 ? AssertionResult.Passed
-                : AssertionResult.Failed($"{_expected} was not found in the collection");
+                : AssertionResult.Failed($"{MessageValue.Format(_expected)} was not found in the collection");
         }
         else
         {
             return contains
-                ? AssertionResult.Failed($"{_expected} was found in the collection")
+                ? AssertionResult.Failed($"{MessageValue.Format(_expected)} was found in the collection")
                 : AssertionResult.Passed;
         }
     }
 
     protected override string GetExpectation() =>
-        _expectContains ? $"to contain {_expected}" : $"to not contain {_expected}";
+        _expectContains ? $"to contain {MessageValue.Format(_expected)}" : $"to not contain {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
