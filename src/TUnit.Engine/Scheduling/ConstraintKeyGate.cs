@@ -45,11 +45,16 @@ internal sealed class ConstraintKeyGate
     /// and returns <c>false</c>. A queued waiter's <see cref="WaitingTest.StartSignal"/> is
     /// completed once it holds its keys.
     /// </summary>
+    /// <remarks>
+    /// A key that a queued test wants is not taken, even when it is free: the queued test
+    /// came first (the scheduler queues its tests in priority and <c>Order</c> order), and
+    /// it may be waiting only for another key of its dependency subtree.
+    /// </remarks>
     public bool TryTakeOrQueue(WaitingTest waiter)
     {
         lock (_lock)
         {
-            var blocker = FirstLockedKey(waiter.ConstraintKeys);
+            var blocker = FirstUnavailableKey(waiter.ConstraintKeys);
             if (blocker is null)
             {
                 TakeKeys(waiter.ConstraintKeys);
@@ -149,9 +154,13 @@ internal sealed class ConstraintKeyGate
                 var sortedCandidates = new List<WaitingTest>(candidates);
                 sortedCandidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
 
+                // Keys of earlier candidates that still wait: a later candidate must not take
+                // them, or it would start ahead of a test that comes before it.
+                HashSet<string>? reserved = null;
+
                 foreach (var candidate in sortedCandidates)
                 {
-                    var blocker = FirstLockedKey(candidate.ConstraintKeys);
+                    var blocker = FirstLockedKey(candidate.ConstraintKeys) ?? FirstKeyIn(candidate.ConstraintKeys, reserved);
                     if (IsObserved)
                     {
                         candidate.SetBlocker(blocker, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, _waiting);
@@ -162,6 +171,14 @@ internal sealed class ConstraintKeyGate
                         TakeKeys(candidate.ConstraintKeys);
                         _waiting.Remove(candidate);
                         (toStart ??= []).Add(candidate);
+                    }
+                    else
+                    {
+                        reserved ??= new HashSet<string>(StringComparer.Ordinal);
+                        for (var i = 0; i < candidate.ConstraintKeys.Count; i++)
+                        {
+                            reserved.Add(candidate.ConstraintKeys[i]);
+                        }
                     }
                 }
             }
@@ -181,6 +198,38 @@ internal sealed class ConstraintKeyGate
         }
 
         return toStart;
+    }
+
+    // A key that is held, or that a queued test wants.
+    private string? FirstUnavailableKey(IReadOnlyList<string> keys)
+    {
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (_lockedKeys.Contains(keys[i]) || _waiting.HasWaiterFor(keys[i]))
+            {
+                return keys[i];
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FirstKeyIn(IReadOnlyList<string> keys, HashSet<string>? set)
+    {
+        if (set is null)
+        {
+            return null;
+        }
+
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (set.Contains(keys[i]))
+            {
+                return keys[i];
+            }
+        }
+
+        return null;
     }
 
     private string? FirstLockedKey(IReadOnlyList<string> keys)
@@ -206,9 +255,12 @@ internal sealed class ConstraintKeyGate
 
     /// <summary>
     /// The keys of <paramref name="test"/> and of every test it depends on, directly or not.
-    /// Computed once per test.
+    /// Computed once per test, from the cached results of its dependencies.
     /// </summary>
     public static IReadOnlyList<string> GetSubtreeKeys(AbstractExecutableTest test)
+        => GetSubtreeKeys(test, inProgress: null);
+
+    private static IReadOnlyList<string> GetSubtreeKeys(AbstractExecutableTest test, HashSet<AbstractExecutableTest>? inProgress)
     {
         if (test.SubtreeConstraintKeys is { } cached)
         {
@@ -220,7 +272,41 @@ internal sealed class ConstraintKeyGate
             return test.SubtreeConstraintKeys = test.ConstraintKeys;
         }
 
-        var keys = new HashSet<string>(StringComparer.Ordinal);
+        // A dependency cycle fails its tests before they run; the guard only stops the walk.
+        inProgress ??= [];
+        if (!inProgress.Add(test))
+        {
+            return test.ConstraintKeys;
+        }
+
+        HashSet<string>? keys = null;
+        AddAll(ref keys, test.ConstraintKeys);
+        foreach (var dependency in test.Dependencies)
+        {
+            AddAll(ref keys, GetSubtreeKeys(dependency.Test, inProgress));
+        }
+
+        inProgress.Remove(test);
+
+        // Sorted so every flow lists the same keys in the same order.
+        var result = keys is null ? (IReadOnlyList<string>)[] : keys.OrderBy(static k => k, StringComparer.Ordinal).ToArray();
+        return test.SubtreeConstraintKeys = result;
+    }
+
+    /// <summary>
+    /// The keys of <paramref name="test"/> and of the dependencies that this flow may still
+    /// run inline: a dependency for which <paramref name="isRegistered"/> returns <c>true</c>
+    /// has been started by a flow that took its keys, so it and its own dependencies are
+    /// skipped.
+    /// </summary>
+    public static IReadOnlyList<string> GetUnstartedSubtreeKeys(AbstractExecutableTest test, Func<AbstractExecutableTest, bool> isRegistered)
+    {
+        if (GetSubtreeKeys(test).Count == 0)
+        {
+            return [];
+        }
+
+        HashSet<string>? keys = null;
         var visited = new HashSet<AbstractExecutableTest>();
         var pending = new Stack<AbstractExecutableTest>();
         pending.Push(test);
@@ -233,20 +319,39 @@ internal sealed class ConstraintKeyGate
                 continue;
             }
 
-            foreach (var key in current.ConstraintKeys)
+            if (!ReferenceEquals(current, test) && isRegistered(current))
             {
-                keys.Add(key);
+                continue;
             }
 
+            // A dependency without keys below it adds nothing.
+            if (GetSubtreeKeys(current).Count == 0)
+            {
+                continue;
+            }
+
+            AddAll(ref keys, current.ConstraintKeys);
             foreach (var dependency in current.Dependencies)
             {
                 pending.Push(dependency.Test);
             }
         }
 
-        // Sorted so every flow lists the same keys in the same order.
-        var result = keys.Count == 0 ? (IReadOnlyList<string>)[] : keys.OrderBy(static k => k, StringComparer.Ordinal).ToArray();
-        return test.SubtreeConstraintKeys = result;
+        return keys is null ? [] : keys.OrderBy(static k => k, StringComparer.Ordinal).ToArray();
+    }
+
+    private static void AddAll(ref HashSet<string>? set, IReadOnlyList<string> keys)
+    {
+        if (keys.Count == 0)
+        {
+            return;
+        }
+
+        set ??= new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < keys.Count; i++)
+        {
+            set.Add(keys[i]);
+        }
     }
 }
 

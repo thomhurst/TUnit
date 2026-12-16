@@ -57,6 +57,11 @@ internal sealed class WaitingTestIndex
     public bool Contains(WaitingTest waitingTest) => _allTests.Contains(waitingTest);
 
     /// <summary>
+    /// Whether any waiting test wants <paramref name="key"/>.
+    /// </summary>
+    public bool HasWaiterFor(string key) => _keyToTests.ContainsKey(key);
+
+    /// <summary>
     /// Adds a waiting test to all key indexes.
     /// </summary>
     public void Add(WaitingTest waitingTest)

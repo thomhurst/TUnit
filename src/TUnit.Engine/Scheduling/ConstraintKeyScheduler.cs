@@ -104,32 +104,45 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                 Priority = priority
             });
 
+            // The keys are taken (or will be given to the waiter), and only the test task's
+            // finally block releases them: start that task even when a trace write throws.
             if (canStart)
             {
-                // Start the test immediately
-                if (_logger.IsTraceEnabled)
-                    await _logger.LogTraceAsync($"Starting test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-                startSignal.SetResult(true);
+                try
+                {
+                    if (_logger.IsTraceEnabled)
+                        await _logger.LogTraceAsync($"Starting test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Start the test immediately
+                    startSignal.SetResult(true);
 
-                // Dispatch to the thread pool: invoking directly would run a synchronous
-                // test body on this loop's thread, serializing every test with distinct keys.
-                // Pass CancellationToken.None so the delegate always runs: the keys are already
-                // taken, and only its finally block releases them and signals waiting tests.
-                var testTask = Task.Run(
-                    () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, cancellationToken),
-                    CancellationToken.None);
-                test.ExecutionTask = testTask;
-                activeTasks.Add(testTask);
+                    // Dispatch to the thread pool: invoking directly would run a synchronous
+                    // test body on this loop's thread, serializing every test with distinct keys.
+                    // Pass CancellationToken.None so the delegate always runs: the keys are already
+                    // taken, and only its finally block releases them and signals waiting tests.
+                    var testTask = Task.Run(
+                        () => ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, wasQueued: false, cancellationToken),
+                        CancellationToken.None);
+                    test.ExecutionTask = testTask;
+                    activeTasks.Add(testTask);
+                }
             }
             else
             {
-                // Test was already added to the waiting index inside the lock above
-                if (_logger.IsTraceEnabled)
-                    await _logger.LogTraceAsync($"Queueing test {test.TestId} waiting for constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-
-                var testTask = WaitAndExecuteTestAsync(test, constraintKeys, heldKeys, startSignal, gate, remainingLock, remaining, cancellationToken);
-                test.ExecutionTask = testTask;
-                activeTasks.Add(testTask);
+                try
+                {
+                    // Test was already added to the waiting index inside the lock above
+                    if (_logger.IsTraceEnabled)
+                        await _logger.LogTraceAsync($"Queueing test {test.TestId} waiting for constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
+                }
+                finally
+                {
+                    var testTask = WaitAndExecuteTestAsync(test, constraintKeys, heldKeys, startSignal, gate, remainingLock, remaining, cancellationToken);
+                    test.ExecutionTask = testTask;
+                    activeTasks.Add(testTask);
+                }
             }
         }
 
@@ -158,10 +171,7 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         await new ForceYieldingTaskAwaitable(startSignal.Task);
 #endif
 
-        if (_logger.IsTraceEnabled)
-            await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
-
-        await ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, cancellationToken).ConfigureAwait(false);
+        await ExecuteTestAndReleaseKeysAsync(test, constraintKeys, heldKeys, gate, remainingLock, remaining, wasQueued: true, cancellationToken).ConfigureAwait(false);
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
@@ -172,10 +182,15 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
         ConstraintKeyGate gate,
         Lock remainingLock,
         Dictionary<string, int>? remaining,
+        bool wasQueued,
         CancellationToken cancellationToken)
     {
         try
         {
+            // Inside the try, so a failing trace write still releases the keys.
+            if (wasQueued && _logger.IsTraceEnabled)
+                await _logger.LogTraceAsync($"Starting previously queued test {test.TestId} with constraint keys: {string.Join(", ", constraintKeys)}").ConfigureAwait(false);
+
             // Take a parallelism slot only after the constraint keys are held: slot holders
             // are always running tests, never waiting on keys, so the two never deadlock.
             // Acquired before entering TestRunner so a dependency that reaches this test

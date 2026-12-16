@@ -45,6 +45,7 @@ public sealed class TestRunner
         _notInParallelLock = notInParallelLock;
         _maxParallelismLimiter = maxParallelismLimiter;
         ConstraintKeyGate = new ConstraintKeyGate(maxParallelismLimiter);
+        _isRegistered = test => _executingTests.ContainsKey(test.TestId);
     }
 
     /// <summary>
@@ -59,6 +60,10 @@ public sealed class TestRunner
     private Exception? _firstFailFastException;
 
     internal int ExecutingTestsCount => _executingTests.Count;
+
+    // Whether a flow has registered the test in the ledger: it then holds the test's keys,
+    // or has finished.
+    private readonly Func<AbstractExecutableTest, bool> _isRegistered;
 
     public ValueTask ExecuteTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
         => ExecuteTestAsync(test, slotOwner: null, cancellationToken);
@@ -129,29 +134,47 @@ public sealed class TestRunner
         return RegisterAndExecuteAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys, lease: null);
     }
 
-    private static IReadOnlyList<string>? GetMissingKeys(AbstractExecutableTest test, IReadOnlyList<string>? heldKeys)
+    private IReadOnlyList<string>? GetMissingKeys(AbstractExecutableTest test, IReadOnlyList<string>? heldKeys)
     {
         var subtreeKeys = ConstraintKeyGate.GetSubtreeKeys(test);
-        if (subtreeKeys.Count == 0)
+        if (subtreeKeys.Count == 0 || ContainsAll(heldKeys, subtreeKeys))
         {
             return null;
         }
 
-        if (heldKeys is null || heldKeys.Count == 0)
-        {
-            return subtreeKeys;
-        }
+        // A dependency that another flow already started (or finished) is awaited, not run
+        // here, so its keys are not needed: an unkeyed test must not wait behind a keyed
+        // test for the key of a dependency that has already passed.
+        var neededKeys = ConstraintKeyGate.GetUnstartedSubtreeKeys(test, _isRegistered);
 
         List<string>? missing = null;
-        foreach (var key in subtreeKeys)
+        foreach (var key in neededKeys)
         {
-            if (!Contains(heldKeys, key))
+            if (heldKeys is null || !Contains(heldKeys, key))
             {
                 (missing ??= []).Add(key);
             }
         }
 
         return missing;
+    }
+
+    private static bool ContainsAll(IReadOnlyList<string>? heldKeys, IReadOnlyList<string> keys)
+    {
+        if (heldKeys is null || heldKeys.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var key in keys)
+        {
+            if (!Contains(heldKeys, key))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool Contains(IReadOnlyList<string> keys, string key)

@@ -563,58 +563,57 @@ internal sealed class TestScheduler : ITestScheduler
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
     private async Task ProcessDynamicTestQueueAsync(CancellationToken cancellationToken)
     {
-        var dynamicTests = new List<AbstractExecutableTest>();
-
-        // Use async signaling instead of polling to eliminate IOCP overhead
-        while (await WaitForDynamicTestsAsync(cancellationToken).ConfigureAwait(false))
+        // Batches run side by side rather than one after another: a batch can wait for a
+        // [NotInParallel] key, or the global lock, held by a running test that in turn waits
+        // for a dynamic test that arrives in a later batch. Awaiting each batch before reading
+        // the queue again would then never schedule that later test.
+        var batches = new List<Task>();
+        try
         {
-            // Dequeue all currently available tests (batch processing)
-            while (_dynamicTestQueue.TryDequeue(out var test))
+            // Use async signaling instead of polling to eliminate IOCP overhead
+            while (await WaitForDynamicTestsAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (test != null)
-                {
-                    dynamicTests.Add(test);
-                }
+                StartDynamicBatch(batches, "Executing {0} dynamic test(s)", cancellationToken);
+                batches.RemoveAll(static batch => batch.IsCompletedSuccessfully);
             }
 
-            // Execute the batch of dynamic tests if any were found
-            if (dynamicTests.Count > 0)
+            // Cancelled (fail-fast or run abort): the queued tests would only be cancelled too,
+            // and the phases would throw on the cancelled token, so stop here.
+            if (cancellationToken.IsCancellationRequested)
             {
-                TrackDynamicTests(dynamicTests);
-
-                if (_logger.IsTraceEnabled)
-                    await _logger.LogTraceAsync($"Executing {dynamicTests.Count} dynamic test(s)").ConfigureAwait(false);
-
-                await ExecuteDynamicBatchAsync(dynamicTests, cancellationToken).ConfigureAwait(false);
-                dynamicTests.Clear();
+                return;
             }
-        }
 
-        // Cancelled (fail-fast or run abort): the queued tests would only be cancelled too, and
-        // the phases would throw on the cancelled token, so stop here.
-        if (cancellationToken.IsCancellationRequested)
+            // Process any remaining tests after queue completion
+            StartDynamicBatch(batches, "Executing {0} remaining dynamic test(s)", cancellationToken);
+        }
+        finally
         {
-            return;
+            await Task.WhenAll(batches).ConfigureAwait(false);
         }
+    }
 
-        // Process any remaining tests after queue completion
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
+    private void StartDynamicBatch(List<Task> batches, string traceFormat, CancellationToken cancellationToken)
+    {
+        List<AbstractExecutableTest>? dynamicTests = null;
+
+        // Dequeue all currently available tests (batch processing)
         while (_dynamicTestQueue.TryDequeue(out var test))
         {
             if (test != null)
             {
-                dynamicTests.Add(test);
+                (dynamicTests ??= []).Add(test);
             }
         }
 
-        if (dynamicTests.Count > 0)
+        if (dynamicTests is null)
         {
-            TrackDynamicTests(dynamicTests);
-
-            if (_logger.IsTraceEnabled)
-                await _logger.LogTraceAsync($"Executing {dynamicTests.Count} remaining dynamic test(s)").ConfigureAwait(false);
-
-            await ExecuteDynamicBatchAsync(dynamicTests, cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        TrackDynamicTests(dynamicTests);
+        batches.Add(ExecuteDynamicBatchAsync(dynamicTests, traceFormat, cancellationToken));
     }
 
     // Only the queue processor writes this, and the cancelled-run report reads it after the
@@ -641,8 +640,14 @@ internal sealed class TestScheduler : ITestScheduler
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]
-    private async Task ExecuteDynamicBatchAsync(List<AbstractExecutableTest> dynamicTests, CancellationToken cancellationToken)
+    private async Task ExecuteDynamicBatchAsync(List<AbstractExecutableTest> dynamicTests, string traceFormat, CancellationToken cancellationToken)
     {
+        // Off the queue processor's thread, so it can read the next batch while this one runs.
+        await Task.Yield();
+
+        if (_logger.IsTraceEnabled)
+            await _logger.LogTraceAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture, traceFormat, dynamicTests.Count)).ConfigureAwait(false);
+
         // Strip constraints on dynamically added tests too when auditing so they are
         // included in the audit report rather than silently obeying constraints.
         _auditTracker?.StripConstraints(dynamicTests);

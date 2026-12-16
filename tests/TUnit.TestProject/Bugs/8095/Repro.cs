@@ -16,8 +16,15 @@ public class Repro8095Keyed
 {
     internal const string Key = "8095-key";
 
+    // Only the first holder stays: until a second test holds the key, which only a broken key
+    // allows, or until the hold ends. The hold only bounds how long an unfixed engine has to
+    // show the bug, so a slow machine cannot make the fixed engine fail.
+    private static readonly TimeSpan Hold = TimeSpan.FromSeconds(5);
+
     // Static fields are safe here: the engine test runs this class in its own process.
     private static int _holders;
+    private static int _firstHolderClaimed;
+    private static readonly TaskCompletionSource SecondHolder = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal static int MaxHolders;
 
     private static async Task HoldKeyAsync()
@@ -31,9 +38,14 @@ public class Repro8095Keyed
 
         try
         {
-            // Long enough that inline runs started by the dependents would overlap if the key
-            // were not taken. Only a broken key makes this observable, so no timing is asserted.
-            await Task.Delay(200);
+            if (holders > 1)
+            {
+                SecondHolder.TrySetResult();
+            }
+            else if (Interlocked.Exchange(ref _firstHolderClaimed, 1) == 0)
+            {
+                await Task.WhenAny(SecondHolder.Task, Task.Delay(Hold));
+            }
         }
         finally
         {
