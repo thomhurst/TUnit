@@ -592,7 +592,7 @@ internal sealed class TestScheduler : ITestScheduler
             while (await WaitForDynamicTestsAsync(cancellationToken).ConfigureAwait(false))
             {
                 groupsTail = StartDynamicBatch(batches, groupsTail, "Executing {0} dynamic test(s)", cancellationToken);
-                batches.RemoveAll(static batch => batch.IsCompletedSuccessfully);
+                batches.RemoveAll(static batch => batch.Status == TaskStatus.RanToCompletion);
             }
 
             // Cancelled (fail-fast or run abort): the queued tests would only be cancelled too,
