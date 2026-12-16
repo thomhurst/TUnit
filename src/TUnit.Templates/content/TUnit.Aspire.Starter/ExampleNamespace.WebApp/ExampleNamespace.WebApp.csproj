@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Aspire.StackExchange.Redis.OutputCaching" Version="17.0.1" />
+    <PackageReference Include="Aspire.StackExchange.Redis.OutputCaching" Version="17.0.2" />
   </ItemGroup>
 
   <ItemGroup>
