@@ -262,8 +262,31 @@ try
     var source = full || upstream.Length > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes);
     if (benchmark || semantic || coverage)
     {
+        var analyzed = scope;
+        // Without a current index there are no tests to select, so analysis could not change the plan.
+        // An application edit makes the index of every dependent test project stale.
+        if (!benchmark && source.Precise && native == null && !Runner.Discovers(command, scope.Length))
+        {
+            var indexed = new List<ProjectInfo>();
+            foreach (var test in scope.Where(p => p.IsTest))
+            {
+                if (await index.LoadAsync(test, false, false) is { Length: > 0 })
+                {
+                    indexed.Add(test);
+                }
+            }
+
+            analyzed = indexed.ToArray();
+            var missing = scope.Where(p => p.IsTest).Except(analyzed).Select(p => p.Path).ToArray();
+            if (missing.Length > 0)
+            {
+                Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} skipped {missing.Length} test projects without a current index " +
+                    $"({string.Join(", ", missing)}). Run 'tunit-impact index' after editing to select individual tests.");
+            }
+        }
+
         var candidates = benchmark || source.Precise
-            ? WorkspaceAnalysis.ProjectsInScope(projects, scope, build, changes)
+            ? WorkspaceAnalysis.ProjectsInScope(projects, analyzed, build, changes)
             : [];
         timer.Restart();
         var workspace = new WorkspaceAnalysis();
@@ -274,9 +297,11 @@ try
         }
 
         source = await workspace.LoadAsync(source, candidates, configuration, runtime, dataRoot, token, progress);
-        if (progress)
+        // Explain a long wait even when nobody asked for progress.
+        if (progress || timer.Elapsed.TotalSeconds >= 30)
         {
-            Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}.");
+            Console.Error.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}, {timer.Elapsed.TotalSeconds:F1} s."));
         }
 
         if (benchmark)

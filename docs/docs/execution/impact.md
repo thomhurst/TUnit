@@ -219,7 +219,11 @@ tunit-impact explain --coverage
 tunit-impact run --coverage --shadow
 ```
 
-`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. A test host loads its own project and transitive references. For edits confined to test sources, Impact limits semantic analysis to affected suites and their dependencies. For application edits, repository-wide plans also check suites outside the build plan for additional callers. Unresolved references or compiler errors can widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
+`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. A test host loads its own project and transitive references. For edits confined to test sources, Impact limits semantic analysis to affected suites and their dependencies. For application edits, repository-wide plans also check suites outside the build plan for additional callers. Unresolved references or compiler errors can widen selection. NuGet restore warnings do not. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
+
+To select individual tests, `list` and `explain` need an index that matches the current sources. Editing application code makes the index of every dependent test project stale. Run `tunit-impact index` again after the edit. Impact skips semantic analysis for test projects without a current index and prints their names. `run` refreshes the index itself.
+
+For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. When a call is the reason, `explain` names the member that contains it. For shared setup or an unsupported edit, it gives a general reason.
 
 ### Edit, add or remove tests
 

@@ -69,6 +69,11 @@ internal static class ProjectReader
                     info.Packages.UnionWith(packages);
                 }
 
+                if (project.GetPropertyValue("ProjectAssetsFile") is { Length: > 0 } assets)
+                {
+                    info.RestoreAssets.Add(Relative(Path.GetFullPath(assets, project.DirectoryPath)));
+                }
+
                 info.Sources.UnionWith(project.GetItems("Compile").Select(p => Relative(p.GetMetadataValue("FullPath"))));
                 info.TransitivePinning |= IsTrue("CentralPackageTransitivePinningEnabled");
                 info.IsTest |= IsTrue("IsTestProject") || IsTrue("IsTestingPlatformApplication") ||

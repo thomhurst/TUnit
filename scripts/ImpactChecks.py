@@ -169,8 +169,8 @@ def benchmark_leaf(temp, size=70):
             expected = [f"3 of {size} projects in scope", "workspace loads 1", "Impact selected 1 of 2", ".Edited."]
             if trial == "cold":
                 expected.append("cache hits 0, cache misses 3")
-            elif "cache hits " not in result or "cache hits 0," in result:
-                raise RuntimeError(f"No call indexes reused: {result}")
+            else:
+                expected.append("cache hits 3, cache misses 0")
         if any(text not in result for text in expected) or (extra and ".Unchanged." in result):
             raise RuntimeError(f"Unexpected {trial} leaf selection: {result}")
         progress = [line for line in result.splitlines() if "Impact semantic analysis" in line]
@@ -795,6 +795,61 @@ public class SuiteTests
     print("Selected only added tests and built a project whose tests were only removed.", flush=True)
 
 
+def application_edits(temp):
+    # A restore warning must not disable narrowing, and an application edit needs a fresh index.
+    repo = temp / "application-edits"
+    for directory in ("Library", "Suite"):
+        (repo / directory).mkdir(parents=True)
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    # NU1510: the framework already supplies this package.
+    (repo / "Library/Library.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+        '<NuGetAudit>false</NuGetAudit></PropertyGroup><ItemGroup>'
+        '<PackageReference Include="System.Text.Json" VersionOverride="10.0.0"/></ItemGroup></Project>')
+    library = repo / "Library/Price.cs"
+    library.write_text("public static class Price { public static int Read() => 1; }")
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (repo / "Suite/Suite.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+        '<NuGetAudit>false</NuGetAudit></PropertyGroup>'
+        f'<ItemGroup><ProjectReference Include="../Library/Library.csproj"/></ItemGroup>{imports}</Project>')
+    (repo / "Suite/Tests.cs").write_text("""
+public class SuiteTests
+{
+    [Test] public void Calls() { _ = Price.Read(); }
+    [Test] public void Pure() { _ = Two(); }
+    [Test] public async Task Asserts() => await Assert.That(1).IsEqualTo(1);
+    private static int Two() => 2;
+}
+""")
+    commit(repo)
+    impact(repo, "index")
+    assets = json.loads((repo / "Library/obj/project.assets.json").read_text())
+    if not any(log["code"] == "NU1510" for log in assets.get("logs", [])):
+        raise RuntimeError("Expected a restore warning in the library")
+    library.write_text(library.read_text().replace("=> 1;", "=> 2;"))
+
+    def suite():
+        plan = json.loads(impact(repo, "list", "--semantic", "--json"))
+        return next(p for p in plan if p["project"] == "Suite/Suite.csproj")
+
+    stale = suite()
+    if stale["tests"] is not None or not stale["runAll"]:
+        raise RuntimeError(f"A stale index selected individual tests: {stale}")
+    impact(repo, "index")
+    tests = suite()["tests"]
+    reasons = {name: reason for name in ("Calls", "Pure", "Asserts")
+               for test, reason in tests.items() if f".{name}." in test}
+    if (reasons.keys() != {"Calls", "Asserts"} or reasons["Calls"] != "Call path to changed method"
+            or "cannot follow every call in SuiteTests::Asserts" not in reasons["Asserts"]):
+        raise RuntimeError(f"Unexpected selection despite a harmless restore warning: {tests}")
+    print("Narrowed an application edit despite a restore warning.", flush=True)
+
+
 def parallel_suites(temp):
     repo = temp / "parallel"
     repo.mkdir()
@@ -1055,3 +1110,4 @@ if __name__ == "__main__":
             build_files(Path(directory))
             init_config(Path(directory))
             test_edits(Path(directory))
+            application_edits(Path(directory))
