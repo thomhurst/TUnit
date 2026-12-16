@@ -282,7 +282,7 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
                 }
 
                 // GitHub Actions integration (artifact upload + step summary)
-                var artifactUrl = await TryGitHubIntegrationAsync(outputPath, testSessionContext.CancellationToken);
+                var artifactUrl = await TryGitHubIntegrationAsync(outputPath, html, testSessionContext.CancellationToken);
 
                 if (sidecarTask is not null)
                 {
@@ -1294,8 +1294,10 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         return false;
     }
 
-    /// <returns>The uploaded artifact's URL, when the in-process upload succeeded.</returns>
-    private async Task<string?> TryGitHubIntegrationAsync(string filePath, CancellationToken cancellationToken)
+    /// <returns>
+    /// The report's URL: the workflow artifact when that upload succeeded, otherwise the pull request artifact.
+    /// </returns>
+    private async Task<string?> TryGitHubIntegrationAsync(string filePath, string html, CancellationToken cancellationToken)
     {
         if (Environment.GetEnvironmentVariable(EnvironmentConstants.GitHubActions) is not "true")
         {
@@ -1310,17 +1312,23 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
         var repo = Environment.GetEnvironmentVariable(EnvironmentConstants.GitHubRepository);
         var runId = Environment.GetEnvironmentVariable(EnvironmentConstants.GitHubRunId);
 
+        var pullRequestArtifactUrl = await GitHubPullRequestArtifactPublisher.TryPublishAsync(
+            html, Path.GetFileName(filePath), Environment.GetEnvironmentVariable, cancellationToken);
+
         // Try in-process artifact upload if the runtime token is available
         string? artifactId = null;
         var runtimeToken = Environment.GetEnvironmentVariable(EnvironmentConstants.ActionsRuntimeToken);
         var resultsUrl = Environment.GetEnvironmentVariable(EnvironmentConstants.ActionsResultsUrl);
         var hasRuntimeToken = !string.IsNullOrEmpty(runtimeToken) && !string.IsNullOrEmpty(resultsUrl);
 
-        if (!hasRuntimeToken)
+        // A report that is already on the pull request needs no advice on how to upload it.
+        var showUploadTip = !hasRuntimeToken && pullRequestArtifactUrl is null;
+
+        if (showUploadTip)
         {
             Console.WriteLine("Tip: To enable automatic HTML report artifact upload, see https://tunit.dev/docs/guides/html-report#enabling-automatic-artifact-upload");
         }
-        else
+        else if (hasRuntimeToken)
         {
             try
             {
@@ -1345,9 +1353,13 @@ internal sealed class HtmlReporter(IExtension extension) : IDataConsumer, IBlock
             artifactUrl = $"{serverUrl}/{repo}/actions/runs/{runId}/artifacts/{artifactId}";
         }
 
+        // The workflow artifact is preferred because it is always this run's report; the pull request
+        // artifact's page moves on to the newest version with every push.
+        artifactUrl ??= pullRequestArtifactUrl;
+
         if (_githubReporter is not null)
         {
-            if (!hasRuntimeToken)
+            if (showUploadTip)
             {
                 _githubReporter.ShowArtifactUploadTip = true;
             }

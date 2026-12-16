@@ -131,6 +131,10 @@ jobs:
       # Explicitly use full style for all details
 ```
 
+### HTML Report on the Pull Request
+
+TUnit can attach its HTML report to the pull request, where GitHub renders it on the **Artifacts** tab. This needs the `pull-requests: write` permission and `GITHUB_TOKEN` in the test step's environment. See [Publishing the Report to the Pull Request](../guides/html-report.md#publishing-the-report-to-the-pull-request).
+
 ### Disabling the GitHub Reporter
 
 If you need to disable the GitHub reporter entirely:
@@ -260,6 +264,7 @@ TUnit reads a small set of CI environment variables to enable platform-specific 
 | --- | --- |
 | `GITHUB_ACTIONS` | Enables the GitHub Actions reporter and workflow summary integration |
 | `GITHUB_STEP_SUMMARY` | Destination file for the GitHub Actions job summary |
+| `GITHUB_TOKEN` | Publishes the HTML report to the pull request, when the workflow passes the token to the test step |
 | `GITLAB_CI` | Detects GitLab CI runs |
 | `CI_SERVER` | Generic CI detection signal |
 
