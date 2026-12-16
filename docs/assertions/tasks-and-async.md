@@ -262,6 +262,8 @@ public async Task Wait_For_Condition()
 
 `Eventually` is provided as an alias for `WaitsFor` when it reads more naturally.
 
+With a delegate source, each attempt calls the delegate again, also when `WaitsFor` follows `Member(...)`, `IsTypeOf<T>()` or `IsNotNull()`. To poll a member of one object, pass the object rather than a delegate that creates a new one. After `HasSingleItem().Item`, each attempt checks the item that `HasSingleItem()` found without calling the delegate again, and `Member(...)` on that item reads the member again. After `Throws<T>()` the action under test runs once; it does not run again on each attempt. An attempt whose value cannot be read (the delegate throws, or the value no longer converts to the type of `IsTypeOf<T>()`) counts as a failed attempt, and the failure after the timeout names the error of the last attempt. A read while polling that returns a task that never completes ends the wait at its timeout, or at the cancellation of the token you pass. That bound does not apply to a delegate that blocks its thread, or to the first read, which happens before polling starts, as for any assertion.
+
 ## Practical Examples[​](#practical-examples "Direct link to Practical Examples")
 
 ### API Call Timeout[​](#api-call-timeout "Direct link to API Call Timeout")
