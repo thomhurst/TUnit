@@ -765,6 +765,25 @@ public class TestRunnerTests
         await Assert.That(started!.Select(static t => t.TestId)).IsEquivalentTo(["later2"]);
     }
 
+    // A later test may queue only because a cancelled waiter wanted its free key: removing the
+    // cancelled waiter must start it, or it waits for a release that never comes.
+    [Test]
+    public async Task ConstraintKeyGate_CancelledWaiter_StartsTheWaitersBehindIt()
+    {
+        var gate = CreateRunner(out _).ConstraintKeyGate;
+        await Assert.That(gate.TryTakeOrQueue(KeyHolder("holder-y3", "Y"))).IsTrue();
+        using var cts = new CancellationTokenSource();
+
+        var cancelled = gate.TakeAsync("dependency-flow", ["X", "Y"], priority: 0, cts.Token).AsTask();
+        var later = KeyHolder("later3", priority: 1, "X");
+        await Assert.That(gate.TryTakeOrQueue(later)).IsFalse();
+
+        cts.Cancel();
+
+        await Assert.That(async () => await cancelled).Throws<OperationCanceledException>();
+        await later.StartSignal.Task.WaitAsync(HangTimeout);
+    }
+
     // Dynamic batches call the keyed scheduler again: the keys must be shared between calls.
     [Test]
     public async Task KeyedScheduler_SeparateCalls_ShareTheSessionsKeys()

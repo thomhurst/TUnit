@@ -104,8 +104,11 @@ internal sealed class ConstraintKeyGate
     }
 
     // Removes a waiter that has not been given its keys. Returns false once it has them.
+    // A later waiter may have queued only because this one wanted a free key, so the waiters
+    // sharing its keys are checked again.
     private bool TryRemove(WaitingTest waiter)
     {
+        List<WaitingTest>? toStart;
         lock (_lock)
         {
             if (!_waiting.Contains(waiter))
@@ -119,8 +122,11 @@ internal sealed class ConstraintKeyGate
                 waiter.SetBlocker(null, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, _waiting);
             }
 
-            return true;
+            toStart = StartCandidates(waiter.ConstraintKeys);
         }
+
+        Signal(toStart);
+        return true;
     }
 
     /// <summary>
@@ -134,51 +140,76 @@ internal sealed class ConstraintKeyGate
             return null;
         }
 
+        List<WaitingTest>? toStart;
+        lock (_lock)
+        {
+            for (var i = 0; i < keys.Count; i++)
+            {
+                _lockedKeys.Remove(keys[i]);
+            }
+
+            toStart = StartCandidates(keys);
+        }
+
+        Signal(toStart);
+        return toStart;
+    }
+
+    // Outside the lock: the start signals run their continuations asynchronously anyway.
+    private static void Signal(List<WaitingTest>? toStart)
+    {
+        if (toStart is null)
+        {
+            return;
+        }
+
+        foreach (var test in toStart)
+        {
+            test.StartSignal.TrySetResult(true);
+        }
+    }
+
+    // Gives their keys to the waiting tests that want any of keys and can now take all of
+    // theirs, in priority order, and removes them from the queue. Called under the lock.
+    private List<WaitingTest>? StartCandidates(IReadOnlyList<string> keys)
+    {
         List<WaitingTest>? toStart = null;
         var candidates = _hashSetPool.Rent<WaitingTest>();
         try
         {
-            lock (_lock)
+            _waiting.GetCandidatesForReleasedKeys(keys, candidates);
+            if (candidates.Count == 0)
             {
-                for (var i = 0; i < keys.Count; i++)
+                return null;
+            }
+
+            var sortedCandidates = new List<WaitingTest>(candidates);
+            sortedCandidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
+
+            // Keys of earlier candidates that still wait: a later candidate must not take
+            // them, or it would start ahead of a test that comes before it.
+            HashSet<string>? reserved = null;
+
+            foreach (var candidate in sortedCandidates)
+            {
+                var blocker = FirstLockedKey(candidate.ConstraintKeys) ?? FirstKeyIn(candidate.ConstraintKeys, reserved);
+                if (IsObserved)
                 {
-                    _lockedKeys.Remove(keys[i]);
+                    candidate.SetBlocker(blocker, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, _waiting);
                 }
 
-                _waiting.GetCandidatesForReleasedKeys(keys, candidates);
-                if (candidates.Count == 0)
+                if (blocker is null)
                 {
-                    return null;
+                    TakeKeys(candidate.ConstraintKeys);
+                    _waiting.Remove(candidate);
+                    (toStart ??= []).Add(candidate);
                 }
-
-                var sortedCandidates = new List<WaitingTest>(candidates);
-                sortedCandidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
-
-                // Keys of earlier candidates that still wait: a later candidate must not take
-                // them, or it would start ahead of a test that comes before it.
-                HashSet<string>? reserved = null;
-
-                foreach (var candidate in sortedCandidates)
+                else
                 {
-                    var blocker = FirstLockedKey(candidate.ConstraintKeys) ?? FirstKeyIn(candidate.ConstraintKeys, reserved);
-                    if (IsObserved)
+                    reserved ??= new HashSet<string>(StringComparer.Ordinal);
+                    for (var i = 0; i < candidate.ConstraintKeys.Count; i++)
                     {
-                        candidate.SetBlocker(blocker, _maxParallelismLimiter.Activity, _maxParallelismLimiter.Report, _waiting);
-                    }
-
-                    if (blocker is null)
-                    {
-                        TakeKeys(candidate.ConstraintKeys);
-                        _waiting.Remove(candidate);
-                        (toStart ??= []).Add(candidate);
-                    }
-                    else
-                    {
-                        reserved ??= new HashSet<string>(StringComparer.Ordinal);
-                        for (var i = 0; i < candidate.ConstraintKeys.Count; i++)
-                        {
-                            reserved.Add(candidate.ConstraintKeys[i]);
-                        }
+                        reserved.Add(candidate.ConstraintKeys[i]);
                     }
                 }
             }
@@ -186,15 +217,6 @@ internal sealed class ConstraintKeyGate
         finally
         {
             _hashSetPool.Return(candidates);
-        }
-
-        // Outside the lock: the start signals run their continuations asynchronously anyway.
-        if (toStart is not null)
-        {
-            foreach (var test in toStart)
-            {
-                test.StartSignal.TrySetResult(true);
-            }
         }
 
         return toStart;

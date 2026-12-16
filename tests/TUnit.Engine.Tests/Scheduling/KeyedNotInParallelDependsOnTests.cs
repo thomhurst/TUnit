@@ -41,4 +41,19 @@ public class KeyedNotInParallelDependsOnTests(TestMode testMode) : InvokableTest
         ],
         new RunOptions().WithForcefulCancellationToken(cts.Token));
     }
+
+    [Test]
+    public async Task DynamicBatchesRunSideBySide_KeepParallelGroupsApart()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+
+        await RunTestsWithFilter("/*/TUnit.TestProject.Bugs._8095.DynamicGroups/*/*",
+        [
+            result => result.ResultSummary.Outcome.ShouldBe("Completed"),
+            result => result.ResultSummary.Counters.Total.ShouldBe(3),
+            result => result.ResultSummary.Counters.Passed.ShouldBe(3),
+            result => result.ResultSummary.Counters.Failed.ShouldBe(0),
+        ],
+        new RunOptions().WithForcefulCancellationToken(cts.Token));
+    }
 }
