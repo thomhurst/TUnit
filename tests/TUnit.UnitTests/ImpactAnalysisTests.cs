@@ -103,13 +103,16 @@ public class ImpactAnalysisTests
             return source.Snapshot().Calls.SelectMany(call => call.Value.Select(target => call.Key + ">" + target)).Order(StringComparer.Ordinal).ToArray();
         }
 
-        var (cold, all) = WorkspaceAnalysis.Refresh(Compile(SourceFile("Price.cs", price), caller), null, CancellationToken.None);
+        static (WorkspaceAnalysis.ProjectIndex Index, int Bound) Refresh(Compilation compilation, WorkspaceAnalysis.ProjectIndex? cached) =>
+            WorkspaceAnalysis.Refresh(compilation, cached, WorkspaceAnalysis.HashFiles(compilation, CancellationToken.None), CancellationToken.None);
+
+        var (cold, all) = Refresh(Compile(SourceFile("Price.cs", price), caller), null);
         await Assert.That(all).IsEqualTo(2);
         var edited = Compile(SourceFile("Price.cs", price.Replace("return 1;", "return Tax();")), caller);
-        var (warm, bound) = WorkspaceAnalysis.Refresh(edited, cold, CancellationToken.None);
+        var (warm, bound) = Refresh(edited, cold);
         await Assert.That(bound).IsEqualTo(1);
         await Assert.That(Calls(warm)).Contains("Price::Read>Price::Tax").And.Contains("Caller::Run>Price::Read");
-        await Assert.That(Calls(warm)).IsEquivalentTo(Calls(WorkspaceAnalysis.Refresh(edited, null, CancellationToken.None).Index));
+        await Assert.That(Calls(warm)).IsEquivalentTo(Calls(Refresh(edited, null).Index));
     }
 
     [Test]

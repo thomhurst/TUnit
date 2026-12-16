@@ -146,18 +146,30 @@ internal sealed class WorkspaceAnalysis
         static bool IsBody(SyntaxNode node) => node is BlockSyntax or ArrowExpressionClauseSyntax && node.Parent is BaseMethodDeclarationSyntax;
     }
 
-    private static string FileHash(IEnumerable<SyntaxTree> trees, CancellationToken token) =>
-        string.Join(",", trees.Select(tree => Convert.ToHexString(Digest(tree, true, token))).Order(StringComparer.Ordinal));
+    // The workspace can return the same references in a different order in each process.
+    internal static IEnumerable<string> ReferenceKeys(IEnumerable<(string Stamp, IEnumerable<string> Aliases, bool Embed)> references) =>
+        references.Select(reference => $"{reference.Stamp}\0{string.Join(",", reference.Aliases)}\0{reference.Embed}")
+            .Order(StringComparer.Ordinal);
+
+    // Hash every file once. Both the error check and the index compare these with the cache.
+    internal static ConcurrentDictionary<string, string> HashFiles(Compilation compilation, CancellationToken token)
+    {
+        var hashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token }, file =>
+            hashes[file.Key] = string.Join(",", file.Select(tree => Convert.ToHexString(Digest(tree, true, token))).Order(StringComparer.Ordinal)));
+        return hashes;
+    }
 
     /// <summary>Reuses the index of every unchanged file and binds the others.</summary>
-    internal static (ProjectIndex Index, int Bound) Refresh(Compilation compilation, ProjectIndex? cached, CancellationToken token)
+    internal static (ProjectIndex Index, int Bound) Refresh(Compilation compilation, ProjectIndex? cached,
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token)
     {
         var files = new ConcurrentDictionary<string, FileIndex>(StringComparer.Ordinal);
         var bound = 0;
         // Binding is independent per file, and far slower than everything else on a cold cache.
-        Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token }, file =>
+        Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Workers }, file =>
         {
-            var hash = FileHash(file, token);
+            var hash = hashes[file.Key];
             if (cached?.Files.GetValueOrDefault(file.Key) is { } previous && previous.Hash == hash)
             {
                 files[file.Key] = previous;
@@ -176,16 +188,20 @@ internal sealed class WorkspaceAnalysis
         return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
     }
 
+    // Each worker keeps bound code in memory. On 18 cores, more than four were no faster and used more memory.
+    private static readonly int Workers = Math.Clamp(Environment.ProcessorCount, 1, 4);
+
     // Generated files can lack a unique path.
     private static IEnumerable<IGrouping<string, SyntaxTree>> Files(Compilation compilation) =>
         compilation.SyntaxTrees.GroupBy(tree => tree.FilePath, StringComparer.Ordinal);
 
     // With an unchanged surface, an edited body can only introduce errors in its own file.
-    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached, CancellationToken token)
+    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached,
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token)
     {
         foreach (var file in Files(compilation))
         {
-            if (cached.Files.GetValueOrDefault(file.Key)?.Hash == FileHash(file, token))
+            if (cached.Files.GetValueOrDefault(file.Key)?.Hash == hashes[file.Key])
             {
                 continue;
             }
@@ -263,11 +279,6 @@ internal sealed class WorkspaceAnalysis
 
         return false;
     }
-
-    // The workspace can return the same references in a different order in each process.
-    internal static IEnumerable<string> ReferenceKeys(IEnumerable<(string Stamp, IEnumerable<string> Aliases, bool Embed)> references) =>
-        references.Select(reference => $"{reference.Stamp}\0{string.Join(",", reference.Aliases)}\0{reference.Embed}")
-            .Order(StringComparer.Ordinal);
 
     private static IEnumerable<(string Path, IEnumerable<string> Assets)> RestoreAssets(ProjectInfo[] projects, Solution solution)
     {
@@ -463,9 +474,10 @@ internal sealed class WorkspaceAnalysis
                 var cached = await CacheFile.ReadAsync<ProjectIndex>(file, token);
                 // Binding every method body for diagnostics dwarfs reading a warm call index.
                 // Only successful compilations can publish one, including generated trees.
+                var hashes = HashFiles(compilation, token);
                 var diagnostic = cached == null
                     ? await FirstErrorAsync(project, compilation, token)
-                    : await FirstErrorAsync(project, compilation, cached, token);
+                    : await FirstErrorAsync(project, compilation, cached, hashes, token);
                 if (diagnostic != null)
                 {
                     Unresolve(project.FilePath!, $"Cannot resolve {project.Name}. {diagnostic}");
@@ -473,7 +485,7 @@ internal sealed class WorkspaceAnalysis
                 }
 
                 stamps[id] = key;
-                var (index, bound) = Refresh(compilation, cached, token);
+                var (index, bound) = Refresh(compilation, cached, hashes, token);
                 FilesIndexed += bound;
                 if (cached == null)
                 {
@@ -497,7 +509,6 @@ internal sealed class WorkspaceAnalysis
 
             return Failed() ? new SourceImpact() : source;
 
-            // Restore warnings do not affect the compilation. FirstErrorAsync still checks that it binds.
             void Unresolve(string path, string reason)
             {
                 source.Unresolved.Add(path);
@@ -510,6 +521,7 @@ internal sealed class WorkspaceAnalysis
                 var failed = false;
                 while (failures.TryDequeue(out var message))
                 {
+                    // Restore warnings do not affect the compilation. FirstErrorAsync still checks that it binds.
                     if (IsRestoreWarning(message, RestoreAssets(projects, workspace.CurrentSolution), loadStarted))
                     {
                         continue;
