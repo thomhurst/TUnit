@@ -102,6 +102,11 @@ public class StringEqualsAssertion : Assertion<string>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (exception != null)
+        {
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().Name}", exception));
+        }
+
         var actualValue = value;
         var expectedValue = _expected;
 

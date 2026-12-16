@@ -76,6 +76,11 @@ public class BetweenAssertion<TValue> : Assertion<TValue>
         var value = metadata.Value;
         var exception = metadata.Exception;
 
+        if (exception != null)
+        {
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().Name}", exception));
+        }
+
         if (value == null)
         {
             return Task.FromResult(AssertionResult.Failed("received null"));
