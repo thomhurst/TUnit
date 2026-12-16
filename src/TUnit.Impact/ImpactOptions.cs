@@ -17,6 +17,7 @@ internal static class ImpactOptions
         new("runtime", "Runtime identifier", ImpactArity.ZeroOrOne),
         new("mode", "conservative, balanced or aggressive", ImpactArity.ZeroOrOne),
         new("semantic", "Analyze C# calls", ImpactArity.Zero),
+        new("reachable", "Experimental. After an application edit, keep only tests that can reach it. Requires --semantic", ImpactArity.Zero),
         new("coverage", "Use matching recorded observations", ImpactArity.Zero),
         new("upstream", "Changed upstream repositories", ImpactArity.ZeroOrMore),
         new("workers", "Concurrent project evaluations (1-32)", ImpactArity.ZeroOrOne),
@@ -58,6 +59,11 @@ internal static class ImpactOptions
         if (action == "benchmark" && !Has("project"))
         {
             return "Benchmark requires --project to scope discovery.";
+        }
+
+        if (Has("reachable") && !Has("semantic"))
+        {
+            return "--reachable requires --semantic.";
         }
 
         if (Has("shadow") && Has("treenode-filter"))

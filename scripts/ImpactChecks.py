@@ -833,8 +833,8 @@ public class SuiteTests
         raise RuntimeError("Expected a restore warning in the library")
     library.write_text(library.read_text().replace("=> 1;", "=> 2;"))
 
-    def suite():
-        plan = json.loads(impact(repo, "list", "--semantic", "--json"))
+    def suite(*options):
+        plan = json.loads(impact(repo, "list", "--semantic", *options, "--json"))
         return next(p for p in plan if p["project"] == "Suite/Suite.csproj")
 
     stale = suite()
@@ -847,6 +847,11 @@ public class SuiteTests
     if (reasons.keys() != {"Calls", "Asserts"} or reasons["Calls"] != "Call path to changed method"
             or "cannot follow every call in SuiteTests::Asserts" not in reasons["Asserts"]):
         raise RuntimeError(f"Unexpected selection despite a harmless restore warning: {tests}")
+    # Asserts awaits library code, which cannot run the change.
+    followed = suite("--reachable")["tests"]
+    if len(followed) != 1 or not any(".Calls." in test and "Price::Read" in reason for test, reason in followed.items()):
+        raise RuntimeError(f"Following tests kept more than the caller: {followed}")
+    impact(repo, "list", "--reachable", expected=5)
     # One project fails to compile, but only in the analysis workspace. The suite that
     # depends on it keeps all its tests. The other suite still narrows.
     for directory in ("Broken", "Other"):
@@ -867,6 +872,9 @@ public class SuiteTests
     if len(plan["Suite/Suite.csproj"]) != 2 or len(blocked) != 3 or not any(
             "could not be analyzed" in reason for reason in blocked.values()):
         raise RuntimeError(f"A broken project was not isolated: {plan}")
+    plan = {p["project"]: p["tests"] for p in json.loads(impact(repo, "list", "--semantic", "--reachable", "--json"))}
+    if len(plan["Suite/Suite.csproj"]) != 1 or len(plan["Other/Other.csproj"]) != 3:
+        raise RuntimeError(f"Following tests ignored a broken project: {plan}")
     print("Narrowed an application edit despite a restore warning and an unrelated broken project.", flush=True)
 
 

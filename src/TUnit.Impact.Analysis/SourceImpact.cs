@@ -30,11 +30,22 @@ internal sealed class SourceImpact
     private bool? _mayRebind;
     // Full paths of projects without a complete index. Their dependents keep project-level selection.
     internal HashSet<string> Unresolved { get; } = new(Repository.PathsComparer);
+    // Only with --reachable.
+    internal Reachability? Reach { get; set; }
+
+    /// <summary>
+    /// Whether <see cref="Reach"/> can judge the change. It needs every changed member in the index, except removed
+    /// ones. A change that uses static mutable state can affect tests that never run it.
+    /// </summary>
+    internal bool CanFollowTests => Reach != null && Precise && Changed.All(key =>
+        (Reach.Contains(key) || _removedNames.Contains(key[(TypeOf(key).Length + 2)..])) && !_static.Contains("type:" + TypeOf(key)) &&
+        (!_calls.TryGetValue(key, out var calls) || !calls.Overlaps(_static)));
+
     public bool Precise => Changed.Count > 0 && !(_mayRebind ??=
         _removedNames.Overlaps(_extensionNames) || _changedTypeNames.Overlaps(_referencedNames));
 
     // Members the compiler calls through a pattern instead of an explicit invocation.
-    private static readonly HashSet<string> PatternMembers = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> PatternMembers = new(StringComparer.Ordinal)
     {
         "GetAwaiter", "GetResult", "IsCompleted", "OnCompleted", "UnsafeOnCompleted", "GetEnumerator",
         "GetAsyncEnumerator", "MoveNext", "MoveNextAsync", "Current", "Dispose", "DisposeAsync", "Deconstruct",
@@ -337,7 +348,7 @@ internal sealed class SourceImpact
         return false;
     }
 
-    private static bool Hook(INamedTypeSymbol? attribute) =>
+    internal static bool Hook(INamedTypeSymbol? attribute) =>
         Is(attribute, "BeforeAttribute", "AfterAttribute", "BeforeEveryAttribute", "AfterEveryAttribute");
 
     private static bool DataSource(INamedTypeSymbol? attribute) =>
@@ -753,10 +764,10 @@ internal sealed class SourceImpact
     }
 
     // Syntax ValueText and reflection manifest names omit C# keyword escapes.
-    private static readonly SymbolDisplayFormat KeyFormat = SymbolDisplayFormat.CSharpErrorMessageFormat
+    internal static readonly SymbolDisplayFormat KeyFormat = SymbolDisplayFormat.CSharpErrorMessageFormat
         .RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 
-    private static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString(KeyFormat) + "::" + MemberName(symbol.Name);
+    internal static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString(KeyFormat) + "::" + MemberName(symbol.Name);
 
     private static string TypeOf(string key) => key[..Math.Max(0, key.IndexOf("::", StringComparison.Ordinal))];
 

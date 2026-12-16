@@ -28,6 +28,7 @@ var workers = request.Value("workers") is { } countText
     : Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
 var verbose = request.Has("verbose");
 var semantic = request.Has("semantic");
+var reachable = request.Has("reachable");
 var coverage = request.Has("coverage");
 string? FullPath(string key) => request.Value(key) is { } value ? Path.GetFullPath(value) : null;
 using var cancellation = new CancellationTokenSource();
@@ -87,7 +88,7 @@ try
     var cacheRoot = Path.Combine(Path.GetFullPath(cache), "v2");
     var variant = CacheFile.Digest(configuration + "\0" + runtime + "\0" + Environment.OSVersion.Platform);
     var dataRoot = Path.Combine(cacheRoot, variant);
-    var policy = semantic || coverage ? $"{mode}-explicit-{semantic}-{coverage}" : mode;
+    var policy = semantic || coverage ? $"{mode}-explicit-{semantic}-{coverage}{(reachable ? "-reachable" : "")}" : mode;
     var historyRoot = Environment.GetEnvironmentVariable("TUNIT_IMPACT_HISTORY") is { Length: > 0 } location
         ? Path.Combine(Path.GetFullPath(location), "v1", variant) : dataRoot;
     using var history = new ValidationHistory(historyRoot, policy, project);
@@ -289,7 +290,7 @@ try
             ? WorkspaceAnalysis.ProjectsInScope(projects, analyzed, build, changes)
             : [];
         timer.Restart();
-        var workspace = new WorkspaceAnalysis();
+        var workspace = new WorkspaceAnalysis(reachable);
         var progress = explainSelection || verbose;
         if (progress)
         {
