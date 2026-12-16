@@ -109,8 +109,11 @@ internal sealed class WorkspaceAnalysis
                 try
                 {
                     // A restore that ran after the load began may not describe the reported failure.
-                    // Check the time last, so a file replaced during the read is rejected too.
-                    if (IsRestoreWarning(message, path, File.ReadAllText(assets)) && File.GetLastWriteTimeUtc(assets) < loadStarted)
+                    // Take the text and then the time from one handle, so both describe the same file
+                    // even if a concurrent restore or clean replaces or deletes it.
+                    using var stream = new FileStream(assets, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream);
+                    if (IsRestoreWarning(message, path, reader.ReadToEnd()) && File.GetLastWriteTimeUtc(stream.SafeFileHandle) < loadStarted)
                     {
                         return true;
                     }
@@ -124,6 +127,11 @@ internal sealed class WorkspaceAnalysis
 
         return false;
     }
+
+    // The workspace can return the same references in a different order in each process.
+    internal static IEnumerable<string> ReferenceKeys(IEnumerable<(string Stamp, IEnumerable<string> Aliases, bool Embed)> references) =>
+        references.Select(reference => $"{reference.Stamp}\0{string.Join(",", reference.Aliases)}\0{reference.Embed}")
+            .Order(StringComparer.Ordinal);
 
     private static IEnumerable<(string Path, IEnumerable<string> Assets)> RestoreAssets(ProjectInfo[] projects, Solution solution)
     {
@@ -276,11 +284,10 @@ internal sealed class WorkspaceAnalysis
                 Add(configuration);
                 Add(runtime ?? "");
                 Add(project.OutputFilePath ?? "");
-                foreach (var reference in project.ProjectReferences)
+                foreach (var reference in ReferenceKeys(project.ProjectReferences.Select(reference =>
+                    (stamps[reference.ProjectId], reference.Aliases.AsEnumerable(), reference.EmbedInteropTypes))))
                 {
-                    Add(stamps[reference.ProjectId]);
-                    Add(string.Join(",", reference.Aliases));
-                    Add(reference.EmbedInteropTypes.ToString());
+                    Add(reference);
                 }
 
                 foreach (var reference in compilation.References.OfType<PortableExecutableReference>())

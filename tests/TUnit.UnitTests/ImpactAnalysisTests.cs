@@ -1726,4 +1726,15 @@ public class ImpactAnalysisTests
             directory.Delete(true);
         }
     }
+
+    [Test]
+    public async Task Project_Reference_Order_Does_Not_Change_The_Cache_Key()
+    {
+        (string, IEnumerable<string>, bool)[] references = [("a", [], false), ("b", ["alias"], false)];
+
+        var keys = WorkspaceAnalysis.ReferenceKeys(references).ToArray();
+
+        await Assert.That(WorkspaceAnalysis.ReferenceKeys(references.AsEnumerable().Reverse()).SequenceEqual(keys)).IsTrue();
+        await Assert.That(WorkspaceAnalysis.ReferenceKeys([("a", [], false), ("b", [], false)]).SequenceEqual(keys)).IsFalse();
+    }
 }
