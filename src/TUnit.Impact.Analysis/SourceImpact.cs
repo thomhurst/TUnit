@@ -28,6 +28,8 @@ internal sealed class SourceImpact
     private readonly HashSet<string> _changedTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _referencedNames = new(StringComparer.Ordinal);
     private bool? _mayRebind;
+    // Full paths of projects without a complete index. Their dependents keep project-level selection.
+    internal HashSet<string> Unresolved { get; } = new(Repository.PathsComparer);
     public bool Precise => Changed.Count > 0 && !(_mayRebind ??=
         _removedNames.Overlaps(_extensionNames) || _changedTypeNames.Overlaps(_referencedNames));
 
