@@ -1,4 +1,5 @@
 using TUnit.Assertions.Attributes;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Conditions;
@@ -43,10 +44,10 @@ public class EquatableAssertion<TActual, TExpected> : Assertion<TActual>
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
-    protected override string GetExpectation() => $"to be equal to {_expected}";
+    protected override string GetExpectation() => $"to be equal to {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -91,5 +92,5 @@ public class NullableEquatableAssertion<TActual, TExpected> : Assertion<TActual?
         return Task.FromResult(AssertionResult.Failed($"received {value.Value}"));
     }
 
-    protected override string GetExpectation() => $"to be equal to {_expected}";
+    protected override string GetExpectation() => $"to be equal to {MessageValue.Format(_expected)}";
 }

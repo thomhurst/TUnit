@@ -1,3 +1,4 @@
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 using TUnit.Assertions.Sources;
 
@@ -79,8 +80,8 @@ public class AsyncEnumerableIsEmptyAssertion<TItem> : AsyncEnumerableAssertionCo
             }
 
             var preview = items.Count <= 10
-                ? string.Join(", ", items)
-                : string.Join(", ", items.Take(10)) + $", and {items.Count - 10} more...";
+                ? MessageValue.FormatItems(items)
+                : MessageValue.FormatItems(items.Take(10)) + $", and {items.Count - 10} more...";
             return AssertionResult.Failed($"async enumerable contains items: [{preview}]");
         }
         else
@@ -267,8 +268,8 @@ public class AsyncEnumerableAllAssertion<TItem> : AsyncEnumerableAssertionCondit
         }
 
         var preview = failingItems.Count <= 5
-            ? string.Join(", ", failingItems)
-            : string.Join(", ", failingItems.Take(5)) + $", and {failingItems.Count - 5} more...";
+            ? MessageValue.FormatItems(failingItems)
+            : MessageValue.FormatItems(failingItems.Take(5)) + $", and {failingItems.Count - 5} more...";
         return AssertionResult.Failed($"{failingItems.Count} items did not satisfy the predicate: [{preview}]");
     }
 

@@ -1,5 +1,6 @@
 using System.Text;
 using TUnit.Assertions.Attributes;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Conditions;
@@ -97,7 +98,7 @@ public class BetweenAssertion<TValue> : Assertion<TValue>
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
     protected override string GetExpectation()

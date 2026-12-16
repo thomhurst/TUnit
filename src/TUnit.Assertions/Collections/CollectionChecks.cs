@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using TUnit.Assertions.Abstractions;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Collections;
@@ -395,7 +396,7 @@ public static class CollectionChecks
         {
             if (!seen.Add(item))
             {
-                return AssertionResult.Failed($"duplicate item found at index {index}: {item}");
+                return AssertionResult.Failed($"duplicate item found at index {index}: {MessageValue.Format(item)}");
             }
             index++;
         }
@@ -412,7 +413,7 @@ public static class CollectionChecks
         var totalCount = adapter.Count;
         var items = adapter.AsEnumerable().Take(maxItems).ToList();
 
-        var preview = string.Join(", ", items);
+        var preview = MessageValue.FormatItems(items);
 
         if (totalCount > maxItems)
         {

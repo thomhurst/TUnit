@@ -136,7 +136,7 @@ public class StringEqualsAssertion : Assertion<string>
                 return AssertionResult._passedTask;
             }
 
-            return Task.FromResult(AssertionResult.Failed($"found \"{value}\""));
+            return Task.FromResult(AssertionResult.Failed($"found {Quote(value)}"));
         }
 
         if (string.Equals(actualValue, expectedValue, _comparison))
@@ -162,7 +162,7 @@ public class StringEqualsAssertion : Assertion<string>
         if (actualValue == null || expectedValue == null ||
             (actualValue.Length <= 100 && expectedValue.Length <= 100))
         {
-            return $"received \"{originalValue}\"";
+            return $"received {Quote(originalValue)}";
         }
 
         // Find the first index where the strings differ
@@ -187,7 +187,7 @@ public class StringEqualsAssertion : Assertion<string>
         // If still no difference found, just show the value (shouldn't happen)
         if (diffIndex == -1)
         {
-            return $"received \"{originalValue}\"";
+            return $"received {Quote(originalValue)}";
         }
 
         // Build the message with truncation and diff display
@@ -273,9 +273,11 @@ public class StringEqualsAssertion : Assertion<string>
         var comparisonDesc = _comparison == StringComparison.Ordinal
             ? ""
             : $" ({_comparison})";
-        var truncatedExpected = TruncateString(_expected, 99);
-        return $"to be equal to \"{truncatedExpected}\"{comparisonDesc}";
+        var expected = Quote(_expected == null ? null : TruncateString(_expected, 99));
+        return $"to be equal to {expected}{comparisonDesc}";
     }
+
+    private static string Quote(string? value) => value == null ? "null" : $"\"{value}\"";
 
     private static string RemoveWhitespace(string input)
     {

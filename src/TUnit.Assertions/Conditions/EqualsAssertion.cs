@@ -104,7 +104,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
                 return AssertionResult._passedTask;
             }
 
-            return Task.FromResult(AssertionResult.Failed(result.Message ?? $"received {value}"));
+            return Task.FromResult(AssertionResult.Failed(result.Message ?? $"received {MessageValue.Format(value)}"));
         }
 
         // Standard equality comparison
@@ -144,7 +144,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             return Task.FromResult(AssertionResult.Failed(diffMessage));
         }
 
-        return Task.FromResult(AssertionResult.Failed($"received {value}"));
+        return Task.FromResult(AssertionResult.Failed($"received {MessageValue.Format(value)}"));
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Structural diff is best-effort; gracefully degrades when reflection is unavailable")]
@@ -172,7 +172,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             return false;
         }
 
-        message = $"received {actual} ({formatted})";
+        message = $"received {MessageValue.Format(actual)} ({formatted})";
         return true;
     }
 
@@ -264,7 +264,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
 
         if (actual == null || expected == null)
         {
-            return (false, $"one value is null: actual={actual}, expected={expected}");
+            return (false, $"one value is null: actual={MessageValue.Format(actual)}, expected={MessageValue.Format(expected)}");
         }
 
         var type = actual.GetType();
@@ -284,7 +284,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
         {
             if (!Equals(actual, expected))
             {
-                return (false, $"values differ: {actual} vs {expected}");
+                return (false, $"values differ: {MessageValue.Format(actual)} vs {MessageValue.Format(expected)}");
             }
 
             return (true, null);
@@ -318,7 +318,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             {
                 if (!Equals(actualValue, expectedValue))
                 {
-                    return (false, $"property {prop.Name} differs: {actualValue} vs {expectedValue}");
+                    return (false, $"property {prop.Name} differs: {MessageValue.Format(actualValue)} vs {MessageValue.Format(expectedValue)}");
                 }
             }
         }
@@ -351,7 +351,7 @@ public class EqualsAssertion<TValue> : Assertion<TValue>
             {
                 if (!Equals(actualValue, expectedValue))
                 {
-                    return (false, $"field {field.Name} differs: {actualValue} vs {expectedValue}");
+                    return (false, $"field {field.Name} differs: {MessageValue.Format(actualValue)} vs {MessageValue.Format(expectedValue)}");
                 }
             }
         }

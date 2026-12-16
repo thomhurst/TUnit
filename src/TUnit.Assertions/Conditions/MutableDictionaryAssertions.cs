@@ -60,7 +60,7 @@ public class MutableDictionaryContainsKeyAssertion<TDictionary, TKey, TValue> : 
         }
     }
 
-    protected override string GetExpectation() => $"to contain key {_expectedKey}";
+    protected override string GetExpectation() => $"to contain key {MessageValue.Format(_expectedKey)}";
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TDictionary> metadata)
     {
@@ -89,7 +89,7 @@ public class MutableDictionaryContainsKeyAssertion<TDictionary, TKey, TValue> : 
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"key {_expectedKey} not found"));
+        return Task.FromResult(AssertionResult.Failed($"key {MessageValue.Format(_expectedKey)} not found"));
     }
 }
 
@@ -108,7 +108,7 @@ public class MutableDictionaryDoesNotContainKeyAssertion<TDictionary, TKey, TVal
         _expectedKey = expectedKey;
     }
 
-    protected override string GetExpectation() => $"to not contain key {_expectedKey}";
+    protected override string GetExpectation() => $"to not contain key {MessageValue.Format(_expectedKey)}";
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TDictionary> metadata)
     {
@@ -124,7 +124,7 @@ public class MutableDictionaryDoesNotContainKeyAssertion<TDictionary, TKey, TVal
 
         if (metadata.Value.ContainsKey(_expectedKey))
         {
-            return Task.FromResult(AssertionResult.Failed($"key {_expectedKey} was found"));
+            return Task.FromResult(AssertionResult.Failed($"key {MessageValue.Format(_expectedKey)} was found"));
         }
 
         return AssertionResult._passedTask;
@@ -146,7 +146,7 @@ public class MutableDictionaryContainsValueAssertion<TDictionary, TKey, TValue> 
         _expectedValue = expectedValue;
     }
 
-    protected override string GetExpectation() => $"to contain value {_expectedValue}";
+    protected override string GetExpectation() => $"to contain value {MessageValue.Format(_expectedValue)}";
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TDictionary> metadata)
     {
@@ -169,7 +169,7 @@ public class MutableDictionaryContainsValueAssertion<TDictionary, TKey, TValue> 
             }
         }
 
-        return Task.FromResult(AssertionResult.Failed($"value {_expectedValue} not found"));
+        return Task.FromResult(AssertionResult.Failed($"value {MessageValue.Format(_expectedValue)} not found"));
     }
 }
 
@@ -188,7 +188,7 @@ public class MutableDictionaryDoesNotContainValueAssertion<TDictionary, TKey, TV
         _expectedValue = expectedValue;
     }
 
-    protected override string GetExpectation() => $"to not contain value {_expectedValue}";
+    protected override string GetExpectation() => $"to not contain value {MessageValue.Format(_expectedValue)}";
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TDictionary> metadata)
     {
@@ -207,7 +207,7 @@ public class MutableDictionaryDoesNotContainValueAssertion<TDictionary, TKey, TV
         {
             if (comparer.Equals(v, _expectedValue))
             {
-                return Task.FromResult(AssertionResult.Failed($"value {_expectedValue} was found"));
+                return Task.FromResult(AssertionResult.Failed($"value {MessageValue.Format(_expectedValue)} was found"));
             }
         }
 
@@ -232,7 +232,7 @@ public class MutableDictionaryContainsKeyWithValueAssertion<TDictionary, TKey, T
         _expectedValue = expectedValue;
     }
 
-    protected override string GetExpectation() => $"to contain key {_expectedKey} with value {_expectedValue}";
+    protected override string GetExpectation() => $"to contain key {MessageValue.Format(_expectedKey)} with value {MessageValue.Format(_expectedValue)}";
 
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<TDictionary> metadata)
     {
@@ -248,7 +248,7 @@ public class MutableDictionaryContainsKeyWithValueAssertion<TDictionary, TKey, T
 
         if (!metadata.Value.TryGetValue(_expectedKey, out var actualValue))
         {
-            return Task.FromResult(AssertionResult.Failed($"key {_expectedKey} not found"));
+            return Task.FromResult(AssertionResult.Failed($"key {MessageValue.Format(_expectedKey)} not found"));
         }
 
         var comparer = EqualityComparer<TValue>.Default;
@@ -257,7 +257,7 @@ public class MutableDictionaryContainsKeyWithValueAssertion<TDictionary, TKey, T
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"key {_expectedKey} has value {actualValue}, not {_expectedValue}"));
+        return Task.FromResult(AssertionResult.Failed($"key {MessageValue.Format(_expectedKey)} has value {MessageValue.Format(actualValue)}, not {MessageValue.Format(_expectedValue)}"));
     }
 }
 
