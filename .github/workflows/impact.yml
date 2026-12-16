@@ -51,7 +51,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/impact-history
           key: impact-v1-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: impact-history-${{ matrix.suite }}
