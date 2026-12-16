@@ -358,7 +358,9 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
         catch (Exception secondException)
         {
             // Both failed, throw combined error
-            throw new AssertionException($"Both conditions failed:\n1) {firstException.Message}\n2) {secondException.Message}");
+            throw AssertionException.Create(
+                $"Both conditions failed:\n1) {firstException.Message}\n2) {secondException.Message}",
+                firstException.InnerException ?? secondException.InnerException);
         }
     }
 

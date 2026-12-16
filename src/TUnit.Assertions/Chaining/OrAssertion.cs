@@ -82,10 +82,10 @@ public class OrAssertion<TValue> : Assertion<TValue>
                 if (butIndex >= 0)
                 {
                     var restOfMessage = secondException.Message.Substring(butIndex);
-                    var combinedException = new AssertionException($"""
+                    var combinedException = AssertionException.Create($"""
                         Expected {combinedExpectation}
                         {restOfMessage}
-                        """);
+                        """, secondException.InnerException);
                     currentScope.AddException(combinedException);
                 }
                 else
@@ -119,10 +119,10 @@ public class OrAssertion<TValue> : Assertion<TValue>
                 if (butIndex >= 0)
                 {
                     var restOfMessage = ex.Message.Substring(butIndex);
-                    throw new AssertionException($"""
+                    throw AssertionException.Create($"""
                         Expected {combinedExpectation}
                         {restOfMessage}
-                        """);
+                        """, ex.InnerException);
                 }
                 throw;
             }
