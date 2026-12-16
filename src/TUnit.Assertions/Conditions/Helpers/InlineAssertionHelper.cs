@@ -1,4 +1,5 @@
 using TUnit.Assertions.Core;
+using TUnit.Assertions.Exceptions;
 using TUnit.Assertions.Sources;
 
 namespace TUnit.Assertions.Conditions.Helpers;
@@ -25,7 +26,7 @@ internal static class InlineAssertionHelper
         }
         catch (Exception ex)
         {
-            return (AssertionResult.Failed(ex.Message), resultingAssertion);
+            return (AssertionResult.Failed(ex.Message, AssertionException.GetCause(ex)), resultingAssertion);
         }
     }
 }

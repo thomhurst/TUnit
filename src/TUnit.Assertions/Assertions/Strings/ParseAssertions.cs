@@ -338,7 +338,7 @@ public class WhenParsedIntoAssertion<[DynamicallyAccessedMembers(DynamicallyAcce
         // The actual assertion will be done by chained assertions
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"parsing failed: {exception.Message}"));
+            return Task.FromResult(AssertionResult.Failed($"parsing failed: {exception.Message}", exception));
         }
 
         return AssertionResult._passedTask;

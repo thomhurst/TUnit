@@ -425,7 +425,7 @@ public class ThrowsNothingAssertion<TValue> : Assertion<TValue>
         if (exception != null)
         {
             return Task.FromResult(AssertionResult.Failed(
-                $"threw {exception.GetType().FullName}: {exception.Message}"));
+                $"threw {exception.GetType().FullName}: {exception.Message}", exception));
         }
 
         return AssertionResult._passedTask;
