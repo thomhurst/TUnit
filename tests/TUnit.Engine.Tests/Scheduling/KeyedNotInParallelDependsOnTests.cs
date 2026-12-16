@@ -35,8 +35,8 @@ public class KeyedNotInParallelDependsOnTests(TestMode testMode) : InvokableTest
         await RunTestsWithFilter("/*/TUnit.TestProject.Bugs._8095.DynamicBatches/*/*",
         [
             result => result.ResultSummary.Outcome.ShouldBe("Completed"),
-            result => result.ResultSummary.Counters.Total.ShouldBe(4),
-            result => result.ResultSummary.Counters.Passed.ShouldBe(4),
+            result => result.ResultSummary.Counters.Total.ShouldBe(8),
+            result => result.ResultSummary.Counters.Passed.ShouldBe(8),
             result => result.ResultSummary.Counters.Failed.ShouldBe(0),
         ],
         new RunOptions().WithForcefulCancellationToken(cts.Token));

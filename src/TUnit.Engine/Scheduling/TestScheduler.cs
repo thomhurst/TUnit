@@ -481,7 +481,8 @@ internal sealed class TestScheduler : ITestScheduler
     /// Completes once the ParallelGroups of earlier dynamic batches have finished; this batch's
     /// groups start only then, so different groups never overlap. <c>null</c> for the main set.
     /// </param>
-    private async Task ExecuteAllPhasesAsync(GroupedTests groupedTests, CancellationToken cancellationToken, Task? earlierGroups = null)
+    /// <param name="groupsDone">Completed once this batch's groups have finished.</param>
+    private async Task ExecuteAllPhasesAsync(GroupedTests groupedTests, CancellationToken cancellationToken, Task? earlierGroups = null, TaskCompletionSource? groupsDone = null)
     {
         // Unconstrained Parallel and KeyedNotInParallel buckets share no state — keyed tests
         // only block other tests sharing a key (per docs/parallelism.md). Running them
@@ -562,6 +563,8 @@ internal sealed class TestScheduler : ITestScheduler
                 : null;
             await RunPhasesConcurrentlyAsync(groupKeyedPhase, unconstrainedPhase).ConfigureAwait(false);
         }
+
+        groupsDone?.TrySetResult();
 
         if (groupedTests.NotInParallel.Length > 0)
         {
@@ -680,15 +683,31 @@ internal sealed class TestScheduler : ITestScheduler
             MarkDependencyRelatedTestsForExecutionDedup(dynamicTests);
             MarkGlobalNotInParallelTests(groupedDynamicTests);
             MarkKeyedNotInParallelTests(groupedDynamicTests);
-            await ExecuteAllPhasesAsync(groupedDynamicTests, cancellationToken, earlierGroups).ConfigureAwait(false);
+
+            // A later batch's groups wait for this one's and, through it, for every earlier one.
+            // A batch without groups hands on the earlier task at once, so later groups do not
+            // wait for its other tests (which may wait for a key that a later test frees).
+            var hasGroups = groupedDynamicTests.ParallelGroups.Count > 0 || groupedDynamicTests.ConstrainedParallelGroups.Count > 0;
+            if (!hasGroups)
+            {
+                _ = CompleteAfterAsync(earlierGroups, groupsDone);
+            }
+
+            // With groups, ExecuteAllPhasesAsync awaits the earlier task before them and
+            // completes groupsDone after them.
+            await ExecuteAllPhasesAsync(groupedDynamicTests, cancellationToken, earlierGroups, hasGroups ? groupsDone : null).ConfigureAwait(false);
         }
         finally
         {
-            // A later batch's groups wait for this one's and, through it, for every earlier one.
-            // The earlier task never faults: each batch completes its own in a finally block.
-            await earlierGroups.ConfigureAwait(false);
-            groupsDone.TrySetResult();
+            // Failure paths. The earlier task never faults: each batch completes its own.
+            await CompleteAfterAsync(earlierGroups, groupsDone).ConfigureAwait(false);
         }
+    }
+
+    private static async Task CompleteAfterAsync(Task earlier, TaskCompletionSource done)
+    {
+        await earlier.ConfigureAwait(false);
+        done.TrySetResult();
     }
 
     internal static void MarkDependencyRelatedTestsForExecutionDedup(IEnumerable<AbstractExecutableTest> tests)
