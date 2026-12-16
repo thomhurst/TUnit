@@ -99,17 +99,18 @@ internal sealed class WorkspaceAnalysis
         return levels.Length > 0 && levels.All(level => level == "Warning");
     }
 
-    internal static bool IsRestoreWarning(string message, ProjectInfo[] projects, DateTime loadStarted)
+    internal static bool IsRestoreWarning(string message, IEnumerable<(string Path, IEnumerable<string> Assets)> projects, DateTime loadStarted)
     {
-        foreach (var project in projects)
+        // Assets files can be large. Read only those of the project that the message names.
+        foreach (var (path, candidates) in projects.Where(project => message.Contains(project.Path, Repository.PathComparison)))
         {
-            var path = Path.GetFullPath(project.Path);
-            foreach (var assets in project.RestoreAssets.Where(File.Exists))
+            foreach (var assets in candidates.Where(File.Exists))
             {
                 try
                 {
                     // A restore that ran after the load began may not describe the reported failure.
-                    if (File.GetLastWriteTimeUtc(assets) < loadStarted && IsRestoreWarning(message, path, File.ReadAllText(assets)))
+                    // Check the time last, so a file replaced during the read is rejected too.
+                    if (IsRestoreWarning(message, path, File.ReadAllText(assets)) && File.GetLastWriteTimeUtc(assets) < loadStarted)
                     {
                         return true;
                     }
@@ -122,6 +123,23 @@ internal sealed class WorkspaceAnalysis
         }
 
         return false;
+    }
+
+    private static IEnumerable<(string Path, IEnumerable<string> Assets)> RestoreAssets(ProjectInfo[] projects, Solution solution)
+    {
+        var evaluated = projects.Select(project => (Path: Path.GetFullPath(project.Path), Assets: project.RestoreAssets.Select(Path.GetFullPath))).ToArray();
+        var known = evaluated.Select(project => project.Path).ToHashSet(Repository.PathsComparer);
+        // Impact does not evaluate referenced projects outside the repository. Look above their intermediate output.
+        return evaluated.Concat(solution.Projects.Where(project => project.FilePath != null && !known.Contains(project.FilePath))
+            .Select(project => (project.FilePath!, Above(project.CompilationOutputInfo.AssemblyPath))));
+    }
+
+    internal static IEnumerable<string> Above(string? assembly)
+    {
+        for (var directory = Path.GetDirectoryName(assembly); directory != null; directory = Path.GetDirectoryName(directory))
+        {
+            yield return Path.Combine(directory, "project.assets.json");
+        }
     }
 
     private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
@@ -334,7 +352,7 @@ internal sealed class WorkspaceAnalysis
                 var failed = false;
                 while (failures.TryDequeue(out var message))
                 {
-                    if (!IsRestoreWarning(message, projects, loadStarted))
+                    if (!IsRestoreWarning(message, RestoreAssets(projects, workspace.CurrentSolution), loadStarted))
                     {
                         failed = true;
                         Console.Error.WriteLine(message);

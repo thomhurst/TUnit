@@ -70,10 +70,18 @@ public class ImpactAnalysisTests
             }));
             var written = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             File.SetLastWriteTimeUtc(assets, written);
-            ProjectInfo[] projects = [new(path) { RestoreAssets = { assets } }];
+            // Another project listed first must not hide the match.
+            var unrelated = Path.Combine(directory.FullName, "unrelated.json");
+            await File.WriteAllTextAsync(unrelated, "invalid");
+            (string, IEnumerable<string>)[] projects = [(Path.Combine(directory.FullName, "Other.csproj"), [unrelated]), (path, [assets])];
             var failure = $"Msbuild failed when processing the file '{path}' with message: Will not be pruned.";
             await Assert.That(WorkspaceAnalysis.IsRestoreWarning(failure, projects, written.AddHours(1))).IsTrue();
             await Assert.That(WorkspaceAnalysis.IsRestoreWarning(failure, projects, written.AddHours(-1))).IsFalse();
+
+            // A project outside the repository has no evaluated path, only its intermediate assembly.
+            var assembly = Path.Combine(directory.FullName, "restore", "Debug", "net10.0", "App.dll");
+            (string, IEnumerable<string>)[] external = [(path, WorkspaceAnalysis.Above(assembly))];
+            await Assert.That(WorkspaceAnalysis.IsRestoreWarning(failure, external, written.AddHours(1))).IsTrue();
         }
         finally
         {
