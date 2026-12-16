@@ -100,7 +100,11 @@ internal static class Recorder
             TestIndex.Token.ThrowIfCancellationRequested();
             var source = Path.GetDirectoryName(Path.GetFullPath(output))!;
             // Stay beside the output. Tests may look for repository files above their own directory.
-            var copy = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(source) ?? source, "impact-record-" + Guid.NewGuid().ToString("N")[..8]));
+            var location = Path.Combine(Path.GetDirectoryName(source) ?? source, "impact-record-" + Guid.NewGuid().ToString("N")[..8]);
+            // Other users must not read the recording, as with a system temporary directory.
+            var copy = OperatingSystem.IsWindows()
+                ? Directory.CreateDirectory(location)
+                : Directory.CreateDirectory(location, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             try
             {
                 foreach (var path in Directory.EnumerateFiles(source, "*", new EnumerationOptions
