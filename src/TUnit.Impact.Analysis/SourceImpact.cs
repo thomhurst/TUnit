@@ -648,8 +648,10 @@ internal sealed class SourceImpact
                 }
 
                 // Index and Range can lower to a size read plus an integer indexer or Slice call.
-                if (expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
-                    model.GetOperation(expression, token) is IImplicitIndexerReferenceOperation access)
+                var elementOperation = expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax
+                    ? model.GetOperation(expression, token)
+                    : null;
+                if (elementOperation is IImplicitIndexerReferenceOperation access)
                 {
                     Track(access.LengthSymbol, true);
                     Track(access.IndexerSymbol, true);
@@ -662,6 +664,17 @@ internal sealed class SourceImpact
                     !IsInvoked(identifier) && group.Locations.Any(l => l.IsInSource))
                 {
                     entries.Add(Key(group.ReducedFrom ?? group));
+                }
+
+                // nameof(...) calls nothing, and array and string element access binds no symbol and calls
+                // nothing, so a missing symbol for either is not a run-time call. An escaped identifier can
+                // name a member or value, and a dynamic or unresolved access can still bind at run time, so
+                // only the operator and the array operation qualify.
+                if (requiresBinding && target == null &&
+                    (elementOperation is IArrayElementReferenceOperation ||
+                     model.GetOperation(expression, token) is INameOfOperation))
+                {
+                    requiresBinding = false;
                 }
 
                 Track(target, requiresBinding);
