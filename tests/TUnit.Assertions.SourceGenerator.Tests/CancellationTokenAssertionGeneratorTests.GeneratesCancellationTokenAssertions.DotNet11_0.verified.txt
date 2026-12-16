@@ -28,7 +28,7 @@ public class CancellationTokenCanBeCanceledAssertion : Assertion<System.Threadin
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = actualValue.CanBeCanceled;
@@ -59,7 +59,7 @@ public class CancellationTokenIsCancellationRequestedAssertion : Assertion<Syste
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = actualValue.IsCancellationRequested;

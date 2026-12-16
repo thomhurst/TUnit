@@ -28,7 +28,7 @@ public class ProcessHasExitedAssertion : Assertion<System.Diagnostics.Process>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -64,7 +64,7 @@ public class ProcessRespondingAssertion : Assertion<System.Diagnostics.Process>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -100,7 +100,7 @@ public class ProcessEnableRaisingEventsAssertion : Assertion<System.Diagnostics.
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)

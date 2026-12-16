@@ -28,7 +28,7 @@ public class BoxIsEmptyAssertion<T> : Assertion<TUnit.Assertions.Tests.TestData.
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = actualValue.IsEmpty;
@@ -61,7 +61,7 @@ public class BoxHoldsWithTAssertion<T> : Assertion<TUnit.Assertions.Tests.TestDa
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = actualValue.Holds(_item);
@@ -93,7 +93,7 @@ public class PairHasKeyAssertion<TKey, TValue> : Assertion<TUnit.Assertions.Test
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -129,7 +129,7 @@ public class ShadowHoldsValueOfTypeAssertion<T, TOther> : Assertion<TUnit.Assert
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -167,7 +167,7 @@ public class ShadowIsDefaultOfWithTAssertion<T, T1> : Assertion<TUnit.Assertions
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -203,7 +203,7 @@ public class InnerIsSetAssertion<T, T1> : Assertion<TUnit.Assertions.Tests.TestD
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (actualValue is null)
@@ -239,7 +239,7 @@ public class BoxIsEmptyAssertion : Assertion<TUnit.Assertions.Tests.TestData.Box
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = actualValue.IsEmpty;

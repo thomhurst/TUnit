@@ -30,7 +30,7 @@ public sealed class Bool_IsTrue_Assertion : Assertion<bool>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value == true;
@@ -64,7 +64,7 @@ public sealed class Bool_IsFalse_Assertion : Assertion<bool>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value == false;
@@ -132,7 +132,7 @@ public sealed class Int_IsPositive_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value > 0;
@@ -169,7 +169,7 @@ public sealed class Int_IsGreaterThan_Int_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value > _threshold;

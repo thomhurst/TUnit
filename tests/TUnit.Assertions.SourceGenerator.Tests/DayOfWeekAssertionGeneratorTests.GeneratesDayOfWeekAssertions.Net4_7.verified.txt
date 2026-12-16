@@ -30,7 +30,7 @@ public sealed class DayOfWeek_IsWeekend_Assertion : Assertion<System.DayOfWeek>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value == global::System.DayOfWeek.Saturday || value == global::System.DayOfWeek.Sunday;
@@ -64,7 +64,7 @@ public sealed class DayOfWeek_IsWeekday_Assertion : Assertion<System.DayOfWeek>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value != global::System.DayOfWeek.Saturday && value != global::System.DayOfWeek.Sunday;
@@ -98,7 +98,7 @@ public sealed class DayOfWeek_IsMonday_Assertion : Assertion<System.DayOfWeek>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value == global::System.DayOfWeek.Monday;
@@ -132,7 +132,7 @@ public sealed class DayOfWeek_IsFriday_Assertion : Assertion<System.DayOfWeek>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value == global::System.DayOfWeek.Friday;

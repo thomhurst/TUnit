@@ -30,7 +30,7 @@ public sealed class Guid_IsEmptyGuid_Assertion : Assertion<System.Guid>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value == global::System.Guid.Empty;
@@ -64,7 +64,7 @@ public sealed class Guid_IsNotEmptyGuid_Assertion : Assertion<System.Guid>
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         var result = value != global::System.Guid.Empty;

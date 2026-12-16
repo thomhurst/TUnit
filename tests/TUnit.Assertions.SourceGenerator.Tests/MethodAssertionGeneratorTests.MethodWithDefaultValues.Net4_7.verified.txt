@@ -35,7 +35,7 @@ public sealed class StringArray_ContainsMessage_String_Bool_Assertion : Assertio
 
         if (exception != null)
         {
-            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}"));
+            return Task.FromResult(AssertionResult.Failed($"threw {exception.GetType().FullName}", exception));
         }
 
         if (value is null)

@@ -28,7 +28,7 @@ public sealed class Int_IsEvenAsync_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return AssertionResult.Failed($"threw {exception.GetType().FullName}");
+            return AssertionResult.Failed($"threw {exception.GetType().FullName}", exception);
         }
 
         return await value!.IsEvenAsync();
@@ -62,7 +62,7 @@ public sealed class Int_IsBetweenAsync_Int_Int_Assertion : Assertion<int>
 
         if (exception != null)
         {
-            return AssertionResult.Failed($"threw {exception.GetType().FullName}");
+            return AssertionResult.Failed($"threw {exception.GetType().FullName}", exception);
         }
 
         return await value!.IsBetweenAsync(_min, _max);
