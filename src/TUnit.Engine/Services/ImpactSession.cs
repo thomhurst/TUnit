@@ -13,6 +13,7 @@ namespace TUnit.Engine.Services;
 internal sealed class ImpactSession : IDisposable
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>? _hits;
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, byte>>? _methods;
     private readonly ConcurrentDictionary<string, string>? _parents;
     private readonly string? _record = Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD_DIRECTORY")
         ?? Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD");
@@ -54,8 +55,9 @@ internal sealed class ImpactSession : IDisposable
 
         // The record command injects calls only into private copies of application binaries.
         _hits = new();
+        _methods = new();
         _parents = new();
-        AppContext.SetData("TUnit.Impact.Hit", (Action<string>)Hit);
+        AppContext.SetData("TUnit.Impact.Hit", (Action<int>)Hit);
         _traces = new();
         TraceRegistry.ImpactOwner = _traces.Register;
         TraceRegistry.ImpactLink = _traces.Link;
@@ -84,11 +86,11 @@ internal sealed class ImpactSession : IDisposable
         ActivitySource.AddActivityListener(_listener);
     }
 
-    private void Hit(string method)
+    private void Hit(int method)
     {
         if (TestContext.Current?.Metadata.TestDetails is { } test)
         {
-            Add(test.TestId, method);
+            Add(_methods!, test.TestId, method);
         }
     }
 
@@ -97,8 +99,14 @@ internal sealed class ImpactSession : IDisposable
     internal static string NormalizeId(string id) =>
         id.StartsWith("<global namespace>.", StringComparison.Ordinal) ? id["<global namespace>".Length..] : id;
 
-    private void Add(string id, string key) =>
-        _hits!.GetOrAdd(NormalizeId(id), static _ => new ConcurrentDictionary<string, byte>()).TryAdd(key, 0);
+    private static void Add<T>(ConcurrentDictionary<string, ConcurrentDictionary<T, byte>> hits, string id, T key) where T : notnull =>
+        hits.GetOrAdd(NormalizeId(id), static _ => new ConcurrentDictionary<T, byte>()).TryAdd(key, 0);
+
+    // Attribute the hits of runtime variants to the test that created them.
+    private Dictionary<string, T[]> MergeVariants<T>(ConcurrentDictionary<string, ConcurrentDictionary<T, byte>> hits, IComparer<T> order)
+        where T : notnull =>
+        hits.GroupBy(p => _parents!.TryGetValue(p.Key, out var parent) ? parent : p.Key)
+            .ToDictionary(g => g.Key, g => g.SelectMany(p => p.Value.Keys).Distinct().Order(order).ToArray());
 
     private static string? BuildMetadata(string name) =>
         Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -363,10 +371,9 @@ internal sealed class ImpactSession : IDisposable
             TraceRegistry.ImpactService = null;
             TraceRegistry.ImpactOwner = null;
             TraceRegistry.ImpactLink = null;
-            _traces!.Flush(Add);
+            _traces!.Flush((id, key) => Add(_hits!, id, key));
             AppContext.SetData("TUnit.Impact.Hit", null);
-            var hits = _hits!.GroupBy(p => _parents!.TryGetValue(p.Key, out var parent) ? parent : p.Key)
-                .ToDictionary(g => g.Key, g => g.SelectMany(p => p.Value.Keys).Distinct().Order(StringComparer.Ordinal).ToArray());
+            var hits = MergeVariants(_hits!, StringComparer.Ordinal);
             if (Directory.Exists(_record))
             {
                 // A framework may legitimately have no instrumented calls for a
@@ -376,7 +383,8 @@ internal sealed class ImpactSession : IDisposable
                     hits.TryAdd(id, []);
                 }
 
-                var recording = new ImpactRecording(1, Environment.ProcessId, Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits);
+                var recording = new ImpactRecording(ImpactRecording.CurrentVersion, Environment.ProcessId,
+                    Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits, MergeVariants(_methods!, Comparer<int>.Default));
                 File.WriteAllText(Path.Combine(_record, $"{Environment.ProcessId}-{Guid.NewGuid():N}.json"),
                     JsonSerializer.Serialize(recording, ImpactJson.Default.ImpactRecording));
             }
