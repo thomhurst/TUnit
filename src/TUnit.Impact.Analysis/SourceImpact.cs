@@ -393,8 +393,8 @@ internal sealed class SourceImpact
             return false;
         }
 
-        // A removed nested type also changes the type that contained it, which only the type comparison records.
-        if (canCompareTypes && removedTypes.Any(t => t.Parent is TypeDeclarationSyntax))
+        // Reflection on a type also finds the types nested in it. Only the type comparison records those.
+        if (canCompareTypes && removedTypes.Concat(addedTypes).Any(t => t.Parent is TypeDeclarationSyntax))
         {
             return false;
         }

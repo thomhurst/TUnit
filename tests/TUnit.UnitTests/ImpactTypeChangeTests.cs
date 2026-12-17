@@ -175,6 +175,14 @@ public class ImpactTypeChangeTests
     [Arguments("removed nested type with only methods", "public class Outer { public class Inner { public int Get() => 1; } public class Kept { } }", "public class Inner { public int Get() => 1; }", "",
         "_ = typeof(Outer).GetNestedTypes().Length;")]
     [Arguments("removed method", "public class Outer { public int Get() => 1; public int Kept() => 1; }", "public int Get() => 1;", "", "_ = typeof(Outer).GetMethods().Length;")]
+    [Arguments("added nested type behind a library", "public class Outer { public class Kept { } }", "public class Kept { }", "public class Kept { } public class Inner { public int Value; }",
+        "ThirdParty.Library.Use(typeof(Outer));")]
+    [Arguments("added empty nested type behind a library", "public class Outer { public class Kept { } }", "public class Kept { }", "public class Kept { } public class Inner { }",
+        "ThirdParty.Library.Use(typeof(Outer));")]
+    [Arguments("added type nested twice behind a library", "public class Outer { public class Kept { } }", "public class Kept { }", "public class Kept { public class Inner { public int Value; } }",
+        "ThirdParty.Library.Use(typeof(Outer));")]
+    [Arguments("removed nested type behind a library", "public class Outer<T> { public class Inner { public int Value; } public class Kept { } }", "public class Inner { public int Value; }", "",
+        "ThirdParty.Library.Use(typeof(Outer<int>));")]
     [Arguments("added nested type", "public class Outer { public class Kept { } }", "public class Kept { }", "public class Kept { } public class Inner { public int Value; }",
         "_ = typeof(Outer).GetNestedTypes().Length;")]
     [Arguments("function pointer in a delegate", "public class Payload { public int A; } public unsafe delegate delegate*<Payload, void> Callback();", "int A;", "int A; public int B;",
@@ -456,6 +464,19 @@ public class ImpactTypeChangeTests
                 "[Test] public void Other() { _ = typeof(Lib.Plain).GetCustomAttributes(false).Length; } }"
         };
         await Assert.That(Select(files, Edit(files, ("Code.cs", "= FirstAttribute", "= SecondAttribute")))).IsEqualTo("Uses");
+    }
+
+    [Test]
+    [Arguments("{ public int A() => 1; }", "{ public int A() => 1; private class Inner { public int Value; } }")]
+    [Arguments("{ public int A() => 1; private class Inner { public int Value; } }", "{ public int A() => 1; }")]
+    public async Task A_Nested_Type_Does_Not_Affect_Tests_That_Only_Call_The_Type_Around_It(string before, string after)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Code.cs"] = "public class Outer " + before,
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Calls() => new Outer().A(); [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, new(files) { ["Code.cs"] = "public class Outer " + after })).IsEqualTo("");
     }
 
     [Test]

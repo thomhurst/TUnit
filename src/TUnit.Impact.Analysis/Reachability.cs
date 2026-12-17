@@ -189,6 +189,8 @@ internal sealed class Reachability
         private Touched? _touched;
         private (int Types, int Members) _touchedCount;
         private bool[] _touchedTypes = [];
+        // A changed type nested in this one, possibly removed.
+        private readonly Dictionary<int, string> _touchedInside = [];
         private int _run;
 
         internal Graph(Part source)
@@ -272,6 +274,18 @@ internal sealed class Reachability
             _touched = touched;
             _touchedCount = (touched.Types.Count, touched.Members.Count);
             _touchedTypes = new bool[_typeNodes.Length];
+            _touchedInside.Clear();
+            foreach (var key in touched.Types)
+            {
+                for (var end = key.LastIndexOf('.'); end > 0; end = key.LastIndexOf('.', end - 1))
+                {
+                    if (_types.TryGetValue(key[..end], out var container))
+                    {
+                        _touchedInside.TryAdd(container, key);
+                    }
+                }
+            }
+
             var users = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var (key, type) in _source.Types)
             {
@@ -522,6 +536,12 @@ internal sealed class Reachability
             if (_removed.TryGetValue(type, out var removed))
             {
                 _typeHit ??= removed;
+            }
+
+            // Whoever received the type can look for the types nested in it.
+            if (_touchedInside.TryGetValue(type, out var inside))
+            {
+                _typeHit ??= inside;
             }
 
             Live(type);
