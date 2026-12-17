@@ -223,7 +223,29 @@ tunit-impact run --coverage --shadow
 
 To select individual tests, `list` and `explain` need an index that matches the current sources. Editing application code makes the index of every dependent test project stale. Run `tunit-impact index` again after the edit. Impact skips semantic analysis for test projects without a current index and prints their names. `run` refreshes the index itself.
 
-For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. When a call is the reason, `explain` names the member that contains it. For shared setup or an unsupported edit, it gives a general reason.
+For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. [`--reachable`](#select-tests-by-what-they-can-run) goes further. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. When a call is the reason, `explain` names the member that contains it. For shared setup or an unsupported edit, it gives a general reason.
+
+### Select tests by what they can run
+
+`--reachable` narrows application edits further. It is experimental and needs `--semantic`.
+
+```bash
+tunit-impact run --semantic --reachable --shadow
+```
+
+Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. When the test looks up members by reflection or passes on the result of `GetType()`, every member of those types counts. A test is skipped only when none of that code changed.
+
+Impact keeps a test when it cannot follow the code and its project depends on the change:
+
+- The code searches an assembly for types, passes an assembly or module to a library outside .NET, uses `dynamic` or looks up a type by a computed name.
+- The test starts a process, an Aspire project or a `WebApplicationFactory`.
+- The code registers MVC controllers, or calls a registration method of another library that names no types.
+
+A test that starts an application without a project reference to it needs a [declared link](#declare-other-links), as without this option.
+
+The limits of `--semantic` still apply. Only edits to method bodies, and some added or removed methods, can narrow. An edit in a file that declares a generic type keeps the whole project. An edit that touches static mutable state is judged by `--semantic` alone.
+
+Impact can skip a test that runs the change only through shared state. Examples are an object that another test created and a process-wide event. It can also miss types that a library finds by a naming convention. Use `--shadow` until you trust the selection, and run all tests regularly. With `--reachable`, a [recording](#try-method-analysis-and-historical-coverage) can only add tests to the selection, so it covers some of these cases. When Impact falls back to `--semantic`, `--coverage` can still exclude tests.
 
 ### Edit, add or remove tests
 

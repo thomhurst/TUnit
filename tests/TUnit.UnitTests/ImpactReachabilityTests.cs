@@ -1,0 +1,684 @@
+extern alias analysis;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using analysis::TUnit.ImpactAnalysis;
+using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
+
+namespace TUnit.UnitTests;
+
+public class ImpactReachabilityTests
+{
+    // Compiled separately, so the analysis sees these as code outside the repository.
+    private const string Framework = """
+        using System;
+        using System.Reflection;
+        namespace TUnit.Core
+        {
+            public enum HookType { Test, Class, Assembly, TestSession }
+            public class TestAttribute : Attribute { }
+            public class BeforeAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
+            public class BeforeEveryAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
+            public class MethodDataSourceAttribute(string name) : Attribute { public string Name => name; }
+            public class ClassDataSourceAttribute<T> : Attribute { }
+            public class ClassDataSourceAttribute(params Type[] types) : Attribute { public Type[] Types => types; }
+        }
+        namespace Microsoft.EntityFrameworkCore
+        {
+            public interface IEntityTypeConfiguration<T> { void Configure(T builder); }
+            public class ModelBuilder { public void ApplyConfigurationsFromAssembly(Assembly assembly) { } }
+        }
+        namespace Microsoft.Extensions.DependencyInjection
+        {
+            public interface IServiceCollection { }
+            public static class Registration
+            {
+                public static void AddSingleton<T>(this IServiceCollection services) { }
+                public static void AddOptions(this IServiceCollection services) { }
+                public static void AddControllers(this IServiceCollection services) { }
+            }
+        }
+        namespace Microsoft.AspNetCore.Mvc.Testing { public class WebApplicationFactory<T> { } }
+        namespace Aspire.Hosting { public interface IProjectMetadata { string ProjectPath { get; } } }
+        namespace ThirdParty
+        {
+            public interface IHandler { void Handle(); }
+            public static class Library
+            {
+                public static void AddLibrary(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+                public static void Use(object value) { }
+                public static void Scan(Module module) { }
+                public static void ScanAll<T>(T[] values) { }
+                public static void ScanProvider(ICustomAttributeProvider provider) { }
+                public static void Inspect(FormattableString text) { }
+            }
+            public static class Scanner<T> { public static void Scan(T value) { } }
+            public class Matcher
+            {
+                public static bool operator ==(Type type, Matcher matcher) => true;
+                public static bool operator !=(Type type, Matcher matcher) => false;
+                public override bool Equals(object? other) => false;
+                public override int GetHashCode() => 0;
+            }
+        }
+        """;
+
+    private static readonly MetadataReference[] References = CreateReferences();
+
+    private static MetadataReference[] CreateReferences()
+    {
+        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(path) is "netstandard.dll" or "mscorlib.dll")
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToArray();
+        using var stream = new MemoryStream();
+        var result = CSharpCompilation.Create("Framework", [CSharpSyntaxTree.ParseText(Framework)], platform,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(stream);
+        if (!result.Success)
+        {
+            throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
+        }
+
+        return [.. platform, MetadataReference.CreateFromImage(stream.ToArray())];
+    }
+
+    private const string Usings = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        using System.Threading.Tasks;
+        using Microsoft.EntityFrameworkCore;
+        using Microsoft.Extensions.DependencyInjection;
+        using ThirdParty;
+        using TUnit.Core;
+
+        """;
+
+    // Every scenario edits the body of App.Changed.
+    private const string App = "public static class App { public static void Changed() { } public static void Other() { } }";
+
+    private static SourceImpact Edit(string code, bool console = false, MetadataReference? outside = null, IReadOnlySet<string>? external = null)
+    {
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText(Usings + code, path: "Fixture.cs"), CSharpSyntaxTree.ParseText(App, path: "App.cs")],
+            outside == null ? References : [.. References, outside],
+            new CSharpCompilationOptions(console ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary));
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
+        if (errors.Length > 0)
+        {
+            throw new InvalidOperationException(string.Join("\n", errors.Select(error => error.ToString())));
+        }
+
+        var source = new SourceImpact { Reach = new() };
+        if (!source.Compare(App, App.Replace("void Changed() { }", "void Changed() { Other(); }")))
+        {
+            throw new InvalidOperationException("The edit must be a body edit.");
+        }
+
+        foreach (var model in compilation.SyntaxTrees.Select(tree => compilation.GetSemanticModel(tree)))
+        {
+            source.Index(model);
+            source.Reach.Merge("Fixture", Reachability.Index(model, external: external));
+        }
+
+        return source;
+    }
+
+    private static string Outcome(SourceImpact source, string type = "Tests", string method = "Check")
+    {
+        var (hit, unknown) = source.Reach!.Follow(type, method, ["Fixture"], source.Changed);
+        return hit != null ? "runs" : unknown != null ? "unknown: " + unknown : "unaffected";
+    }
+
+    [Test]
+    [Arguments("direct call", "class Tests { [Test] public void Check() => App.Changed(); }")]
+    [Arguments("stored method group", "class Tests { [Test] public void Check() { Action run = App.Changed; Library.Use(run); } }")]
+    [Arguments("interface on a created type", """
+        interface IPrice { void Read(); }
+        class Price : IPrice { public void Read() => App.Changed(); }
+        class Tests { [Test] public void Check() => Run(new Price()); static void Run(IPrice price) => price.Read(); }
+        """)]
+    [Arguments("type created after the interface call is seen", """
+        interface IPrice { void Read(); }
+        class Price : IPrice { public void Read() => App.Changed(); }
+        class Tests { [Test] public void Check() { IPrice price = Make(); price.Read(); } static IPrice Make() => Build(); static IPrice Build() => new Price(); }
+        """)]
+    [Arguments("interface call that lands on an override", """
+        interface IPrice { void Read(); }
+        class Price : IPrice { public virtual void Read() { } }
+        class Discount : Price { public override void Read() => App.Changed(); }
+        class Tests { [Test] public void Check() { IPrice price = new Discount(); price.Read(); } }
+        """)]
+    [Arguments("override called through the base class", """
+        abstract class Price { public void Read() => Load(); protected abstract void Load(); }
+        class Discount : Price { protected override void Load() => App.Changed(); }
+        class Tests { [Test] public void Check() => new Discount().Read(); }
+        """)]
+    [Arguments("boxed struct", """
+        interface IPrice { void Read(); }
+        struct Price : IPrice { public void Read() => App.Changed(); }
+        class Tests { [Test] public void Check() { IPrice price = default(Price); price.Read(); } }
+        """)]
+    [Arguments("external interface", """
+        class Handler : IHandler { public void Handle() => App.Changed(); }
+        class Tests { [Test] public void Check() => Library.Use(new Handler()); }
+        """)]
+    [Arguments("registered service", """
+        class Service { public Service() => App.Changed(); }
+        class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddSingleton<Service>(); }
+        """)]
+    [Arguments("typeof", "class Service { void Run() => App.Changed(); } class Tests { [Test] public void Check() => Library.Use(typeof(Service)); }")]
+    [Arguments("type by constant name", "class Service { void Run() => App.Changed(); } class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Service\")!); }")]
+    [Arguments("unsafe accessor", """
+        class Service { void Run() => App.Changed(); }
+        class Tests
+        {
+            [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "Run")] static extern void Run(Service service);
+            [Test] public void Check() => Run(null!);
+        }
+        """)]
+    [Arguments("static initializer", """
+        static class Cache { public static readonly int Size = Read(); public static readonly int Other = 1; static int Read() { App.Changed(); return 1; } }
+        class Tests { [Test] public void Check() => Library.Use(Cache.Other); }
+        """)]
+    [Arguments("test class constructor", "class Tests { public Tests() => App.Changed(); [Test] public void Check() { } }")]
+    [Arguments("test class field", "class Tests { int _size = Read(); static int Read() { App.Changed(); return 1; } [Test] public void Check() { } }")]
+    [Arguments("disposal of the test class", "class Tests : IDisposable { public void Dispose() => App.Changed(); [Test] public void Check() { } }")]
+    [Arguments("using declaration", """
+        class Scope : IDisposable { public void Dispose() => App.Changed(); }
+        class Tests { [Test] public void Check() { using var scope = new Scope(); } }
+        """)]
+    [Arguments("hook in the class", "class Tests { [Before(HookType.Test)] public void Setup() => App.Changed(); [Test] public void Check() { } }")]
+    [Arguments("hook in a base class", """
+        class Base { [Before(HookType.Class)] public static void Setup() => App.Changed(); }
+        class Tests : Base { [Test] public void Check() { } }
+        """)]
+    [Arguments("session hook elsewhere", "class Hooks { [Before(HookType.TestSession)] public static void Setup() => App.Changed(); } class Tests { [Test] public void Check() { } }")]
+    [Arguments("hook before every test", "class Hooks { [BeforeEvery(HookType.Test)] public static void Setup() => App.Changed(); } class Tests { [Test] public void Check() { } }")]
+    [Arguments("module initializer", """
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("method data source", """
+        class Tests { public static int[] Rows() { App.Changed(); return [1]; } [Test, MethodDataSource("Rows")] public void Check(int row) { } }
+        """)]
+    [Arguments("fixture on the class", "class Fixture { public Fixture() => App.Changed(); } [ClassDataSource<Fixture>] class Tests(Fixture fixture) { [Test] public void Check() => Library.Use(fixture); }")]
+    [Arguments("fixture on a parameter", "class Fixture { public Fixture() => App.Changed(); } class Tests { [Test] public void Check([ClassDataSource<Fixture>] Fixture fixture) { } }")]
+    [Arguments("fixture on a property the test ignores", """
+        class Fixture { public Fixture() => App.Changed(); }
+        class Tests { [ClassDataSource<Fixture>] public required Fixture Data { get; init; } [Test] public void Check() { } }
+        """)]
+    [Arguments("custom attribute", "class AuditAttribute : Attribute { public AuditAttribute() => App.Changed(); } class Tests { [Test, Audit] public void Check() { } }")]
+    [Arguments("model configuration", """
+        class Order { }
+        class OrderConfiguration : IEntityTypeConfiguration<Order> { public void Configure(Order builder) => App.Changed(); }
+        class Tests { [Test] public void Check() => new ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Tests).Assembly); }
+        """)]
+    [Arguments("implicit conversion", """
+        class Price { public static implicit operator int(Price price) { App.Changed(); return 1; } }
+        class Tests { [Test] public void Check() { int value = new Price(); Library.Use(value); } }
+        """)]
+    [Arguments("inferred fixture on a property", """
+        class Fixture { public Fixture() => App.Changed(); }
+        class Tests { [ClassDataSource] public Fixture Data { get; set; } = null!; [Test] public void Check() { } }
+        """)]
+    [Arguments("inferred fixture on a parameter", "class Fixture { public Fixture() => App.Changed(); } class Tests { [Test] public void Check([ClassDataSource] Fixture fixture) { } }")]
+    [Arguments("inferred fixture of a method", "class Fixture { public Fixture() => App.Changed(); } class Tests { [Test, ClassDataSource] public void Check(Fixture fixture) { } }")]
+    [Arguments("inferred fixture of a class", "class Fixture { public Fixture() => App.Changed(); } [ClassDataSource] class Tests(Fixture fixture) { [Test] public void Check() { } }")]
+    [Arguments("field of a serialized type", """
+        class Payload { public Payload() => App.Changed(); }
+        class Envelope { public Payload? Content; }
+        class Tests { [Test] public void Check() => Library.Use(typeof(Envelope)); }
+        """)]
+    [Arguments("object passed to a library", """
+        class Report { public int Total() { App.Changed(); return 1; } }
+        class Tests { [Test] public void Check() => Library.Use(new Report()); }
+        """)]
+    [Arguments("tuple equality", """
+        struct Price { public static bool operator ==(Price a, Price b) { App.Changed(); return true; } public static bool operator !=(Price a, Price b) => false;
+            public override bool Equals(object? other) => false; public override int GetHashCode() => 0; }
+        class Tests { [Test] public void Check() { if ((default(Price), 1) == (default(Price), 1)) return; } }
+        """)]
+    [Arguments("index from end", """
+        struct Window { public int Length { get { App.Changed(); return 1; } } public int this[int index] => index; }
+        class Tests { [Test] public void Check() { Window window = default; _ = window[^1]; } }
+        """)]
+    [Arguments("range", """
+        struct Window { public int Length => 1; public Window Slice(int start, int length) { App.Changed(); return this; } }
+        class Tests { [Test] public void Check() { Window window = default; _ = window[..1]; } }
+        """)]
+    [Arguments("list pattern", """
+        struct Window { public int Length => 1; public int this[int index] { get { App.Changed(); return index; } } }
+        class Tests { [Test] public void Check() { Window window = default; _ = window is [1]; } }
+        """)]
+    [Arguments("continuation of a default awaiter", """
+        struct Awaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            public bool IsCompleted => false; public void GetResult() { }
+            public void OnCompleted(Action continuation) { App.Changed(); continuation(); }
+        }
+        class Work { public Awaiter GetAwaiter() => default; }
+        class Tests { [Test] public async Task Check() => await new Work(); }
+        """)]
+    [Arguments("continuation of an awaiter in an array", """
+        struct Awaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            public bool IsCompleted => false; public void GetResult() { }
+            public void OnCompleted(Action continuation) { App.Changed(); continuation(); }
+        }
+        class Work { static readonly Awaiter[] Pool = new Awaiter[1]; public Awaiter GetAwaiter() => Pool[0]; }
+        class Tests { [Test] public async Task Check() => await new Work(); }
+        """)]
+    [Arguments("spread", """
+        struct Window { public int Count { get { App.Changed(); return 1; } } public List<int>.Enumerator GetEnumerator() => new List<int>().GetEnumerator(); }
+        class Tests { [Test] public void Check() { Window window = default; int[] values = [.. window]; } }
+        """)]
+    [Arguments("instance reflection", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); service.GetType().GetMethod("Run")!.Invoke(service, null); } }
+        """)]
+    [Arguments("member by name", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); service.GetType().GetMethod("Run")!.CreateDelegate(typeof(Action), null); } }
+        """)]
+    [Arguments("instance reflection on a struct", """
+        struct Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Service service = default; service.GetType().GetMethod("Run"); } }
+        """)]
+    [Arguments("conditional reflection on a struct", """
+        struct Service { public Service() { } public static void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Service? service = new Service(); service?.GetType().GetMethod("Run")!.Invoke(null, null); } }
+        """)]
+    [Arguments("run-time type passed on", """
+        struct Service { public Service() => App.Changed(); }
+        class Tests { [Test] public void Check() { Service service = default; Activator.CreateInstance(service.GetType()); } }
+        """)]
+    [Arguments("run-time type of a base class", """
+        class Base { }
+        class Service : Base { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Base value = new Service(); Library.Use(value.GetType()); } }
+        """)]
+    [Arguments("event initializer", """
+        class Service { public event Action Ready = Build(); static Action Build() { App.Changed(); return () => { }; } public void Raise() => Ready(); }
+        class Tests { [Test] public async Task Check() { await Task.Yield(); new Service(); } }
+        """)]
+    [Arguments("static event initializer", """
+        static class Service { public static event Action Ready = Build(); static Action Build() { App.Changed(); return () => { }; } public static void Go() { } public static void Raise() => Ready(); }
+        class Tests { [Test] public void Check() => Service.Go(); }
+        """)]
+    [Arguments("type created after the member lookup", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Find(Make()); } static object Make() => Build(); static Service Build() => new(); static void Find(object value) => value.GetType().GetMethods(); }
+        """)]
+    [Arguments("nested type of a known type", "class Tests { class Inner { void Run() => App.Changed(); } [Test] public void Check() => typeof(Tests).GetNestedType(Environment.NewLine); }")]
+    [Arguments("enumerator of a spread", """
+        struct Items { public bool MoveNext() { App.Changed(); return false; } public int Current => 1; }
+        struct Window { public Items GetEnumerator() => default; }
+        class Tests { [Test] public void Check() { Window window = default; int[] values = [.. window]; } }
+        """)]
+    [Arguments("element conversion of a spread", """
+        class Price { public static implicit operator int(Price price) { App.Changed(); return 1; } }
+        class Tests { [Test] public void Check() => Copy([]); static void Copy(Price[] prices) { int[] values = [.. prices]; } }
+        """)]
+    [Arguments("continuation of a critical awaiter", """
+        struct Awaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+        {
+            public bool IsCompleted => false; public void GetResult() { } public void OnCompleted(Action continuation) { }
+            public void UnsafeOnCompleted(Action continuation) { App.Changed(); continuation(); }
+        }
+        struct Work { public Awaiter GetAwaiter() => default; }
+        class Tests { [Test] public async Task Check() => await default(Work); }
+        """)]
+    [Arguments("members of a known type", "class Service { void Run() => App.Changed(); } class Tests { [Test] public void Check() => typeof(Service).GetMethods(); }")]
+    [Arguments("collection initializer", """
+        class Basket : List<int> { public void Add(string item) => App.Changed(); }
+        class Tests { [Test] public void Check() => Library.Use(new Basket { "x" }); }
+        """)]
+    [Arguments("static constructor of a struct before an instance method", """
+        struct Service { static Service() => App.Changed(); public void Run() { } }
+        class Tests { [Test] public void Check() => default(Service).Run(); }
+        """)]
+    [Arguments("run-time type in a formattable string", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Inspect($"{service.GetType()}"); } }
+        """)]
+    [Arguments("builder of a task-like return type", """
+        [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(WorkBuilder))]
+        struct Work { public WorkAwaiter GetAwaiter() => default; }
+        struct WorkAwaiter : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void GetResult() { } public void OnCompleted(Action continuation) { } }
+        struct WorkBuilder
+        {
+            public static WorkBuilder Create() { App.Changed(); return default; }
+            public Work Task => default;
+            public void Start<TMachine>(ref TMachine machine) where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine => machine.MoveNext();
+            public void SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine machine) { }
+            public void SetResult() { }
+            public void SetException(Exception exception) { }
+            public void AwaitOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.INotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+            public void AwaitUnsafeOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+        }
+        class Service { public static async Work Run() { await Task.Yield(); } }
+        class Tests { [Test] public async Task Check() => await Service.Run(); }
+        """)]
+    [Arguments("builder of a task-like lambda", """
+        [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(WorkBuilder))]
+        struct Work { public WorkAwaiter GetAwaiter() => default; }
+        struct WorkAwaiter : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void GetResult() { } public void OnCompleted(Action continuation) { } }
+        struct WorkBuilder
+        {
+            public static WorkBuilder Create() { App.Changed(); return default; }
+            public Work Task => default;
+            public void Start<TMachine>(ref TMachine machine) where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine => machine.MoveNext();
+            public void SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine machine) { }
+            public void SetResult() { }
+            public void SetException(Exception exception) { }
+            public void AwaitOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.INotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+            public void AwaitUnsafeOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+        }
+        delegate Work Job();
+        class Tests { [Test] public async Task Check() { Job run = async () => await Task.Yield(); await run(); } }
+        """)]
+    [Arguments("data source on a primary constructor parameter", """
+        class Tests([MethodDataSource(nameof(Tests.Rows))] int value) { public static int[] Rows() { App.Changed(); return [1]; } [Test] public async Task Check() => await Task.Yield(); }
+        """)]
+    [Arguments("data source on a primary constructor parameter with a base call", """
+        class Base(int value) { }
+        class Tests([MethodDataSource(nameof(Tests.Rows))] int value) : Base(value) { public static int[] Rows() { App.Changed(); return [1]; } [Test] public async Task Check() => await Task.Yield(); }
+        """)]
+    [Arguments("generic method group", """
+        static class Worker { public static void Run<T>() => App.Changed(); }
+        class Tests { [Test] public void Check() { Action run = Worker.Run<int>; run(); } }
+        """)]
+    [Arguments("run-time type passed to a library operator", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType() == new Matcher()); } }
+        """)]
+    [Arguments("run-time type passed to a source operator", """
+        class Service { public void Run() => App.Changed(); }
+        class Probe { public static bool operator ==(Type type, Probe probe) => true; public static bool operator !=(Type type, Probe probe) => false; public override bool Equals(object? other) => false; public override int GetHashCode() => 0; }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType() == new Probe()); } }
+        """)]
+    public async Task Keeps_Tests_That_Can_Run_The_Change(string scenario, string code)
+    {
+        await Assert.That(Outcome(Edit(code))).IsEqualTo("runs").Because(scenario);
+    }
+
+    [Test]
+    [Arguments("dynamic", "class Tests { [Test] public void Check() { dynamic value = 1; value.Run(); } }")]
+    [Arguments("type search", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes()); }")]
+    [Arguments("modules passed to a generic method", "class Tests { [Test] public void Check() => Library.ScanAll(typeof(Tests).Assembly.GetModules()); }")]
+    [Arguments("assembly passed as an object", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly); }")]
+    [Arguments("assembly passed as an interface", "class Tests { [Test] public void Check() => Library.ScanProvider(typeof(Tests).Assembly); }")]
+    [Arguments("modules forwarded by a generic method", """
+        class Tests { [Test] public void Check() => Forward(typeof(Tests).Assembly.GetModules()); static void Forward<T>(T[] values) => Library.ScanAll(values); }
+        """)]
+    [Arguments("assembly passed to a generic library type", "class Tests { [Test] public void Check() => Scanner<System.Reflection.Assembly>.Scan(typeof(Tests).Assembly); }")]
+    [Arguments("module passed to a library", "class Tests { [Test] public void Check() => Library.Scan(typeof(Tests).Module); }")]
+    [Arguments("type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Missing\")!); }")]
+    [Arguments("type by computed name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(Environment.NewLine)!); }")]
+    [Arguments("nested type by name", "class Tests { class Inner { } [Test] public void Check() => new Tests().GetType().GetNestedType(Environment.NewLine); }")]
+    [Arguments("module search", "class Tests { [Test] public void Check() { foreach (var module in typeof(Tests).Assembly.GetModules()) module.GetTypes(); } }")]
+    [Arguments("other process", "class Tests { [Test] public void Check() => System.Diagnostics.Process.Start(\"app\"); }")]
+    [Arguments("controllers", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddControllers(); }")]
+    [Arguments("library registration", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddLibrary(); }")]
+    [Arguments("in-process application", "class Tests { [Test] public void Check() => Library.Use(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Tests>()); }")]
+    [Arguments("derived application factory", """
+        class Factory : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Tests> { }
+        [ClassDataSource<Factory>] class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("Aspire project", """
+        class Api : Aspire.Hosting.IProjectMetadata { public string ProjectPath => ""; }
+        class Tests { [Test] public void Check() => Start<Api>(); static void Start<T>() { } }
+        """)]
+    public async Task Keeps_Tests_With_Calls_It_Cannot_Follow(string scenario, string code)
+    {
+        await Assert.That(Outcome(Edit(code))).StartsWith("unknown").Because(scenario);
+    }
+
+    [Test]
+    [Arguments("no call", "class Tests { [Test] public void Check() => App.Other(); }")]
+    [Arguments("external call", "class Tests { [Test] public async Task Check() { await Task.Yield(); Library.Use(1); } }")]
+    [Arguments("platform type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Any.Name, System.Net.Http\")!); }")]
+    [Arguments("name of a run-time type", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType().Name + (service.GetType() == typeof(int)) + $"{service.GetType()}"); } }
+        """)]
+    [Arguments("reflection on a known type", "class Tests { [Test] public void Check() => typeof(Tests).GetProperties(); }")]
+    [Arguments("framework registration", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddOptions(); }")]
+    [Arguments("other implementation", """
+        interface IPrice { void Read(); }
+        class Price : IPrice { public void Read() { } }
+        class Discount : IPrice { public void Read() => App.Changed(); }
+        class Tests { [Test] public void Check() { IPrice price = new Price(); price.Read(); } }
+        """)]
+    [Arguments("hook of another class", "class Others { [Before(HookType.Test)] public void Setup() => App.Changed(); } class Tests { [Test] public void Check() { } }")]
+    [Arguments("other test in the class", "class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }")]
+    public async Task Drops_Tests_That_Cannot_Run_The_Change(string scenario, string code)
+    {
+        await Assert.That(Outcome(Edit(code))).IsEqualTo("unaffected").Because(scenario);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Code_Of_A_Project_Outside_The_Repository_Counts_As_A_Library(bool outsideRepository)
+    {
+        // A project reference keeps source locations, but Impact does not index a project outside the repository.
+        var outside = CSharpCompilation.Create("Outside", [CSharpSyntaxTree.ParseText("""
+            namespace External
+            {
+                public interface IHandler { void Handle(); }
+                public static class Runner { public static void Run(IHandler handler) => handler.Handle(); }
+            }
+            """, path: "/outside/Runner.cs")], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var source = Edit("""
+            class Handler : External.IHandler { public void Handle() => App.Changed(); }
+            class Tests { [Test] public void Check() => External.Runner.Run(new Handler()); }
+            """, outside: outside.ToMetadataReference(), external: outsideRepository ? new HashSet<string> { "Outside" } : null);
+        if (!outsideRepository)
+        {
+            // Inside the repository the project is indexed, and Runner.Run dispatches to the created Handler.
+            source.Reach!.Merge("Outside", Reachability.Index(outside.GetSemanticModel(outside.SyntaxTrees[0])));
+        }
+
+        // Outside it, Handle is a callback that the library can call on any created Handler.
+        await Assert.That(Outcome(source)).IsEqualTo("runs");
+    }
+
+    [Test]
+    public async Task Follows_Top_Level_Statements()
+    {
+        var source = Edit("""
+            App.Changed();
+            class Tests { [Test] public void Check() => Library.Use(typeof(Program)); }
+            """, console: true);
+        await Assert.That(Outcome(source)).IsEqualTo("runs");
+    }
+
+    [Test]
+    public async Task Follows_Inherited_And_Generic_Tests()
+    {
+        var source = Edit("""
+            class Base<T> { [Test] public void Check() => App.Changed(); }
+            class Derived : Base<int> { [Test] public void Own() { } }
+            """);
+        await Assert.That(Outcome(source, "Base`1")).IsEqualTo("runs");
+        await Assert.That(Outcome(source, "Derived")).IsEqualTo("runs");
+        await Assert.That(Outcome(source, "Derived", "Own")).IsEqualTo("unaffected");
+        await Assert.That(Outcome(source, "Derived", "Missing")).StartsWith("unknown");
+        await Assert.That(Outcome(source, "Missing")).StartsWith("unknown");
+    }
+
+    [Test]
+    public async Task Planner_Narrows_An_Application_Edit_Only_When_Asked()
+    {
+        const string code = """
+            interface IPrice { void Read(); }
+            class Price : IPrice { public void Read() { } }
+            class Tests
+            {
+                [Test] public void Check() => App.Changed();
+                [Test] public void Other() { IPrice price = new Price(); price.Read(); }
+                [Test] public void Search() => Library.Use(typeof(Tests).Assembly.GetTypes());
+            }
+            """;
+        var project = new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" }, IsTest = true };
+        var source = Edit(code);
+        await Assert.That(Kept(source)).IsEqualTo("Check,Search");
+
+        source.Reach = null;
+        await Assert.That(Kept(source)).IsEqualTo("Check,Other,Search");
+
+        source = Edit(code);
+        source.Unresolved.Add(Path.GetFullPath("Tests.csproj"));
+        await Assert.That(Kept(source)).IsEqualTo("Check,Other,Search");
+
+        string Kept(SourceImpact impact)
+        {
+            var planner = new TestPlanner([project], new(), [new Selection(project.Path, true, "App.cs", [])], [], ["App.cs"], impact, false, true);
+            var setup = planner.SetupMayReachChange(project, false);
+            return string.Join(",", new[] { "Check", "Other", "Search" }.Where(method =>
+                planner.Reason(project, new ImpactTest(method, "Tests", method, []), [], sharedSetup: setup) != null));
+        }
+    }
+
+    [Test]
+    public async Task Static_State_Keeps_Project_Selection()
+    {
+        // Another test can observe the value without running the changed method.
+        const string code = "static class State { public static int Value; public static void Set() { Value = 1; } } class Tests { [Test] public void Check() { } }";
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(Usings + code, Usings + code.Replace("Value = 1", "Value = 2"))).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + code)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
+        source.Index(model);
+        source.Reach.Merge("Fixture", Reachability.Index(model));
+        await Assert.That(source.CanFollowTests).IsFalse();
+    }
+
+    [Test]
+    [Arguments("override", "class Base { public virtual void Read() { } } class Price : Base { public override void Read() => App.Changed(); }", "public override void Read() => App.Changed();")]
+    [Arguments("hidden base method", "class Base { public void Read() { } } class Price : Base { public new void Read() => App.Changed(); }", "public new void Read() => App.Changed();")]
+    [Arguments("disposal", "class Price { public void Dispose() => App.Changed(); }", "public void Dispose() => App.Changed();")]
+    public async Task Removing_A_Method_That_Redirects_Calls_Keeps_Project_Selection(string scenario, string code, string removed)
+    {
+        // The deleted method is no longer in the index, so no test appears to run it.
+        await Assert.That(new SourceImpact().Compare(code, code.Replace(removed, ""))).IsFalse().Because(scenario);
+    }
+
+    [Test]
+    public async Task Removing_An_Overload_Keeps_Tests_That_Call_The_Other()
+    {
+        const string removed = "public void Read(int value) { }";
+        const string code = "class Price { public void Read(long value) { } " + removed + " } " +
+            "class Tests { [Test] public void Check() => new Price().Read(1); [Test] public void Other() => new Price(); }";
+        var after = code.Replace(removed, "");
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code, after)).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
+        source.Index(model);
+        source.Reach.Merge("Fixture", Reachability.Index(model));
+        await Assert.That(source.CanFollowTests).IsTrue();
+        await Assert.That(Outcome(source)).IsEqualTo("runs");
+        await Assert.That(Outcome(source, method: "Other")).IsEqualTo("unaffected");
+    }
+
+    [Test]
+    public async Task Removing_A_Method_Keeps_Tests_That_Find_It_By_Reflection()
+    {
+        const string removed = "public void Run() { }";
+        const string code = "class Service { public void Stop() { } " + removed + " } class Tests { " +
+            "[Test] public void Check() => typeof(Service).GetMethod(\"Run\")!.Invoke(new Service(), null); " +
+            "[Test] public void Lookup() { var service = new Service(); service.GetType().GetMethod(\"Run\"); } " +
+            "[Test] public void Other() => new Service().Stop(); }";
+        var after = code.Replace(removed, "");
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code, after)).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
+        source.Index(model);
+        source.Reach.Merge("Fixture", Reachability.Index(model));
+        await Assert.That(source.CanFollowTests).IsTrue();
+        await Assert.That(Outcome(source)).IsEqualTo("runs");
+        await Assert.That(Outcome(source, method: "Lookup")).IsEqualTo("runs");
+        await Assert.That(Outcome(source, method: "Other")).IsEqualTo("unaffected");
+    }
+
+    [Test]
+    [Arguments("removed write", "Global.Value = 1;", "", false)]
+    [Arguments("another member keeps the name", "Global.Value = 1; var x = other.Value;", "var x = other.Value;", false)]
+    [Arguments("unrelated removal", "var x = other.Value; x++;", "var x = other.Value;", true)]
+    public async Task A_Removed_Static_Reference_Keeps_Semantic_Selection(string scenario, string before, string after, bool follows)
+    {
+        const string code = "static class Global { public static int Value; } class Other { public int Value => 1; } " +
+            "class Writer { public void Update(Other other) { BODY } } class Tests { [Test] public void Check() { } }";
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code.Replace("BODY", before), code.Replace("BODY", after))).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + code.Replace("BODY", after))], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
+        source.Index(model);
+        source.Reach.Merge("Fixture", Reachability.Index(model));
+        await Assert.That(source.CanFollowTests).IsEqualTo(follows).Because(scenario);
+    }
+
+    [Test]
+    public async Task Equally_Named_Types_Of_Two_Projects_Cannot_Form_An_Endless_Loop()
+    {
+        var reach = new Reachability();
+        Merge("First", "class Y { } class X : Y { [Test] public void Check() { } } class Box<T> { [Test] public void Check() { } }");
+        Merge("Second", "class X { } class Y : X { } class Box<TItem> { [Test] public void Check() => new X(); }");
+        await Assert.That(reach.Follow("X", "Check", ["First"], new HashSet<string>())).IsEqualTo((null, null));
+        // The type parameters have different names, but the manifest calls both Box`1.
+        await Assert.That(reach.Follow("Box`1", "Check", ["First"], new HashSet<string> { "X::.ctor" }).Hit).IsEqualTo("X::.ctor");
+
+        void Merge(string assembly, string code)
+        {
+            var compilation = CSharpCompilation.Create(assembly, [CSharpSyntaxTree.ParseText(Usings + code)], References,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            reach.Merge(assembly, Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        }
+    }
+
+    [Test]
+    [Arguments("src/TUnit.Core.SourceGenerator/Helper.cs", false, true)]
+    [Arguments("src/TUnit.Core.SourceGenerator/TUnit.Core.SourceGenerator.Helpers/Helper.g.cs", false, true)]
+    [Arguments("Other.Generator/Other.Generator.Helpers/Helper.g.cs", true, true)]
+    [Arguments("TUnit.Core.SourceGenerator/TUnit.Core.SourceGenerator.Generators.TestMetadataGenerator/Tests.g.cs", true, false)]
+    public async Task Only_Sources_Generated_By_TUnit_Are_Skipped(string path, bool generated, bool indexed)
+    {
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText("class Helper { void Go() { } }", path: path)], References);
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]), generated: new HashSet<string>(generated ? [path] : []));
+        await Assert.That(part.Members.ContainsKey("Helper::Go")).IsEqualTo(indexed);
+    }
+
+    [Test]
+    public async Task Index_Survives_The_Cache()
+    {
+        const string code = "class Tests { [Test] public void Check() => App.Changed(); }";
+        var source = Edit(code);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + code + App)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        var directory = Directory.CreateTempSubdirectory("reach-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "part.bin");
+            await CacheFile.WriteAsync(file, part);
+            source.Reach = new();
+            source.Reach.Merge("Fixture", (await CacheFile.ReadAsync<Reachability.Part>(file))!);
+            await Assert.That(Outcome(source)).IsEqualTo("runs");
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+}

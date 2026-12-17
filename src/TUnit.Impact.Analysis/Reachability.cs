@@ -1,0 +1,1209 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace TUnit.ImpactAnalysis;
+
+/// <summary>
+/// Follows what a test can run, starting at the test. An interface or virtual call leads only to types that
+/// the test can create or hand to a framework. <see cref="SourceImpact"/> instead treats every such call as
+/// unknown, which keeps almost every test after an application edit.
+/// Code that finds types or members by name or assembly has an unknown result, and keeps the test.
+/// </summary>
+internal sealed class Reachability
+{
+    internal sealed class Member
+    {
+        public HashSet<string> Calls { get; set; } = [];
+        // Interface and virtual members called here. Their implementations depend on the types in use.
+        public HashSet<string> Dispatches { get; set; } = [];
+        public HashSet<string> Creates { get; set; } = [];
+        // Types named by a type argument, typeof or an attribute. A framework can create them and call any member.
+        public HashSet<string> Names { get; set; } = [];
+        public string? Unknown { get; set; }
+        public bool ConfiguresModel { get; set; }
+        // Looks up members of a type it got at run time. The type belongs to some instance the test can create.
+        public bool FindsMembers { get; set; }
+    }
+
+    internal sealed class Type
+    {
+        public HashSet<string> Bases { get; set; } = [];
+        public HashSet<string> Members { get; set; } = [];
+        // Members that code outside the repository, or the compiler, can call once an instance exists.
+        public HashSet<string> Callbacks { get; set; } = [];
+        // Types of properties and serializable fields. A serializer that receives this type creates them too.
+        public HashSet<string> ValueTypes { get; set; } = [];
+        public Dictionary<string, HashSet<string>> Implements { get; set; } = [];
+    }
+
+    /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
+    internal sealed record Part(Dictionary<string, Member> Members, Dictionary<string, Type> Types,
+        HashSet<string> Startup, HashSet<string> ModelConfigurations)
+    {
+        internal Part() : this([], [], [], []) { }
+
+        internal Member Member(string key)
+        {
+            if (!Members.TryGetValue(key, out var member))
+            {
+                Members.Add(key, member = new());
+            }
+
+            return member;
+        }
+
+        internal Type Type(string key)
+        {
+            if (!Types.TryGetValue(key, out var type))
+            {
+                Types.Add(key, type = new());
+            }
+
+            return type;
+        }
+    }
+
+    private readonly Part _all = new();
+    private readonly Dictionary<string, HashSet<string>> _startup = new(StringComparer.OrdinalIgnoreCase);
+    private Graph? _graph;
+
+    internal void Merge(string assembly, Part part)
+    {
+        _graph = null;
+        foreach (var (key, source) in part.Members)
+        {
+            var member = _all.Member(key);
+            member.Calls.UnionWith(source.Calls);
+            member.Dispatches.UnionWith(source.Dispatches);
+            member.Creates.UnionWith(source.Creates);
+            member.Names.UnionWith(source.Names);
+            member.Unknown ??= source.Unknown;
+            member.ConfiguresModel |= source.ConfiguresModel;
+            member.FindsMembers |= source.FindsMembers;
+        }
+
+        foreach (var (key, source) in part.Types)
+        {
+            var type = _all.Type(key);
+            type.Bases.UnionWith(source.Bases);
+            type.Members.UnionWith(source.Members);
+            type.Callbacks.UnionWith(source.Callbacks);
+            type.ValueTypes.UnionWith(source.ValueTypes);
+            foreach (var (slot, members) in source.Implements)
+            {
+                if (!type.Implements.TryGetValue(slot, out var all))
+                {
+                    type.Implements.Add(slot, all = []);
+                }
+
+                all.UnionWith(members);
+            }
+        }
+
+        _all.ModelConfigurations.UnionWith(part.ModelConfigurations);
+        if (!_startup.TryGetValue(assembly, out var startup))
+        {
+            _startup.Add(assembly, startup = []);
+        }
+
+        startup.UnionWith(part.Startup);
+    }
+
+    internal bool Contains(string member) => _all.Members.ContainsKey(member);
+
+    /// <summary>
+    /// Whether the test can run a changed member. <c>Hit</c> is a changed member it can run. <c>Unknown</c> says
+    /// why the answer is not certain. The test cannot run any changed member when both are null.
+    /// </summary>
+    /// <param name="type">The test class, with nested types separated by a dot.</param>
+    /// <param name="assemblies">The assemblies the test host loads.</param>
+    internal (string? Hit, string? Unknown) Follow(string type, string method, IReadOnlyCollection<string> assemblies, IReadOnlySet<string> changed) =>
+        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? []), changed);
+
+    // Integer IDs and reused buffers: a large suite follows thousands of tests through tens of thousands of members.
+    private sealed class Graph
+    {
+        private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, string? Unknown, bool FindsMembers);
+        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
+
+        private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _types = new(StringComparer.Ordinal);
+        // The manifest writes Type`1 where source keys write Type<T>.
+        private readonly Dictionary<string, List<string>> _genericTypes = new(StringComparer.Ordinal);
+        private readonly Part _source;
+        private readonly Node?[] _nodes;
+        private readonly TypeNode?[] _typeNodes;
+        private readonly List<(int Type, int[] Members)>?[] _implementations;
+        private readonly int[] _seen;
+        private readonly int[] _dispatched;
+        private readonly int[] _live;
+        private readonly int[] _named;
+        private readonly Stack<int> _pending = new();
+        private readonly List<int> _liveTypes = [];
+        private bool _findsMembers;
+        // Changed members that the current sources no longer declare, by the type that declared them.
+        private readonly Dictionary<int, string> _removed = [];
+        private string? _removedHit;
+        private int _run;
+
+        internal Graph(Part source)
+        {
+            _source = source;
+            var nodes = new List<Node?>();
+            var typeNodes = new List<TypeNode?>();
+            int[] Members(IEnumerable<string> keys) => keys.Select(key => Id(_members, key)).ToArray();
+            int[] Types(IEnumerable<string> keys) => keys.Select(key => Id(_types, key)).ToArray();
+            foreach (var (key, member) in source.Members)
+            {
+                var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
+                    Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names), member.Unknown, member.FindsMembers);
+                Set(nodes, Id(_members, key), node);
+            }
+
+            foreach (var (key, type) in source.Types)
+            {
+                Set(typeNodes, Id(_types, key), new TypeNode(Types(type.Bases), Members(type.Members), Members(type.Callbacks),
+                    Types(type.ValueTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray()));
+                if (key.Contains('<'))
+                {
+                    // Two projects can name the type parameters of equally named types differently.
+                    if (!_genericTypes.TryGetValue(MetadataName(key), out var keys))
+                    {
+                        _genericTypes.Add(MetadataName(key), keys = []);
+                    }
+
+                    keys.Add(key);
+                }
+            }
+
+            Set(nodes, _members.Count, null);
+            Set(typeNodes, _types.Count, null);
+            _nodes = nodes.ToArray();
+            _typeNodes = typeNodes.ToArray();
+            _implementations = new List<(int, int[])>?[_nodes.Length];
+            for (var type = 0; type < _typeNodes.Length; type++)
+            {
+                foreach (var (slot, members) in _typeNodes[type]?.Implements ?? [])
+                {
+                    (_implementations[slot] ??= []).Add((type, members));
+                }
+            }
+
+            _seen = new int[_nodes.Length];
+            _dispatched = new int[_nodes.Length];
+            _live = new int[_typeNodes.Length];
+            _named = new int[_typeNodes.Length];
+
+            static int Id(Dictionary<string, int> ids, string key)
+            {
+                if (!ids.TryGetValue(key, out var id))
+                {
+                    ids.Add(key, id = ids.Count);
+                }
+
+                return id;
+            }
+
+            static void Set<T>(List<T?> list, int index, T? value) where T : class
+            {
+                while (list.Count <= index)
+                {
+                    list.Add(null);
+                }
+
+                list[index] = value;
+            }
+        }
+
+        private static string MetadataName(string key) => string.Join(".", SplitTypes(key).Select(part =>
+            part.IndexOf('<') is var start && start < 0 ? part : part[..start] + "`" + (part.Count(c => c == ',') + 1)));
+
+        // Type parameter lists hold only names, commas and spaces, so every dot separates two names.
+        private static string[] SplitTypes(string key) => key.Split('.');
+
+        internal (string? Hit, string? Unknown) Follow(string testType, string method, IEnumerable<string> startup, IReadOnlySet<string> changed)
+        {
+            _run++;
+            _pending.Clear();
+            _liveTypes.Clear();
+            _findsMembers = false;
+            _removed.Clear();
+            _removedHit = null;
+            foreach (var key in changed)
+            {
+                // Reflection can still name a removed member, and fail when it is gone.
+                if ((!_members.TryGetValue(key, out var id) || _nodes[id] == null) && key.IndexOf("::", StringComparison.Ordinal) is > 0 and var separator &&
+                    _types.TryGetValue(key[..separator], out var declaring))
+                {
+                    _removed.TryAdd(declaring, key);
+                }
+            }
+
+            var testTypes = _genericTypes.GetValueOrDefault(testType) ?? [testType];
+            if (!_source.Types.ContainsKey(testTypes[0]))
+            {
+                return (null, testType);
+            }
+
+            foreach (var key in startup)
+            {
+                Push(_members.GetValueOrDefault(key, -1));
+            }
+
+            // A test can be declared in a base class. The framework also runs both constructors.
+            var declared = false;
+            var chain = new Stack<string>(testTypes);
+            // Projects can declare equally named types, and their merged base types can form a cycle.
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            while (chain.TryPop(out var current))
+            {
+                if (!visited.Add(current))
+                {
+                    continue;
+                }
+
+                foreach (var name in (string[])[method, ".ctor", ".cctor", ".initializers"])
+                {
+                    if (_members.TryGetValue(current + "::" + name, out var id))
+                    {
+                        declared |= name == method && _nodes[id] != null;
+                        Push(id);
+                    }
+                }
+
+                foreach (var parent in _source.Types.GetValueOrDefault(current)?.Bases ?? [])
+                {
+                    chain.Push(parent);
+                }
+            }
+
+            if (!declared)
+            {
+                return (null, testType + "::" + method);
+            }
+
+            foreach (var type in testTypes)
+            {
+                Live(_types[type]);
+            }
+
+            string? unknown = null;
+            while (_removedHit == null && _pending.TryPop(out var current))
+            {
+                if (_nodes[current] is not { } node)
+                {
+                    continue;
+                }
+
+                if (changed.Contains(node.Key))
+                {
+                    return (node.Key, null);
+                }
+
+                if (node.Unknown != null)
+                {
+                    unknown ??= $"{node.Key}, which uses {node.Unknown}";
+                }
+
+                if (node.FindsMembers && !_findsMembers)
+                {
+                    _findsMembers = true;
+                    for (var i = 0; i < _liveTypes.Count; i++)
+                    {
+                        Name(_liveTypes[i]);
+                    }
+                }
+
+                foreach (var call in node.Calls)
+                {
+                    Push(call);
+                }
+
+                foreach (var type in node.Creates)
+                {
+                    Live(type);
+                }
+
+                foreach (var type in node.Names)
+                {
+                    Name(type);
+                }
+
+                foreach (var slot in node.Dispatches)
+                {
+                    if (_dispatched[slot] == _run)
+                    {
+                        continue;
+                    }
+
+                    _dispatched[slot] = _run;
+                    foreach (var (type, members) in _implementations[slot] ?? [])
+                    {
+                        if (_live[type] == _run)
+                        {
+                            PushAll(members);
+                        }
+                    }
+                }
+            }
+
+            return _removedHit != null ? (_removedHit, null) : (null, unknown);
+        }
+
+        private void Push(int member)
+        {
+            if (member >= 0 && _seen[member] != _run)
+            {
+                _seen[member] = _run;
+                _pending.Push(member);
+            }
+        }
+
+        private void PushAll(int[] members)
+        {
+            foreach (var member in members)
+            {
+                Push(member);
+            }
+        }
+
+        // An instance can exist, so calls can dispatch to it.
+        private void Live(int type)
+        {
+            if (_live[type] == _run)
+            {
+                return;
+            }
+
+            _live[type] = _run;
+            _liveTypes.Add(type);
+            if (_findsMembers)
+            {
+                Name(type);
+            }
+
+            if (_typeNodes[type] is not { } node)
+            {
+                return;
+            }
+
+            PushAll(node.Callbacks);
+            foreach (var (slot, members) in node.Implements)
+            {
+                if (_dispatched[slot] == _run)
+                {
+                    PushAll(members);
+                }
+            }
+
+            foreach (var parent in node.Bases)
+            {
+                Live(parent);
+            }
+        }
+
+        // A container, serializer or other framework received the type.
+        private void Name(int type)
+        {
+            if (_named[type] == _run)
+            {
+                return;
+            }
+
+            _named[type] = _run;
+            if (_removed.TryGetValue(type, out var removed))
+            {
+                _removedHit ??= removed;
+            }
+
+            Live(type);
+            if (_typeNodes[type] is not { } node)
+            {
+                return;
+            }
+
+            PushAll(node.Members);
+            foreach (var related in node.ValueTypes.Concat(node.Bases))
+            {
+                Name(related);
+            }
+        }
+    }
+
+    /// <param name="generated">Paths of the files that source generators produced.</param>
+    /// <param name="external">Assemblies of referenced projects outside the repository. They are not indexed, so they count as libraries.</param>
+    internal static Part Index(SemanticModel model, CancellationToken token = default, IReadOnlySet<string>? generated = null, IReadOnlySet<string>? external = null)
+    {
+        var part = new Part();
+        // TUnit's generated sources call every test from a module initializer. Attributes already describe those calls.
+        if (generated?.Contains(model.SyntaxTree.FilePath) != true || !IsGeneratedByTUnit(model.SyntaxTree.FilePath))
+        {
+            new Walker(model, part, token, external).Run();
+        }
+
+        return part;
+    }
+
+    // Generated files are at <generator assembly>/<generator type>/<name>.g.cs.
+    private static bool IsGeneratedByTUnit(string path) => path.EndsWith(".g.cs", StringComparison.Ordinal) &&
+        path.Split('/', '\\') is [.., "TUnit.Core.SourceGenerator", var generator, _] &&
+        generator.StartsWith("TUnit.Core.SourceGenerator.", StringComparison.Ordinal);
+
+    private sealed class Walker(SemanticModel model, Part part, CancellationToken token, IReadOnlySet<string>? external)
+    {
+        // Compiler patterns can call these on an instance without an expression that names them.
+        private static readonly HashSet<string> ImplicitMembers =
+            new(SourceImpact.PatternMembers, StringComparer.Ordinal) { "Length", "Count", "this[]", "PrintMembers", "EqualityContract" };
+
+        private static string TypeKey(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+        private static string Key(ISymbol symbol) => SourceImpact.Key(symbol);
+        // Code of a project outside the repository has source locations, but no index, so calls into it would lead nowhere.
+        private bool InSource(ISymbol symbol) => symbol.OriginalDefinition.Locations.Any(location => location.IsInSource) &&
+            external?.Contains(symbol.OriginalDefinition.ContainingAssembly?.Name ?? "") != true;
+        private static bool IsNamed(ITypeSymbol? type, string name) => type?.OriginalDefinition.ToDisplayString().Split('<')[0] == name;
+
+        internal void Run()
+        {
+            var root = model.SyntaxTree.GetRoot(token);
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (model.GetDeclaredSymbol(declaration, token) is INamedTypeSymbol type)
+                {
+                    AddType(type);
+                }
+            }
+
+            // A primary constructor is the base call when there is one, and otherwise its parameter list, whose attributes can name data sources.
+            foreach (var member in root.DescendantNodes().Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or
+                AccessorDeclarationSyntax or PrimaryConstructorBaseTypeSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } ||
+                node is ParameterListSyntax { Parent: TypeDeclarationSyntax declaration } && declaration.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().Any() != true))
+            {
+                token.ThrowIfCancellationRequested();
+                var symbol = member is PrimaryConstructorBaseTypeSyntax or ParameterListSyntax
+                    ? member.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } owner ? PrimaryConstructor(owner) : null
+                    : model.GetDeclaredSymbol(member, token);
+                if (symbol is { ContainingType: not null })
+                {
+                    AddMember(symbol, member);
+                }
+            }
+
+            if (root is not CompilationUnitSyntax unit)
+            {
+                return;
+            }
+
+            // Top-level statements form the entry point.
+            if (unit.Members.Any(SyntaxKind.GlobalStatement) && model.GetDeclaredSymbol(unit, token) is { ContainingType: { } program } main)
+            {
+                part.Type(TypeKey(program)).Members.Add(Key(main));
+                foreach (var statement in unit.Members.OfType<GlobalStatementSyntax>())
+                {
+                    AddCode(part.Member(Key(main)), statement);
+                }
+            }
+
+            // The framework creates assembly attributes before any test runs.
+            if (unit.AttributeLists.Count > 0)
+            {
+                var key = "assembly:" + model.Compilation.AssemblyName;
+                part.Startup.Add(key);
+                AddAttributes(part.Member(key), model.Compilation.Assembly.GetAttributes(), null);
+            }
+        }
+
+        private IMethodSymbol? PrimaryConstructor(TypeDeclarationSyntax owner) => model.GetDeclaredSymbol(owner, token)?.InstanceConstructors
+            .FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) == owner));
+
+        private void AddType(INamedTypeSymbol type)
+        {
+            var key = TypeKey(type);
+            var node = part.Type(key);
+            var initializers = part.Member(key + "::.initializers");
+            if (type.BaseType is { } parent)
+            {
+                AddNames(initializers.Names, parent.TypeArguments);
+                if (InSource(parent))
+                {
+                    node.Bases.Add(TypeKey(parent));
+                }
+            }
+
+            AddAttributes(initializers, type.GetAttributes(), type);
+            if (HasDataSource(type))
+            {
+                AddNames(initializers.Names, type.InstanceConstructors.SelectMany(constructor => constructor.Parameters).Select(parameter => parameter.Type));
+            }
+
+            if (StartsApplication(type))
+            {
+                initializers.Unknown ??= "an application started by the test";
+            }
+
+            if (type.AllInterfaces.Any(contract => IsNamed(contract, "Microsoft.EntityFrameworkCore.IEntityTypeConfiguration")))
+            {
+                part.ModelConfigurations.Add(key);
+            }
+
+            foreach (var constructor in type.InstanceConstructors)
+            {
+                node.Members.Add(Key(constructor));
+                var calls = part.Member(Key(constructor)).Calls;
+                calls.Add(key + "::.cctor");
+                calls.Add(key + "::.initializers");
+                if (type.BaseType is { } source && InSource(source))
+                {
+                    calls.Add(TypeKey(source) + "::.ctor");
+                }
+            }
+
+            foreach (var member in type.GetMembers().Where(member => member is IMethodSymbol or IPropertySymbol or IEventSymbol or IFieldSymbol { IsConst: false }))
+            {
+                // The static constructor of a struct also runs before its first instance method.
+                if ((member.IsStatic || type.IsValueType && member is not IFieldSymbol) && member is not IMethodSymbol { MethodKind: MethodKind.StaticConstructor })
+                {
+                    part.Member(Key(member)).Calls.Add(key + "::.cctor");
+                }
+
+                if (member is IFieldSymbol field)
+                {
+                    // Serializers use public fields, and others only with an attribute.
+                    if (field.DeclaredAccessibility == Accessibility.Public || field.GetAttributes().Length > 0)
+                    {
+                        AddNames(node.ValueTypes, [field.Type]);
+                    }
+
+                    continue;
+                }
+
+                node.Members.Add(Key(member));
+                if (member is IPropertySymbol property)
+                {
+                    AddNames(node.ValueTypes, [property.Type]);
+                }
+
+                if (member is IMethodSymbol { MethodKind: MethodKind.Destructor } || ImplicitMembers.Contains(SourceImpact.MemberName(member.Name)))
+                {
+                    node.Callbacks.Add(Key(member));
+                }
+
+                if (member.IsVirtual || member.IsAbstract || member.IsOverride)
+                {
+                    // An interface call can land on a virtual member, so running it can also run its overrides.
+                    part.Member(Key(member)).Dispatches.Add(Key(member));
+                }
+
+                for (var slot = Overridden(member); slot != null; slot = Overridden(slot))
+                {
+                    AddImplementation(node, slot, member);
+                }
+            }
+
+            foreach (var slot in type.AllInterfaces.SelectMany(contract => contract.GetMembers()))
+            {
+                if (type.FindImplementationForInterfaceMember(slot) is { } implementation && InSource(implementation))
+                {
+                    AddImplementation(node, slot, implementation);
+                }
+            }
+
+            static ISymbol? Overridden(ISymbol member) => member switch
+            {
+                IMethodSymbol method => method.OverriddenMethod,
+                IPropertySymbol property => property.OverriddenProperty,
+                IEventSymbol @event => @event.OverriddenEvent,
+                _ => null
+            };
+
+            void AddImplementation(Type node, ISymbol slot, ISymbol member)
+            {
+                if (!InSource(slot))
+                {
+                    node.Callbacks.Add(Key(member));
+                    return;
+                }
+
+                if (!node.Implements.TryGetValue(Key(slot), out var members))
+                {
+                    node.Implements.Add(Key(slot), members = []);
+                }
+
+                members.Add(Key(member));
+            }
+        }
+
+        private void AddMember(ISymbol symbol, SyntaxNode syntax)
+        {
+            var key = Key(symbol);
+            var member = part.Member(key);
+            var owner = TypeKey(symbol.ContainingType);
+            if (symbol is IMethodSymbol { AssociatedSymbol: { } associated })
+            {
+                part.Member(Key(associated)).Calls.Add(key);
+            }
+
+            if (symbol is IFieldSymbol or IPropertySymbol)
+            {
+                // Data source attributes and initializers on a property or field apply to each instance.
+                part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
+                var type = (symbol as IFieldSymbol)?.Type ?? ((IPropertySymbol)symbol).Type;
+                AddNames(member.Names, HasDataSource(symbol) ? [type] : type is INamedTypeSymbol named ? named.TypeArguments : []);
+            }
+
+            else if (symbol is IEventSymbol && syntax is VariableDeclaratorSyntax)
+            {
+                part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
+            }
+
+            AddAttributes(member, symbol.GetAttributes(), symbol.ContainingType);
+            if (symbol is IMethodSymbol method)
+            {
+                foreach (var parameter in method.Parameters)
+                {
+                    AddAttributes(member, parameter.GetAttributes(), symbol.ContainingType);
+                    if (HasDataSource(method) || HasDataSource(parameter))
+                    {
+                        AddNames(member.Names, [parameter.Type]);
+                    }
+                }
+
+                AddHooks(method, key, owner);
+                AddBuilder(member, method);
+            }
+
+            AddCode(member, syntax);
+        }
+
+        // The compiler calls the builder that a task-like return type declares, with no call in the source.
+        private void AddBuilder(Member member, IMethodSymbol? method)
+        {
+            if (method is { IsAsync: true, ReturnType: INamedTypeSymbol returned })
+            {
+                AddAttributes(member, returned.OriginalDefinition.GetAttributes()
+                    .Where(attribute => IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.AsyncMethodBuilderAttribute")), returned);
+            }
+        }
+
+        private void AddHooks(IMethodSymbol method, string key, string owner)
+        {
+            foreach (var attribute in method.GetAttributes())
+            {
+                if (IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.ModuleInitializerAttribute"))
+                {
+                    part.Startup.Add(key);
+                }
+                else if (IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"))
+                {
+                    // The first parameter is the type it reaches into. A constructor accessor returns that type instead.
+                    AddNames(part.Member(key).Names, method.Parameters.Take(1).Select(parameter => parameter.Type).Append(method.ReturnType));
+                }
+                else if (SourceImpact.Hook(attribute.AttributeClass))
+                {
+                    // Test and Class hooks run only for tests of the declaring class.
+                    var scope = attribute.ConstructorArguments is [{ Kind: TypedConstantKind.Enum, Type: { } hook } value, ..]
+                        ? hook.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(field => Equals(field.ConstantValue, value.Value))?.Name
+                        : null;
+                    if (attribute.AttributeClass!.Name is "BeforeAttribute" or "AfterAttribute" && scope is "Test" or "Class")
+                    {
+                        part.Member(owner + "::.initializers").Calls.Add(key);
+                    }
+                    else
+                    {
+                        part.Startup.Add(key);
+                    }
+                }
+            }
+        }
+
+        private void AddAttributes(Member member, IEnumerable<AttributeData> attributes, INamedTypeSymbol? owner)
+        {
+            foreach (var attribute in attributes)
+            {
+                if (attribute.AttributeClass is not { } type)
+                {
+                    continue;
+                }
+
+                AddNames(member.Names, [type]);
+                foreach (var argument in attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(pair => pair.Value)))
+                {
+                    AddConstant(argument);
+                }
+            }
+
+            void AddConstant(TypedConstant constant)
+            {
+                if (constant.Kind == TypedConstantKind.Array)
+                {
+                    foreach (var value in constant.IsNull ? [] : constant.Values)
+                    {
+                        AddConstant(value);
+                    }
+                }
+                else if (constant.Kind == TypedConstantKind.Type && constant.Value is ITypeSymbol type)
+                {
+                    AddNames(member.Names, [type]);
+                }
+                else if (constant.Value is string name)
+                {
+                    // Data sources and dependencies name members of the class or its bases.
+                    for (var current = owner; current != null && InSource(current); current = current.BaseType)
+                    {
+                        foreach (var target in current.GetMembers(name))
+                        {
+                            member.Calls.Add(Key(target));
+                        }
+                    }
+                }
+            }
+        }
+
+        // A data source without an explicit type creates the type of the parameter or property.
+        private static bool HasDataSource(ISymbol symbol) =>
+            symbol.GetAttributes().Any(attribute => SourceImpact.DataSource(attribute.AttributeClass));
+
+        private void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types)
+        {
+            foreach (var type in types)
+            {
+                if (type is IArrayTypeSymbol array)
+                {
+                    AddNames(names, [array.ElementType]);
+                }
+                else if (type is INamedTypeSymbol named)
+                {
+                    if (InSource(named))
+                    {
+                        names.Add(TypeKey(named));
+                    }
+
+                    AddNames(names, named.TypeArguments);
+                }
+            }
+        }
+
+        private void AddCode(Member member, SyntaxNode code)
+        {
+            foreach (var node in code.DescendantNodes(node => node is not AttributeListSyntax))
+            {
+                if (node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+                {
+                    AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);
+                }
+
+                switch (node)
+                {
+                    case GenericNameSyntax generic:
+                        AddNames(member.Names, generic.TypeArgumentList.Arguments.Select(argument => model.GetTypeInfo(argument, token).Type).OfType<ITypeSymbol>());
+                        break;
+                    case TypeOfExpressionSyntax typeOf when model.GetTypeInfo(typeOf.Type, token).Type is { } type:
+                        AddNames(member.Names, [type]);
+                        break;
+                    case CommonForEachStatementSyntax loop:
+                        var loopInfo = model.GetForEachStatementInfo(loop);
+                        AddSymbol(member, loopInfo.GetEnumeratorMethod);
+                        AddSymbol(member, loopInfo.MoveNextMethod);
+                        AddSymbol(member, loopInfo.CurrentProperty);
+                        AddSymbol(member, loopInfo.DisposeMethod);
+                        AddSymbol(member, loopInfo.CurrentConversion.MethodSymbol);
+                        AddSymbol(member, loopInfo.ElementConversion.MethodSymbol);
+                        if (loop is ForEachVariableStatementSyntax variables)
+                        {
+                            AddDeconstruction(member, model.GetDeconstructionInfo(variables));
+                        }
+
+                        break;
+                    case UsingStatementSyntax { Expression: { } resource }:
+                        AddDisposal(member, model.GetTypeInfo(resource, token).Type);
+                        break;
+                    case VariableDeclarationSyntax { Parent: UsingStatementSyntax or LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } } resource:
+                        AddDisposal(member, model.GetTypeInfo(resource.Type, token).Type);
+                        break;
+                    case ListPatternSyntax when model.GetOperation(node, token) is IListPatternOperation list:
+                        AddSymbol(member, list.LengthSymbol);
+                        AddSymbol(member, list.IndexerSymbol);
+                        break;
+                    case SlicePatternSyntax when model.GetOperation(node, token) is ISlicePatternOperation slice:
+                        AddSymbol(member, slice.SliceSymbol);
+                        break;
+                    case SpreadElementSyntax spread when model.GetTypeInfo(spread.Expression, token).Type is { } spreadType:
+                        // A spread can read the size, and enumerates the source without a loop.
+                        foreach (var name in (string[])["Length", "Count", "GetEnumerator"])
+                        {
+                            foreach (var candidate in model.LookupSymbols(spread.SpanStart, spreadType, name, includeReducedExtensionMethods: true))
+                            {
+                                AddSymbol(member, candidate);
+                            }
+                        }
+
+                        AddSymbol(member, (model.GetOperation(spread, token) as ISpreadOperation)?.ElementConversion.MethodSymbol);
+                        break;
+                    case QueryClauseSyntax clause:
+                        var query = model.GetQueryClauseInfo(clause, token);
+                        AddSymbol(member, query.CastInfo.Symbol);
+                        AddSymbol(member, query.OperationInfo.Symbol);
+                        break;
+                    case SelectOrGroupClauseSyntax or OrderingSyntax:
+                        AddSymbol(member, model.GetSymbolInfo(node, token).Symbol);
+                        break;
+                    // Binds to the same symbol as its operand, which follows.
+                    case PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression }:
+                        break;
+                    case ExpressionSyntax expression:
+                        AddExpression(member, expression);
+                        break;
+                }
+            }
+        }
+
+        private void AddExpression(Member member, ExpressionSyntax expression)
+        {
+            var conversion = model.GetConversion(expression, token);
+            AddSymbol(member, conversion.MethodSymbol);
+            // Code that receives a plain object can only use it through reflection, as serializers do.
+            var info = model.GetTypeInfo(expression, token);
+            AddStruct(member, info.Type);
+            if (conversion.IsReference && info.ConvertedType is { } target && info.Type is { } hidden)
+            {
+                if (target.SpecialType == SpecialType.System_Object)
+                {
+                    AddNames(member.Names, [hidden]);
+                }
+
+                // An interface such as ICustomAttributeProvider hides the assembly as well as object does.
+                if (HoldsAssembly(hidden) && !HoldsAssembly(target) && !InSource(target))
+                {
+                    member.Unknown ??= "an assembly passed as " + target.ToDisplayString();
+                }
+            }
+
+            if (conversion.IsInterpolatedStringHandler || conversion.IsCollectionExpression || conversion.IsBoxing)
+            {
+                // The compiler creates the target, or an instance of a value type that interfaces can call.
+                AddNames(member.Names, new[] { conversion.IsBoxing ? info.Type : info.ConvertedType }.OfType<ITypeSymbol>());
+            }
+
+            if (expression is AwaitExpressionSyntax awaited)
+            {
+                var awaiter = model.GetAwaitExpressionInfo(awaited);
+                AddSymbol(member, awaiter.GetAwaiterMethod);
+                AddSymbol(member, awaiter.GetResultMethod);
+                AddSymbol(member, awaiter.IsCompletedProperty);
+            }
+
+            if (expression is AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax } assignment)
+            {
+                AddDeconstruction(member, model.GetDeconstructionInfo(assignment));
+            }
+
+            // Comparing tuples calls the operators of their elements. No symbol names those operators.
+            if (expression is BinaryExpressionSyntax && model.GetOperation(expression, token) is ITupleBinaryOperation tuples)
+            {
+                AddNames(member.Names, new[] { tuples.LeftOperand.Type, tuples.RightOperand.Type }.OfType<ITypeSymbol>());
+            }
+
+            // Index and Range can become a size read and an integer indexer or Slice call.
+            if (expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
+                model.GetOperation(expression, token) is IImplicitIndexerReferenceOperation access)
+            {
+                AddSymbol(member, access.LengthSymbol);
+                AddSymbol(member, access.IndexerSymbol);
+                return;
+            }
+
+            if (expression is CollectionExpressionSyntax && model.GetOperation(expression, token) is ICollectionExpressionOperation collection)
+            {
+                AddSymbol(member, collection.ConstructMethod);
+            }
+
+            if (expression.Parent is InitializerExpressionSyntax initializer && initializer.IsKind(SyntaxKind.CollectionInitializerExpression))
+            {
+                AddSymbol(member, model.GetCollectionInitializerSymbolInfo(expression, token).Symbol);
+            }
+
+            if (expression is WithExpressionSyntax copy && model.GetTypeInfo(copy.Expression, token).Type is INamedTypeSymbol copied && InSource(copied))
+            {
+                member.Creates.Add(TypeKey(copied));
+            }
+
+            if (expression is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or SimpleNameSyntax or ElementAccessExpressionSyntax or
+                ElementBindingExpressionSyntax or BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax)
+            {
+                var symbol = model.GetSymbolInfo(expression, token);
+                if (NamesKnownType(member, expression, symbol.Symbol))
+                {
+                    return;
+                }
+
+                if (expression is InvocationExpressionSyntax && symbol.Symbol is IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
+                    !OnlyIdentifiesType(expression, model, token))
+                {
+                    member.FindsMembers = true;
+                }
+
+                if (symbol.Symbol != null && FindsMembers(symbol.Symbol))
+                {
+                    // typeof names the type, and that already follows every member.
+                    member.FindsMembers |= TypeOfReceiver(expression) == null;
+                    return;
+                }
+
+                if (symbol.Symbol is { Name: "GetNestedType" or "GetNestedTypes" } && IsNamed(symbol.Symbol.ContainingType, "System.Type") &&
+                    TypeOfReceiver(expression) is { } receiver && model.GetTypeInfo(receiver.Type, token).Type is INamedTypeSymbol outer && InSource(outer))
+                {
+                    AddNames(member.Names, outer.GetTypeMembers());
+                    return;
+                }
+
+                AddSymbol(member, symbol.Symbol);
+                if (symbol.CandidateReason == CandidateReason.LateBound || symbol.Symbol == null &&
+                    model.GetTypeInfo(expression, token).Type?.TypeKind == TypeKind.Dynamic && expression is not SimpleNameSyntax)
+                {
+                    member.Unknown ??= "dynamic";
+                }
+            }
+        }
+
+        // Type.GetType with a constant name finds one known type.
+        private bool NamesKnownType(Member member, ExpressionSyntax expression, ISymbol? symbol)
+        {
+            if (symbol is not IMethodSymbol { Name: "GetType", IsStatic: true } method || !IsNamed(method.ContainingType, "System.Type"))
+            {
+                return false;
+            }
+
+            // Both the invocation and the method name bind to the method.
+            var invocation = expression as InvocationExpressionSyntax ?? expression.Ancestors().OfType<InvocationExpressionSyntax>()
+                .FirstOrDefault(call => call.Expression == expression || call.Expression is MemberAccessExpressionSyntax access && access.Name == expression);
+            if (invocation?.ArgumentList.Arguments.FirstOrDefault()?.Expression is not { } argument ||
+                model.GetConstantValue(argument, token) is not { HasValue: true, Value: string name })
+            {
+                return false;
+            }
+
+            var parts = name.Split(',', 2);
+            // A platform assembly cannot declare a type of this repository, even if this target cannot resolve it.
+            if (parts.Length == 2 && parts[1].Trim().Split(',')[0] is var assembly &&
+                (assembly.StartsWith("System.", StringComparison.Ordinal) || assembly is "System" or "mscorlib" or "netstandard"))
+            {
+                return true;
+            }
+
+            if (model.Compilation.GetTypeByMetadataName(parts[0].Trim()) is not { } type)
+            {
+                return false;
+            }
+
+            AddNames(member.Names, [type]);
+            return true;
+        }
+
+        // Reading the name of a run-time type or comparing it cannot run its members. Any other use can.
+        private static bool OnlyIdentifiesType(ExpressionSyntax expression, SemanticModel model, CancellationToken token) => expression.Parent switch
+        {
+            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText is "Name" or "FullName" or "Namespace" or "AssemblyQualifiedName" or
+                "ToString" or "Equals" or "GetHashCode" or "IsAssignableFrom" or "IsAssignableTo" or "IsSubclassOf" or "IsInstanceOfType",
+            // A user-defined operator receives the type and can do anything with it.
+            BinaryExpressionSyntax binary => (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression)) &&
+                ComparesIdentity(model.GetSymbolInfo(binary, token).Symbol),
+            // FormattableString, IFormattable and custom handlers keep the value itself.
+            InterpolationSyntax { Parent: InterpolatedStringExpressionSyntax text } => model.GetTypeInfo(text, token).ConvertedType?.SpecialType == SpecialType.System_String,
+            ExpressionStatementSyntax => true,
+            _ => false
+        };
+
+        private static bool ComparesIdentity(ISymbol? comparison) => comparison is IMethodSymbol { MethodKind: MethodKind.BuiltinOperator } ||
+            comparison is IMethodSymbol { ContainingType: { } declaring } &&
+            (IsNamed(declaring, "System.Type") || IsNamed(declaring, "System.Reflection.MemberInfo") || declaring.SpecialType == SpecialType.System_Object);
+
+        private static bool FindsMembers(ISymbol symbol) =>
+            IsNamed(symbol.ContainingType, "System.Type") && !symbol.IsStatic && symbol.Name is "GetMethod" or "GetMethods" or "GetProperty" or "GetProperties" or
+                "GetConstructor" or "GetConstructors" or "GetEvent" or "GetEvents" or "GetMember" or "GetMembers" or
+                "FindMembers" or "InvokeMember" or "GetInterfaceMap" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name.StartsWith("Declared", StringComparison.Ordinal) && symbol.Name != "DeclaredFields" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name.StartsWith("GetDeclared", StringComparison.Ordinal) && symbol.Name != "GetDeclaredField" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.RuntimeReflectionExtensions") && symbol.Name is not ("GetRuntimeField" or "GetRuntimeFields" or "GetMethodInfo");
+
+        private static TypeOfExpressionSyntax? TypeOfReceiver(ExpressionSyntax expression) =>
+            (expression as MemberAccessExpressionSyntax ?? (expression as InvocationExpressionSyntax)?.Expression as MemberAccessExpressionSyntax ??
+                expression.Parent as MemberAccessExpressionSyntax)?.Expression as TypeOfExpressionSyntax;
+
+        private void AddDeconstruction(Member member, DeconstructionInfo info)
+        {
+            AddSymbol(member, info.Method);
+            AddSymbol(member, info.Conversion?.MethodSymbol);
+            foreach (var nested in info.Nested)
+            {
+                AddDeconstruction(member, nested);
+            }
+        }
+
+        private void AddDisposal(Member member, ITypeSymbol? type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                foreach (var method in current.GetMembers("Dispose").Concat(current.GetMembers("DisposeAsync")))
+                {
+                    AddSymbol(member, method);
+                }
+            }
+        }
+
+        private void AddSymbol(Member member, ISymbol? symbol)
+        {
+            // A generic parameter hides the assembly from the signature, and from the calls that generic code in the source makes.
+            if (symbol?.ContainingType is { } owner && !InFramework(owner) && HidesAssembly(symbol))
+            {
+                member.Unknown ??= owner.ToDisplayString() + "." + symbol.Name;
+            }
+
+            if (symbol is IMethodSymbol method)
+            {
+                AddNames(member.Names, method.TypeArguments);
+                symbol = method.ReducedFrom ?? method;
+            }
+
+            if (symbol?.ContainingType is not { } type || symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol or IFieldSymbol { IsConst: false }) ||
+                symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction or MethodKind.BuiltinOperator })
+            {
+                return;
+            }
+
+            // The compiler uses awaiters and enumerators that no expression in the source shows.
+            AddStruct(member, symbol is IMethodSymbol { ReturnType: var result } ? result : (symbol as IPropertySymbol)?.Type);
+            AddNames(member.Names, type.TypeArguments);
+            symbol = symbol.OriginalDefinition;
+            if (!InSource(symbol))
+            {
+                AddExternal(member, symbol);
+                return;
+            }
+
+            member.Calls.Add(Key(symbol));
+            if (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor })
+            {
+                member.Creates.Add(TypeKey(type));
+            }
+
+            if (type.TypeKind == TypeKind.Interface || symbol.IsVirtual || symbol.IsAbstract || symbol.IsOverride)
+            {
+                member.Dispatches.Add(Key(symbol));
+            }
+        }
+
+        // A struct can exist without a constructor call: default, an array element or an unassigned field.
+        private void AddStruct(Member member, ITypeSymbol? type)
+        {
+            if (type is INamedTypeSymbol { TypeKind: TypeKind.Struct } value && InSource(value))
+            {
+                member.Creates.Add(TypeKey(value));
+            }
+        }
+
+        // Calls that find types or members without naming them.
+        private static void AddExternal(Member member, ISymbol symbol)
+        {
+            var type = symbol.ContainingType;
+            var owner = type.OriginalDefinition.ToDisplayString().Split('<')[0];
+            var name = symbol.Name;
+            if (owner == "Microsoft.EntityFrameworkCore.ModelBuilder" && name == "ApplyConfigurationsFromAssembly")
+            {
+                // Documented to create exactly the IEntityTypeConfiguration types.
+                member.ConfiguresModel = true;
+                return;
+            }
+
+            var searches = owner switch
+            {
+                "System.Reflection.Assembly" => name is "GetType" or "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "CreateInstance" or
+                    "DefinedTypes" or "ExportedTypes" or "EntryPoint",
+                "System.Type" => symbol.IsStatic ? name is "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID" : name is "GetNestedType" or "GetNestedTypes",
+                "System.Reflection.Module" => name is "GetType" or "GetTypes" or "FindTypes" or "GetMethod" or "GetMethods" ||
+                    name.StartsWith("Resolve", StringComparison.Ordinal),
+                "System.Delegate" => name == "CreateDelegate" && symbol is IMethodSymbol create &&
+                    create.Parameters.Any(parameter => parameter.Type.SpecialType == SpecialType.System_String),
+                "System.Activator" or "System.AppDomain" => symbol is IMethodSymbol { Parameters: [{ Type.SpecialType: SpecialType.System_String }, ..] },
+                "System.Diagnostics.Process" => name == "Start",
+                // These read attributes or embedded files.
+                "System.Reflection.CustomAttributeExtensions" or "System.Resources.ResourceManager" => false,
+                _ when owner.StartsWith("Microsoft.Extensions.FileProviders.", StringComparison.Ordinal) ||
+                    owner.StartsWith("Microsoft.Extensions.Configuration.", StringComparison.Ordinal) => false,
+                _ => symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } && StartsApplication(type) ||
+                    symbol is IMethodSymbol called && (called.Parameters.Any(parameter => HoldsAssembly(parameter.Type)) || SearchesAssembly(called))
+            };
+            if (searches)
+            {
+                member.Unknown ??= owner + "." + name;
+            }
+        }
+
+        private static bool InFramework(IMethodSymbol method) => method.ContainingType is { } type && InFramework(type);
+
+        private static bool InFramework(INamedTypeSymbol type) => type.ContainingNamespace.ToDisplayString() is var space &&
+            (space == "System" || space.StartsWith("System.", StringComparison.Ordinal) || space.StartsWith("TUnit.", StringComparison.Ordinal));
+
+        // The type arguments of the method and of every type that contains it.
+        private static bool HidesAssembly(ISymbol symbol)
+        {
+            if (symbol is IMethodSymbol method && method.TypeArguments.Any(HoldsAssembly))
+            {
+                return true;
+            }
+
+            for (var type = symbol.ContainingType; type != null; type = type.ContainingType)
+            {
+                if (type.TypeArguments.Any(HoldsAssembly))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool SearchesAssembly(IMethodSymbol method)
+        {
+            if (InFramework(method))
+            {
+                return false;
+            }
+
+            var space = method.ContainingType.ContainingNamespace.ToDisplayString();
+
+            // MVC and Razor find controllers, pages and components in the application's assemblies.
+            if (method.Name.Contains("Assembl", StringComparison.Ordinal) ||
+                method.Name is "AddControllers" or "AddControllersWithViews" or "AddMvc" or "AddMvcCore" or "AddRazorPages" or "MapRazorComponents")
+            {
+                return true;
+            }
+
+            // Other libraries can search for handlers or endpoints when they register themselves.
+            return !space.StartsWith("Microsoft.", StringComparison.Ordinal) && method.TypeParameters.Length == 0 &&
+                method is { IsExtensionMethod: true, Parameters: [var receiver, ..] } &&
+                IsNamed(receiver.Type, "Microsoft.Extensions.DependencyInjection.IServiceCollection");
+        }
+
+        private static bool HoldsAssembly(ITypeSymbol type) => type switch
+        {
+            IArrayTypeSymbol array => HoldsAssembly(array.ElementType),
+            INamedTypeSymbol named => IsNamed(named, "System.Reflection.Assembly") || IsNamed(named, "System.Reflection.Module") || named.TypeArguments.Any(HoldsAssembly),
+            _ => false
+        };
+
+        // The application runs its own entry point or another process, where calls leave no trace in the test.
+        private static bool StartsApplication(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                if (IsNamed(current, "Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory"))
+                {
+                    return true;
+                }
+            }
+
+            return type.AllInterfaces.Any(contract => IsNamed(contract, "Aspire.Hosting.IProjectMetadata"));
+        }
+    }
+}

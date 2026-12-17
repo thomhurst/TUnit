@@ -13,7 +13,7 @@ using TUnit.Engine.ImpactData;
 
 namespace TUnit.ImpactAnalysis;
 
-internal sealed class WorkspaceAnalysis
+internal sealed class WorkspaceAnalysis(bool reachable = false)
 {
     internal int CacheHits { get; private set; }
     internal int CacheMisses { get; private set; }
@@ -58,7 +58,7 @@ internal sealed class WorkspaceAnalysis
     }
 
     // Call indexes of one project, per file. Hash covers the whole file.
-    internal sealed record FileIndex(string Hash, SourceImpact.CallIndex Index);
+    internal sealed record FileIndex(string Hash, SourceImpact.CallIndex Index, Reachability.Part[]? Reach = null);
     internal sealed record ProjectIndex(Dictionary<string, FileIndex> Files);
 
     /// <summary>
@@ -162,7 +162,8 @@ internal sealed class WorkspaceAnalysis
 
     /// <summary>Reuses the index of every unchanged file and binds the others.</summary>
     internal static (ProjectIndex Index, int Bound) Refresh(Compilation compilation, ProjectIndex? cached,
-        IReadOnlyDictionary<string, string> hashes, CancellationToken token)
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token, bool reachable = false, IReadOnlySet<string>? generated = null,
+        IReadOnlySet<string>? external = null)
     {
         var files = new ConcurrentDictionary<string, FileIndex>(StringComparer.Ordinal);
         var bound = 0;
@@ -183,7 +184,8 @@ internal sealed class WorkspaceAnalysis
                 part.Index(compilation.GetSemanticModel(tree), token);
             }
 
-            files[file.Key] = new FileIndex(hash, part.Snapshot());
+            files[file.Key] = new FileIndex(hash, part.Snapshot(),
+                reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token, generated, external)).ToArray() : null);
         });
         return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
     }
@@ -417,6 +419,16 @@ internal sealed class WorkspaceAnalysis
                 Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(project.FilePath!);
+                Add(reachable.ToString());
+                // Reachability treats the code of these projects as a library, because they are not indexed. One compilation cannot
+                // reference two assemblies with the same simple name, but another project inside the repository can share the name.
+                var external = graph.GetProjectsThatThisProjectTransitivelyDependsOn(id).Select(solution.GetProject)
+                    .Where(reference => reference?.FilePath is { } path && IsExternalProject(Environment.CurrentDirectory, path))
+                    .Select(reference => reference!.AssemblyName).ToHashSet(StringComparer.Ordinal);
+                foreach (var name in external.Order(StringComparer.Ordinal))
+                {
+                    Add(name);
+                }
                 Add(compilation.AssemblyName ?? "");
                 Add(compilation.Options.OutputKind.ToString());
                 Add(compilation.Options.OptimizationLevel.ToString());
@@ -485,7 +497,16 @@ internal sealed class WorkspaceAnalysis
                 }
 
                 stamps[id] = key;
-                var (index, bound) = Refresh(compilation, cached, hashes, token);
+                var generated = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var document in reachable ? await project.GetSourceGeneratedDocumentsAsync(token) : [])
+                {
+                    if (await document.GetSyntaxTreeAsync(token) is { } tree)
+                    {
+                        generated.Add(tree.FilePath);
+                    }
+                }
+
+                var (index, bound) = Refresh(compilation, cached, hashes, token, reachable, generated, external);
                 FilesIndexed += bound;
                 if (cached == null)
                 {
@@ -504,6 +525,10 @@ internal sealed class WorkspaceAnalysis
                 foreach (var part in index.Files.Values)
                 {
                     source.Merge(part.Index);
+                    foreach (var reach in part.Reach ?? [])
+                    {
+                        (source.Reach ??= new()).Merge(compilation.AssemblyName!, reach);
+                    }
                 }
             }
 

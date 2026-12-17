@@ -16,6 +16,43 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
     private readonly Dictionary<string, bool> _unresolved = new(Repository.PathsComparer);
 
+    // With --reachable: what each test method can run, judged once for all its argument sets.
+    private readonly Dictionary<(string Project, string Method), (string? Hit, string? Unknown)> _reached = [];
+    private readonly Dictionary<string, string[]> _assemblies = new(Repository.PathsComparer);
+    private readonly bool _canFollow = pruneSemantic && source.CanFollowTests;
+
+    private (string? Hit, string? Unknown) Follow(ProjectInfo project, ImpactTest test)
+    {
+        if (!_assemblies.TryGetValue(project.Path, out var assemblies))
+        {
+            _assemblies[project.Path] = assemblies = Closure(project).Select(path => _projects.GetValueOrDefault(path))
+                .OfType<ProjectInfo>().SelectMany(p => p.Assemblies).ToArray();
+        }
+
+        var key = (project.Path, MethodKey(test));
+        if (!_reached.TryGetValue(key, out var result))
+        {
+            _reached[key] = result = source.Reach!.Follow(test.Class.Replace('+', '.'), test.Method, assemblies, source.Changed);
+        }
+
+        return result;
+    }
+
+    private HashSet<string> Closure(ProjectInfo project)
+    {
+        var closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
+        var pending = new Stack<string>(closure);
+        while (pending.TryPop(out var path))
+        {
+            foreach (var reference in (_projects.GetValueOrDefault(path)?.References ?? []).Where(closure.Add))
+            {
+                pending.Push(reference);
+            }
+        }
+
+        return closure;
+    }
+
     // Analysis is incomplete when the project or any of its transitive references failed to load or compile.
     private bool Unresolved(ProjectInfo project)
     {
@@ -26,17 +63,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
         if (!_unresolved.TryGetValue(project.Path, out var result))
         {
-            var closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
-            var pending = new Stack<string>(closure);
-            while (pending.TryPop(out var path))
-            {
-                foreach (var reference in (_projects.GetValueOrDefault(path)?.References ?? []).Where(closure.Add))
-                {
-                    pending.Push(reference);
-                }
-            }
-
-            _unresolved[project.Path] = result = closure.Any(path => source.Unresolved.Contains(Path.GetFullPath(path)));
+            _unresolved[project.Path] = result = Closure(project).Any(path => source.Unresolved.Contains(Path.GetFullPath(path)));
         }
 
         return result;
@@ -79,7 +106,14 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
         // A new call target can be absent from a valid baseline recording.
         string? unresolved = null;
-        var reaches = semantic || coverage ? source.ReachesChange(MethodKey(test), out unresolved) : null;
+        var follow = _canFollow && !testEdits && !Unresolved(project);
+        var reached = follow ? Follow(project, test) : default;
+        if (reached.Hit != null)
+        {
+            return $"Can run changed {reached.Hit}";
+        }
+
+        var reaches = !follow && (semantic || coverage) ? source.ReachesChange(MethodKey(test), out unresolved) : null;
         if (reaches == true)
         {
             return "Call path to changed method";
@@ -128,6 +162,11 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         if (selected.ComponentOnly)
         {
             return test.Links.Count == 0 ? "Unmarked test in a linked suite" : null;
+        }
+
+        if (follow)
+        {
+            return reached.Unknown != null ? $"{selected.Reason} (cannot follow {reached.Unknown})" : null;
         }
 
         if (!sharedSetup && source.Precise && (pruneSemantic && reaches == false ||
