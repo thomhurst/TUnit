@@ -12,6 +12,6 @@ public class ExceptionAssertionTests
             .WithInnerException()
             .WithInnerException()
             .WithInnerException()
-            .WithMessage("Message 6");
+            .And.WithMessage("Message 6");
     }
 }

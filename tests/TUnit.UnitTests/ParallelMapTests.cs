@@ -102,7 +102,7 @@ public class ParallelMapTests
                     ? throw new InvalidOperationException("boom")
                     : Task.FromResult(i),
                 Environment.ProcessorCount);
-        }).Throws<InvalidOperationException>().WithMessage("boom");
+        }).Throws<InvalidOperationException>().And.WithMessage("boom");
     }
 
     [Test]

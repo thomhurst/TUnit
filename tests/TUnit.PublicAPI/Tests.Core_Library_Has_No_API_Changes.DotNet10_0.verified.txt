@@ -1321,10 +1321,12 @@ namespace
     {
         [.("Reflection discovery is used when source-generated metadata is not available")]
         public static .PropertyInjectionData[] DiscoverInjectableProperties([.(..None | ..PublicFields | ..NonPublicFields | ..PublicProperties)]  type) { }
+        [("Use GetSource(type) for each known type. Enumeration ends in v2.")]
         [return: .(new string[] {
                 "Type",
                 "Source"})]
         public static .<<, ..IPropertySource>> GetAllSources() { }
+        [("Use GetSource(type) and call GetPropertyMetadata() when ShouldInitialize is true.")]
         public static .PropertyDataSource[]? GetPropertyDataSources( type) { }
         public static .PropertyInjectionData[]? GetPropertyInjectionData( type) { }
         public static ..IPropertySource? GetSource( type) { }

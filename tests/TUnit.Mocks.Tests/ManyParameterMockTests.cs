@@ -195,7 +195,7 @@ public class ManyParameterMockTests
         await Assert.That(async () => await mock.Object.Sum(
                 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4))
             .Throws<InvalidOperationException>()
-            .WithMessage("sum=7");
+            .And.WithMessage("sum=7");
     }
 
     #endregion

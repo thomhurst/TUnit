@@ -1260,10 +1260,12 @@ namespace
     public static class PropertySourceRegistry
     {
         public static .PropertyInjectionData[] DiscoverInjectableProperties( type) { }
+        [("Use GetSource(type) for each known type. Enumeration ends in v2.")]
         [return: .(new string[] {
                 "Type",
                 "Source"})]
         public static .<<, ..IPropertySource>> GetAllSources() { }
+        [("Use GetSource(type) and call GetPropertyMetadata() when ShouldInitialize is true.")]
         public static .PropertyDataSource[]? GetPropertyDataSources( type) { }
         public static .PropertyInjectionData[]? GetPropertyInjectionData( type) { }
         public static ..IPropertySource? GetSource( type) { }

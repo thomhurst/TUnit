@@ -29,7 +29,7 @@ public class PlaywrightEnvironmentTests
     {
         await Assert.That(() => PlaywrightEnvironment.ResolveBrowserName("edge"))
             .Throws<InvalidOperationException>()
-            .WithMessageContaining("BROWSER");
+            .And.WithMessageContaining("BROWSER");
     }
 
     [Test]
