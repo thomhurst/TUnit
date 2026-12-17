@@ -29,6 +29,7 @@ internal sealed class Reachability
 
     internal sealed class Type
     {
+        public bool IsStruct { get; set; }
         public HashSet<string> Bases { get; set; } = [];
         public HashSet<string> Members { get; set; } = [];
         // Members that code outside the repository, or the compiler, can call once an instance exists.
@@ -87,6 +88,7 @@ internal sealed class Reachability
         foreach (var (key, source) in part.Types)
         {
             var type = _all.Type(key);
+            type.IsStruct |= source.IsStruct;
             type.Bases.UnionWith(source.Bases);
             type.Members.UnionWith(source.Members);
             type.Callbacks.UnionWith(source.Callbacks);
@@ -126,7 +128,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, string? Unknown, bool FindsMembers);
-        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
+        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements, bool IsStruct);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _types = new(StringComparer.Ordinal);
@@ -162,7 +164,7 @@ internal sealed class Reachability
             foreach (var (key, type) in source.Types)
             {
                 Set(typeNodes, Id(_types, key), new TypeNode(Types(type.Bases), Members(type.Members), Members(type.Callbacks),
-                    Types(type.ValueTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray()));
+                    Types(type.ValueTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray(), type.IsStruct));
                 if (key.Contains('<'))
                 {
                     // Two projects can name the type parameters of equally named types differently.
@@ -297,7 +299,7 @@ internal sealed class Reachability
                     _findsMembers = true;
                     for (var i = 0; i < _liveTypes.Count; i++)
                     {
-                        Name(_liveTypes[i]);
+                        FindMembers(_liveTypes[i]);
                     }
                 }
 
@@ -366,7 +368,7 @@ internal sealed class Reachability
             _liveTypes.Add(type);
             if (_findsMembers)
             {
-                Name(type);
+                FindMembers(type);
             }
 
             if (_typeNodes[type] is not { } node)
@@ -386,6 +388,15 @@ internal sealed class Reachability
             foreach (var parent in node.Bases)
             {
                 Live(parent);
+            }
+        }
+
+        // Reflection sees a struct only after boxing, which already names the type.
+        private void FindMembers(int type)
+        {
+            if (_typeNodes[type] is { IsStruct: false })
+            {
+                Name(type);
             }
         }
 
@@ -412,11 +423,12 @@ internal sealed class Reachability
         }
     }
 
-    internal static Part Index(SemanticModel model, CancellationToken token = default)
+    /// <param name="generated">Paths of the files that source generators produced.</param>
+    internal static Part Index(SemanticModel model, CancellationToken token = default, IReadOnlySet<string>? generated = null)
     {
         var part = new Part();
         // TUnit's generated sources call every test from a module initializer. Attributes already describe those calls.
-        if (!IsGeneratedByTUnit(model.SyntaxTree.FilePath))
+        if (generated?.Contains(model.SyntaxTree.FilePath) != true || !IsGeneratedByTUnit(model.SyntaxTree.FilePath))
         {
             new Walker(model, part, token).Run();
         }
@@ -492,6 +504,7 @@ internal sealed class Reachability
         {
             var key = TypeKey(type);
             var node = part.Type(key);
+            node.IsStruct = type.IsValueType;
             var initializers = part.Member(key + "::.initializers");
             if (type.BaseType is { } parent)
             {
@@ -787,6 +800,7 @@ internal sealed class Reachability
                             }
                         }
 
+                        AddSymbol(member, (model.GetOperation(spread, token) as ISpreadOperation)?.ElementConversion.MethodSymbol);
                         break;
                     case QueryClauseSyntax clause:
                         var query = model.GetQueryClauseInfo(clause, token);
@@ -812,6 +826,7 @@ internal sealed class Reachability
             AddSymbol(member, conversion.MethodSymbol);
             // Code that receives a plain object can only use it through reflection, as serializers do.
             var info = model.GetTypeInfo(expression, token);
+            AddStruct(member, info.Type);
             if (conversion.IsReference && info.ConvertedType?.SpecialType == SpecialType.System_Object && info.Type is { } hidden)
             {
                 AddNames(member.Names, [hidden]);
@@ -821,6 +836,13 @@ internal sealed class Reachability
             {
                 // The compiler creates the target, or an instance of a value type that interfaces can call.
                 AddNames(member.Names, new[] { conversion.IsBoxing ? info.Type : info.ConvertedType }.OfType<ITypeSymbol>());
+            }
+
+            // Boxes a struct without a conversion.
+            if (expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetType" } inspected } &&
+                model.GetTypeInfo(inspected.Expression, token).Type is { IsValueType: true } boxed)
+            {
+                AddNames(member.Names, [boxed]);
             }
 
             if (expression is AwaitExpressionSyntax awaited)
@@ -878,7 +900,14 @@ internal sealed class Reachability
                 if (symbol.Symbol != null && FindsMembers(symbol.Symbol))
                 {
                     // typeof names the type, and that already follows every member.
-                    member.FindsMembers |= !IsCalledOnTypeOf(expression);
+                    member.FindsMembers |= TypeOfReceiver(expression) == null;
+                    return;
+                }
+
+                if (symbol.Symbol is { Name: "GetNestedType" or "GetNestedTypes" } && IsNamed(symbol.Symbol.ContainingType, "System.Type") &&
+                    TypeOfReceiver(expression) is { } receiver && model.GetTypeInfo(receiver.Type, token).Type is INamedTypeSymbol outer && InSource(outer))
+                {
+                    AddNames(member.Names, outer.GetTypeMembers());
                     return;
                 }
 
@@ -933,9 +962,9 @@ internal sealed class Reachability
             IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name.StartsWith("GetDeclared", StringComparison.Ordinal) && symbol.Name != "GetDeclaredField" ||
             IsNamed(symbol.ContainingType, "System.Reflection.RuntimeReflectionExtensions") && symbol.Name is not ("GetRuntimeField" or "GetRuntimeFields" or "GetMethodInfo");
 
-        private static bool IsCalledOnTypeOf(ExpressionSyntax expression) =>
+        private static TypeOfExpressionSyntax? TypeOfReceiver(ExpressionSyntax expression) =>
             (expression as MemberAccessExpressionSyntax ?? (expression as InvocationExpressionSyntax)?.Expression as MemberAccessExpressionSyntax ??
-                expression.Parent as MemberAccessExpressionSyntax)?.Expression is TypeOfExpressionSyntax;
+                expression.Parent as MemberAccessExpressionSyntax)?.Expression as TypeOfExpressionSyntax;
 
         private void AddDeconstruction(Member member, DeconstructionInfo info)
         {
@@ -972,6 +1001,8 @@ internal sealed class Reachability
                 return;
             }
 
+            // The compiler uses awaiters and enumerators that no expression in the source shows.
+            AddStruct(member, symbol is IMethodSymbol { ReturnType: var result } ? result : (symbol as IPropertySymbol)?.Type);
             AddNames(member.Names, type.TypeArguments);
             symbol = symbol.OriginalDefinition;
             if (!InSource(symbol))
@@ -989,6 +1020,15 @@ internal sealed class Reachability
             if (type.TypeKind == TypeKind.Interface || symbol.IsVirtual || symbol.IsAbstract || symbol.IsOverride)
             {
                 member.Dispatches.Add(Key(symbol));
+            }
+        }
+
+        // A struct can exist without a constructor call: default, an array element or an unassigned field.
+        private static void AddStruct(Member member, ITypeSymbol? type)
+        {
+            if (type is INamedTypeSymbol { TypeKind: TypeKind.Struct } value && InSource(value))
+            {
+                member.Creates.Add(TypeKey(value));
             }
         }
 
@@ -1054,7 +1094,7 @@ internal sealed class Reachability
         private static bool HoldsAssembly(ITypeSymbol type) => type switch
         {
             IArrayTypeSymbol array => HoldsAssembly(array.ElementType),
-            INamedTypeSymbol named => IsNamed(named, "System.Reflection.Assembly") || named.TypeArguments.Any(HoldsAssembly),
+            INamedTypeSymbol named => IsNamed(named, "System.Reflection.Assembly") || IsNamed(named, "System.Reflection.Module") || named.TypeArguments.Any(HoldsAssembly),
             _ => false
         };
 

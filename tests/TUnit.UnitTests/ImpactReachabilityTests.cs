@@ -47,6 +47,7 @@ public class ImpactReachabilityTests
             {
                 public static void AddLibrary(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
                 public static void Use(object value) { }
+                public static void Scan(Module module) { }
             }
         }
         """;
@@ -237,6 +238,24 @@ public class ImpactReachabilityTests
         struct Window { public int Length => 1; public int this[int index] { get { App.Changed(); return index; } } }
         class Tests { [Test] public void Check() { Window window = default; _ = window is [1]; } }
         """)]
+    [Arguments("continuation of a default awaiter", """
+        struct Awaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            public bool IsCompleted => false; public void GetResult() { }
+            public void OnCompleted(Action continuation) { App.Changed(); continuation(); }
+        }
+        class Work { public Awaiter GetAwaiter() => default; }
+        class Tests { [Test] public async Task Check() => await new Work(); }
+        """)]
+    [Arguments("continuation of an awaiter in an array", """
+        struct Awaiter : System.Runtime.CompilerServices.INotifyCompletion
+        {
+            public bool IsCompleted => false; public void GetResult() { }
+            public void OnCompleted(Action continuation) { App.Changed(); continuation(); }
+        }
+        class Work { static readonly Awaiter[] Pool = new Awaiter[1]; public Awaiter GetAwaiter() => Pool[0]; }
+        class Tests { [Test] public async Task Check() => await new Work(); }
+        """)]
     [Arguments("spread", """
         struct Window { public int Count { get { App.Changed(); return 1; } } public List<int>.Enumerator GetEnumerator() => new List<int>().GetEnumerator(); }
         class Tests { [Test] public void Check() { Window window = default; int[] values = [.. window]; } }
@@ -249,9 +268,32 @@ public class ImpactReachabilityTests
         class Service { public void Run() => App.Changed(); }
         class Tests { [Test] public void Check() { var service = new Service(); service.GetType().GetMethod("Run")!.CreateDelegate(typeof(Action), null); } }
         """)]
+    [Arguments("instance reflection on a struct", """
+        struct Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Service service = default; service.GetType().GetMethod("Run"); } }
+        """)]
     [Arguments("type created after the member lookup", """
         class Service { public void Run() => App.Changed(); }
         class Tests { [Test] public void Check() { Find(Make()); } static object Make() => Build(); static Service Build() => new(); static void Find(object value) => value.GetType().GetMethods(); }
+        """)]
+    [Arguments("nested type of a known type", "class Tests { class Inner { void Run() => App.Changed(); } [Test] public void Check() => typeof(Tests).GetNestedType(Environment.NewLine); }")]
+    [Arguments("enumerator of a spread", """
+        struct Items { public bool MoveNext() { App.Changed(); return false; } public int Current => 1; }
+        struct Window { public Items GetEnumerator() => default; }
+        class Tests { [Test] public void Check() { Window window = default; int[] values = [.. window]; } }
+        """)]
+    [Arguments("element conversion of a spread", """
+        class Price { public static implicit operator int(Price price) { App.Changed(); return 1; } }
+        class Tests { [Test] public void Check() => Copy([]); static void Copy(Price[] prices) { int[] values = [.. prices]; } }
+        """)]
+    [Arguments("continuation of a critical awaiter", """
+        struct Awaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion
+        {
+            public bool IsCompleted => false; public void GetResult() { } public void OnCompleted(Action continuation) { }
+            public void UnsafeOnCompleted(Action continuation) { App.Changed(); continuation(); }
+        }
+        struct Work { public Awaiter GetAwaiter() => default; }
+        class Tests { [Test] public async Task Check() => await default(Work); }
         """)]
     [Arguments("members of a known type", "class Service { void Run() => App.Changed(); } class Tests { [Test] public void Check() => typeof(Service).GetMethods(); }")]
     [Arguments("collection initializer", """
@@ -266,9 +308,10 @@ public class ImpactReachabilityTests
     [Test]
     [Arguments("dynamic", "class Tests { [Test] public void Check() { dynamic value = 1; value.Run(); } }")]
     [Arguments("type search", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes()); }")]
+    [Arguments("module passed to a library", "class Tests { [Test] public void Check() => Library.Scan(typeof(Tests).Module); }")]
     [Arguments("type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Missing\")!); }")]
     [Arguments("type by computed name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(Environment.NewLine)!); }")]
-    [Arguments("nested type by name", "class Tests { class Inner { } [Test] public void Check() => typeof(Tests).GetNestedType(Environment.NewLine); }")]
+    [Arguments("nested type by name", "class Tests { class Inner { } [Test] public void Check() => new Tests().GetType().GetNestedType(Environment.NewLine); }")]
     [Arguments("module search", "class Tests { [Test] public void Check() { foreach (var module in typeof(Tests).Assembly.GetModules()) module.GetTypes(); } }")]
     [Arguments("other process", "class Tests { [Test] public void Check() => System.Diagnostics.Process.Start(\"app\"); }")]
     [Arguments("controllers", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddControllers(); }")]
@@ -444,13 +487,14 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    [Arguments("src/TUnit.Core.SourceGenerator/Helper.cs", true)]
-    [Arguments("src/TUnit.Core.SourceGenerator/Helpers/Helper.g.cs", true)]
-    [Arguments("obj/TUnit.Core.SourceGenerator/TUnit.Core.SourceGenerator.Generators.TestMetadataGenerator/Tests.g.cs", false)]
-    public async Task Only_Generated_Sources_Are_Skipped(string path, bool indexed)
+    [Arguments("src/TUnit.Core.SourceGenerator/Helper.cs", false, true)]
+    [Arguments("src/TUnit.Core.SourceGenerator/TUnit.Core.SourceGenerator.Helpers/Helper.g.cs", false, true)]
+    [Arguments("Other.Generator/Other.Generator.Helpers/Helper.g.cs", true, true)]
+    [Arguments("TUnit.Core.SourceGenerator/TUnit.Core.SourceGenerator.Generators.TestMetadataGenerator/Tests.g.cs", true, false)]
+    public async Task Only_Sources_Generated_By_TUnit_Are_Skipped(string path, bool generated, bool indexed)
     {
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText("class Helper { void Go() { } }", path: path)], References);
-        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]), generated: new HashSet<string>(generated ? [path] : []));
         await Assert.That(part.Members.ContainsKey("Helper::Go")).IsEqualTo(indexed);
     }
 

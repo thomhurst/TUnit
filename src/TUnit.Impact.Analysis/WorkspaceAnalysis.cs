@@ -162,7 +162,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
     /// <summary>Reuses the index of every unchanged file and binds the others.</summary>
     internal static (ProjectIndex Index, int Bound) Refresh(Compilation compilation, ProjectIndex? cached,
-        IReadOnlyDictionary<string, string> hashes, CancellationToken token, bool reachable = false)
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token, bool reachable = false, IReadOnlySet<string>? generated = null)
     {
         var files = new ConcurrentDictionary<string, FileIndex>(StringComparer.Ordinal);
         var bound = 0;
@@ -184,7 +184,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
 
             files[file.Key] = new FileIndex(hash, part.Snapshot(),
-                reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token)).ToArray() : null);
+                reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token, generated)).ToArray() : null);
         });
         return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
     }
@@ -487,7 +487,16 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 }
 
                 stamps[id] = key;
-                var (index, bound) = Refresh(compilation, cached, hashes, token, reachable);
+                var generated = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var document in reachable ? await project.GetSourceGeneratedDocumentsAsync(token) : [])
+                {
+                    if (await document.GetSyntaxTreeAsync(token) is { } tree)
+                    {
+                        generated.Add(tree.FilePath);
+                    }
+                }
+
+                var (index, bound) = Refresh(compilation, cached, hashes, token, reachable, generated);
                 FilesIndexed += bound;
                 if (cached == null)
                 {
