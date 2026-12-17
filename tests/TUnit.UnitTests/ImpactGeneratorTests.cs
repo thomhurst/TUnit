@@ -124,10 +124,16 @@ public class ImpactGeneratorTests
     public async Task A_Deleted_File_Without_A_Project_Leaves_No_Merge_Base()
     {
         using var workspace = new AdhocWorkspace();
-        workspace.AddProject("Fixture", LanguageNames.CSharp);
+        var project = workspace.AddProject("Fixture", LanguageNames.CSharp);
+        var added = Path.GetFullPath("Added.cs");
+        workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Added.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From("class Added { }"), VersionStamp.Default)), filePath: added));
         await Assert.That(WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?> { ["Gone.cs"] = "class Gone { }" }, [])).IsNull();
         // An added file only leaves the merge base.
-        await Assert.That(WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?> { ["Added.cs"] = null }, [])).IsNotNull();
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?> { ["Added.cs"] = null }, []);
+        await Assert.That(before).IsNotNull();
+        await Assert.That(before!.GetDocumentIdsWithFilePath(added)).IsEmpty();
+        await Assert.That(workspace.CurrentSolution.GetDocumentIdsWithFilePath(added)).IsNotEmpty();
     }
 
     [Test]
