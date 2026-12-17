@@ -49,6 +49,15 @@ public class ImpactReachabilityTests
                 public static void Use(object value) { }
                 public static void Scan(Module module) { }
                 public static void ScanAll<T>(T[] values) { }
+                public static void ScanProvider(ICustomAttributeProvider provider) { }
+            }
+            public static class Scanner<T> { public static void Scan(T value) { } }
+            public class Matcher
+            {
+                public static bool operator ==(Type type, Matcher matcher) => true;
+                public static bool operator !=(Type type, Matcher matcher) => false;
+                public override bool Equals(object? other) => false;
+                public override int GetHashCode() => 0;
             }
         }
         """;
@@ -322,6 +331,19 @@ public class ImpactReachabilityTests
         class Basket : List<int> { public void Add(string item) => App.Changed(); }
         class Tests { [Test] public void Check() => Library.Use(new Basket { "x" }); }
         """)]
+    [Arguments("generic method group", """
+        static class Worker { public static void Run<T>() => App.Changed(); }
+        class Tests { [Test] public void Check() { Action run = Worker.Run<int>; run(); } }
+        """)]
+    [Arguments("run-time type passed to a library operator", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType() == new Matcher()); } }
+        """)]
+    [Arguments("run-time type passed to a source operator", """
+        class Service { public void Run() => App.Changed(); }
+        class Probe { public static bool operator ==(Type type, Probe probe) => true; public static bool operator !=(Type type, Probe probe) => false; public override bool Equals(object? other) => false; public override int GetHashCode() => 0; }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType() == new Probe()); } }
+        """)]
     public async Task Keeps_Tests_That_Can_Run_The_Change(string scenario, string code)
     {
         await Assert.That(Outcome(Edit(code))).IsEqualTo("runs").Because(scenario);
@@ -332,6 +354,11 @@ public class ImpactReachabilityTests
     [Arguments("type search", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes()); }")]
     [Arguments("modules passed to a generic method", "class Tests { [Test] public void Check() => Library.ScanAll(typeof(Tests).Assembly.GetModules()); }")]
     [Arguments("assembly passed as an object", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly); }")]
+    [Arguments("assembly passed as an interface", "class Tests { [Test] public void Check() => Library.ScanProvider(typeof(Tests).Assembly); }")]
+    [Arguments("modules forwarded by a generic method", """
+        class Tests { [Test] public void Check() => Forward(typeof(Tests).Assembly.GetModules()); static void Forward<T>(T[] values) => Library.ScanAll(values); }
+        """)]
+    [Arguments("assembly passed to a generic library type", "class Tests { [Test] public void Check() => Scanner<System.Reflection.Assembly>.Scan(typeof(Tests).Assembly); }")]
     [Arguments("module passed to a library", "class Tests { [Test] public void Check() => Library.Scan(typeof(Tests).Module); }")]
     [Arguments("type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Missing\")!); }")]
     [Arguments("type by computed name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(Environment.NewLine)!); }")]

@@ -820,12 +820,17 @@ internal sealed class Reachability
             // Code that receives a plain object can only use it through reflection, as serializers do.
             var info = model.GetTypeInfo(expression, token);
             AddStruct(member, info.Type);
-            if (conversion.IsReference && info.ConvertedType?.SpecialType == SpecialType.System_Object && info.Type is { } hidden)
+            if (conversion.IsReference && info.ConvertedType is { } target && info.Type is { } hidden)
             {
-                AddNames(member.Names, [hidden]);
-                if (HoldsAssembly(hidden))
+                if (target.SpecialType == SpecialType.System_Object)
                 {
-                    member.Unknown ??= "an assembly passed as an object";
+                    AddNames(member.Names, [hidden]);
+                }
+
+                // An interface such as ICustomAttributeProvider hides the assembly as well as object does.
+                if (HoldsAssembly(hidden) && !HoldsAssembly(target) && !InSource(target))
+                {
+                    member.Unknown ??= "an assembly passed as " + target.ToDisplayString();
                 }
             }
 
@@ -888,7 +893,7 @@ internal sealed class Reachability
                 }
 
                 if (expression is InvocationExpressionSyntax && symbol.Symbol is IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
-                    !OnlyIdentifiesType(expression))
+                    !OnlyIdentifiesType(expression, model, token))
                 {
                     member.FindsMembers = true;
                 }
@@ -951,14 +956,20 @@ internal sealed class Reachability
         }
 
         // Reading the name of a run-time type or comparing it cannot run its members. Any other use can.
-        private static bool OnlyIdentifiesType(ExpressionSyntax expression) => expression.Parent switch
+        private static bool OnlyIdentifiesType(ExpressionSyntax expression, SemanticModel model, CancellationToken token) => expression.Parent switch
         {
             MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText is "Name" or "FullName" or "Namespace" or "AssemblyQualifiedName" or
                 "ToString" or "Equals" or "GetHashCode" or "IsAssignableFrom" or "IsAssignableTo" or "IsSubclassOf" or "IsInstanceOfType",
-            BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
+            // A user-defined operator receives the type and can do anything with it.
+            BinaryExpressionSyntax binary => (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression)) &&
+                ComparesIdentity(model.GetSymbolInfo(binary, token).Symbol),
             InterpolationSyntax or ExpressionStatementSyntax => true,
             _ => false
         };
+
+        private static bool ComparesIdentity(ISymbol? comparison) => comparison is IMethodSymbol { MethodKind: MethodKind.BuiltinOperator } ||
+            comparison is IMethodSymbol { ContainingType: { } declaring } &&
+            (IsNamed(declaring, "System.Type") || IsNamed(declaring, "System.Reflection.MemberInfo") || declaring.SpecialType == SpecialType.System_Object);
 
         private static bool FindsMembers(ISymbol symbol) =>
             IsNamed(symbol.ContainingType, "System.Type") && !symbol.IsStatic && symbol.Name is "GetMethod" or "GetMethods" or "GetProperty" or "GetProperties" or
@@ -995,15 +1006,15 @@ internal sealed class Reachability
 
         private void AddSymbol(Member member, ISymbol? symbol)
         {
+            // A generic parameter hides the assembly from the signature, and from the calls that generic code in the source makes.
+            if (symbol?.ContainingType is { } owner && !InFramework(owner) && HidesAssembly(symbol))
+            {
+                member.Unknown ??= owner.ToDisplayString() + "." + symbol.Name;
+            }
+
             if (symbol is IMethodSymbol method)
             {
                 AddNames(member.Names, method.TypeArguments);
-                // A generic parameter hides the assembly from the signature.
-                if (!InSource(method) && !InFramework(method) && method.TypeArguments.Any(HoldsAssembly))
-                {
-                    member.Unknown ??= method.ContainingType.ToDisplayString() + "." + method.Name;
-                }
-
                 symbol = method.ReducedFrom ?? method;
             }
 
@@ -1081,8 +1092,29 @@ internal sealed class Reachability
             }
         }
 
-        private static bool InFramework(IMethodSymbol method) => method.ContainingType?.ContainingNamespace.ToDisplayString() is { } space &&
+        private static bool InFramework(IMethodSymbol method) => method.ContainingType is { } type && InFramework(type);
+
+        private static bool InFramework(INamedTypeSymbol type) => type.ContainingNamespace.ToDisplayString() is var space &&
             (space == "System" || space.StartsWith("System.", StringComparison.Ordinal) || space.StartsWith("TUnit.", StringComparison.Ordinal));
+
+        // The type arguments of the method and of every type that contains it.
+        private static bool HidesAssembly(ISymbol symbol)
+        {
+            if (symbol is IMethodSymbol method && method.TypeArguments.Any(HoldsAssembly))
+            {
+                return true;
+            }
+
+            for (var type = symbol.ContainingType; type != null; type = type.ContainingType)
+            {
+                if (type.TypeArguments.Any(HoldsAssembly))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         private static bool SearchesAssembly(IMethodSymbol method)
         {

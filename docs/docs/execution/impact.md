@@ -237,7 +237,7 @@ Impact starts at each test and follows everything the test can run, including ho
 
 Impact keeps a test when it cannot follow the code and its project depends on the change:
 
-- The code searches an assembly for types, uses `dynamic` or looks up a type by a computed name.
+- The code searches an assembly for types, passes an assembly or module to a library outside .NET, uses `dynamic` or looks up a type by a computed name.
 - The test starts a process, an Aspire project or a `WebApplicationFactory`.
 - The code registers MVC controllers, or calls a registration method of another library that names no types.
 
