@@ -4,7 +4,7 @@
 
 Last Updated
 
-This benchmark was automatically generated on **2026-12-16** from the latest CI run.
+This benchmark was automatically generated on **2026-12-17** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 
@@ -12,14 +12,14 @@ This benchmark was automatically generated on **2026-12-16** from the latest CI 
 
 Full workflow: create → setup → invoke → verify:
 
-| Library         | Mean         | Error     | StdDev    | Allocated |
-| --------------- | ------------ | --------- | --------- | --------- |
-| **TUnit.Mocks** | 1,367.2 ns   | 10.12 ns  | 9.47 ns   | 3.7 KB    |
-| Imposter        | 1,032.1 ns   | 7.78 ns   | 6.90 ns   | 3.45 KB   |
-| Mockolate       | 737.9 ns     | 3.72 ns   | 3.11 ns   | 1.99 KB   |
-| Moq             | 108,868.3 ns | 981.42 ns | 918.03 ns | 36.17 KB  |
-| NSubstitute     | 18,266.1 ns  | 98.98 ns  | 82.65 ns  | 26.51 KB  |
-| FakeItEasy      | 13,975.3 ns  | 117.75 ns | 110.14 ns | 24.79 KB  |
+| Library         | Mean        | Error       | StdDev      | Allocated |
+| --------------- | ----------- | ----------- | ----------- | --------- |
+| **TUnit.Mocks** | 1,086.6 ns  | 21.26 ns    | 39.94 ns    | 3.7 KB    |
+| Imposter        | 812.2 ns    | 15.96 ns    | 20.75 ns    | 3.45 KB   |
+| Mockolate       | 567.3 ns    | 10.48 ns    | 13.25 ns    | 1.99 KB   |
+| Moq             | 87,791.8 ns | 1,711.32 ns | 2,714.33 ns | 36.62 KB  |
+| NSubstitute     | 14,209.3 ns | 275.69 ns   | 386.48 ns   | 26.51 KB  |
+| FakeItEasy      | 10,964.6 ns | 217.96 ns   | 319.49 ns   | 24.79 KB  |
 
 <!-- -->
 
@@ -33,4 +33,4 @@ Methodology
 
 View the [mock benchmarks overview](/docs/benchmarks/mocks/.md) for methodology details and environment information.
 
-*Last generated: 2026-12-16T02:20:13.572Z*
+*Last generated: 2026-12-17T02:19:17.479Z*
