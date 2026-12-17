@@ -1,10 +1,13 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.MSBuild;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Xml.Linq;
 using TUnit.Engine.ImpactData;
 
@@ -14,6 +17,7 @@ internal sealed class WorkspaceAnalysis
 {
     internal int CacheHits { get; private set; }
     internal int CacheMisses { get; private set; }
+    internal int FilesIndexed { get; private set; }
     internal int WorkspaceLoads { get; private set; }
 
     internal static ProjectInfo[] ProjectsInScope(ProjectInfo[] projects, ProjectInfo[] scope, Selection[] build, string[] changes)
@@ -53,6 +57,246 @@ internal sealed class WorkspaceAnalysis
         return Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
+    // Call indexes of one project, per file. Hash covers the whole file.
+    internal sealed record FileIndex(string Hash, SourceImpact.CallIndex Index);
+    internal sealed record ProjectIndex(Dictionary<string, FileIndex> Files);
+
+    /// <summary>
+    /// Hashes what other files can observe: everything except the statements of methods, constructors
+    /// and operators. While this hash is unchanged, an edit can only change how its own file binds.
+    /// </summary>
+    internal static void AppendSurface(IncrementalHash hash, IEnumerable<SyntaxTree> trees, CancellationToken token)
+    {
+        // Roslyn appends generated trees in an order that changes between processes. Hash them by
+        // path, or unchanged projects and all their dependents randomly miss the cache.
+        var ordered = trees.OrderBy(tree => tree.FilePath, StringComparer.Ordinal).ToArray();
+        var surfaces = new byte[ordered.Length][];
+        Parallel.For(0, ordered.Length, new ParallelOptions { CancellationToken = token }, i => surfaces[i] = Digest(ordered[i], false, token));
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(ordered[i].FilePath + "\0" + ((CSharpParseOptions)ordered[i].Options).LanguageVersion +
+                "\0" + string.Join(",", ordered[i].Options.PreprocessorSymbolNames) + "\0"));
+            hash.AppendData(surfaces[i]);
+        }
+    }
+
+    // Hashes the tokens and directives of a file. Some generators, such as LoggerMessage, emit the same
+    // top-level declarations in a different order on each run. That order cannot change how code binds.
+    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
+        void AddTokens(SyntaxNode parent)
+        {
+            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => bodies || !IsBody(node)))
+            {
+                if (item.IsToken)
+                {
+                    Add(item.AsToken().Text);
+                }
+                else if (!bodies && IsBody(item.AsNode()!))
+                {
+                    Add("{}");
+                }
+            }
+        }
+
+        var root = tree.GetRoot(token);
+        if (root.ContainsDiagnostics)
+        {
+            // Skipped text is trivia, so tokens alone can make a broken file look valid.
+            Add(tree.GetText(token).ToString());
+        }
+
+        // A directive inside a body still applies to the declarations after it.
+        var directives = root.ContainsDirectives ? root.DescendantTrivia().Where(trivia => trivia.IsDirective).ToArray() : [];
+        foreach (var directive in directives)
+        {
+            Add(directive.ToString());
+        }
+
+        if (root is CompilationUnitSyntax { Members: [var first, _, ..] members } unit &&
+            members.All(member => member is BaseNamespaceDeclarationSyntax or BaseTypeDeclarationSyntax or DelegateDeclarationSyntax) &&
+            directives.All(directive => directive.SpanStart < first.SpanStart))
+        {
+            foreach (var node in unit.ChildNodes().Where(node => node is not MemberDeclarationSyntax))
+            {
+                AddTokens(node);
+            }
+
+            var parts = new List<string>();
+            var header = hash.GetHashAndReset();
+            foreach (var member in members)
+            {
+                AddTokens(member);
+                parts.Add(Convert.ToHexString(hash.GetHashAndReset()));
+            }
+
+            hash.AppendData(header);
+            parts.Sort(StringComparer.Ordinal);
+            parts.ForEach(Add);
+        }
+        else
+        {
+            AddTokens(root);
+        }
+
+        return hash.GetHashAndReset();
+
+        static bool IsBody(SyntaxNode node) => node is BlockSyntax or ArrowExpressionClauseSyntax && node.Parent is BaseMethodDeclarationSyntax;
+    }
+
+    // The workspace can return the same references in a different order in each process.
+    internal static IEnumerable<string> ReferenceKeys(IEnumerable<(string Stamp, IEnumerable<string> Aliases, bool Embed)> references) =>
+        references.Select(reference => $"{reference.Stamp}\0{string.Join(",", reference.Aliases)}\0{reference.Embed}")
+            .Order(StringComparer.Ordinal);
+
+    // Hash every file once. Both the error check and the index compare these with the cache.
+    internal static ConcurrentDictionary<string, string> HashFiles(Compilation compilation, CancellationToken token)
+    {
+        var hashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token }, file =>
+            hashes[file.Key] = string.Join(",", file.Select(tree => Convert.ToHexString(Digest(tree, true, token))).Order(StringComparer.Ordinal)));
+        return hashes;
+    }
+
+    /// <summary>Reuses the index of every unchanged file and binds the others.</summary>
+    internal static (ProjectIndex Index, int Bound) Refresh(Compilation compilation, ProjectIndex? cached,
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token)
+    {
+        var files = new ConcurrentDictionary<string, FileIndex>(StringComparer.Ordinal);
+        var bound = 0;
+        // Binding is independent per file, and far slower than everything else on a cold cache.
+        Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Workers }, file =>
+        {
+            var hash = hashes[file.Key];
+            if (cached?.Files.GetValueOrDefault(file.Key) is { } previous && previous.Hash == hash)
+            {
+                files[file.Key] = previous;
+                return;
+            }
+
+            Interlocked.Increment(ref bound);
+            var part = new SourceImpact();
+            foreach (var tree in file)
+            {
+                part.Index(compilation.GetSemanticModel(tree), token);
+            }
+
+            files[file.Key] = new FileIndex(hash, part.Snapshot());
+        });
+        return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
+    }
+
+    // Each worker keeps bound code in memory. On 18 cores, more than four were no faster and used more memory.
+    private static readonly int Workers = Math.Clamp(Environment.ProcessorCount, 1, 4);
+
+    // Generated files can lack a unique path.
+    private static IEnumerable<IGrouping<string, SyntaxTree>> Files(Compilation compilation) =>
+        compilation.SyntaxTrees.GroupBy(tree => tree.FilePath, StringComparer.Ordinal);
+
+    // With an unchanged surface, an edited body can only introduce errors in its own file.
+    private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached,
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token)
+    {
+        foreach (var file in Files(compilation))
+        {
+            if (cached.Files.GetValueOrDefault(file.Key)?.Hash == hashes[file.Key])
+            {
+                continue;
+            }
+
+            foreach (var tree in file)
+            {
+                var error = compilation.GetSemanticModel(tree).GetDiagnostics(cancellationToken: token)
+                    .FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed);
+                if (error != null)
+                {
+                    // Suppressors run on the whole compilation.
+                    return error.IsWarningAsError ? await FirstErrorAsync(project, compilation, token) : error;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a workspace failure repeats a NuGet message that restore recorded as a warning.
+    /// The workspace reports both warnings and errors as failures, without the code or severity.
+    /// </summary>
+    internal static bool IsRestoreWarning(string message, string projectPath, string assets)
+    {
+        if (!message.Contains(projectPath, Repository.PathComparison))
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(assets);
+        var root = document.RootElement;
+        // Projects can share a restore directory. The last one restored owns the file.
+        if (!root.TryGetProperty("project", out var project) || !project.TryGetProperty("restore", out var restore) ||
+            !restore.TryGetProperty("projectPath", out var owner) ||
+            !string.Equals(owner.GetString(), projectPath, Repository.PathComparison) ||
+            !root.TryGetProperty("logs", out var logs))
+        {
+            return false;
+        }
+
+        // An error with the same text must stay fatal.
+        var levels = logs.EnumerateArray()
+            .Where(log => log.TryGetProperty("message", out var text) && text.GetString() is { Length: > 0 } value &&
+                message.EndsWith(": " + value, StringComparison.Ordinal))
+            .Select(log => log.TryGetProperty("level", out var level) ? level.GetString() : null).ToArray();
+        return levels.Length > 0 && levels.All(level => level == "Warning");
+    }
+
+    internal static bool IsRestoreWarning(string message, IEnumerable<(string Path, IEnumerable<string> Assets)> projects, DateTime loadStarted)
+    {
+        // Assets files can be large. Read only those of the project that the message names.
+        foreach (var (path, candidates) in projects.Where(project => message.Contains(project.Path, Repository.PathComparison)))
+        {
+            foreach (var assets in candidates.Where(File.Exists))
+            {
+                try
+                {
+                    // A restore that ran after the load began may not describe the reported failure.
+                    // Take the text and then the time from one handle, so both describe the same file
+                    // even if a concurrent restore or clean replaces or deletes it.
+                    using var stream = new FileStream(assets, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream);
+                    if (IsRestoreWarning(message, path, reader.ReadToEnd()) && File.GetLastWriteTimeUtc(stream.SafeFileHandle) < loadStarted)
+                    {
+                        return true;
+                    }
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+                {
+                    // Severity is unknown, so keep the failure.
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<(string Path, IEnumerable<string> Assets)> RestoreAssets(ProjectInfo[] projects, Solution solution)
+    {
+        var evaluated = projects.Select(project => (Path: Path.GetFullPath(project.Path), Assets: project.RestoreAssets.Select(Path.GetFullPath))).ToArray();
+        var known = evaluated.Select(project => project.Path).ToHashSet(Repository.PathsComparer);
+        // Impact does not evaluate referenced projects outside the repository. Look above their intermediate output.
+        return evaluated.Concat(solution.Projects.Where(project => project.FilePath != null && !known.Contains(project.FilePath))
+            .Select(project => (project.FilePath!, Above(project.CompilationOutputInfo.AssemblyPath))));
+    }
+
+    internal static IEnumerable<string> Above(string? assembly)
+    {
+        for (var directory = Path.GetDirectoryName(assembly); directory != null; directory = Path.GetDirectoryName(directory))
+        {
+            yield return Path.Combine(directory, "project.assets.json");
+        }
+    }
+
     private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, CancellationToken token)
     {
         static bool IsError(Diagnostic diagnostic) => diagnostic.Severity == DiagnosticSeverity.Error && !diagnostic.IsSuppressed;
@@ -78,7 +322,7 @@ internal sealed class WorkspaceAnalysis
         return diagnostics.FirstOrDefault(IsError);
     }
 
-    public async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects,
+    public async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects, ProjectInfo[] repository,
         string configuration, string? runtime, string cache, CancellationToken token, bool progress)
     {
         if (projects.Length == 0)
@@ -96,13 +340,13 @@ internal sealed class WorkspaceAnalysis
         {
             using var workspace = MSBuildWorkspace.Create(properties);
             workspace.LoadMetadataForReferencedProjects = true;
-            var failed = false;
+            var failures = new ConcurrentQueue<string>();
+            var loadStarted = DateTime.UtcNow;
             using var registration = workspace.RegisterWorkspaceFailedHandler(e =>
             {
                 if (e.Diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
                 {
-                    failed = true;
-                    Console.Error.WriteLine(e.Diagnostic.Message);
+                    failures.Enqueue(e.Diagnostic.Message);
                 }
             });
 
@@ -115,26 +359,27 @@ internal sealed class WorkspaceAnalysis
             }
             else
             {
-                var temp = Directory.CreateTempSubdirectory("impact-semantic-");
-                try
-                {
-                    var file = Path.Combine(temp.FullName, "Impact.slnx");
-                    new XElement("Solution", projects.Select(p =>
-                        new XElement("Project", new XAttribute("Path", Path.GetRelativePath(temp.FullName, Path.GetFullPath(p.Path)))))).Save(file);
-                    await workspace.OpenSolutionAsync(file, cancellationToken: token);
-                }
-                finally
-                {
-                    temp.Delete(true);
-                }
+                // Packages such as Verify compile the solution path into the project. Keep it stable for
+                // the same scope, or those projects and their dependents miss the cache on every run.
+                var scope = string.Join("\n", projects.Select(p => Path.GetFullPath(p.Path)).Order(StringComparer.Ordinal));
+                var directory = Directory.CreateDirectory(Path.Combine(cache, "workspace", CacheFile.Digest(scope)[..16])).FullName;
+                var file = Path.Combine(directory, "Impact.slnx");
+                await TestIndex.SaveAsync(file, new XElement("Solution", projects.Select(p =>
+                    new XElement("Project", new XAttribute("Path", Path.GetRelativePath(directory, Path.GetFullPath(p.Path)))))).ToString());
+                await workspace.OpenSolutionAsync(file, cancellationToken: token);
             }
 
             var solution = workspace.CurrentSolution;
             var loaded = solution.Projects.Select(p => p.FilePath).ToHashSet(Repository.PathsComparer);
-            if (failed || projects.Any(p => !loaded.Contains(Path.GetFullPath(p.Path))))
+            if (Failed())
             {
                 Console.Error.WriteLine("Incomplete semantic workspace. Keeping project-level selection.");
                 return new SourceImpact();
+            }
+
+            foreach (var missing in projects.Select(p => Path.GetFullPath(p.Path)).Where(path => !loaded.Contains(path)))
+            {
+                Unresolve(missing, $"Cannot load {missing}.");
             }
 
             if (progress)
@@ -147,22 +392,24 @@ internal sealed class WorkspaceAnalysis
             foreach (var id in graph.GetTopologicallySortedProjects(token))
             {
                 var project = solution.GetProject(id)!;
+                // Selection keeps every dependent of an unresolved project, so do not analyze them either.
+                // Without a stamp, this also reaches dependents through a project outside the repository.
+                if (source.Unresolved.Contains(project.FilePath!) || project.ProjectReferences.Any(r => !stamps.ContainsKey(r.ProjectId)))
+                {
+                    source.Unresolved.Add(project.FilePath!);
+                    continue;
+                }
+
                 if (project.FilePath is { } location && IsExternalProject(Environment.CurrentDirectory, location))
                 {
                     stamps[id] = project.Version.ToString();
                     continue;
                 }
 
-                if (project.Language != LanguageNames.CSharp)
+                if (project.Language != LanguageNames.CSharp || await project.GetCompilationAsync(token) is not CSharpCompilation compilation)
                 {
-                    return new SourceImpact();
-                }
-
-                var compilation = await project.GetCompilationAsync(token);
-                if (compilation is not CSharpCompilation cs)
-                {
-                    Console.Error.WriteLine($"Cannot resolve {project.Name}. Keeping project-level selection.");
-                    return new SourceImpact();
+                    Unresolve(project.FilePath!, $"Cannot resolve {project.Name}.");
+                    continue;
                 }
 
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -170,16 +417,16 @@ internal sealed class WorkspaceAnalysis
                 Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(project.FilePath!);
-                Add(cs.AssemblyName ?? "");
-                Add(cs.Options.OutputKind.ToString());
-                Add(cs.Options.OptimizationLevel.ToString());
-                Add(cs.Options.WarningLevel.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                Add(cs.Options.NullableContextOptions.ToString());
-                Add(cs.Options.AllowUnsafe.ToString());
-                Add(cs.Options.CheckOverflow.ToString());
-                Add(cs.Options.Platform.ToString());
-                Add(cs.Options.GeneralDiagnosticOption.ToString());
-                foreach (var option in cs.Options.SpecificDiagnosticOptions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                Add(compilation.AssemblyName ?? "");
+                Add(compilation.Options.OutputKind.ToString());
+                Add(compilation.Options.OptimizationLevel.ToString());
+                Add(compilation.Options.WarningLevel.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Add(compilation.Options.NullableContextOptions.ToString());
+                Add(compilation.Options.AllowUnsafe.ToString());
+                Add(compilation.Options.CheckOverflow.ToString());
+                Add(compilation.Options.Platform.ToString());
+                Add(compilation.Options.GeneralDiagnosticOption.ToString());
+                foreach (var option in compilation.Options.SpecificDiagnosticOptions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
                     Add(option.Key);
                     Add(option.Value.ToString());
@@ -187,11 +434,10 @@ internal sealed class WorkspaceAnalysis
                 Add(configuration);
                 Add(runtime ?? "");
                 Add(project.OutputFilePath ?? "");
-                foreach (var reference in project.ProjectReferences)
+                foreach (var reference in ReferenceKeys(project.ProjectReferences.Select(reference =>
+                    (stamps[reference.ProjectId], reference.Aliases.AsEnumerable(), reference.EmbedInteropTypes))))
                 {
-                    Add(stamps[reference.ProjectId]);
-                    Add(string.Join(",", reference.Aliases));
-                    Add(reference.EmbedInteropTypes.ToString());
+                    Add(reference);
                 }
 
                 foreach (var reference in compilation.References.OfType<PortableExecutableReference>())
@@ -221,47 +467,82 @@ internal sealed class WorkspaceAnalysis
                     hash.AppendData((await document.GetTextAsync(token)).GetChecksum().AsSpan());
                 }
 
-                foreach (var tree in compilation.SyntaxTrees)
+                AppendSurface(hash, compilation.SyntaxTrees, token);
+
+                var key = Convert.ToHexString(hash.GetHashAndReset());
+                var file = Path.Combine(cache, $"symbols-{key}.bin");
+                var cached = await CacheFile.ReadAsync<ProjectIndex>(file, token);
+                // Binding every method body for diagnostics dwarfs reading a warm call index.
+                // Only successful compilations can publish one, including generated trees.
+                var hashes = HashFiles(compilation, token);
+                var diagnostic = cached == null
+                    ? await FirstErrorAsync(project, compilation, token)
+                    : await FirstErrorAsync(project, compilation, cached, hashes, token);
+                if (diagnostic != null)
                 {
-                    Add(tree.FilePath);
-                    Add(((CSharpParseOptions)tree.Options).LanguageVersion.ToString());
-                    hash.AppendData(tree.GetText(token).GetChecksum().AsSpan());
-                    Add(string.Join(",", tree.Options.PreprocessorSymbolNames));
+                    Unresolve(project.FilePath!, $"Cannot resolve {project.Name}. {diagnostic}");
+                    continue;
                 }
 
-                var key = stamps[id] = Convert.ToHexString(hash.GetHashAndReset());
-                var file = Path.Combine(cache, $"symbols-{key}.bin");
-                var index = await CacheFile.ReadAsync<SourceImpact.CallIndex>(file, token);
-                if (index == null)
+                stamps[id] = key;
+                var (index, bound) = Refresh(compilation, cached, hashes, token);
+                FilesIndexed += bound;
+                if (cached == null)
                 {
                     CacheMisses++;
-                    // Binding every method body for diagnostics dwarfs reading a warm call index.
-                    // Only successful compilations can publish one, including generated trees.
-                    var diagnostic = await FirstErrorAsync(project, compilation, token);
-                    if (diagnostic != null)
-                    {
-                        Console.Error.WriteLine($"Cannot resolve {project.Name}. {diagnostic} Keeping project-level selection.");
-                        return new SourceImpact();
-                    }
-
-                    var part = new SourceImpact();
-                    foreach (var tree in compilation.SyntaxTrees)
-                    {
-                        part.Index(compilation.GetSemanticModel(tree), token);
-                    }
-
-                    index = part.Snapshot();
-                    await CacheFile.WriteAsync(file, index, token);
                 }
                 else
                 {
                     CacheHits++;
                 }
 
-                source.Merge(index);
+                if (cached == null || bound > 0)
+                {
+                    await CacheFile.WriteAsync(file, index, token);
+                }
+
+                foreach (var part in index.Files.Values)
+                {
+                    source.Merge(part.Index);
+                }
             }
 
-            return failed ? new SourceImpact() : source;
+            return Failed() ? new SourceImpact() : source;
+
+            void Unresolve(string path, string reason)
+            {
+                source.Unresolved.Add(path);
+                Console.Error.WriteLine($"{reason} Keeping project-level selection for {Path.GetFileNameWithoutExtension(path)} and its dependents.");
+            }
+
+            // A failure that names no project in the repository could affect all of them.
+            bool Failed()
+            {
+                var failed = false;
+                while (failures.TryDequeue(out var message))
+                {
+                    // Restore warnings do not affect the compilation. FirstErrorAsync still checks that it binds.
+                    if (IsRestoreWarning(message, RestoreAssets(projects, workspace.CurrentSolution), loadStarted))
+                    {
+                        continue;
+                    }
+
+                    var named = repository.Select(p => Path.GetFullPath(p.Path))
+                        .Where(path => message.Contains(path, Repository.PathComparison)).ToArray();
+                    foreach (var path in named)
+                    {
+                        Unresolve(path, message);
+                    }
+
+                    if (named.Length == 0)
+                    {
+                        failed = true;
+                        Console.Error.WriteLine(message);
+                    }
+                }
+
+                return failed;
+            }
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

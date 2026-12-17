@@ -28,6 +28,8 @@ internal sealed class SourceImpact
     private readonly HashSet<string> _changedTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _referencedNames = new(StringComparer.Ordinal);
     private bool? _mayRebind;
+    // Full paths of projects without a complete index. Their dependents keep project-level selection.
+    internal HashSet<string> Unresolved { get; } = new(Repository.PathsComparer);
     public bool Precise => Changed.Count > 0 && !(_mayRebind ??=
         _removedNames.Overlaps(_extensionNames) || _changedTypeNames.Overlaps(_referencedNames));
 
@@ -965,8 +967,13 @@ internal sealed class SourceImpact
         return separator > 0 ? name[(separator + 1)..] : name;
     }
 
-    public bool? ReachesChange(string method)
+    public bool? ReachesChange(string method) => ReachesChange(method, out _);
+
+    /// <param name="method">The test's call key.</param>
+    /// <param name="unresolved">The first member found whose calls cannot all be followed.</param>
+    internal bool? ReachesChange(string method, out string? unresolved)
     {
+        unresolved = null;
         if (_calls.Count == 0)
         {
             return null;
@@ -975,7 +982,6 @@ internal sealed class SourceImpact
         var seen = new HashSet<string>();
         var pending = new Stack<string>();
         pending.Push(method);
-        var unknown = false;
         while (pending.TryPop(out var current))
         {
             if (!seen.Add(current))
@@ -991,7 +997,7 @@ internal sealed class SourceImpact
             if (!_calls.TryGetValue(current, out var calls) ||
                 (calls.Count == 0 && current == method) || _uncertain.Contains(current))
             {
-                unknown = true;
+                unresolved ??= current;
             }
 
             if (calls != null)
@@ -1003,6 +1009,6 @@ internal sealed class SourceImpact
             }
         }
 
-        return unknown ? null : false;
+        return unresolved != null ? null : false;
     }
 }

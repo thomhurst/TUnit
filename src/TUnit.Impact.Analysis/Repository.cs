@@ -24,6 +24,7 @@ internal sealed record Repository(string Root, string[] Projects, string[] Chang
         }
     }
 
+    public static StringComparison PathComparison { get; } = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     public static StringComparer PathsComparer { get; } = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     public string[] Files { get; init; } = [];
     public string MergeBase { get; init; } = "";
