@@ -12,6 +12,8 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
     private readonly Dictionary<string, ProjectInfo> _projects = graph.ToDictionary(p => p.Path, Repository.PathsComparer);
     private readonly Dictionary<string, string> _fingerprints = new(Repository.PathsComparer);
 
+    private readonly HashSet<string> _withoutTests = new(Repository.PathsComparer);
+
     // Test projects whose discovery wrote no Impact manifest at all, such as xUnit or MSTest projects.
     internal HashSet<string> WithoutMetadata { get; } = new(Repository.PathsComparer);
 
@@ -132,7 +134,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
     }
 
     /// <summary>Why <see cref="LoadAsync"/> has no tests for the project.</summary>
-    internal string MissingReason(ProjectInfo project) => File.Exists(Path.Combine(DirectoryFor(project), "manifest.bin"))
+    internal string MissingReason(ProjectInfo project) => _withoutTests.Contains(project.Path) ? "its index has no tests" : File.Exists(Path.Combine(DirectoryFor(project), "manifest.bin"))
         ? "its sources, project files or environment changed after the last index" : "it has no index";
 
     public async Task<ImpactTest[]?> LoadAsync(ProjectInfo project, bool discover, bool refresh)
@@ -150,6 +152,11 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
             var cache = await CacheFile.ReadAsync<Cache>(file, Token);
             if (cache?.Fingerprint == fingerprint)
             {
+                if (cache.Tests.Length == 0)
+                {
+                    _withoutTests.Add(project.Path);
+                }
+
                 return cache.Tests;
             }
         }

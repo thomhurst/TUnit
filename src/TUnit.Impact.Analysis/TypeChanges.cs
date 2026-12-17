@@ -21,6 +21,7 @@ internal sealed class TypeChanges
     internal HashSet<string> Members { get; } = new(StringComparer.Ordinal);
     // Names that unchanged code elsewhere can bind differently now.
     internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+    // Each changed or removed member, with the current members of the same signature.
     internal List<(SyntaxNode Before, SyntaxNode[] After)> Edits { get; } = [];
     internal List<Import> AddedImports { get; } = [];
     internal List<Import> RemovedImports { get; } = [];
@@ -57,6 +58,12 @@ internal sealed class TypeChanges
         // Imports of an added or deleted file only affect its own types, which all count as changed.
         if (oldTypes.Count > 0 && types.Count > 0)
         {
+            // Nothing tells which block of a repeated namespace lost or gained a directive.
+            if ((HasRepeatedNamespace(before) || HasRepeatedNamespace(after)) && !Same(Usings(before), Usings(after)))
+            {
+                return null;
+            }
+
             var oldImports = Imports(before);
             var imports = Imports(after);
             result.AddedImports.AddRange(imports.Except(oldImports));
@@ -69,6 +76,10 @@ internal sealed class TypeChanges
 
         return result;
 
+        static IEnumerable<SyntaxNode> Usings(CompilationUnitSyntax unit) => unit.DescendantNodes().Where(node => node is UsingDirectiveSyntax or BaseNamespaceDeclarationSyntax)
+            .Select(node => node is BaseNamespaceDeclarationSyntax ns ? ns.Name : node);
+        static bool HasRepeatedNamespace(CompilationUnitSyntax unit) => unit.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>()
+            .GroupBy(Scope, StringComparer.Ordinal).Any(group => group.Skip(1).Any());
         static IEnumerable<UsingDirectiveSyntax> GlobalUsings(CompilationUnitSyntax unit) => unit.Usings.Where(u => u.GlobalKeyword.RawKind != 0);
         static bool Same(IEnumerable<SyntaxNode> left, IEnumerable<SyntaxNode> right) => left.Select(Text).SequenceEqual(right.Select(Text), StringComparer.Ordinal);
     }
@@ -119,14 +130,15 @@ internal sealed class TypeChanges
         var texts = members.Select(Text).ToHashSet(StringComparer.Ordinal);
         var oldTexts = oldMembers.Select(Text).ToHashSet(StringComparer.Ordinal);
         var signatures = members.Select(member => Signature(member, true)).ToHashSet(StringComparer.Ordinal);
-        var names = members.Select(member => Signature(member, false)).ToHashSet(StringComparer.Ordinal);
+        var names = members.ToLookup(member => Signature(member, false), StringComparer.Ordinal);
         foreach (var member in oldMembers.Where(member => !texts.Contains(Text(member))))
         {
-            Edits.Add((member, current));
+            // An unchanged sibling must not hide a reference that this member lost.
+            Edits.Add((member, names[Signature(member, false)].ToArray()));
             AddKeys(key, member);
             // Nothing that remains leads to a hook that is gone. An implicit conversion can change the overload
             // of a call that never names the type.
-            if (!signatures.Contains(Signature(member, true)) && (RunsForEveryTest(member) ||
+            if (!signatures.Contains(Signature(member, true)) && (MayRunForEveryTest(member) ||
                     member is ConversionOperatorDeclarationSyntax { ImplicitOrExplicitKeyword.RawKind: (int)SyntaxKind.ImplicitKeyword }))
             {
                 return false;
@@ -218,18 +230,32 @@ internal sealed class TypeChanges
         });
     }
 
-    private static bool RunsForEveryTest(SyntaxNode member) => member is MemberDeclarationSyntax declaration && declaration.AttributeLists
-        .SelectMany(list => list.Attributes).Any(attribute =>
+    // An alias, possibly from a global using in another file, can give a hook any name. Only known attributes are safe.
+    private static bool MayRunForEveryTest(SyntaxNode member)
+    {
+        if (member is not MethodDeclarationSyntax { AttributeLists.Count: > 0 } method)
+        {
+            return false;
+        }
+
+        var aliases = method.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>()
+            .Select(directive => directive.Alias?.Name.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+        return method.AttributeLists.SelectMany(list => list.Attributes).Any(attribute =>
         {
             var name = attribute.Name.DescendantTokens().Last(token => token.IsKind(SyntaxKind.IdentifierToken)).ValueText;
-            return (name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name) switch
+            return aliases.Contains(name) || (name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name) switch
             {
-                "ModuleInitializer" or "BeforeEvery" or "AfterEvery" => true,
-                // Other hooks run for the tests of their own class, which counts as changed.
+                // These hooks run for the tests of their own class, which counts as changed.
                 "Before" or "After" => attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression.DescendantTokens().Last().ValueText is not ("Test" or "Class"),
-                _ => false
+                "Test" or "Arguments" or "MethodDataSource" or "ClassDataSource" or "MatrixDataSource" or "Category" or "Property" or "Skip" or "Retry" or
+                    "Repeat" or "Timeout" or "NotInParallel" or "DependsOn" or "DisplayName" or "Explicit" or "Obsolete" or "MethodImpl" or "Pure" or
+                    "EditorBrowsable" or "DebuggerStepThrough" or "ExcludeFromCodeCoverage" or "UnconditionalSuppressMessage" or "SuppressMessage" or
+                    "RequiresUnreferencedCode" or "RequiresDynamicCode" or "GenerateAssertion" or "Fact" or "Theory" or "HttpGet" or "HttpPost" or "HttpPut" or
+                    "HttpDelete" or "HttpPatch" or "Route" or "Authorize" or "AllowAnonymous" => false,
+                _ => true
             };
         });
+    }
 
     private static IEnumerable<string> UnqualifiedNames(SyntaxNode member) => member switch
     {
@@ -265,9 +291,13 @@ internal sealed class TypeChanges
         Members.UnionWith(keys.Select(key => type + "::" + key));
     }
 
+    // The namespace that contains the node, with the node itself when that is a namespace.
+    private static string Scope(SyntaxNode node) =>
+        string.Join(".", node.AncestorsAndSelf().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(ns => Text(ns.Name).Replace(" ", "")));
+
     private static HashSet<Import> Imports(CompilationUnitSyntax unit) => unit.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
         .OfType<UsingDirectiveSyntax>().Where(directive => directive.GlobalKeyword.RawKind == 0)
-        .Select(directive => new Import(string.Join(".", directive.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(ns => Text(ns.Name).Replace(" ", ""))),
+        .Select(directive => new Import(Scope(directive),
             directive.Alias?.Name.Identifier.ValueText, directive.StaticKeyword.RawKind != 0, Text(directive.NamespaceOrType))).ToHashSet();
 
     /// <summary>
@@ -285,6 +315,12 @@ internal sealed class TypeChanges
             {
                 result.AddRange(nodes.OfType<SimpleNameSyntax>().Where(name => name.Identifier.ValueText == alias));
                 continue;
+            }
+
+            // An extern alias names another assembly.
+            if (import.Name.Replace("global ::", "").Contains("::", StringComparison.Ordinal))
+            {
+                return null;
             }
 
             INamespaceOrTypeSymbol? target = import.IsStatic ? FindType(model, root, import, isAdded, token) : FindNamespace(model.Compilation, import);
@@ -384,7 +420,12 @@ internal sealed class TypeChanges
     {
         var scope = import.Scope.Split('.', StringSplitOptions.RemoveEmptyEntries);
         var name = import.Name.Replace(" ", "");
-        name = name.StartsWith("global::", StringComparison.Ordinal) ? name["global::".Length..] : name;
+        if (name.StartsWith("global::", StringComparison.Ordinal))
+        {
+            name = name["global::".Length..];
+            scope = [];
+        }
+
         for (var length = scope.Length; length >= 0; length--)
         {
             INamespaceSymbol? current = compilation.GlobalNamespace;

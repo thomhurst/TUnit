@@ -542,11 +542,12 @@ internal sealed class Reachability
 
     /// <summary>
     /// Whether the generated code names every type that it depends on, or only depends on the member it implements.
-    /// The generators of .NET and TUnit do. Others can collect types, so an edit can change their output without a trace.
+    /// Others can collect types, so an edit can change their output without a trace. The OpenAPI generator of ASP.NET Core
+    /// copies documentation comments, for example.
     /// </summary>
-    internal static bool NamesItsInputs(string path) => path.Split('/', '\\') is [.., var generator, _, _] &&
-        (generator.StartsWith("Microsoft.", StringComparison.Ordinal) || generator.StartsWith("System.", StringComparison.Ordinal) ||
-            generator.StartsWith("TUnit.", StringComparison.Ordinal));
+    internal static bool NamesItsInputs(string path) => path.Split('/', '\\') is [.., "System.Text.RegularExpressions.Generator" or
+        "System.Text.Json.SourceGeneration" or "Microsoft.Extensions.Logging.Generators" or "Microsoft.Interop.LibraryImportGenerator" or
+        "TUnit.Core.SourceGenerator" or "TUnit.Assertions.SourceGenerator" or "TUnit.Assertions.Should.SourceGenerator" or "TUnit.Mocks.SourceGenerator", _, _];
 
     internal static IEnumerable<string> DeclaredMembers(SemanticModel model, CancellationToken token) => model.SyntaxTree.GetRoot(token).DescendantNodes()
         .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
@@ -686,7 +687,7 @@ internal sealed class Reachability
                         uses.Add(key);
                     }
 
-                    foreach (var argument in named.TypeArguments)
+                    foreach (var argument in AllTypeArguments(named))
                     {
                         if (argument is not ITypeParameterSymbol)
                         {
@@ -705,7 +706,7 @@ internal sealed class Reachability
             var initializers = part.Member(key + "::.initializers");
             if (type.BaseType is { } parent)
             {
-                AddNames(initializers.Names, parent.TypeArguments);
+                AddNames(initializers.Names, AllTypeArguments(parent));
                 if (InSource(parent))
                 {
                     node.Bases.Add(TypeKey(parent));
@@ -951,6 +952,10 @@ internal sealed class Reachability
         private static bool HasDataSource(ISymbol symbol) =>
             symbol.GetAttributes().Any(attribute => SourceImpact.DataSource(attribute.AttributeClass));
 
+        // Outer<Item>.Nested has its argument on the containing type.
+        private static IEnumerable<ITypeSymbol> AllTypeArguments(INamedTypeSymbol type) =>
+            type.ContainingType is { IsGenericType: true } outer ? type.TypeArguments.Concat(AllTypeArguments(outer)) : type.TypeArguments;
+
         private void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types)
         {
             foreach (var type in types)
@@ -966,7 +971,7 @@ internal sealed class Reachability
                         names.Add(TypeKey(named));
                     }
 
-                    AddNames(names, named.TypeArguments);
+                    AddNames(names, AllTypeArguments(named));
                 }
             }
         }

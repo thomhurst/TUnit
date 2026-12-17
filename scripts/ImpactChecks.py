@@ -987,8 +987,8 @@ public class SuiteTests
     if ".Adds." not in plan or ".Unrelated." in plan:
         raise RuntimeError(f"A deleted test file left the index unusable: {plan}{log}")
     run(repo, "git", "commit", "-q", "--allow-empty", "-m", "empty")
-    _, log = explain()
-    if "cache misses 0," not in log:
+    plan, log = explain()
+    if "cache misses 0," not in log or "cache hits 0," in log or ".Adds." not in plan or ".Unrelated." in plan:
         raise RuntimeError(f"An empty commit discarded the call index: {log}")
     run(repo, "git", "reset", "-q", "--hard", "HEAD~3")
 
@@ -998,10 +998,13 @@ public class SuiteTests
     run(repo, "git", "checkout", "-q", ".")
 
     # A recording covers the calls of a shared hook, and a recorded test without application calls.
-    for setup, expected in [(None, {"Adds"}), ('typeof(Library.Adder).GetMethod("Sum")!.Invoke(null, [1, 1]);', {"Adds", "Greets", "Title", "Unrelated"})]:
-        if setup:
-            hook.write_text(hook.read_text().replace('=> Console.WriteLine("setup");', "{ " + setup + " }"))
-            run(repo, "git", "commit", "-qam", "call the library in a hook")
+    # It cannot cover a process that the hook starts.
+    everything = {"Adds", "Greets", "Title", "Unrelated"}
+    for setup, expected in [('Console.WriteLine("setup");', {"Adds"}),
+                            ('System.Diagnostics.Process.Start("dotnet", "--version")!.WaitForExit();', everything),
+                            ('typeof(Library.Adder).GetMethod("Sum")!.Invoke(null, [1, 1]);', everything)]:
+        hook.write_text("public static class Hooks { [Before(TestSession)] public static void Setup() { " + setup + " } }")
+        run(repo, "git", "commit", "-qam", "change the hook")
         impact(repo, "record")
         code.write_text(code.read_text().replace("a + b", "b + a"))
         selected = select("--coverage")

@@ -53,16 +53,18 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             var history = recording?.Hits ?? [];
             var canPrune = recording is { Complete: true } && recording.Baseline == baseline &&
                 recording.Fingerprint == TestIndex.Fingerprint(project) && planner.CoversChanges(recording.Instrumented, project);
+            // A recording cannot see into another process, so it is no evidence for a test or hook that may start one.
+            var observesAll = canPrune && recording!.Shared != null && !planner.MayLeaveProcess(project);
             // An older recording does not say which calls came from hooks and fixtures that several tests share.
             var shared = canPrune && recording!.Shared != null && planner.Observes(recording.Shared);
-            var idle = canPrune && recording!.Shared != null && !planner.MayLeaveProcess(project)
-                ? history.Where(pair => pair.Value.Length == 0).Select(pair => pair.Key).Except(recording.Skipped ?? []).ToHashSet() : [];
+            var idle = observesAll
+                ? history.Where(pair => pair.Value.Length == 0).Select(pair => pair.Key).Except(recording!.Skipped ?? []).ToHashSet() : [];
             // TFM-specific links can differ for a shared test ID. Include the union.
             var groups = tests.GroupBy(t => t.Id).ToArray();
             var keep = new Dictionary<string, string>();
             // Runtime hooks, data factories and dispatch can execute changed code without an explicit call.
             var confined = planner.OnlyTestSourcesChanged(project);
-            var sharedSetup = shared || planner.SetupMayReachChange(project, confined, canPrune && recording!.Shared != null);
+            var sharedSetup = shared || planner.SetupMayReachChange(project, confined, observesAll);
             var testEdits = semantic && confined && !sharedSetup;
             foreach (var group in groups.OrderBy(g => g.Key, StringComparer.Ordinal))
             {

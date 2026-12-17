@@ -94,7 +94,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
     internal bool Observes(IEnumerable<string> members) => members.Any(source.Observes);
 
-    internal bool MayLeaveProcess(ProjectInfo project) => source.MayLeaveProcess(project);
+    internal bool MayLeaveProcess(ProjectInfo project) => _scope.Closure(project)
+        .Select(path => _projects.GetValueOrDefault(path)).OfType<ProjectInfo>().Append(project).Any(source.MayLeaveProcess);
 
     private static string MethodKey(ImpactTest test) => test.Class.Replace('+', '.') + "::" + test.Method;
 
@@ -161,10 +162,10 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         }
 
         var isAffected = _affected.TryGetValue(project.Path, out var selected);
-        if (isAffected && selected!.ActiveComponents.Length > 0 && test.Links.Count == 0 && (testEdits || follow) &&
+        if (isAffected && selected!.ActiveComponents.Length > 0 && test.Links.Count == 0 &&
             changes.Any(file => !_scope.Relevant(project).Contains(file)))
         {
-            // Source analysis only covers the files that the project uses. Others can affect it through a component.
+            // Source analysis and recordings only cover the files that the project uses. Others can affect it through a component.
             return "Unmarked test in a linked suite";
         }
 

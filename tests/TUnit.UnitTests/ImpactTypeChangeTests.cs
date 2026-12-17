@@ -38,7 +38,9 @@ public class ImpactTypeChangeTests
         }
         """;
 
-    private static readonly Dictionary<string, string> Files = new() { ["Lib.cs"] = Library, ["Report.cs"] = Report, ["Suite.cs"] = Suite };
+    // A checkout on Windows can give these literals other line endings than the edits search for.
+    private static readonly Dictionary<string, string> Files = new[] { ("Lib.cs", Library), ("Report.cs", Report), ("Suite.cs", Suite) }
+        .ToDictionary(file => file.Item1, file => file.Item2.ReplaceLineEndings("\n"));
 
     /// <summary>Returns the methods of the tests that stay selected, or "all" when the analysis gives up.</summary>
     private static string Select(Dictionary<string, string> before, Dictionary<string, string> after, string[]? others = null,
@@ -161,6 +163,8 @@ public class ImpactTypeChangeTests
     [Arguments("interface of a type", "public interface IShape { int Sides => 1; } public class Square : IShape { }", "=> 1; }", "=> 1; int Angles => 1; }", "_ = new Square();")]
     [Arguments("generic type", "public class Box<T> { public T Value = default!; public int Size() => 1; }", "=> 1", "=> 2", "_ = new Box<int>().Size();")]
     [Arguments("generic type argument", "public class Box<T> { } public class Item { public int A = 1; }", "= 1", "= 2", "_ = new Box<Item>();")]
+    [Arguments("type argument of a containing type", "public class Outer<T> where T : new() { public class Nested { public string Value() => new T().ToString()!; } } " +
+        "public class Text { } public class Marker : Text { } public class Derived : Outer<Marker>.Nested { }", "class Marker : Text", "class Marker", "_ = new Derived().Value();")]
     [Arguments("delegate", "public delegate void Run(int a); public static class Runs { public static Run Get() => null!; }", "Run(int a)", "Run(long a)", "_ = Runs.Get();")]
     [Arguments("type only tested for", "public class Item { public int A = 1; }", "= 1", "= 2", "object o = 1; _ = o is Item;")]
     [Arguments("overload that wins now", "public static class Run { public static void Go(long a) { } }", "{ } }", "{ } public static void Go(int a) { } }", "Run.Go(1);")]
@@ -241,6 +245,16 @@ public class ImpactTypeChangeTests
     [Arguments("conditional code", "class A { }", "#if DEBUG\n#endif\nclass A { int a; }")]
     [Arguments("removed session hook", "class A { [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { } }", "class A { }")]
     [Arguments("removed global hook", "class A { [TUnit.Core.BeforeEvery(TUnit.Core.HookType.Test)] public static void Setup() { } }", "class A { }")]
+    [Arguments("removed hook behind an alias", "using Setup = TUnit.Core.BeforeEveryAttribute; class A { [Setup(TUnit.Core.HookType.Test)] public static void Run() { } }",
+        "using Setup = TUnit.Core.BeforeEveryAttribute; class A { }")]
+    [Arguments("removed hook behind an alias for a known name", "using Test = TUnit.Core.BeforeAttribute; class A { [Test(TUnit.Core.HookType.TestSession)] public static void Run() { } }",
+        "using Test = TUnit.Core.BeforeAttribute; class A { }")]
+    [Arguments("removed write to static state", "public static class Cache { public static int Value; } public class Writer { public void Write() { Cache.Value = 1; } public int Read() => Cache.Value; }",
+        "public static class Cache { public static int Value; } public class Writer { int _a; public void Write() { } public int Read() => Cache.Value; }")]
+    [Arguments("import of one block of a namespace", "namespace N { using System.Text; class A { } } namespace N { using System.Text; class B { } }",
+        "namespace N { class A { } } namespace N { using System.Text; class B { } }")]
+    [Arguments("import moved between blocks of a namespace", "namespace N { using System.Text; class A { } } namespace N { class B { } }",
+        "namespace N { class A { } } namespace N { using System.Text; class B { } }")]
     [Arguments("removed module initializer", "class A { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Setup() { } }", "class A { }")]
     [Arguments("removed implicit conversion", "public class A { public static implicit operator A(string a) => new(); }", "public class A { }")]
     [Arguments("removed model configuration", "class A : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { public void Configure(int b) { } }", "class A { }")]
@@ -282,12 +296,28 @@ public class ImpactTypeChangeTests
             new("Generator.csproj") { Inputs = { "Generator.cs" } },
             new("Lib.csproj") { References = { "Generator.csproj" }, BuildReferences = { "Generator.csproj" } },
             new("Suite.csproj") { IsTest = true, References = { "Lib.csproj" } },
-            new("Generator.Tests.csproj") { IsTest = true, References = { "Generator.csproj" } }
+            new("Generator.Tests.csproj") { IsTest = true, References = { "Generator.csproj" } },
+            // This project loads the generator, and also uses code that it generates.
+            new("Both.Tests.csproj") { IsTest = true, References = { "Generator.csproj", "Lib.csproj" } }
         ];
         var scope = new ChangeScope(projects, ["Generator.cs"], new SourceImpact());
         await Assert.That(scope.Opaque(projects[2])).IsTrue();
         await Assert.That(scope.Opaque(projects[3])).IsFalse();
+        await Assert.That(scope.Opaque(projects[4])).IsTrue();
         await Assert.That(new ChangeScope(projects, ["Other.cs"], new SourceImpact()).Opaque(projects[2])).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Global_Import_Ignores_A_Nested_Namespace_Of_That_Name()
+    {
+        const string code = "using Alt; namespace N { using System; public static class Make { public static object One() => new Item(); } }";
+        var files = new Dictionary<string, string>
+        {
+            ["Items.cs"] = "namespace Alt { public class Item { } } namespace Tools { public class Item { } } namespace N.Tools { public class Unused { } }",
+            ["Code.cs"] = code,
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => N.Make.One(); [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, new(files) { ["Code.cs"] = code.Replace("using System;", "using System; using global::Tools;") })).IsEqualTo("Uses");
     }
 
     [Test]
@@ -318,6 +348,7 @@ public class ImpactTypeChangeTests
 
     [Test]
     [Arguments("obj/Microsoft.Extensions.Logging.Generators/Microsoft.Extensions.Logging.Generators.LoggerMessageGenerator/LoggerMessage.g.cs", true)]
+    [Arguments("obj/Microsoft.AspNetCore.OpenApi.SourceGenerators/Microsoft.AspNetCore.OpenApi.SourceGenerators.XmlCommentGenerator/Comments.g.cs", false)]
     [Arguments("obj/Handlers.Generator/Handlers.Generator.Registry/Registry.g.cs", false)]
     public async Task Generated_Code_That_Can_Collect_Types_Counts_As_Changed(string path, bool named)
     {

@@ -1314,7 +1314,47 @@ public class ImpactAnalysisTests
         var compilation = CSharpCompilation.Create("Fixture",
             [CSharpSyntaxTree.ParseText("class Fixture { void Start() => System.Diagnostics.Process.Start(\"app\"); }")], ImpactReachabilityTests.References);
         source.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
-        await Assert.That(source.MayLeaveProcess(new ProjectInfo("Tests.csproj") { Assemblies = { "Fixture" } })).IsTrue();
+        ProjectInfo[] projects = [new("Helpers.csproj") { Assemblies = { "Fixture" } }, new("Tests.csproj") { Assemblies = { "Tests" }, IsTest = true, References = { "Helpers.csproj" } },
+            new("Other.csproj") { Assemblies = { "Other" }, IsTest = true }];
+        var planner = new TestPlanner(projects, new(), [], [], ["App.cs"], source, coverage: true);
+        // A helper in a referenced project can start it too.
+        await Assert.That(planner.MayLeaveProcess(projects[1])).IsTrue();
+        await Assert.That(planner.MayLeaveProcess(projects[2])).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Recording_Does_Not_Judge_A_File_That_Only_A_Component_Claims()
+    {
+        const string app = "namespace App { public static class Price { public static int Read() => 1; } }";
+        ProjectInfo[] projects = [new("App.csproj") { Sources = { "App.cs" }, Inputs = { "App.cs" } }, new("Tests.csproj") { IsTest = true, References = { "App.csproj" } }];
+        var source = new SourceImpact();
+        source.Read("App.cs", app, app.Replace("=> 1", "=> 2"), false);
+        source.Read("web/app.ts", null, null, false);
+
+        await Assert.That(Reason([])).IsNull();
+        await Assert.That(Reason(["web"])).IsEqualTo("Unmarked test in a linked suite");
+
+        string? Reason(string[] components) => new TestPlanner(projects, new(), [new Selection("Tests.csproj", true, "App.cs", []) { ActiveComponents = components }],
+            [], ["App.cs", "web/app.ts"], source, coverage: true).Reason(projects[1], SuiteTest("Totals"), [], canPrune: true, recordedIdle: true);
+    }
+
+    [Test]
+    public async Task An_Index_Without_Tests_Is_Not_Called_Stale()
+    {
+        var root = Directory.CreateTempSubdirectory("impact-empty-index-");
+        try
+        {
+            ProjectInfo[] projects = [new("Tests.csproj") { IsTest = true }];
+            var index = new TestIndex(root.FullName, projects);
+            await Assert.That(index.MissingReason(projects[0])).IsEqualTo("it has no index");
+            await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(projects[0]), "manifest.bin"), new { Fingerprint = index.ManifestFingerprint(projects[0]), Tests = Array.Empty<object>() });
+            await Assert.That(await index.LoadAsync(projects[0], false, false)).IsEmpty();
+            await Assert.That(index.MissingReason(projects[0])).IsEqualTo("its index has no tests");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
     }
 
     [Test]

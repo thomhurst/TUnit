@@ -19,21 +19,11 @@ internal sealed class ChangeScope(ProjectInfo[] projects, string[] changes, Sour
     {
         if (!_closures.TryGetValue(project.Path, out var closure))
         {
-            _closures[project.Path] = closure = Follow(project, static (_, _) => true);
-        }
-
-        return closure;
-    }
-
-    private HashSet<string> Follow(ProjectInfo project, Func<ProjectInfo, string, bool> include)
-    {
-        var closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
-        var pending = new Stack<string>(closure);
-        while (pending.TryPop(out var path))
-        {
-            if (_projects.GetValueOrDefault(path) is { } current)
+            _closures[project.Path] = closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
+            var pending = new Stack<string>(closure);
+            while (pending.TryPop(out var path))
             {
-                foreach (var reference in current.References.Where(reference => include(current, reference) && closure.Add(reference)))
+                foreach (var reference in (_projects.GetValueOrDefault(path)?.References ?? []).Where(closure.Add))
                 {
                     pending.Push(reference);
                 }
@@ -59,16 +49,17 @@ internal sealed class ChangeScope(ProjectInfo[] projects, string[] changes, Sour
     internal bool Opaque(ProjectInfo project) => Relevant(project).Any(source.IsOpaque) || ChangesBuild(project);
 
     /// <summary>
-    /// Whether a project that only takes part in the build changed, such as a source generator. It can change the code
-    /// of the tests, but no test calls it.
+    /// Whether a project that takes part in the build changed, such as a source generator. It can change the code of the
+    /// tests without a call from any test.
     /// </summary>
     internal bool ChangesBuild(ProjectInfo project)
     {
         if (!_build.TryGetValue(project.Path, out var result))
         {
-            var loaded = Follow(project, static (current, reference) => !current.BuildReferences.Contains(reference));
-            _build[project.Path] = result = Closure(project).Where(path => !loaded.Contains(path))
-                .Any(path => _projects.TryGetValue(path, out var tool) && changes.Any(file => Owns(tool, file)));
+            // The output can also load a project that takes part in the build of another one.
+            var tools = Closure(project).Select(path => _projects.GetValueOrDefault(path)).OfType<ProjectInfo>().SelectMany(p => p.BuildReferences)
+                .Select(path => _projects.GetValueOrDefault(path)).OfType<ProjectInfo>().SelectMany(Closure).Distinct(Repository.PathsComparer);
+            _build[project.Path] = result = tools.Any(path => _projects.TryGetValue(path, out var tool) && changes.Any(file => Owns(tool, file)));
         }
 
         return result;
