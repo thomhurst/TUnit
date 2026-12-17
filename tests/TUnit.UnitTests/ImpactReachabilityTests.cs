@@ -381,6 +381,13 @@ public class ImpactReachabilityTests
         delegate Work Job();
         class Tests { [Test] public async Task Check() { Job run = async () => await Task.Yield(); await run(); } }
         """)]
+    [Arguments("data source on a primary constructor parameter", """
+        class Tests([MethodDataSource(nameof(Tests.Rows))] int value) { public static int[] Rows() { App.Changed(); return [1]; } [Test] public async Task Check() => await Task.Yield(); }
+        """)]
+    [Arguments("data source on a primary constructor parameter with a base call", """
+        class Base(int value) { }
+        class Tests([MethodDataSource(nameof(Tests.Rows))] int value) : Base(value) { public static int[] Rows() { App.Changed(); return [1]; } [Test] public async Task Check() => await Task.Yield(); }
+        """)]
     [Arguments("generic method group", """
         static class Worker { public static void Run<T>() => App.Changed(); }
         class Tests { [Test] public void Check() { Action run = Worker.Run<int>; run(); } }

@@ -475,12 +475,14 @@ internal sealed class Reachability
                 }
             }
 
+            // A primary constructor is the base call when there is one, and otherwise its parameter list, whose attributes can name data sources.
             foreach (var member in root.DescendantNodes().Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or
-                AccessorDeclarationSyntax or PrimaryConstructorBaseTypeSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax }))
+                AccessorDeclarationSyntax or PrimaryConstructorBaseTypeSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } ||
+                node is ParameterListSyntax { Parent: TypeDeclarationSyntax declaration } && declaration.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().Any() != true))
             {
                 token.ThrowIfCancellationRequested();
-                var symbol = member is PrimaryConstructorBaseTypeSyntax { Parent.Parent: TypeDeclarationSyntax owner }
-                    ? model.GetDeclaredSymbol(owner, token)?.InstanceConstructors.FirstOrDefault()
+                var symbol = member is PrimaryConstructorBaseTypeSyntax or ParameterListSyntax
+                    ? member.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } owner ? PrimaryConstructor(owner) : null
                     : model.GetDeclaredSymbol(member, token);
                 if (symbol is { ContainingType: not null })
                 {
@@ -511,6 +513,9 @@ internal sealed class Reachability
                 AddAttributes(part.Member(key), model.Compilation.Assembly.GetAttributes(), null);
             }
         }
+
+        private IMethodSymbol? PrimaryConstructor(TypeDeclarationSyntax owner) => model.GetDeclaredSymbol(owner, token)?.InstanceConstructors
+            .FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) == owner));
 
         private void AddType(INamedTypeSymbol type)
         {
