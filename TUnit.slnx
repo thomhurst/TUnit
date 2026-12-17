@@ -126,6 +126,7 @@
     <Project Path="tests/TUnit.TestProject/TUnit.TestProject.csproj" />
     <Project Path="tests/TUnit.TestProject.FSharp/TUnit.TestProject.FSharp.fsproj" />
     <Project Path="tests/TUnit.TestProject.Library/TUnit.TestProject.Library.csproj" />
+    <Project Path="tests/TUnit.TestProject.Library.InternalOnly/TUnit.TestProject.Library.InternalOnly.csproj" />
     <Project Path="tests/TUnit.TestProject.VB.NET/TUnit.TestProject.VB.NET.vbproj" />
   </Folder>
   <Folder Name="/Examples/CloudShop/">

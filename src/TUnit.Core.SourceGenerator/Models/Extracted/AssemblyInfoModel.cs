@@ -17,6 +17,14 @@ public sealed class AssemblyInfoModel : IEquatable<AssemblyInfoModel>
     /// </summary>
     public required EquatableArray<string> TypesToReference { get; init; }
 
+    /// <summary>
+    /// Names of TUnit-referencing assemblies that have no accessible type to anchor a
+    /// <c>typeof()</c> on (all types internal, generic or ambiguous). They are loaded by name in
+    /// the generated module initializer, so their generated registrations still run before the
+    /// engine collects the global hooks.
+    /// </summary>
+    public required EquatableArray<string> AssembliesToInitialize { get; init; }
+
     public bool Equals(AssemblyInfoModel? other)
     {
         if (other is null)
@@ -29,7 +37,9 @@ public sealed class AssemblyInfoModel : IEquatable<AssemblyInfoModel>
             return true;
         }
 
-        return AssemblyName == other.AssemblyName && TypesToReference.Equals(other.TypesToReference);
+        return AssemblyName == other.AssemblyName
+            && TypesToReference.Equals(other.TypesToReference)
+            && AssembliesToInitialize.Equals(other.AssembliesToInitialize);
     }
 
     public override bool Equals(object? obj)
@@ -44,6 +54,7 @@ public sealed class AssemblyInfoModel : IEquatable<AssemblyInfoModel>
             var hash = 17;
             hash = hash * 31 + (AssemblyName?.GetHashCode() ?? 0);
             hash = hash * 31 + TypesToReference.GetHashCode();
+            hash = hash * 31 + AssembliesToInitialize.GetHashCode();
             return hash;
         }
     }
