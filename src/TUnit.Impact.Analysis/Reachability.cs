@@ -23,6 +23,8 @@ internal sealed class Reachability
         public HashSet<string> Names { get; set; } = [];
         public string? Unknown { get; set; }
         public bool ConfiguresModel { get; set; }
+        // Looks up members of a type it got at run time. The type belongs to some instance the test can create.
+        public bool FindsMembers { get; set; }
     }
 
     internal sealed class Type
@@ -31,7 +33,8 @@ internal sealed class Reachability
         public HashSet<string> Members { get; set; } = [];
         // Members that code outside the repository, or the compiler, can call once an instance exists.
         public HashSet<string> Callbacks { get; set; } = [];
-        public HashSet<string> PropertyTypes { get; set; } = [];
+        // Types of properties and serializable fields. A serializer that receives this type creates them too.
+        public HashSet<string> ValueTypes { get; set; } = [];
         public Dictionary<string, HashSet<string>> Implements { get; set; } = [];
     }
 
@@ -78,6 +81,7 @@ internal sealed class Reachability
             member.Names.UnionWith(source.Names);
             member.Unknown ??= source.Unknown;
             member.ConfiguresModel |= source.ConfiguresModel;
+            member.FindsMembers |= source.FindsMembers;
         }
 
         foreach (var (key, source) in part.Types)
@@ -86,7 +90,7 @@ internal sealed class Reachability
             type.Bases.UnionWith(source.Bases);
             type.Members.UnionWith(source.Members);
             type.Callbacks.UnionWith(source.Callbacks);
-            type.PropertyTypes.UnionWith(source.PropertyTypes);
+            type.ValueTypes.UnionWith(source.ValueTypes);
             foreach (var (slot, members) in source.Implements)
             {
                 if (!type.Implements.TryGetValue(slot, out var all))
@@ -121,13 +125,13 @@ internal sealed class Reachability
     // Integer IDs and reused buffers: a large suite follows thousands of tests through tens of thousands of members.
     private sealed class Graph
     {
-        private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, string? Unknown);
-        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] PropertyTypes, (int Slot, int[] Members)[] Implements);
+        private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, string? Unknown, bool FindsMembers);
+        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _types = new(StringComparer.Ordinal);
         // The manifest writes Type`1 where source keys write Type<T>.
-        private readonly Dictionary<string, string> _genericTypes = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<string>> _genericTypes = new(StringComparer.Ordinal);
         private readonly Part _source;
         private readonly Node?[] _nodes;
         private readonly TypeNode?[] _typeNodes;
@@ -137,6 +141,8 @@ internal sealed class Reachability
         private readonly int[] _live;
         private readonly int[] _named;
         private readonly Stack<int> _pending = new();
+        private readonly List<int> _liveTypes = [];
+        private bool _findsMembers;
         private int _run;
 
         internal Graph(Part source)
@@ -149,17 +155,23 @@ internal sealed class Reachability
             foreach (var (key, member) in source.Members)
             {
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
-                    Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names), member.Unknown);
+                    Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names), member.Unknown, member.FindsMembers);
                 Set(nodes, Id(_members, key), node);
             }
 
             foreach (var (key, type) in source.Types)
             {
                 Set(typeNodes, Id(_types, key), new TypeNode(Types(type.Bases), Members(type.Members), Members(type.Callbacks),
-                    Types(type.PropertyTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray()));
+                    Types(type.ValueTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray()));
                 if (key.Contains('<'))
                 {
-                    _genericTypes.TryAdd(MetadataName(key), key);
+                    // Two projects can name the type parameters of equally named types differently.
+                    if (!_genericTypes.TryGetValue(MetadataName(key), out var keys))
+                    {
+                        _genericTypes.Add(MetadataName(key), keys = []);
+                    }
+
+                    keys.Add(key);
                 }
             }
 
@@ -212,8 +224,10 @@ internal sealed class Reachability
         {
             _run++;
             _pending.Clear();
-            testType = _genericTypes.GetValueOrDefault(testType, testType);
-            if (!_source.Types.ContainsKey(testType))
+            _liveTypes.Clear();
+            _findsMembers = false;
+            var testTypes = _genericTypes.GetValueOrDefault(testType) ?? [testType];
+            if (!_source.Types.ContainsKey(testTypes[0]))
             {
                 return (null, testType);
             }
@@ -225,9 +239,16 @@ internal sealed class Reachability
 
             // A test can be declared in a base class. The framework also runs both constructors.
             var declared = false;
-            var chain = new Stack<string>([testType]);
+            var chain = new Stack<string>(testTypes);
+            // Projects can declare equally named types, and their merged base types can form a cycle.
+            var visited = new HashSet<string>(StringComparer.Ordinal);
             while (chain.TryPop(out var current))
             {
+                if (!visited.Add(current))
+                {
+                    continue;
+                }
+
                 foreach (var name in (string[])[method, ".ctor", ".cctor", ".initializers"])
                 {
                     if (_members.TryGetValue(current + "::" + name, out var id))
@@ -248,7 +269,11 @@ internal sealed class Reachability
                 return (null, testType + "::" + method);
             }
 
-            Live(_types[testType]);
+            foreach (var type in testTypes)
+            {
+                Live(_types[type]);
+            }
+
             string? unknown = null;
             while (_pending.TryPop(out var current))
             {
@@ -265,6 +290,15 @@ internal sealed class Reachability
                 if (node.Unknown != null)
                 {
                     unknown ??= $"{node.Key}, which uses {node.Unknown}";
+                }
+
+                if (node.FindsMembers && !_findsMembers)
+                {
+                    _findsMembers = true;
+                    for (var i = 0; i < _liveTypes.Count; i++)
+                    {
+                        Name(_liveTypes[i]);
+                    }
                 }
 
                 foreach (var call in node.Calls)
@@ -329,6 +363,12 @@ internal sealed class Reachability
             }
 
             _live[type] = _run;
+            _liveTypes.Add(type);
+            if (_findsMembers)
+            {
+                Name(type);
+            }
+
             if (_typeNodes[type] is not { } node)
             {
                 return;
@@ -365,7 +405,7 @@ internal sealed class Reachability
             }
 
             PushAll(node.Members);
-            foreach (var related in node.PropertyTypes.Concat(node.Bases))
+            foreach (var related in node.ValueTypes.Concat(node.Bases))
             {
                 Name(related);
             }
@@ -376,13 +416,18 @@ internal sealed class Reachability
     {
         var part = new Part();
         // TUnit's generated sources call every test from a module initializer. Attributes already describe those calls.
-        if (!model.SyntaxTree.FilePath.Contains("TUnit.Core.SourceGenerator", StringComparison.Ordinal))
+        if (!IsGeneratedByTUnit(model.SyntaxTree.FilePath))
         {
             new Walker(model, part, token).Run();
         }
 
         return part;
     }
+
+    // Generated files are at <generator assembly>/<generator type>/<name>.g.cs.
+    private static bool IsGeneratedByTUnit(string path) => path.EndsWith(".g.cs", StringComparison.Ordinal) &&
+        path.Split('/', '\\') is [.., "TUnit.Core.SourceGenerator", var generator, _] &&
+        generator.StartsWith("TUnit.Core.SourceGenerator.", StringComparison.Ordinal);
 
     private sealed class Walker(SemanticModel model, Part part, CancellationToken token)
     {
@@ -458,6 +503,11 @@ internal sealed class Reachability
             }
 
             AddAttributes(initializers, type.GetAttributes(), type);
+            if (HasDataSource(type))
+            {
+                AddNames(initializers.Names, type.InstanceConstructors.SelectMany(constructor => constructor.Parameters).Select(parameter => parameter.Type));
+            }
+
             if (StartsApplication(type))
             {
                 initializers.Unknown ??= "an application started by the test";
@@ -487,15 +537,21 @@ internal sealed class Reachability
                     part.Member(Key(member)).Calls.Add(key + "::.cctor");
                 }
 
-                if (member is IFieldSymbol)
+                if (member is IFieldSymbol field)
                 {
+                    // Serializers use public fields, and others only with an attribute.
+                    if (field.DeclaredAccessibility == Accessibility.Public || field.GetAttributes().Length > 0)
+                    {
+                        AddNames(node.ValueTypes, [field.Type]);
+                    }
+
                     continue;
                 }
 
                 node.Members.Add(Key(member));
                 if (member is IPropertySymbol property)
                 {
-                    AddNames(node.PropertyTypes, [property.Type]);
+                    AddNames(node.ValueTypes, [property.Type]);
                 }
 
                 if (member is IMethodSymbol { MethodKind: MethodKind.Destructor } || ImplicitMembers.Contains(SourceImpact.MemberName(member.Name)))
@@ -562,7 +618,8 @@ internal sealed class Reachability
             {
                 // Data source attributes and initializers on a property or field apply to each instance.
                 part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
-                AddNames(member.Names, ((symbol as IFieldSymbol)?.Type ?? ((IPropertySymbol)symbol).Type) is INamedTypeSymbol type ? type.TypeArguments : []);
+                var type = (symbol as IFieldSymbol)?.Type ?? ((IPropertySymbol)symbol).Type;
+                AddNames(member.Names, HasDataSource(symbol) ? [type] : type is INamedTypeSymbol named ? named.TypeArguments : []);
             }
 
             AddAttributes(member, symbol.GetAttributes(), symbol.ContainingType);
@@ -571,6 +628,10 @@ internal sealed class Reachability
                 foreach (var parameter in method.Parameters)
                 {
                     AddAttributes(member, parameter.GetAttributes(), symbol.ContainingType);
+                    if (HasDataSource(method) || HasDataSource(parameter))
+                    {
+                        AddNames(member.Names, [parameter.Type]);
+                    }
                 }
 
                 AddHooks(method, key, owner);
@@ -653,6 +714,10 @@ internal sealed class Reachability
             }
         }
 
+        // A data source without an explicit type creates the type of the parameter or property.
+        private static bool HasDataSource(ISymbol symbol) =>
+            symbol.GetAttributes().Any(attribute => SourceImpact.DataSource(attribute.AttributeClass));
+
         private static void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types)
         {
             foreach (var type in types)
@@ -705,6 +770,24 @@ internal sealed class Reachability
                     case VariableDeclarationSyntax { Parent: UsingStatementSyntax or LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 } } resource:
                         AddDisposal(member, model.GetTypeInfo(resource.Type, token).Type);
                         break;
+                    case ListPatternSyntax when model.GetOperation(node, token) is IListPatternOperation list:
+                        AddSymbol(member, list.LengthSymbol);
+                        AddSymbol(member, list.IndexerSymbol);
+                        break;
+                    case SlicePatternSyntax when model.GetOperation(node, token) is ISlicePatternOperation slice:
+                        AddSymbol(member, slice.SliceSymbol);
+                        break;
+                    case SpreadElementSyntax spread when model.GetTypeInfo(spread.Expression, token).Type is { } spreadType:
+                        // A spread can read the size, and enumerates the source without a loop.
+                        foreach (var name in (string[])["Length", "Count", "GetEnumerator"])
+                        {
+                            foreach (var candidate in model.LookupSymbols(spread.SpanStart, spreadType, name, includeReducedExtensionMethods: true))
+                            {
+                                AddSymbol(member, candidate);
+                            }
+                        }
+
+                        break;
                     case QueryClauseSyntax clause:
                         var query = model.GetQueryClauseInfo(clause, token);
                         AddSymbol(member, query.CastInfo.Symbol);
@@ -727,24 +810,45 @@ internal sealed class Reachability
         {
             var conversion = model.GetConversion(expression, token);
             AddSymbol(member, conversion.MethodSymbol);
+            // Code that receives a plain object can only use it through reflection, as serializers do.
+            var info = model.GetTypeInfo(expression, token);
+            if (conversion.IsReference && info.ConvertedType?.SpecialType == SpecialType.System_Object && info.Type is { } hidden)
+            {
+                AddNames(member.Names, [hidden]);
+            }
+
             if (conversion.IsInterpolatedStringHandler || conversion.IsCollectionExpression || conversion.IsBoxing)
             {
                 // The compiler creates the target, or an instance of a value type that interfaces can call.
-                var info = model.GetTypeInfo(expression, token);
                 AddNames(member.Names, new[] { conversion.IsBoxing ? info.Type : info.ConvertedType }.OfType<ITypeSymbol>());
             }
 
             if (expression is AwaitExpressionSyntax awaited)
             {
-                var info = model.GetAwaitExpressionInfo(awaited);
-                AddSymbol(member, info.GetAwaiterMethod);
-                AddSymbol(member, info.GetResultMethod);
-                AddSymbol(member, info.IsCompletedProperty);
+                var awaiter = model.GetAwaitExpressionInfo(awaited);
+                AddSymbol(member, awaiter.GetAwaiterMethod);
+                AddSymbol(member, awaiter.GetResultMethod);
+                AddSymbol(member, awaiter.IsCompletedProperty);
             }
 
             if (expression is AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax } assignment)
             {
                 AddDeconstruction(member, model.GetDeconstructionInfo(assignment));
+            }
+
+            // Comparing tuples calls the operators of their elements. No symbol names those operators.
+            if (expression is BinaryExpressionSyntax && model.GetOperation(expression, token) is ITupleBinaryOperation tuples)
+            {
+                AddNames(member.Names, new[] { tuples.LeftOperand.Type, tuples.RightOperand.Type }.OfType<ITypeSymbol>());
+            }
+
+            // Index and Range can become a size read and an integer indexer or Slice call.
+            if (expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
+                model.GetOperation(expression, token) is IImplicitIndexerReferenceOperation access)
+            {
+                AddSymbol(member, access.LengthSymbol);
+                AddSymbol(member, access.IndexerSymbol);
+                return;
             }
 
             if (expression is CollectionExpressionSyntax && model.GetOperation(expression, token) is ICollectionExpressionOperation collection)
@@ -768,6 +872,13 @@ internal sealed class Reachability
                 var symbol = model.GetSymbolInfo(expression, token);
                 if (NamesKnownType(member, expression, symbol.Symbol))
                 {
+                    return;
+                }
+
+                if (symbol.Symbol != null && FindsMembers(symbol.Symbol))
+                {
+                    // typeof names the type, and that already follows every member.
+                    member.FindsMembers |= !IsCalledOnTypeOf(expression);
                     return;
                 }
 
@@ -813,6 +924,18 @@ internal sealed class Reachability
             AddNames(member.Names, [type]);
             return true;
         }
+
+        private static bool FindsMembers(ISymbol symbol) =>
+            IsNamed(symbol.ContainingType, "System.Type") && !symbol.IsStatic && symbol.Name is "GetMethod" or "GetMethods" or "GetProperty" or "GetProperties" or
+                "GetConstructor" or "GetConstructors" or "GetEvent" or "GetEvents" or "GetMember" or "GetMembers" or
+                "FindMembers" or "InvokeMember" or "GetInterfaceMap" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name.StartsWith("Declared", StringComparison.Ordinal) && symbol.Name != "DeclaredFields" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name.StartsWith("GetDeclared", StringComparison.Ordinal) && symbol.Name != "GetDeclaredField" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.RuntimeReflectionExtensions") && symbol.Name is not ("GetRuntimeField" or "GetRuntimeFields" or "GetMethodInfo");
+
+        private static bool IsCalledOnTypeOf(ExpressionSyntax expression) =>
+            (expression as MemberAccessExpressionSyntax ?? (expression as InvocationExpressionSyntax)?.Expression as MemberAccessExpressionSyntax ??
+                expression.Parent as MemberAccessExpressionSyntax)?.Expression is TypeOfExpressionSyntax;
 
         private void AddDeconstruction(Member member, DeconstructionInfo info)
         {
@@ -886,7 +1009,11 @@ internal sealed class Reachability
             {
                 "System.Reflection.Assembly" => name is "GetType" or "GetTypes" or "GetExportedTypes" or "GetForwardedTypes" or "CreateInstance" or
                     "DefinedTypes" or "ExportedTypes" or "EntryPoint",
-                "System.Type" => symbol.IsStatic && name is "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID",
+                "System.Type" => symbol.IsStatic ? name is "GetType" or "GetTypeFromProgID" or "GetTypeFromCLSID" : name is "GetNestedType" or "GetNestedTypes",
+                "System.Reflection.Module" => name is "GetType" or "GetTypes" or "FindTypes" or "GetMethod" or "GetMethods" ||
+                    name.StartsWith("Resolve", StringComparison.Ordinal),
+                "System.Delegate" => name == "CreateDelegate" && symbol is IMethodSymbol create &&
+                    create.Parameters.Any(parameter => parameter.Type.SpecialType == SpecialType.System_String),
                 "System.Activator" or "System.AppDomain" => symbol is IMethodSymbol { Parameters: [{ Type.SpecialType: SpecialType.System_String }, ..] },
                 "System.Diagnostics.Process" => name == "Start",
                 // These read attributes or embedded files.

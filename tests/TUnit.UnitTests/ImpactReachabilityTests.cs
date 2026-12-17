@@ -21,6 +21,7 @@ public class ImpactReachabilityTests
             public class BeforeEveryAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
             public class MethodDataSourceAttribute(string name) : Attribute { public string Name => name; }
             public class ClassDataSourceAttribute<T> : Attribute { }
+            public class ClassDataSourceAttribute(params Type[] types) : Attribute { public Type[] Types => types; }
         }
         namespace Microsoft.EntityFrameworkCore
         {
@@ -203,6 +204,56 @@ public class ImpactReachabilityTests
         class Price { public static implicit operator int(Price price) { App.Changed(); return 1; } }
         class Tests { [Test] public void Check() { int value = new Price(); Library.Use(value); } }
         """)]
+    [Arguments("inferred fixture on a property", """
+        class Fixture { public Fixture() => App.Changed(); }
+        class Tests { [ClassDataSource] public Fixture Data { get; set; } = null!; [Test] public void Check() { } }
+        """)]
+    [Arguments("inferred fixture on a parameter", "class Fixture { public Fixture() => App.Changed(); } class Tests { [Test] public void Check([ClassDataSource] Fixture fixture) { } }")]
+    [Arguments("inferred fixture of a method", "class Fixture { public Fixture() => App.Changed(); } class Tests { [Test, ClassDataSource] public void Check(Fixture fixture) { } }")]
+    [Arguments("inferred fixture of a class", "class Fixture { public Fixture() => App.Changed(); } [ClassDataSource] class Tests(Fixture fixture) { [Test] public void Check() { } }")]
+    [Arguments("field of a serialized type", """
+        class Payload { public Payload() => App.Changed(); }
+        class Envelope { public Payload? Content; }
+        class Tests { [Test] public void Check() => Library.Use(typeof(Envelope)); }
+        """)]
+    [Arguments("object passed to a library", """
+        class Report { public int Total() { App.Changed(); return 1; } }
+        class Tests { [Test] public void Check() => Library.Use(new Report()); }
+        """)]
+    [Arguments("tuple equality", """
+        struct Price { public static bool operator ==(Price a, Price b) { App.Changed(); return true; } public static bool operator !=(Price a, Price b) => false;
+            public override bool Equals(object? other) => false; public override int GetHashCode() => 0; }
+        class Tests { [Test] public void Check() { if ((default(Price), 1) == (default(Price), 1)) return; } }
+        """)]
+    [Arguments("index from end", """
+        struct Window { public int Length { get { App.Changed(); return 1; } } public int this[int index] => index; }
+        class Tests { [Test] public void Check() { Window window = default; _ = window[^1]; } }
+        """)]
+    [Arguments("range", """
+        struct Window { public int Length => 1; public Window Slice(int start, int length) { App.Changed(); return this; } }
+        class Tests { [Test] public void Check() { Window window = default; _ = window[..1]; } }
+        """)]
+    [Arguments("list pattern", """
+        struct Window { public int Length => 1; public int this[int index] { get { App.Changed(); return index; } } }
+        class Tests { [Test] public void Check() { Window window = default; _ = window is [1]; } }
+        """)]
+    [Arguments("spread", """
+        struct Window { public int Count { get { App.Changed(); return 1; } } public List<int>.Enumerator GetEnumerator() => new List<int>().GetEnumerator(); }
+        class Tests { [Test] public void Check() { Window window = default; int[] values = [.. window]; } }
+        """)]
+    [Arguments("instance reflection", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); service.GetType().GetMethod("Run")!.Invoke(service, null); } }
+        """)]
+    [Arguments("member by name", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); service.GetType().GetMethod("Run")!.CreateDelegate(typeof(Action), null); } }
+        """)]
+    [Arguments("type created after the member lookup", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Find(Make()); } static object Make() => Build(); static Service Build() => new(); static void Find(object value) => value.GetType().GetMethods(); }
+        """)]
+    [Arguments("members of a known type", "class Service { void Run() => App.Changed(); } class Tests { [Test] public void Check() => typeof(Service).GetMethods(); }")]
     [Arguments("collection initializer", """
         class Basket : List<int> { public void Add(string item) => App.Changed(); }
         class Tests { [Test] public void Check() => Library.Use(new Basket { "x" }); }
@@ -217,6 +268,8 @@ public class ImpactReachabilityTests
     [Arguments("type search", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes()); }")]
     [Arguments("type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Missing\")!); }")]
     [Arguments("type by computed name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(Environment.NewLine)!); }")]
+    [Arguments("nested type by name", "class Tests { class Inner { } [Test] public void Check() => typeof(Tests).GetNestedType(Environment.NewLine); }")]
+    [Arguments("module search", "class Tests { [Test] public void Check() { foreach (var module in typeof(Tests).Assembly.GetModules()) module.GetTypes(); } }")]
     [Arguments("other process", "class Tests { [Test] public void Check() => System.Diagnostics.Process.Start(\"app\"); }")]
     [Arguments("controllers", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddControllers(); }")]
     [Arguments("library registration", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddLibrary(); }")]
@@ -238,6 +291,7 @@ public class ImpactReachabilityTests
     [Arguments("no call", "class Tests { [Test] public void Check() => App.Other(); }")]
     [Arguments("external call", "class Tests { [Test] public async Task Check() { await Task.Yield(); Library.Use(1); } }")]
     [Arguments("platform type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Any.Name, System.Net.Http\")!); }")]
+    [Arguments("reflection on a known type", "class Tests { [Test] public void Check() => typeof(Tests).GetProperties(); }")]
     [Arguments("framework registration", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddOptions(); }")]
     [Arguments("other implementation", """
         interface IPrice { void Read(); }
@@ -351,6 +405,53 @@ public class ImpactReachabilityTests
         await Assert.That(source.CanFollowTests).IsTrue();
         await Assert.That(Outcome(source)).IsEqualTo("runs");
         await Assert.That(Outcome(source, method: "Other")).IsEqualTo("unaffected");
+    }
+
+    [Test]
+    [Arguments("removed write", "Global.Value = 1;", "", false)]
+    [Arguments("another member keeps the name", "Global.Value = 1; var x = other.Value;", "var x = other.Value;", false)]
+    [Arguments("unrelated removal", "var x = other.Value; x++;", "var x = other.Value;", true)]
+    public async Task A_Removed_Static_Reference_Keeps_Semantic_Selection(string scenario, string before, string after, bool follows)
+    {
+        const string code = "static class Global { public static int Value; } class Other { public int Value => 1; } " +
+            "class Writer { public void Update(Other other) { BODY } } class Tests { [Test] public void Check() { } }";
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code.Replace("BODY", before), code.Replace("BODY", after))).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + code.Replace("BODY", after))], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
+        source.Index(model);
+        source.Reach.Merge("Fixture", Reachability.Index(model));
+        await Assert.That(source.CanFollowTests).IsEqualTo(follows).Because(scenario);
+    }
+
+    [Test]
+    public async Task Equally_Named_Types_Of_Two_Projects_Cannot_Form_An_Endless_Loop()
+    {
+        var reach = new Reachability();
+        Merge("First", "class Y { } class X : Y { [Test] public void Check() { } } class Box<T> { [Test] public void Check() { } }");
+        Merge("Second", "class X { } class Y : X { } class Box<TItem> { [Test] public void Check() => new X(); }");
+        await Assert.That(reach.Follow("X", "Check", ["First"], new HashSet<string>())).IsEqualTo((null, null));
+        // The type parameters have different names, but the manifest calls both Box`1.
+        await Assert.That(reach.Follow("Box`1", "Check", ["First"], new HashSet<string> { "X::.ctor" }).Hit).IsEqualTo("X::.ctor");
+
+        void Merge(string assembly, string code)
+        {
+            var compilation = CSharpCompilation.Create(assembly, [CSharpSyntaxTree.ParseText(Usings + code)], References,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            reach.Merge(assembly, Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        }
+    }
+
+    [Test]
+    [Arguments("src/TUnit.Core.SourceGenerator/Helper.cs", true)]
+    [Arguments("src/TUnit.Core.SourceGenerator/Helpers/Helper.g.cs", true)]
+    [Arguments("obj/TUnit.Core.SourceGenerator/TUnit.Core.SourceGenerator.Generators.TestMetadataGenerator/Tests.g.cs", false)]
+    public async Task Only_Generated_Sources_Are_Skipped(string path, bool indexed)
+    {
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText("class Helper { void Go() { } }", path: path)], References);
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        await Assert.That(part.Members.ContainsKey("Helper::Go")).IsEqualTo(indexed);
     }
 
     [Test]

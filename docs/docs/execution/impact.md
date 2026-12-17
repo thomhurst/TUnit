@@ -233,17 +233,19 @@ For application edits, `--semantic` alone keeps every test with a call it cannot
 tunit-impact run --semantic --reachable --shadow
 ```
 
-Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. A test is skipped only when none of that code changed.
+Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. When the test looks up members by reflection, every member of those types counts. A test is skipped only when none of that code changed.
 
-Impact keeps a test when it cannot follow the code:
+Impact keeps a test when it cannot follow the code and its project depends on the change:
 
 - The code searches an assembly for types, uses `dynamic` or looks up a type by a computed name.
 - The test starts a process, an Aspire project or a `WebApplicationFactory`.
 - The code registers MVC controllers, or calls a registration method of another library that names no types.
 
+A test that starts an application without a project reference to it needs a [declared link](#declare-other-links), as without this option.
+
 The limits of `--semantic` still apply. Only edits to method bodies, and some added or removed methods, can narrow. An edit in a file that declares a generic type keeps the whole project. An edit that touches static mutable state is judged by `--semantic` alone.
 
-Impact can skip a test that runs the change only through shared state. Examples are an object that another test created and a process-wide event. It can also miss types that a library finds by a naming convention. Use `--shadow` until you trust the selection, and run all tests regularly. A [recording](#try-method-analysis-and-historical-coverage) can only add tests to the selection, so it covers some of these cases.
+Impact can skip a test that runs the change only through shared state. Examples are an object that another test created and a process-wide event. It can also miss types that a library finds by a naming convention. Use `--shadow` until you trust the selection, and run all tests regularly. With `--reachable`, a [recording](#try-method-analysis-and-historical-coverage) can only add tests to the selection, so it covers some of these cases. When Impact falls back to `--semantic`, `--coverage` can still exclude tests.
 
 ### Edit, add or remove tests
 

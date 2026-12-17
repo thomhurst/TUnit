@@ -30,6 +30,9 @@ internal sealed class SourceImpact
     private bool? _mayRebind;
     // Full paths of projects without a complete index. Their dependents keep project-level selection.
     internal HashSet<string> Unresolved { get; } = new(Repository.PathsComparer);
+    // The last names of expressions that an edit removed. The index of the current sources cannot bind them.
+    private readonly HashSet<string> _removedReferences = new(StringComparer.Ordinal);
+    private HashSet<string>? _staticNames;
     // Only with --reachable.
     internal Reachability? Reach { get; set; }
 
@@ -37,7 +40,9 @@ internal sealed class SourceImpact
     /// Whether <see cref="Reach"/> can judge the change. It needs every changed member in the index, except removed
     /// ones. A change that uses static mutable state can affect tests that never run it.
     /// </summary>
-    internal bool CanFollowTests => Reach != null && Precise && Changed.All(key =>
+    internal bool CanFollowTests => Reach != null && Precise &&
+        !_removedReferences.Overlaps(_staticNames ??= _static.Where(key => !key.StartsWith("type:", StringComparison.Ordinal))
+            .Select(key => key[(TypeOf(key).Length + 2)..]).ToHashSet(StringComparer.Ordinal)) && Changed.All(key =>
         (Reach.Contains(key) || _removedNames.Contains(key[(TypeOf(key).Length + 2)..])) && !_static.Contains("type:" + TypeOf(key)) &&
         (!_calls.TryGetValue(key, out var calls) || !calls.Overlaps(_static)));
 
@@ -166,6 +171,7 @@ internal sealed class SourceImpact
             if (!SyntaxFactory.AreEquivalent(oldMethods[identity], method))
             {
                 Record(method);
+                RecordRemoved(oldMethods[identity], method);
             }
         }
 
@@ -179,6 +185,7 @@ internal sealed class SourceImpact
         {
             _removedNames.Add(method.Identifier.ValueText);
             Record(method);
+            RecordRemoved(method, null);
         }
 
         foreach (var method in added)
@@ -190,6 +197,18 @@ internal sealed class SourceImpact
 
         void Record(MethodDeclarationSyntax method) =>
             Changed.Add(Containers(method) + "::" + method.Identifier.ValueText);
+
+        // Compare whole expressions: A.Value can disappear while B.Value stays.
+        void RecordRemoved(MethodDeclarationSyntax old, MethodDeclarationSyntax? current)
+        {
+            var kept = current == null ? [] : References(current).Select(name => name.Text).ToHashSet(StringComparer.Ordinal);
+            _removedReferences.UnionWith(References(old).Where(name => !kept.Contains(name.Text)).Select(name => name.Name));
+        }
+
+        static IEnumerable<(string Text, string Name)> References(MethodDeclarationSyntax method) =>
+            method.DescendantNodes().OfType<IdentifierNameSyntax>().Select(name =>
+                ((name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access.WithoutTrivia() : (SyntaxNode)name).ToString(),
+                    name.Identifier.ValueText));
 
         static bool UnsupportedDirectives(SyntaxNode node) => node.ContainsDirectives &&
             node.DescendantTrivia().Any(trivia => trivia.IsDirective &&
@@ -306,6 +325,7 @@ internal sealed class SourceImpact
 
         _uncertain.UnionWith(index.Uncertain);
         _static.UnionWith(index.Static);
+        _staticNames = null;
         _extensionNames.UnionWith(index.ExtensionNames);
         _referencedNames.UnionWith(index.ReferencedNames);
         _mayRebind = null;
@@ -351,7 +371,7 @@ internal sealed class SourceImpact
     internal static bool Hook(INamedTypeSymbol? attribute) =>
         Is(attribute, "BeforeAttribute", "AfterAttribute", "BeforeEveryAttribute", "AfterEveryAttribute");
 
-    private static bool DataSource(INamedTypeSymbol? attribute) =>
+    internal static bool DataSource(INamedTypeSymbol? attribute) =>
         Is(attribute, "ClassConstructorAttribute", "ClassDataSourceAttribute", "MethodDataSourceAttribute") ||
         attribute?.AllInterfaces.Any(i => i.ContainingNamespace.ToDisplayString().StartsWith("TUnit.Core", StringComparison.Ordinal) &&
             (i.Name is "IDataSourceAttribute" or "IClassConstructor" || i.Name.EndsWith("EventReceiver", StringComparison.Ordinal))) == true;
