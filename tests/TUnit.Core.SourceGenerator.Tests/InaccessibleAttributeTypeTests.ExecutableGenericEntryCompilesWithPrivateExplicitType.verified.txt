@@ -12,7 +12,7 @@ internal static class Container_Tests_T_Run__T_TestSource
         Type = typeof(global::Container.Tests<>),
         TypeInfo = new global::TUnit.Core.ConstructedGeneric(typeof(global::Container.Tests<>), [new global::TUnit.Core.GenericParameter(0, false, "T")]),
         Name = "Tests",
-        Namespace = "<global namespace>",
+        Namespace = "",
         Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("PrivateGenericEntry", "PrivateGenericEntry"),
         Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
         Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
@@ -21,7 +21,7 @@ internal static class Container_Tests_T_Run__T_TestSource
 Type = typeof(global::Container),
 TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::Container)),
 Name = "Container",
-Namespace = "<global namespace>",
+Namespace = "",
 Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("PrivateGenericEntry", "PrivateGenericEntry"),
 Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
 Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
@@ -62,7 +62,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
     {
         global::TUnit.Core.TestEntryFactory.Create<global::Container.Tests<int>>(
             methodName: "Run",
-            fullyQualifiedName: "<global namespace>.Container+Tests<int>.Run",
+            fullyQualifiedName: "Container+Tests<int>.Run",
             filePath: "",
             lineNumber: 8,
             startColumnNumber: 9,

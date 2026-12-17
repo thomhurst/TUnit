@@ -1703,7 +1703,8 @@ namespace
                     .IDataSourceAttribute[]? testDataSources = null,
                     .IDataSourceAttribute[]? classDataSources = null,
                     .InjectableProperty[]? injectableProperties = null,
-                    string? methodTypeArgumentsIdentity = null)
+                    string? methodTypeArgumentsIdentity = null,
+                    int inheritanceDepth = 0)
             where T :  class { }
         public static .TestEntry<T> CreateWithClassMetadata<[.(..None | ..PublicParameterlessConstructor | ..PublicConstructors | ..PublicMethods | ..PublicProperties)]  T>(
                     string methodName,
@@ -1769,6 +1770,7 @@ namespace
         public required string FilePath { get; init; }
         public required string FullyQualifiedName { get; init; }
         public bool HasDataSource { get; init; }
+        public int InheritanceDepth { get; init; }
         public .InjectableProperty[] InjectableProperties { get; init; }
         public required <T, int, object?[], .CancellationToken, .> InvokeBody { get; init; }
         public required int LineNumber { get; init; }

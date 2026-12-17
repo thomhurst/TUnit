@@ -1487,14 +1487,6 @@ public class ImpactAnalysisTests
     }
 
     [Test]
-    public async Task Global_Namespace_Ids_Agree_Across_Discovery_Modes()
-    {
-        var generated = Engine.Services.ImpactSession.NormalizeId("<global namespace>.Tests.1.1.Orders.1.1.0");
-        var reflection = Engine.Services.ImpactSession.NormalizeId(".Tests.1.1.Orders.1.1.0");
-        await Assert.That(generated).IsEqualTo(reflection);
-    }
-
-    [Test]
     public async Task Deleted_Input_Overrides_A_Matching_Glob()
     {
         var config = new ImpactConfig { Components = { ["api"] = new Component { Files = ["src/**"] } } };

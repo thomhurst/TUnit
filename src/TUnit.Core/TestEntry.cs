@@ -40,6 +40,12 @@ public sealed class TestEntry<
     /// </summary>
     public string? MethodTypeArgumentsIdentity { get; init; }
 
+    /// <summary>
+    /// The number of steps from the test class to the base class that declares the test method, or 0 when the
+    /// test class declares it. Test ids of inherited tests end with it.
+    /// </summary>
+    public int InheritanceDepth { get; init; }
+
     /// <summary>Fully qualified name: Namespace.Class.Method</summary>
     public required string FullyQualifiedName { get; init; }
 
@@ -136,6 +142,7 @@ public sealed class TestEntry<
             // the MTP method identifier's method name (#7105). TestName keeps the type arguments.
             TestMethodName = MethodMetadata.Name,
             MethodTypeArgumentsIdentity = MethodTypeArgumentsIdentity,
+            InheritanceDepth = InheritanceDepth,
             Dependencies = Dependencies,
             DataSources = TestDataSources,
             ClassDataSources = ClassDataSources,

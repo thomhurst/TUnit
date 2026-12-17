@@ -2940,7 +2940,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
     private static void EmitTestEntryFields(CodeWriter writer, TestMethodMetadata testMethod, ConcreteInstantiation entry, int entryIndex, int groupIndex)
     {
         var methodName = entry.TestName;
-        var namespaceName = testMethod.TypeSymbol.ContainingNamespace?.ToDisplayString() ?? "";
+        var namespaceName = testMethod.TypeSymbol.GetMetadataNamespace();
         var simpleClassName = testMethod.TypeSymbol.GetNestedClassName();
 
         // For generic classes, include type arguments in the class name
@@ -2968,6 +2968,10 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         {
             var identity = $"<{string.Join(", ", entry.MethodTypeArgs.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))}>";
             writer.AppendLine($"methodTypeArgumentsIdentity: \"{EscapeString(identity)}\",");
+        }
+        if (testMethod.InheritanceDepth > 0)
+        {
+            writer.AppendLine($"inheritanceDepth: {testMethod.InheritanceDepth.ToString(CultureInfo.InvariantCulture)},");
         }
         WriteSourceLocationArguments(writer, testMethod);
         WriteFilterDataArguments(writer, testMethod);
@@ -5033,7 +5037,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var writer = new CodeWriter(includeHeader: false);
 
         var methodName = testMethod.MethodSymbol.Name;
-        var namespaceName = testMethod.TypeSymbol.ContainingNamespace?.ToDisplayString() ?? "";
+        var namespaceName = testMethod.TypeSymbol.GetMetadataNamespace();
         var simpleClassName = testMethod.TypeSymbol.GetNestedClassName();
         var fullyQualifiedName = string.IsNullOrEmpty(namespaceName)
             ? $"{simpleClassName}.{methodName}"

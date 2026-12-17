@@ -50,6 +50,7 @@ internal static class TUnit_TestProject_Bugs__1899_DerivedTest_Test1_TestSource
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._1899.DerivedTest>(
             methodName: "Test1",
             fullyQualifiedName: "TUnit.TestProject.Bugs._1899.DerivedTest.Test1",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 14,
             methodMetadata: __mm_0,

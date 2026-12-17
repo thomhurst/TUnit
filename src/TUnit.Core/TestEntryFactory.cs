@@ -44,12 +44,14 @@ public static class TestEntryFactory
         IDataSourceAttribute[]? testDataSources = null,
         IDataSourceAttribute[]? classDataSources = null,
         InjectableProperty[]? injectableProperties = null,
-        string? methodTypeArgumentsIdentity = null) where T : class
+        string? methodTypeArgumentsIdentity = null,
+        int inheritanceDepth = 0) where T : class
     {
         return new TestEntry<T>
         {
             MethodName = methodName,
             MethodTypeArgumentsIdentity = methodTypeArgumentsIdentity,
+            InheritanceDepth = inheritanceDepth,
             FullyQualifiedName = fullyQualifiedName,
             FilePath = filePath,
             LineNumber = lineNumber,

@@ -294,7 +294,7 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
         var containingType = new ContainingType(
             staticProperty.Property.ContainingType.GloballyQualified(),
             staticProperty.Property.ContainingType.Name,
-            staticProperty.Property.ContainingType.ContainingNamespace?.ToDisplayString() ?? string.Empty,
+            staticProperty.Property.ContainingType.GetMetadataNamespace(),
             staticProperty.Property.ContainingType.ContainingAssembly.Name
         );
 

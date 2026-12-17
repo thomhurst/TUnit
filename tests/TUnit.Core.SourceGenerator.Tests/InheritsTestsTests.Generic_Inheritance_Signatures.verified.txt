@@ -1636,6 +1636,7 @@ internal static class TUnit_TestProject_Bugs__7662_InheritedOnly_T_InheritedTest
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.InheritedOnly<int>>(
             methodName: "InheritedTest",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.InheritedOnly<int>.InheritedTest",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 6,
             methodMetadata: __mm_0,
@@ -1705,6 +1706,7 @@ internal static class TUnit_TestProject_Bugs__7662_InheritedAndDeclared_T_Inheri
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.InheritedAndDeclared<int>>(
             methodName: "InheritedTest",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.InheritedAndDeclared<int>.InheritedTest",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 16,
             methodMetadata: __mm_0,
@@ -1779,6 +1781,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.HidesInheritedTest<int>>(
             methodName: "Overload",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.HidesInheritedTest<int>.Overload",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 44,
             hasDataSource: true,
@@ -1858,6 +1861,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>>(
             methodName: "Example",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>.Example",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 81,
             hasDataSource: true,
@@ -1935,6 +1939,7 @@ internal static class TUnit_TestProject_Bugs__7662_RetainsInheritedOverloads_T_D
             methodName: "DifferentArity<int>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsInheritedOverloads<int>.DifferentArity<int>",
             methodTypeArgumentsIdentity: "<int>",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 85,
             methodMetadata: __mm_0,
@@ -2008,6 +2013,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new 
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.RetainsCoincidingOverloads<string>>(
             methodName: "Example",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.RetainsCoincidingOverloads<string>.Example",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 104,
             hasDataSource: true,
@@ -2094,6 +2100,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest>(
             methodName: "Overload",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7662.NonGenericHidesInheritedTest.Overload",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 44,
             hasDataSource: true,
