@@ -46,7 +46,7 @@ internal static class PropertyInjectionPlanBuilder
                 {
                     // Static data sources are initialized and owned by the session, not each test.
                     var property = metadata.ContainingType.GetProperty(metadata.PropertyName,
-                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
                     if ((property?.GetMethod ?? property?.SetMethod)?.IsStatic == true)
                     {
                         continue;
