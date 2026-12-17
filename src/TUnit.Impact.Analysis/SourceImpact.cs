@@ -98,6 +98,8 @@ internal sealed class SourceImpact
         bool UsesStaticState(string key) => _static.Contains("type:" + TypeOf(key)) || _calls.TryGetValue(key, out var calls) && calls.Overlaps(_static);
     }
 
+    private readonly HashSet<string> _addedTypes = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Type, string Base)> _addedBases = [];
     private HashSet<string>? _usersOfStaticState;
     private HashSet<string> UsersOfStaticState => _usersOfStaticState ??= _calls.Where(pair => pair.Value.Overlaps(_static))
         .Select(pair => TypeOf(pair.Key)).ToHashSet(StringComparer.Ordinal);
@@ -244,6 +246,8 @@ internal sealed class SourceImpact
         _file.TypeMembers.UnionWith(changes.Members);
         _file.RemovedBases.UnionWith(changes.RemovedBases);
         _changedNames.UnionWith(changes.Names);
+        _addedTypes.UnionWith(changes.AddedTypes);
+        _addedBases.UnionWith(changes.AddedBases);
         if (changes.AddedImports.Count + changes.RemovedImports.Count > 0)
         {
             _imports.Add(file, changes);
@@ -317,8 +321,9 @@ internal sealed class SourceImpact
         {
             foreach (var part in parts)
             {
-                // The base list of an unchanged type can name an added type now, and nothing tells what it named before.
-                if (part.Types.Any(type => !Touched.Types.Contains(type.Key) && type.Value.Uses.Any(used => _changedNames.Contains(Reachability.SimpleName(used)))))
+                // A base that the edit did not add can name an added type now, and nothing tells what it named before.
+                if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents.Select(Reachability.SimpleName)
+                        .Any(name => _changedNames.Contains(name) && !_addedBases.Contains((type.Key, name)))))
                 {
                     _rebound.RemovedBases.Add("");
                 }

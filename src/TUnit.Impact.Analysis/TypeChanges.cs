@@ -26,6 +26,9 @@ internal sealed class TypeChanges
     // The base types that a type no longer lists, including those of a removed type. Each is the metadata name that it has
     // if it is in the namespace of that type, or empty when the syntax cannot tell.
     internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
+    // Types that only the new version has, and base types that the edit added, as the type and the simple name of the base.
+    internal HashSet<string> AddedTypes { get; } = new(StringComparer.Ordinal);
+    internal HashSet<(string Type, string Base)> AddedBases { get; } = [];
     internal List<Import> AddedImports { get; } = [];
     internal List<Import> RemovedImports { get; } = [];
 
@@ -131,6 +134,13 @@ internal sealed class TypeChanges
 
         // One of these can have had that interface.
         var currentBases = Bases(current).Select(Text).ToHashSet(StringComparer.Ordinal);
+        var oldBases = Bases(old).Select(Text).ToHashSet(StringComparer.Ordinal);
+        AddedBases.UnionWith(Bases(current).Where(type => !oldBases.Contains(Text(type))).Select(type => (key, SimpleName(type))));
+        if (before.Length == 0)
+        {
+            AddedTypes.Add(key);
+        }
+
         // A namespace member wins over every import. A nested type can also find its base in the types around it.
         var scope = before.Length > 0 && before[0].Parent is BaseNamespaceDeclarationSyntax or CompilationUnitSyntax ? Scope(before[0]) : null;
         RemovedBases.UnionWith(Bases(old).Where(type => !currentBases.Contains(Text(type))).Select(type => scope == null || type is not SimpleNameSyntax name ? "" :
@@ -212,6 +222,9 @@ internal sealed class TypeChanges
 
     private static IEnumerable<TypeSyntax> Bases(SyntaxNode[] parts) =>
         parts.OfType<BaseTypeDeclarationSyntax>().SelectMany(part => part.BaseList?.Types.Select(type => type.Type) ?? []);
+
+    private static string SimpleName(TypeSyntax type) =>
+        type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault()?.Identifier.ValueText ?? "";
 
     private static string Header(SyntaxNode node) => node switch
     {

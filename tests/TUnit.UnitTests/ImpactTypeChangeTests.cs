@@ -359,11 +359,17 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
-    [Arguments("alias", "using Parent = Lib.ConfigurationBase<Lib.Order>;", "using Parent = Lib.Plain;", "", "", "all")]
-    [Arguments("alias that no base list uses", "using Parent = Lib.ConfigurationBase<Lib.Order>; using Tool = Lib.Order;", "using Parent = Lib.ConfigurationBase<Lib.Order>; using Tool = Lib.Plain;", "", "", "")]
-    [Arguments("added type that hides the base", "using Parent = System.Object;", "using Parent = System.Object;", "", "namespace Suite.Inner { public class Hidden { } }", "all")]
-    [Arguments("added type that hides nothing", "using Parent = System.Object;", "using Parent = System.Object;", "", "namespace Suite.Inner { public class Unrelated { } }", "")]
-    public async Task An_Unchanged_Base_List_Can_Stop_Naming_A_Model_Configuration(string scenario, string before, string after, string oldCode, string code, string expected)
+    [Arguments("alias", "using Parent = Lib.ConfigurationBase<Lib.Order>;", "using Parent = Lib.Plain;", "class Second : Hidden { }", "", "all")]
+    [Arguments("alias that no base list uses", "using Parent = Lib.ConfigurationBase<Lib.Order>; using Tool = Lib.Order;", "using Parent = Lib.ConfigurationBase<Lib.Order>; using Tool = Lib.Plain;", "class Second : Hidden { }", "", "")]
+    [Arguments("added type that hides the base", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }", "namespace Suite.Inner { public class Hidden { } }", "all")]
+    [Arguments("added type that hides the base of an edited type", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { int _a; }",
+        "namespace Suite.Inner { public class Hidden { } }", "all")]
+    [Arguments("added type with an added base", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }",
+        "namespace Suite.Inner { public interface IAdded { } public class Added : IAdded { } }", "")]
+    [Arguments("added base of an existing type", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden, IAdded { }",
+        "namespace Suite.Inner { public interface IAdded { } }", "Builds")]
+    [Arguments("added type that hides nothing", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }", "namespace Suite.Inner { public class Unrelated { } }", "")]
+    public async Task An_Unchanged_Base_List_Can_Stop_Naming_A_Model_Configuration(string scenario, string before, string after, string second, string code, string expected)
     {
         const string types = " namespace Suite.Inner { public class Configuration : Parent { } public class Second : Hidden { } }";
         var files = new Dictionary<string, string>
@@ -372,13 +378,43 @@ public class ImpactTypeChangeTests
                 "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
                 "namespace Suite { public class Hidden : Lib.ConfigurationBase<Lib.Order> { } }",
             ["Configuration.cs"] = before + types,
-            ["Code.cs"] = oldCode,
+            ["Code.cs"] = "",
             ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
                 "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
             ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
         };
-        var selected = Select(files, new(files) { ["Configuration.cs"] = after + types, ["Code.cs"] = code });
+        var selected = Select(files, new(files) { ["Configuration.cs"] = after + types.Replace("class Second : Hidden { }", second), ["Code.cs"] = code });
         await Assert.That(selected).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("delegate parameter", "public delegate void Target([Marker] int value);")]
+    [Arguments("delegate return value", "[return: Marker] public delegate int Target();")]
+    [Arguments("delegate type parameter", "public delegate void Target<[Marker] T>();")]
+    [Arguments("type parameter", "public class Target<[Marker] T> { }")]
+    [Arguments("method parameter", "public class Target { public void Run([Marker] int value) { } }")]
+    [Arguments("method return value", "public class Target { [return: Marker] public int Run() => 1; }")]
+    [Arguments("method type parameter", "public class Target { public void Run<[Marker] T>() { } }")]
+    [Arguments("primary constructor parameter", "public class Target([Marker] int value) { public int Value => value; }")]
+    [Arguments("record parameter", "public record Target([Marker] int Value);")]
+    [Arguments("field", "public class Target { [Marker] public int Value; }")]
+    [Arguments("property", "public class Target { [Marker] public int Value { get; set; } }")]
+    [Arguments("accessor", "public class Target { public int Value { [Marker] get; set; } }")]
+    [Arguments("indexer parameter", "public class Target { public int this[[Marker] int index] => index; }")]
+    [Arguments("event", "public class Target { [Marker] public event System.Action? Changed; }")]
+    [Arguments("enum value", "public enum Target { [Marker] One }")]
+    [Arguments("interface method", "public interface Target { [Marker] void Run(); }")]
+    public async Task A_Changed_Attribute_Selects_The_Tests_That_Can_Read_It(string place, string code)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Marker.cs"] = "[System.AttributeUsage(System.AttributeTargets.All)] public class MarkerAttribute : System.Attribute { public int Value = 1; public override string ToString() => \"a\"; }",
+            ["Code.cs"] = code,
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() { _ = typeof(Target" + (code.Contains("Target<") ? "<>" : "") + ").GetMembers().Length; } }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Marker.cs", "= 1", "= 2")))).IsEqualTo("Uses").Because(place);
+        await Assert.That(Select(files, Edit(files, ("Marker.cs", "\"a\"", "\"b\"")))).IsEqualTo("Uses").Because(place + ", method body");
     }
 
     [Test]

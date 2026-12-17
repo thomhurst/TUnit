@@ -37,6 +37,8 @@ internal sealed class Reachability
         public HashSet<string> Callbacks { get; set; } = [];
         // Types of properties and serializable fields. A serializer that receives this type creates them too.
         public HashSet<string> ValueTypes { get; set; } = [];
+        // The base type and interfaces that the declaration lists.
+        public HashSet<string> Parents { get; set; } = [];
         // Types in the declaration, such as base types and constraints. A change to one of them changes this type too.
         public HashSet<string> Uses { get; set; } = [];
         public Dictionary<string, HashSet<string>> Implements { get; set; } = [];
@@ -104,6 +106,7 @@ internal sealed class Reachability
             type.Callbacks.UnionWith(source.Callbacks);
             type.ValueTypes.UnionWith(source.ValueTypes);
             type.Uses.UnionWith(source.Uses);
+            type.Parents.UnionWith(source.Parents);
             foreach (var (slot, members) in source.Implements)
             {
                 if (!type.Implements.TryGetValue(slot, out var all))
@@ -652,22 +655,43 @@ internal sealed class Reachability
 
         private void AddDeclaration(Type node, INamedTypeSymbol type, SyntaxNode declaration)
         {
+            node.Parents.UnionWith(type.Interfaces.Append(type.BaseType).OfType<INamedTypeSymbol>().Where(InSource).Select(TypeKey));
             AddUses(node.Uses, type.BaseType);
             foreach (var used in type.Interfaces.Concat(type.TypeParameters.SelectMany(parameter => parameter.ConstraintTypes)))
             {
                 AddUses(node.Uses, used);
             }
 
+            // A delegate is all signature. The values of an enum can come from constants of other types.
+            AddUses(node.Uses, declaration is EnumDeclarationSyntax or DelegateDeclarationSyntax ? declaration : null);
             foreach (var used in type.DelegateInvokeMethod is { } invoke ? invoke.Parameters.Select(parameter => parameter.Type).Append(invoke.ReturnType) : [])
             {
                 AddUses(node.Uses, used);
             }
 
-            // The values of an enum can come from constants of other types, as can the arguments of an attribute.
-            AddUses(node.Uses, declaration is EnumDeclarationSyntax ? declaration : null);
-            foreach (var list in declaration is DelegateDeclarationSyntax d ? d.AttributeLists : ((BaseTypeDeclarationSyntax)declaration).AttributeLists)
+            // Reflection on the type can create these attributes. AddType covers the attributes of the other types themselves.
+            var attributes = type.TypeParameters.SelectMany(parameter => parameter.GetAttributes());
+            if (declaration is EnumDeclarationSyntax or DelegateDeclarationSyntax)
             {
-                AddUses(node.Uses, list);
+                attributes = attributes.Concat(type.GetAttributes()).Concat(type.GetMembers().OfType<IFieldSymbol>().SelectMany(field => field.GetAttributes()))
+                    .Concat(type.DelegateInvokeMethod is { } signature
+                        ? signature.GetReturnTypeAttributes().Concat(signature.Parameters.SelectMany(parameter => parameter.GetAttributes())) : []);
+            }
+
+            if (attributes.ToArray() is { Length: > 0 } created)
+            {
+                var key = TypeKey(type) + "::.attributes";
+                node.Members.Add(key);
+                AddAttributes(part.Member(key), created, type);
+            }
+
+            // The arguments of an attribute can come from constants too.
+            if (declaration is BaseTypeDeclarationSyntax { AttributeLists: var lists })
+            {
+                foreach (var list in lists.Concat((declaration as TypeDeclarationSyntax)?.TypeParameterList?.Parameters.SelectMany(parameter => parameter.AttributeLists) ?? []))
+                {
+                    AddUses(node.Uses, list);
+                }
             }
         }
 
@@ -875,8 +899,14 @@ internal sealed class Reachability
             }
 
             AddAttributes(member, symbol.GetAttributes(), symbol.ContainingType);
+            if (symbol is IPropertySymbol indexer)
+            {
+                AddAttributes(member, indexer.Parameters.SelectMany(parameter => parameter.GetAttributes()), symbol.ContainingType);
+            }
+
             if (symbol is IMethodSymbol method)
             {
+                AddAttributes(member, method.GetReturnTypeAttributes().Concat(method.TypeParameters.SelectMany(parameter => parameter.GetAttributes())), symbol.ContainingType);
                 foreach (var parameter in method.Parameters)
                 {
                     AddAttributes(member, parameter.GetAttributes(), symbol.ContainingType);
