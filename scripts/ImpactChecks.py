@@ -700,6 +700,15 @@ public class ConditionalTests
         NoOp();
 #endif
     }
+    // Recording runs a copy of the output. It must stay inside the repository.
+    [Test] public void FindsRepository()
+    {
+        for (var directory = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory); directory != null; directory = directory.Parent)
+        {
+            if (System.IO.Directory.Exists(System.IO.Path.Combine(directory.FullName, ".git"))) return;
+        }
+        throw new System.InvalidOperationException("No repository above " + System.AppContext.BaseDirectory);
+    }
     private static void NoOp() { }
 }
 """)
@@ -721,6 +730,8 @@ public class Price : IPrice { int IPrice.Read() => 42; }
         raise RuntimeError(f"Explicit semantic narrowing did not isolate ReadPrice: {semantic}")
     source.write_text(original)
     impact(repo, "record")
+    if leftovers := list(repo.rglob("impact-record-*")):
+        raise RuntimeError(f"Recording left temporary files: {leftovers}")
     if "Reusing recording" not in impact(repo, "record", "--incremental"):
         raise RuntimeError("Framework-specific dependencies prevented a complete recording")
     with patch.dict(os.environ, ImpactUnrelated="another-session"):
