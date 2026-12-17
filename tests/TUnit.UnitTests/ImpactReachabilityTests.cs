@@ -272,6 +272,10 @@ public class ImpactReachabilityTests
         struct Service { public void Run() => App.Changed(); }
         class Tests { [Test] public void Check() { Service service = default; service.GetType().GetMethod("Run"); } }
         """)]
+    [Arguments("conditional reflection on a struct", """
+        struct Service { public Service() { } public static void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Service? service = new Service(); service?.GetType().GetMethod("Run")!.Invoke(null, null); } }
+        """)]
     [Arguments("type created after the member lookup", """
         class Service { public void Run() => App.Changed(); }
         class Tests { [Test] public void Check() { Find(Make()); } static object Make() => Build(); static Service Build() => new(); static void Find(object value) => value.GetType().GetMethods(); }

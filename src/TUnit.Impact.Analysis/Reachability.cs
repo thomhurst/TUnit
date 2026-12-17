@@ -29,7 +29,6 @@ internal sealed class Reachability
 
     internal sealed class Type
     {
-        public bool IsStruct { get; set; }
         public HashSet<string> Bases { get; set; } = [];
         public HashSet<string> Members { get; set; } = [];
         // Members that code outside the repository, or the compiler, can call once an instance exists.
@@ -88,7 +87,6 @@ internal sealed class Reachability
         foreach (var (key, source) in part.Types)
         {
             var type = _all.Type(key);
-            type.IsStruct |= source.IsStruct;
             type.Bases.UnionWith(source.Bases);
             type.Members.UnionWith(source.Members);
             type.Callbacks.UnionWith(source.Callbacks);
@@ -128,7 +126,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, string? Unknown, bool FindsMembers);
-        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements, bool IsStruct);
+        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _types = new(StringComparer.Ordinal);
@@ -164,7 +162,7 @@ internal sealed class Reachability
             foreach (var (key, type) in source.Types)
             {
                 Set(typeNodes, Id(_types, key), new TypeNode(Types(type.Bases), Members(type.Members), Members(type.Callbacks),
-                    Types(type.ValueTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray(), type.IsStruct));
+                    Types(type.ValueTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray()));
                 if (key.Contains('<'))
                 {
                     // Two projects can name the type parameters of equally named types differently.
@@ -299,7 +297,7 @@ internal sealed class Reachability
                     _findsMembers = true;
                     for (var i = 0; i < _liveTypes.Count; i++)
                     {
-                        FindMembers(_liveTypes[i]);
+                        Name(_liveTypes[i]);
                     }
                 }
 
@@ -368,7 +366,7 @@ internal sealed class Reachability
             _liveTypes.Add(type);
             if (_findsMembers)
             {
-                FindMembers(type);
+                Name(type);
             }
 
             if (_typeNodes[type] is not { } node)
@@ -388,15 +386,6 @@ internal sealed class Reachability
             foreach (var parent in node.Bases)
             {
                 Live(parent);
-            }
-        }
-
-        // Reflection sees a struct only after boxing, which already names the type.
-        private void FindMembers(int type)
-        {
-            if (_typeNodes[type] is { IsStruct: false })
-            {
-                Name(type);
             }
         }
 
@@ -504,7 +493,6 @@ internal sealed class Reachability
         {
             var key = TypeKey(type);
             var node = part.Type(key);
-            node.IsStruct = type.IsValueType;
             var initializers = part.Member(key + "::.initializers");
             if (type.BaseType is { } parent)
             {
@@ -836,13 +824,6 @@ internal sealed class Reachability
             {
                 // The compiler creates the target, or an instance of a value type that interfaces can call.
                 AddNames(member.Names, new[] { conversion.IsBoxing ? info.Type : info.ConvertedType }.OfType<ITypeSymbol>());
-            }
-
-            // Boxes a struct without a conversion.
-            if (expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "GetType" } inspected } &&
-                model.GetTypeInfo(inspected.Expression, token).Type is { IsValueType: true } boxed)
-            {
-                AddNames(member.Names, [boxed]);
             }
 
             if (expression is AwaitExpressionSyntax awaited)
