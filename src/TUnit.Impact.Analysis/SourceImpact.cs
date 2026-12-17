@@ -276,6 +276,12 @@ internal sealed class SourceImpact
                 return;
             }
 
+            if (node.FirstAncestorOrSelf<BaseListSyntax>() != null)
+            {
+                // The base list reads the same, but nothing here tells what it named before.
+                change.RemovedBases.Add("");
+            }
+
             var key = TypeChanges.Key(type);
             if (node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is not { } method ||
                 !change.Changed.Contains(key + "::" + method.Identifier.ValueText))
@@ -311,6 +317,12 @@ internal sealed class SourceImpact
         {
             foreach (var part in parts)
             {
+                // The base list of an unchanged type can name an added type now, and nothing tells what it named before.
+                if (part.Types.Any(type => !Touched.Types.Contains(type.Key) && type.Value.Uses.Any(used => _changedNames.Contains(Reachability.SimpleName(used)))))
+                {
+                    _rebound.RemovedBases.Add("");
+                }
+
                 Touched.Types.UnionWith(part.Types.Keys);
                 Touched.Members.UnionWith(part.Members.Keys);
                 _rebound.Types.UnionWith(part.Types.Keys);

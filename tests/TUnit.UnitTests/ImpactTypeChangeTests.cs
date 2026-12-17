@@ -177,6 +177,8 @@ public class ImpactTypeChangeTests
     [Arguments("removed method", "public class Outer { public int Get() => 1; public int Kept() => 1; }", "public int Get() => 1;", "", "_ = typeof(Outer).GetMethods().Length;")]
     [Arguments("added nested type", "public class Outer { public class Kept { } }", "public class Kept { }", "public class Kept { } public class Inner { public int Value; }",
         "_ = typeof(Outer).GetNestedTypes().Length;")]
+    [Arguments("function pointer in a delegate", "public class Payload { public int A; } public unsafe delegate delegate*<Payload, void> Callback();", "int A;", "int A; public int B;",
+        "_ = typeof(Callback).GetMethod(\"Invoke\")!.ReturnType.GetFunctionPointerParameterTypes()[0].GetFields().Length;")]
     [Arguments("type only tested for", "public class Item { public int A = 1; }", "= 1", "= 2", "object o = 1; _ = o is Item;")]
     [Arguments("overload that wins now", "public static class Run { public static void Go(long a) { } }", "{ } }", "{ } public static void Go(int a) { } }", "Run.Go(1);")]
     [Arguments("extension that wins now", "public static class Run { public static void Go(this object a) { } } public static class More { }",
@@ -354,6 +356,29 @@ public class ImpactTypeChangeTests
         var after = Edit(files, Body);
         after.Remove("Removed.cs");
         await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("alias", "using Parent = Lib.ConfigurationBase<Lib.Order>;", "using Parent = Lib.Plain;", "", "", "all")]
+    [Arguments("alias that no base list uses", "using Parent = Lib.ConfigurationBase<Lib.Order>; using Tool = Lib.Order;", "using Parent = Lib.ConfigurationBase<Lib.Order>; using Tool = Lib.Plain;", "", "", "")]
+    [Arguments("added type that hides the base", "using Parent = System.Object;", "using Parent = System.Object;", "", "namespace Suite.Inner { public class Hidden { } }", "all")]
+    [Arguments("added type that hides nothing", "using Parent = System.Object;", "using Parent = System.Object;", "", "namespace Suite.Inner { public class Unrelated { } }", "")]
+    public async Task An_Unchanged_Base_List_Can_Stop_Naming_A_Model_Configuration(string scenario, string before, string after, string oldCode, string code, string expected)
+    {
+        const string types = " namespace Suite.Inner { public class Configuration : Parent { } public class Second : Hidden { } }";
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public class Order { } public class Plain { } " +
+                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
+                "namespace Suite { public class Hidden : Lib.ConfigurationBase<Lib.Order> { } }",
+            ["Configuration.cs"] = before + types,
+            ["Code.cs"] = oldCode,
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var selected = Select(files, new(files) { ["Configuration.cs"] = after + types, ["Code.cs"] = code });
+        await Assert.That(selected).IsEqualTo(expected).Because(scenario);
     }
 
     [Test]

@@ -133,6 +133,13 @@ internal sealed class Reachability
     internal bool MayBeModelConfiguration(string type, IReadOnlySet<string> changed) => _all.Members.Values.Any(member => member.ConfiguresModel) &&
         !_all.Types.Keys.Any(key => MetadataName(key) == type && !changed.Contains(key) && !_all.ModelConfigurations.Contains(key));
 
+    /// <summary>The name of a type without its namespace, containing types and type parameters.</summary>
+    internal static string SimpleName(string key)
+    {
+        var name = key[(key.LastIndexOf('.') + 1)..];
+        return name.IndexOf('<') is var start && start < 0 ? name : name[..start];
+    }
+
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
 
     /// <summary>
@@ -682,6 +689,14 @@ internal sealed class Reachability
                     break;
                 case IPointerTypeSymbol pointer:
                     AddUses(uses, pointer.PointedAtType);
+                    break;
+                case IFunctionPointerTypeSymbol { Signature: var signature }:
+                    AddUses(uses, signature.ReturnType);
+                    foreach (var parameter in signature.Parameters)
+                    {
+                        AddUses(uses, parameter.Type);
+                    }
+
                     break;
                 case INamedTypeSymbol named:
                     // The members of an extension block belong to its class.
