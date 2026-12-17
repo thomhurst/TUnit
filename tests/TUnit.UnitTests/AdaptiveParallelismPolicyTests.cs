@@ -10,6 +10,67 @@ public class AdaptiveParallelismPolicyTests
     private const double TestsPerSecondPerSlot = 10;
 
     [Test]
+    [Arguments(true, 2)]
+    [Arguments(false, 3)]
+    public async Task Minimum_One_Alone_Allows_A_Third_Four_GiB_Test_On_A_Twelve_GiB_Machine(bool project, int highest)
+    {
+        var projection = new TestMemoryProjection();
+        projection.Observe(1d / 12, 0);
+        var simulation = new Simulation(new ParallelismLimits(Initial: 2, Minimum: 1, Maximum: 8))
+        {
+            MemoryLoad = 9d / 12 / AdaptiveParallelismController.HighMemoryUse,
+            MemoryCeiling = project ? projection.Observe(9d / 12, 2) : int.MaxValue,
+        };
+
+        simulation.RunUntilChange();
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(highest);
+    }
+
+    [Test]
+    public async Task Projection_Clips_A_Multi_Slot_Probe_And_Allows_Growth_After_Memory_Is_Freed()
+    {
+        var projection = new TestMemoryProjection();
+        projection.Observe(0.12, 0);
+        var simulation = new Simulation(new ParallelismLimits(8, 1, 32))
+        {
+            MemoryLoad = 0.8 / AdaptiveParallelismController.HighMemoryUse,
+            MemoryCeiling = projection.Observe(0.8, 8),
+        };
+        simulation.Run(TimeSpan.FromSeconds(30));
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(9);
+
+        simulation.MemoryLoad = 0.4 / AdaptiveParallelismController.HighMemoryUse;
+        simulation.MemoryCeiling = projection.Observe(0.4, 9);
+        simulation.Run(TimeSpan.FromSeconds(30));
+        await Assert.That(simulation.Policy.Limit).IsGreaterThan(9);
+    }
+
+    [Test]
+    public async Task Projection_Reserves_Room_For_Delayed_Child_Allocations_And_Respects_Minimum()
+    {
+        var projection = new TestMemoryProjection();
+        projection.Observe(0.2, 0);
+        projection.Observe(0.2, 2);
+        var simulation = new Simulation(Limits) { MemoryCeiling = projection.Observe(0.75, 2) };
+        simulation.Step();
+
+        await Assert.That(simulation.MemoryCeiling).IsEqualTo(2);
+        await Assert.That(simulation.Changes.Single()).IsEqualTo(new AdaptiveDecision(Limits.Minimum, AdaptiveLimitChange.ProjectedMemoryCap));
+    }
+
+    [Test]
+    public async Task Projection_Needs_A_Measured_Increase_And_A_Current_Reading()
+    {
+        var projection = new TestMemoryProjection();
+        await Assert.That(projection.Observe(0.6, 2)).IsEqualTo(int.MaxValue);
+        await Assert.That(projection.Observe(0.5, 3)).IsEqualTo(int.MaxValue);
+        await Assert.That(projection.Observe(0.8, 3)).IsEqualTo(3);
+        await Assert.That(projection.Observe(null, 4)).IsEqualTo(int.MaxValue);
+        await Assert.That(projection.Observe(0.5, 4)).IsEqualTo(6);
+    }
+
+    [Test]
     public async Task Raises_To_The_Maximum_While_Throughput_Follows_The_Limit()
     {
         var simulation = new Simulation(Limits);
@@ -1995,6 +2056,8 @@ public class AdaptiveParallelismPolicyTests
         // Unset, this process is the only load on the machine.
         public double? ProcessCpuUtilization { get; set; }
 
+        public int MemoryCeiling { get; set; } = int.MaxValue;
+
         public double MemoryLoad { get; set; } = 0.3;
 
         public TimeSpan QueueDelay { get; set; }
@@ -2042,7 +2105,8 @@ public class AdaptiveParallelismPolicyTests
                 OverLimit,
                 OwnCoresChangedBasis,
                 BudgetMembers,
-                ProcessShareCountsChildProcesses));
+                ProcessShareCountsChildProcesses,
+                MemoryCeiling: MemoryCeiling));
 
             if (decision.Change == AdaptiveLimitChange.None)
             {
