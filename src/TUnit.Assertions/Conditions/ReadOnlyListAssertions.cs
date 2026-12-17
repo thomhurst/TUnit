@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 using TUnit.Assertions.Sources;
 
@@ -53,10 +54,10 @@ public class ReadOnlyListHasItemAtAssertion<TList, TItem> : ReadOnlyListConditio
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed($"item at index {_index} was {actualItem}"));
+        return Task.FromResult(AssertionResult.Failed($"item at index {_index} was {MessageValue.Format(actualItem)}"));
     }
 
-    protected override string GetExpectation() => $"to have item {_expected} at index {_index}";
+    protected override string GetExpectation() => $"to have item {MessageValue.Format(_expected)} at index {_index}";
 }
 
 /// <summary>
@@ -398,21 +399,21 @@ public class ReadOnlyListItemAtEqualsAssertion<TList, TItem> : ReadOnlyListCondi
         if (_negate)
         {
             return areEqual
-                ? Task.FromResult(AssertionResult.Failed($"item at index {_index} was {actualItem}"))
+                ? Task.FromResult(AssertionResult.Failed($"item at index {_index} was {MessageValue.Format(actualItem)}"))
                 : AssertionResult._passedTask;
         }
         else
         {
             return areEqual
                 ? AssertionResult._passedTask
-                : Task.FromResult(AssertionResult.Failed($"item at index {_index} was {actualItem}"));
+                : Task.FromResult(AssertionResult.Failed($"item at index {_index} was {MessageValue.Format(actualItem)}"));
         }
     }
 
     protected override string GetExpectation() =>
         _negate
-            ? $"item at index {_index} to not be {_expected}"
-            : $"item at index {_index} to be {_expected}";
+            ? $"item at index {_index} to not be {MessageValue.Format(_expected)}"
+            : $"item at index {_index} to be {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -459,7 +460,7 @@ public class ReadOnlyListItemAtNullAssertion<TList, TItem> : ReadOnlyListConditi
         {
             return isNull
                 ? AssertionResult._passedTask
-                : Task.FromResult(AssertionResult.Failed($"item at index {_index} was {actualItem}"));
+                : Task.FromResult(AssertionResult.Failed($"item at index {_index} was {MessageValue.Format(actualItem)}"));
         }
         else
         {
@@ -595,21 +596,21 @@ public class ReadOnlyListLastItemEqualsAssertion<TList, TItem> : ReadOnlyListCon
         if (_negate)
         {
             return areEqual
-                ? Task.FromResult(AssertionResult.Failed($"last item was {lastItem}"))
+                ? Task.FromResult(AssertionResult.Failed($"last item was {MessageValue.Format(lastItem)}"))
                 : AssertionResult._passedTask;
         }
         else
         {
             return areEqual
                 ? AssertionResult._passedTask
-                : Task.FromResult(AssertionResult.Failed($"last item was {lastItem}"));
+                : Task.FromResult(AssertionResult.Failed($"last item was {MessageValue.Format(lastItem)}"));
         }
     }
 
     protected override string GetExpectation() =>
         _negate
-            ? $"last item to not be {_expected}"
-            : $"last item to be {_expected}";
+            ? $"last item to not be {MessageValue.Format(_expected)}"
+            : $"last item to be {MessageValue.Format(_expected)}";
 }
 
 /// <summary>
@@ -652,7 +653,7 @@ public class ReadOnlyListLastItemNullAssertion<TList, TItem> : ReadOnlyListCondi
         {
             return isNull
                 ? AssertionResult._passedTask
-                : Task.FromResult(AssertionResult.Failed($"last item was {lastItem}"));
+                : Task.FromResult(AssertionResult.Failed($"last item was {MessageValue.Format(lastItem)}"));
         }
         else
         {

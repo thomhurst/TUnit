@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using TUnit.Assertions.Attributes;
+using TUnit.Assertions.Conditions.Helpers;
 using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Conditions;
@@ -16,7 +17,7 @@ public static partial class ComparisonAssertionExtensions
     {
         return value.CompareTo(minimum) > 0
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"received {value}");
+            : AssertionResult.Failed($"received {MessageValue.Format(value)}");
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -26,7 +27,7 @@ public static partial class ComparisonAssertionExtensions
     {
         return value.CompareTo(minimum) >= 0
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"received {value}");
+            : AssertionResult.Failed($"received {MessageValue.Format(value)}");
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -36,7 +37,7 @@ public static partial class ComparisonAssertionExtensions
     {
         return value.CompareTo(maximum) < 0
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"received {value}");
+            : AssertionResult.Failed($"received {MessageValue.Format(value)}");
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -46,6 +47,6 @@ public static partial class ComparisonAssertionExtensions
     {
         return value.CompareTo(maximum) <= 0
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"received {value}");
+            : AssertionResult.Failed($"received {MessageValue.Format(value)}");
     }
 }
