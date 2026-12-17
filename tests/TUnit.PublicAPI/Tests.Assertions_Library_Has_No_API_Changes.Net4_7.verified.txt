@@ -1,4 +1,4 @@
-﻿[assembly: .(".NETStandard,Version=v2.0", FrameworkDisplayName=".NET Standard 2.0")]
+[assembly: .(".NETStandard,Version=v2.0", FrameworkDisplayName=".NET Standard 2.0")]
 namespace .Abstractions
 {
     public interface ICollectionAdapter<out TItem> : ., .<TItem>
@@ -2615,8 +2615,10 @@ namespace .Extensions
     {
         public static ._IsFalse_Assertion IsFalse(this .<bool> source) { }
         public static ._IsFalse_Assertion IsFalse(this .<bool?> source) { }
+        public static ._IsFalse_Assertion IsFalse(this .<object?> source) { }
         public static ._IsTrue_Assertion IsTrue(this .<bool> source) { }
         public static ._IsTrue_Assertion IsTrue(this .<bool?> source) { }
+        public static ._IsTrue_Assertion IsTrue(this .<object?> source) { }
     }
     public static class ByteAssertions
     {
@@ -4721,6 +4723,18 @@ namespace .Extensions
     {
         public NullableHasValueAssertion(.<int?> context, bool negated = false) { }
         protected override .<.> CheckAsync(.<int?> metadata) { }
+        protected override string GetExpectation() { }
+    }
+    public sealed class Object_IsFalse_Assertion : .<object?>
+    {
+        public Object_IsFalse_Assertion(.<object?> context) { }
+        protected override .<.> CheckAsync(.<object?> metadata) { }
+        protected override string GetExpectation() { }
+    }
+    public sealed class Object_IsTrue_Assertion : .<object?>
+    {
+        public Object_IsTrue_Assertion(.<object?> context) { }
+        protected override .<.> CheckAsync(.<object?> metadata) { }
         protected override string GetExpectation() { }
     }
     public static class ProcessAssertionExtensions

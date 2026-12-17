@@ -143,6 +143,29 @@ public class PreferIsTrueOrIsFalseAnalyzerTests
     }
 
     [Test]
+    public async Task No_Error_When_IsEqualTo_True_On_Generic_Value()
+    {
+        await Verifier
+            .VerifyAnalyzerAsync(
+                """
+                using System.Threading.Tasks;
+                using TUnit.Assertions;
+                using TUnit.Assertions.Extensions;
+                using TUnit.Core;
+
+                public class MyClass<TValue>
+                {
+                    [Test]
+                    public async Task MyTest(TValue value)
+                    {
+                        await Assert.That(value).IsEqualTo(true);
+                    }
+                }
+                """
+            );
+    }
+
+    [Test]
     public async Task No_Error_When_IsEqualTo_NonBool()
     {
         await Verifier

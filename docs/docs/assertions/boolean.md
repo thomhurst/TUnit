@@ -116,7 +116,7 @@ Values a `bool` reach you boxed as `object` come from reflection, dictionaries, 
 [Test]
 public async Task Boxed_Boolean()
 {
-    object value = GetBoxedValue(); // e.g. from a dictionary
+    object value = true; // e.g. a boxed bool from a dictionary
 
     await Assert.That(value).IsTrue();  // ✅ passes for boxed true
     // Fails for boxed false, null, or any non-bool object
