@@ -331,6 +331,10 @@ public class ImpactReachabilityTests
         class Basket : List<int> { public void Add(string item) => App.Changed(); }
         class Tests { [Test] public void Check() => Library.Use(new Basket { "x" }); }
         """)]
+    [Arguments("static constructor of a struct before an instance method", """
+        struct Service { static Service() => App.Changed(); public void Run() { } }
+        class Tests { [Test] public void Check() => default(Service).Run(); }
+        """)]
     [Arguments("generic method group", """
         static class Worker { public static void Run<T>() => App.Changed(); }
         class Tests { [Test] public void Check() { Action run = Worker.Run<int>; run(); } }

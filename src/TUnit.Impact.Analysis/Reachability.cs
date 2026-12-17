@@ -533,7 +533,8 @@ internal sealed class Reachability
 
             foreach (var member in type.GetMembers().Where(member => member is IMethodSymbol or IPropertySymbol or IEventSymbol or IFieldSymbol { IsConst: false }))
             {
-                if (member.IsStatic && member is not IMethodSymbol { MethodKind: MethodKind.StaticConstructor })
+                // The static constructor of a struct also runs before its first instance method.
+                if ((member.IsStatic || type.IsValueType && member is not IFieldSymbol) && member is not IMethodSymbol { MethodKind: MethodKind.StaticConstructor })
                 {
                     part.Member(Key(member)).Calls.Add(key + "::.cctor");
                 }
