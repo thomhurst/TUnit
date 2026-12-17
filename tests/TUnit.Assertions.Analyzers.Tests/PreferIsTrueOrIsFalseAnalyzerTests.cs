@@ -115,6 +115,57 @@ public class PreferIsTrueOrIsFalseAnalyzerTests
     }
 
     [Test]
+    public async Task IsEqualTo_True_On_Object_Is_Flagged()
+    {
+        await Verifier
+            .VerifyAnalyzerAsync(
+                """
+                using System.Threading.Tasks;
+                using TUnit.Assertions;
+                using TUnit.Assertions.Extensions;
+                using TUnit.Core;
+
+                public class MyClass
+                {
+                    [Test]
+                    public async Task MyTest()
+                    {
+                        object value = true;
+                        await {|#0:Assert.That(value).IsEqualTo<object>(true)|};
+                    }
+                }
+                """,
+
+                Verifier.Diagnostic(Rules.PreferIsTrueOrIsFalseOverIsEqualToBool)
+                    .WithLocation(0)
+                    .WithArguments("IsTrue", "true")
+            );
+    }
+
+    [Test]
+    public async Task No_Error_When_IsEqualTo_True_On_Generic_Value()
+    {
+        await Verifier
+            .VerifyAnalyzerAsync(
+                """
+                using System.Threading.Tasks;
+                using TUnit.Assertions;
+                using TUnit.Assertions.Extensions;
+                using TUnit.Core;
+
+                public class MyClass<TValue>
+                {
+                    [Test]
+                    public async Task MyTest(TValue value)
+                    {
+                        await Assert.That(value).IsEqualTo(true);
+                    }
+                }
+                """
+            );
+    }
+
+    [Test]
     public async Task No_Error_When_IsEqualTo_NonBool()
     {
         await Verifier

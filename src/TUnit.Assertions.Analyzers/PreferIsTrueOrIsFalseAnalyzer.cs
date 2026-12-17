@@ -62,6 +62,15 @@ public class PreferIsTrueOrIsFalseAnalyzer : ConcurrentDiagnosticAnalyzer
         var suggestedMethod = boolValue.Value ? "IsTrue" : "IsFalse";
         var literalText = boolValue.Value ? "true" : "false";
 
+        // Only suggest the replacement when the extension actually binds for this receiver: the
+        // generated IsTrue/IsFalse extensions exist for IAssertionSource<bool>, IAssertionSource<bool?>
+        // and, since the object overloads, IAssertionSource<object>. For any other TValue the advice
+        // would point at a method that does not compile (TUnit #7982).
+        if (!HasBooleanAssertionExtension(invocationOperation))
+        {
+            return;
+        }
+
         context.ReportDiagnostic(
             Diagnostic.Create(
                 Rules.PreferIsTrueOrIsFalseOverIsEqualToBool,
@@ -70,6 +79,49 @@ public class PreferIsTrueOrIsFalseAnalyzer : ConcurrentDiagnosticAnalyzer
                 literalText)
         );
     }
+
+    private static bool HasBooleanAssertionExtension(IInvocationOperation invocationOperation)
+    {
+        // The receiver may be a concrete assertion (e.g. ValueAssertion<bool>) rather than the
+        // interface itself, so walk its interfaces for IAssertionSource<TValue> too. A generic
+        // TValue of a test class is not bool-like, so it gives no suggestion.
+        var receiverType = GetReceiverType(invocationOperation);
+
+        if (receiverType is null)
+        {
+            return false;
+        }
+
+        return receiverType.AllInterfaces
+            .Append(receiverType as INamedTypeSymbol)
+            .OfType<INamedTypeSymbol>()
+            .Where(i => i.OriginalDefinition is INamedTypeSymbol { Name: "IAssertionSource" } definition &&
+                        definition.ContainingNamespace.ToDisplayString() == "TUnit.Assertions.Core")
+            .SelectMany(i => i.TypeArguments)
+            .Any(IsBoolLike);
+    }
+
+    /// <summary>
+    /// Returns the type the extension method is called on. Newer Roslyn exposes it as the
+    /// invocation's instance; older versions pass it as the extension's first argument.
+    /// </summary>
+    private static ITypeSymbol? GetReceiverType(IInvocationOperation invocationOperation)
+    {
+        if (invocationOperation.Instance?.Type is { } instanceType)
+        {
+            return instanceType;
+        }
+
+        return invocationOperation.TargetMethod.IsExtensionMethod &&
+               invocationOperation.Arguments.Length > 0
+            ? invocationOperation.Arguments[0].Value.Type
+            : null;
+    }
+
+    private static bool IsBoolLike(ITypeSymbol valueArgument) =>
+        valueArgument.SpecialType is SpecialType.System_Boolean or SpecialType.System_Object ||
+        (valueArgument is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
+         nullable.TypeArguments[0].SpecialType == SpecialType.System_Boolean);
 
     private static bool IsTUnitAssertionMethod(IMethodSymbol method)
     {

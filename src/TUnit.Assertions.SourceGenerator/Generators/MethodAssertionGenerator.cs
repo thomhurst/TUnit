@@ -371,7 +371,11 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
             DocumentationId = GetDocumentationId(methodSymbol, cancellationToken),
         };
 
-        var isCovariantCandidate = CovarianceHelper.IsCovariantCandidate(targetType);
+        // An object target cannot go through the covariant shape: its constraint would be the
+        // special class 'object', which C# rejects (CS0702), and a covariant IsTrue would bind to
+        // every reference-typed receiver instead of the object-typed one it exists for (#7982).
+        var isCovariantCandidate = CovarianceHelper.IsCovariantCandidate(targetType)
+            && targetType.SpecialType != SpecialType.System_Object;
         var typeName = targetType.ToDisplayString();
 
         var targetTypeData = new TargetTypeData()
