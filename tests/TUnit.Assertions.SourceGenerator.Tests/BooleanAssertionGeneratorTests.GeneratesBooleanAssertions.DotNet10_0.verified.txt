@@ -160,16 +160,16 @@ public sealed class NullableBool_IsFalse_Assertion : Assertion<bool?>
 /// <summary>
 /// Generated assertion for IsTrue
 /// </summary>
-public sealed class Object_IsTrue_Assertion : Assertion<object?>
+public sealed class Object_IsTrue_Assertion : Assertion<object>
 {
     private static readonly Task<AssertionResult> _passedTask = Task.FromResult(AssertionResult.Passed);
 
-    public Object_IsTrue_Assertion(AssertionContext<object?> context)
+    public Object_IsTrue_Assertion(AssertionContext<object> context)
         : base(context)
     {
     }
 
-    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<object?> metadata)
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<object> metadata)
     {
         var value = metadata.Value;
         var exception = metadata.Exception;
@@ -199,16 +199,16 @@ public sealed class Object_IsTrue_Assertion : Assertion<object?>
 /// <summary>
 /// Generated assertion for IsFalse
 /// </summary>
-public sealed class Object_IsFalse_Assertion : Assertion<object?>
+public sealed class Object_IsFalse_Assertion : Assertion<object>
 {
     private static readonly Task<AssertionResult> _passedTask = Task.FromResult(AssertionResult.Passed);
 
-    public Object_IsFalse_Assertion(AssertionContext<object?> context)
+    public Object_IsFalse_Assertion(AssertionContext<object> context)
         : base(context)
     {
     }
 
-    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<object?> metadata)
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<object> metadata)
     {
         var value = metadata.Value;
         var exception = metadata.Exception;
@@ -276,7 +276,7 @@ public static partial class BooleanAssertionExtensions
     /// <summary>
     /// Generated extension method for IsTrue
     /// </summary>
-    public static Object_IsTrue_Assertion IsTrue(this IAssertionSource<object?> source)
+    public static Object_IsTrue_Assertion IsTrue(this IAssertionSource<object> source)
     {
         source.Context.ExpressionBuilder.Append(".IsTrue()");
         return new Object_IsTrue_Assertion(source.Context);
@@ -285,7 +285,7 @@ public static partial class BooleanAssertionExtensions
     /// <summary>
     /// Generated extension method for IsFalse
     /// </summary>
-    public static Object_IsFalse_Assertion IsFalse(this IAssertionSource<object?> source)
+    public static Object_IsFalse_Assertion IsFalse(this IAssertionSource<object> source)
     {
         source.Context.ExpressionBuilder.Append(".IsFalse()");
         return new Object_IsFalse_Assertion(source.Context);

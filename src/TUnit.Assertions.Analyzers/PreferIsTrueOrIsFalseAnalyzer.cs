@@ -64,7 +64,7 @@ public class PreferIsTrueOrIsFalseAnalyzer : ConcurrentDiagnosticAnalyzer
 
         // Only suggest the replacement when the extension actually binds for this receiver: the
         // generated IsTrue/IsFalse extensions exist for IAssertionSource<bool>, IAssertionSource<bool?>
-        // and, since the object overloads, IAssertionSource<object?>. For any other TValue the advice
+        // and, since the object overloads, IAssertionSource<object>. For any other TValue the advice
         // would point at a method that does not compile (TUnit #7982).
         if (!HasBooleanAssertionExtension(invocationOperation))
         {

@@ -358,10 +358,10 @@ namespace .
     {
         public static ..ShouldAssertion<bool> BeFalse(this ..IShouldSource<bool> source) { }
         public static ..ShouldAssertion<bool?> BeFalse(this ..IShouldSource<bool?> source) { }
-        public static ..ShouldAssertion<object?> BeFalse(this ..IShouldSource<object?> source) { }
+        public static ..ShouldAssertion<object> BeFalse(this ..IShouldSource<object> source) { }
         public static ..ShouldAssertion<bool> BeTrue(this ..IShouldSource<bool> source) { }
         public static ..ShouldAssertion<bool?> BeTrue(this ..IShouldSource<bool?> source) { }
-        public static ..ShouldAssertion<object?> BeTrue(this ..IShouldSource<object?> source) { }
+        public static ..ShouldAssertion<object> BeTrue(this ..IShouldSource<object> source) { }
     }
     public static class ShouldByteAssertions
     {
