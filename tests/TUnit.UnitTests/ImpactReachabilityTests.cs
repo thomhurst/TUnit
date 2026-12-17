@@ -341,6 +341,46 @@ public class ImpactReachabilityTests
         class Service { public void Run() => App.Changed(); }
         class Tests { [Test] public void Check() { var service = new Service(); Library.Inspect($"{service.GetType()}"); } }
         """)]
+    [Arguments("builder of a task-like return type", """
+        [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(WorkBuilder))]
+        struct Work { public WorkAwaiter GetAwaiter() => default; }
+        struct WorkAwaiter : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void GetResult() { } public void OnCompleted(Action continuation) { } }
+        struct WorkBuilder
+        {
+            public static WorkBuilder Create() { App.Changed(); return default; }
+            public Work Task => default;
+            public void Start<TMachine>(ref TMachine machine) where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine => machine.MoveNext();
+            public void SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine machine) { }
+            public void SetResult() { }
+            public void SetException(Exception exception) { }
+            public void AwaitOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.INotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+            public void AwaitUnsafeOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+        }
+        class Service { public static async Work Run() { await Task.Yield(); } }
+        class Tests { [Test] public async Task Check() => await Service.Run(); }
+        """)]
+    [Arguments("builder of a task-like lambda", """
+        [System.Runtime.CompilerServices.AsyncMethodBuilder(typeof(WorkBuilder))]
+        struct Work { public WorkAwaiter GetAwaiter() => default; }
+        struct WorkAwaiter : System.Runtime.CompilerServices.INotifyCompletion { public bool IsCompleted => true; public void GetResult() { } public void OnCompleted(Action continuation) { } }
+        struct WorkBuilder
+        {
+            public static WorkBuilder Create() { App.Changed(); return default; }
+            public Work Task => default;
+            public void Start<TMachine>(ref TMachine machine) where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine => machine.MoveNext();
+            public void SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine machine) { }
+            public void SetResult() { }
+            public void SetException(Exception exception) { }
+            public void AwaitOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.INotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+            public void AwaitUnsafeOnCompleted<TAwaiter, TMachine>(ref TAwaiter awaiter, ref TMachine machine)
+                where TAwaiter : System.Runtime.CompilerServices.ICriticalNotifyCompletion where TMachine : System.Runtime.CompilerServices.IAsyncStateMachine { }
+        }
+        delegate Work Job();
+        class Tests { [Test] public async Task Check() { Job run = async () => await Task.Yield(); await run(); } }
+        """)]
     [Arguments("generic method group", """
         static class Worker { public static void Run<T>() => App.Changed(); }
         class Tests { [Test] public void Check() { Action run = Worker.Run<int>; run(); } }

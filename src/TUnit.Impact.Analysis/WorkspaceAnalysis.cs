@@ -391,9 +391,6 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             var graph = solution.GetProjectDependencyGraph();
             var stamps = new Dictionary<ProjectId, string>();
-            // Reachability treats the code of these projects as a library, because they are not indexed.
-            var external = solution.Projects.Where(project => project.FilePath is { } location && IsExternalProject(Environment.CurrentDirectory, location))
-                .Select(project => project.AssemblyName).ToHashSet(StringComparer.Ordinal);
             foreach (var id in graph.GetTopologicallySortedProjects(token))
             {
                 var project = solution.GetProject(id)!;
@@ -423,6 +420,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(project.FilePath!);
                 Add(reachable.ToString());
+                // Reachability treats the code of these projects as a library, because they are not indexed. One compilation cannot
+                // reference two assemblies with the same simple name, but another project inside the repository can share the name.
+                var external = graph.GetProjectsThatThisProjectTransitivelyDependsOn(id).Select(solution.GetProject)
+                    .Where(reference => reference?.FilePath is { } path && IsExternalProject(Environment.CurrentDirectory, path))
+                    .Select(reference => reference!.AssemblyName).ToHashSet(StringComparer.Ordinal);
                 foreach (var name in external.Order(StringComparer.Ordinal))
                 {
                     Add(name);

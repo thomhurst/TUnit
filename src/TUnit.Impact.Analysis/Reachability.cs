@@ -665,9 +665,20 @@ internal sealed class Reachability
                 }
 
                 AddHooks(method, key, owner);
+                AddBuilder(member, method);
             }
 
             AddCode(member, syntax);
+        }
+
+        // The compiler calls the builder that a task-like return type declares, with no call in the source.
+        private void AddBuilder(Member member, IMethodSymbol? method)
+        {
+            if (method is { IsAsync: true, ReturnType: INamedTypeSymbol returned })
+            {
+                AddAttributes(member, returned.OriginalDefinition.GetAttributes()
+                    .Where(attribute => IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.AsyncMethodBuilderAttribute")), returned);
+            }
         }
 
         private void AddHooks(IMethodSymbol method, string key, string owner)
@@ -772,6 +783,11 @@ internal sealed class Reachability
         {
             foreach (var node in code.DescendantNodes(node => node is not AttributeListSyntax))
             {
+                if (node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+                {
+                    AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);
+                }
+
                 switch (node)
                 {
                     case GenericNameSyntax generic:
