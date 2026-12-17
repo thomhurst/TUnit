@@ -251,7 +251,7 @@ Impact keeps a test when it cannot follow the code and its project depends on th
 
 A test that starts an application without a project reference to it needs a [declared link](#declare-other-links), as without this option.
 
-An edit to a source generator that the tests build with keeps the whole project. So does a changed file that is not C# and that the project or its references use. An edit that touches static mutable state is judged by `--semantic` alone.
+An edit to a source generator that the tests build with keeps the whole project. Impact only sees the current output of a generator. If an edit to other code makes a generator leave out a declaration, a test that looks for that declaration by reflection can be skipped. So does a changed file that is not C# and that the project or its references use. An edit that touches static mutable state is judged by `--semantic` alone.
 
 Impact can skip a test that runs the change only through shared state. Examples are an object that another test created and a process-wide event. It can also miss types that a library finds by a naming convention. Use `--shadow` until you trust the selection, and run all tests regularly. With `--reachable`, a [recording](#try-method-analysis-and-historical-coverage) can only add tests to the selection, so it covers some of these cases. When Impact falls back to `--semantic`, `--coverage` can still exclude tests.
 

@@ -37,7 +37,7 @@ internal sealed class Reachability
         public HashSet<string> Callbacks { get; set; } = [];
         // Types of properties and serializable fields. A serializer that receives this type creates them too.
         public HashSet<string> ValueTypes { get; set; } = [];
-        // The names in the base list, as TypeChanges.BaseName writes them.
+        // The names in the base list, as TypeChanges.BaseName writes them, and the names that they stand for behind an alias.
         public HashSet<string> Parents { get; set; } = [];
         // Types in the declaration, such as base types and constraints. A change to one of them changes this type too.
         public HashSet<string> Uses { get; set; } = [];
@@ -570,7 +570,8 @@ internal sealed class Reachability
     /// partial type, the generator may only own the members.
     /// </summary>
     internal static IEnumerable<string> DeclaredTypes(SyntaxNode root) => root.DescendantNodes().Where(node => TypeChanges.IsType(node) &&
-        (node is not TypeDeclarationSyntax type || !type.Modifiers.Any(SyntaxKind.PartialKeyword) || type.AttributeLists.SelectMany(list => list.Attributes)
+        (node is not TypeDeclarationSyntax type || !type.Modifiers.Any(SyntaxKind.PartialKeyword) || type.BaseList != null ||
+            type.AttributeLists.SelectMany(list => list.Attributes)
             .Any(attribute => attribute.ArgumentList != null && !attribute.Name.ToString().Contains("GeneratedCode", StringComparison.Ordinal))))
         .Select(TypeChanges.Key);
 
@@ -657,7 +658,15 @@ internal sealed class Reachability
 
         private void AddDeclaration(Type node, INamedTypeSymbol type, SyntaxNode declaration)
         {
-            node.Parents.UnionWith((declaration as BaseTypeDeclarationSyntax)?.BaseList?.Types.Select(parent => TypeChanges.BaseName(parent.Type)) ?? []);
+            foreach (var parent in (declaration as BaseTypeDeclarationSyntax)?.BaseList?.Types.Select(parent => parent.Type) ?? [])
+            {
+                node.Parents.Add(TypeChanges.BaseName(parent));
+                if (model.GetTypeInfo(parent, token).Type is { } bound)
+                {
+                    node.Parents.Add(bound.MetadataName);
+                }
+            }
+
             AddUses(node.Uses, type.BaseType);
             foreach (var used in type.Interfaces.Concat(type.TypeParameters.SelectMany(parameter => parameter.ConstraintTypes)))
             {

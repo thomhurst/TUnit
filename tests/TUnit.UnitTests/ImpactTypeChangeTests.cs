@@ -364,6 +364,8 @@ public class ImpactTypeChangeTests
     [Arguments("added type that hides the base", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }", "namespace Suite.Inner { public class Hidden { } }", "all")]
     [Arguments("added type that hides the base of an edited type", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { int _a; }",
         "namespace Suite.Inner { public class Hidden { } }", "all")]
+    [Arguments("added type that hides the target of an alias", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }",
+        "namespace Suite.Inner { public class Aliased { } }", "all")]
     [Arguments("added partial declaration of an existing type", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }",
         "namespace Suite.Inner { public class Other { } public partial class Third { } }", "all")]
     [Arguments("added base with the name of a kept one", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden, Hidden<int> { }",
@@ -380,8 +382,9 @@ public class ImpactTypeChangeTests
         {
             ["Lib.cs"] = "namespace Lib { public class Order { } public class Plain { } " +
                 "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
-                "namespace Suite { public class Hidden : Lib.ConfigurationBase<Lib.Order> { } public class Other : Lib.ConfigurationBase<Lib.Order> { } }",
+                "namespace Suite { public class Hidden : Lib.ConfigurationBase<Lib.Order> { } public class Other : Lib.ConfigurationBase<Lib.Order> { } public class Aliased : Lib.ConfigurationBase<Lib.Order> { } }",
             ["Configuration.cs"] = before + types,
+            ["Alias.cs"] = "namespace Suite.Inner { using Alias = Aliased; public class Fourth : Alias { } }",
             ["Code.cs"] = "",
             ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
                 "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
@@ -426,6 +429,7 @@ public class ImpactTypeChangeTests
     [Arguments("public delegate void Callback(int a);", "Callback")]
     [Arguments("[System.ComponentModel.Description(\"1 item\")] public partial class Registry { }", "Registry")]
     [Arguments("public class Marker { }", "Marker")]
+    [Arguments("public interface IMarker { } public partial class Handwritten : IMarker { }", "IMarker,Handwritten")]
     [Arguments("[System.CodeDom.Compiler.GeneratedCode(\"a\", \"1\")] public partial class Handwritten { void Run() { } }", null)]
     public async Task Generated_Declarations_Can_Depend_On_A_Changed_Type(string code, string? type)
     {
@@ -435,7 +439,7 @@ public class ImpactTypeChangeTests
         source.Read("Code.cs", before, before.Replace("= 1", "= 2"), true);
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code, path: path)], ImpactReachabilityTests.References);
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string> { path }, default);
-        await Assert.That(source.Touched.Types.Where(name => name != "Item")).IsEquivalentTo(type == null ? [] : new[] { type });
+        await Assert.That(source.Touched.Types.Where(name => name != "Item")).IsEquivalentTo(type?.Split(',') ?? []);
     }
 
     [Test]
