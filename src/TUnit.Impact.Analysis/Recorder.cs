@@ -101,7 +101,7 @@ internal static class Recorder
             var source = Path.GetDirectoryName(Path.GetFullPath(output))!;
             // Stay beside the output. Tests may look for repository files above their own directory.
             var location = Path.Combine(Path.GetDirectoryName(source) ?? source, "impact-record-" + Guid.NewGuid().ToString("N")[..8]);
-            // Other users must not read the recording, as with a system temporary directory.
+            // Keep it private on Unix, like a system temporary directory. On Windows it has the permissions of the build output.
             var copy = OperatingSystem.IsWindows()
                 ? Directory.CreateDirectory(location)
                 : Directory.CreateDirectory(location, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
