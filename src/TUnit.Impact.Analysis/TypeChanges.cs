@@ -26,7 +26,8 @@ internal sealed class TypeChanges
     // The base types that a type no longer lists, including those of a removed type. Each is the metadata name that it has
     // if it is in the namespace of that type, or empty when the syntax cannot tell.
     internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
-    // Types that only the new version has, and base types that the edit added, as the type and the simple name of the base.
+    // Types that only the new version has, and base types that the edit added, as the type and the name of the base. Another
+    // file can declare more of a partial type, so these leave it out.
     internal HashSet<string> AddedTypes { get; } = new(StringComparer.Ordinal);
     internal HashSet<(string Type, string Base)> AddedBases { get; } = [];
     internal List<Import> AddedImports { get; } = [];
@@ -135,10 +136,14 @@ internal sealed class TypeChanges
         // One of these can have had that interface.
         var currentBases = Bases(current).Select(Text).ToHashSet(StringComparer.Ordinal);
         var oldBases = Bases(old).Select(Text).ToHashSet(StringComparer.Ordinal);
-        AddedBases.UnionWith(Bases(current).Where(type => !oldBases.Contains(Text(type))).Select(type => (key, SimpleName(type))));
-        if (before.Length == 0)
+        if (!after.OfType<BaseTypeDeclarationSyntax>().Any(type => type.Modifiers.Any(SyntaxKind.PartialKeyword)))
         {
-            AddedTypes.Add(key);
+            var kept = Bases(current).Where(type => oldBases.Contains(Text(type))).Select(BaseName).ToHashSet(StringComparer.Ordinal);
+            AddedBases.UnionWith(Bases(current).Select(BaseName).Where(name => !kept.Contains(name)).Select(name => (key, name)));
+            if (before.Length == 0)
+            {
+                AddedTypes.Add(key);
+            }
         }
 
         // A namespace member wins over every import. A nested type can also find its base in the types around it.
@@ -223,8 +228,9 @@ internal sealed class TypeChanges
     private static IEnumerable<TypeSyntax> Bases(SyntaxNode[] parts) =>
         parts.OfType<BaseTypeDeclarationSyntax>().SelectMany(part => part.BaseList?.Types.Select(type => type.Type) ?? []);
 
-    private static string SimpleName(TypeSyntax type) =>
-        type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault()?.Identifier.ValueText ?? "";
+    /// <summary>The name of a base type as written, without its namespace but with its number of type arguments.</summary>
+    internal static string BaseName(TypeSyntax type) => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault() is { } name
+        ? name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "") : "";
 
     private static string Header(SyntaxNode node) => node switch
     {

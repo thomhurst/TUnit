@@ -37,7 +37,7 @@ internal sealed class Reachability
         public HashSet<string> Callbacks { get; set; } = [];
         // Types of properties and serializable fields. A serializer that receives this type creates them too.
         public HashSet<string> ValueTypes { get; set; } = [];
-        // The base type and interfaces that the declaration lists.
+        // The names in the base list, as TypeChanges.BaseName writes them.
         public HashSet<string> Parents { get; set; } = [];
         // Types in the declaration, such as base types and constraints. A change to one of them changes this type too.
         public HashSet<string> Uses { get; set; } = [];
@@ -135,13 +135,6 @@ internal sealed class Reachability
     /// <param name="changed">The types that changed.</param>
     internal bool MayBeModelConfiguration(string type, IReadOnlySet<string> changed) => _all.Members.Values.Any(member => member.ConfiguresModel) &&
         !_all.Types.Keys.Any(key => MetadataName(key) == type && !changed.Contains(key) && !_all.ModelConfigurations.Contains(key));
-
-    /// <summary>The name of a type without its namespace, containing types and type parameters.</summary>
-    internal static string SimpleName(string key)
-    {
-        var name = key[(key.LastIndexOf('.') + 1)..];
-        return name.IndexOf('<') is var start && start < 0 ? name : name[..start];
-    }
 
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
 
@@ -572,6 +565,15 @@ internal sealed class Reachability
         .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
         .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
 
+    /// <summary>
+    /// The generated types whose declaration itself can depend on something else, such as the values of an enum. Of a
+    /// partial type, the generator may only own the members.
+    /// </summary>
+    internal static IEnumerable<string> DeclaredTypes(SyntaxNode root) => root.DescendantNodes().Where(node => TypeChanges.IsType(node) &&
+        (node is not TypeDeclarationSyntax type || !type.Modifiers.Any(SyntaxKind.PartialKeyword) || type.AttributeLists.SelectMany(list => list.Attributes)
+            .Any(attribute => attribute.ArgumentList != null && !attribute.Name.ToString().Contains("GeneratedCode", StringComparison.Ordinal))))
+        .Select(TypeChanges.Key);
+
     // Generated files are at <generator assembly>/<generator type>/<name>.g.cs.
     private static bool IsGeneratedByTUnit(string path) => path.EndsWith(".g.cs", StringComparison.Ordinal) &&
         path.Split('/', '\\') is [.., "TUnit.Core.SourceGenerator", var generator, _] &&
@@ -655,7 +657,7 @@ internal sealed class Reachability
 
         private void AddDeclaration(Type node, INamedTypeSymbol type, SyntaxNode declaration)
         {
-            node.Parents.UnionWith(type.Interfaces.Append(type.BaseType).OfType<INamedTypeSymbol>().Where(InSource).Select(TypeKey));
+            node.Parents.UnionWith((declaration as BaseTypeDeclarationSyntax)?.BaseList?.Types.Select(parent => TypeChanges.BaseName(parent.Type)) ?? []);
             AddUses(node.Uses, type.BaseType);
             foreach (var used in type.Interfaces.Concat(type.TypeParameters.SelectMany(parameter => parameter.ConstraintTypes)))
             {

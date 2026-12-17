@@ -216,6 +216,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         foreach (var tree in compilation.SyntaxTrees.Where(tree => generated.Contains(tree.FilePath) && !Reachability.NamesItsInputs(tree.FilePath)))
         {
             source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
+            source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
         }
     }
 

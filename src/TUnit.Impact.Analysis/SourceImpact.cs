@@ -322,8 +322,8 @@ internal sealed class SourceImpact
             foreach (var part in parts)
             {
                 // A base that the edit did not add can name an added type now, and nothing tells what it named before.
-                if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents.Select(Reachability.SimpleName)
-                        .Any(name => _changedNames.Contains(name) && !_addedBases.Contains((type.Key, name)))))
+                if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents
+                        .Any(name => _changedNames.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
                 {
                     _rebound.RemovedBases.Add("");
                 }

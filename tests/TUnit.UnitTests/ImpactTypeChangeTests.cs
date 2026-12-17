@@ -364,6 +364,10 @@ public class ImpactTypeChangeTests
     [Arguments("added type that hides the base", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }", "namespace Suite.Inner { public class Hidden { } }", "all")]
     [Arguments("added type that hides the base of an edited type", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { int _a; }",
         "namespace Suite.Inner { public class Hidden { } }", "all")]
+    [Arguments("added partial declaration of an existing type", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }",
+        "namespace Suite.Inner { public class Other { } public partial class Third { } }", "all")]
+    [Arguments("added base with the name of a kept one", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden, Hidden<int> { }",
+        "namespace Suite.Inner { public class Hidden { } public interface Hidden<T> { } }", "all")]
     [Arguments("added type with an added base", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }",
         "namespace Suite.Inner { public interface IAdded { } public class Added : IAdded { } }", "")]
     [Arguments("added base of an existing type", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden, IAdded { }",
@@ -371,12 +375,12 @@ public class ImpactTypeChangeTests
     [Arguments("added type that hides nothing", "using Parent = System.Object;", "using Parent = System.Object;", "class Second : Hidden { }", "namespace Suite.Inner { public class Unrelated { } }", "")]
     public async Task An_Unchanged_Base_List_Can_Stop_Naming_A_Model_Configuration(string scenario, string before, string after, string second, string code, string expected)
     {
-        const string types = " namespace Suite.Inner { public class Configuration : Parent { } public class Second : Hidden { } }";
+        const string types = " namespace Suite.Inner { public class Configuration : Parent { } public class Second : Hidden { } public partial class Third : Other { } }";
         var files = new Dictionary<string, string>
         {
             ["Lib.cs"] = "namespace Lib { public class Order { } public class Plain { } " +
                 "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
-                "namespace Suite { public class Hidden : Lib.ConfigurationBase<Lib.Order> { } }",
+                "namespace Suite { public class Hidden : Lib.ConfigurationBase<Lib.Order> { } public class Other : Lib.ConfigurationBase<Lib.Order> { } }",
             ["Configuration.cs"] = before + types,
             ["Code.cs"] = "",
             ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Builds() => " +
@@ -415,6 +419,23 @@ public class ImpactTypeChangeTests
         };
         await Assert.That(Select(files, Edit(files, ("Marker.cs", "= 1", "= 2")))).IsEqualTo("Uses").Because(place);
         await Assert.That(Select(files, Edit(files, ("Marker.cs", "\"a\"", "\"b\"")))).IsEqualTo("Uses").Because(place + ", method body");
+    }
+
+    [Test]
+    [Arguments("public enum Fields { Count = 1 }", "Fields")]
+    [Arguments("public delegate void Callback(int a);", "Callback")]
+    [Arguments("[System.ComponentModel.Description(\"1 item\")] public partial class Registry { }", "Registry")]
+    [Arguments("public class Marker { }", "Marker")]
+    [Arguments("[System.CodeDom.Compiler.GeneratedCode(\"a\", \"1\")] public partial class Handwritten { void Run() { } }", null)]
+    public async Task Generated_Declarations_Can_Depend_On_A_Changed_Type(string code, string? type)
+    {
+        const string before = "public class Item { public int A = 1; }";
+        const string path = "obj/Handlers.Generator/Handlers.Generator.Registry/Registry.g.cs";
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, before.Replace("= 1", "= 2"), true);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code, path: path)], ImpactReachabilityTests.References);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string> { path }, default);
+        await Assert.That(source.Touched.Types.Where(name => name != "Item")).IsEquivalentTo(type == null ? [] : new[] { type });
     }
 
     [Test]
