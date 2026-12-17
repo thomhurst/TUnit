@@ -63,7 +63,7 @@ public class ImpactReachabilityTests
         }
         """;
 
-    private static readonly MetadataReference[] References = CreateReferences();
+    internal static readonly MetadataReference[] References = CreateReferences();
 
     private static MetadataReference[] CreateReferences()
     {
@@ -81,7 +81,7 @@ public class ImpactReachabilityTests
         return [.. platform, MetadataReference.CreateFromImage(stream.ToArray())];
     }
 
-    private const string Usings = """
+    internal const string Usings = """
         using System;
         using System.Collections.Generic;
         using System.Linq;

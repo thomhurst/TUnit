@@ -19,39 +19,40 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
     // With --reachable: what each test method can run, judged once for all its argument sets.
     private readonly Dictionary<(string Project, string Method), (string? Hit, string? Unknown)> _reached = [];
     private readonly Dictionary<string, string[]> _assemblies = new(Repository.PathsComparer);
-    private readonly bool _canFollow = pruneSemantic && source.CanFollowTests;
+    private readonly Dictionary<string, bool> _canFollow = new(Repository.PathsComparer);
+    private readonly ChangeScope _scope = new(projects, changes, source);
+    // Without an analyzed change, such as in a full run, any type can have changed.
+    private readonly bool _typesUnknown = source.MayRebind || source.Changed.Count == 0 && source.Touched.Types.Count == 0 && changes.All(f => !source.IsOpaque(f)) ||
+        new ChangeScope(projects, changes, source).TypesUnknown;
 
     private (string? Hit, string? Unknown) Follow(ProjectInfo project, ImpactTest test)
     {
         if (!_assemblies.TryGetValue(project.Path, out var assemblies))
         {
-            _assemblies[project.Path] = assemblies = Closure(project).Select(path => _projects.GetValueOrDefault(path))
+            _assemblies[project.Path] = assemblies = _scope.Closure(project).Select(path => _projects.GetValueOrDefault(path))
                 .OfType<ProjectInfo>().SelectMany(p => p.Assemblies).ToArray();
         }
 
         var key = (project.Path, MethodKey(test));
         if (!_reached.TryGetValue(key, out var result))
         {
-            _reached[key] = result = source.Reach!.Follow(test.Class.Replace('+', '.'), test.Method, assemblies, source.Changed);
+            _reached[key] = result = source.Reach!.Follow(test.Class.Replace('+', '.'), test.Method, assemblies, source.Changed, source.Touched);
         }
 
         return result;
     }
 
-    private HashSet<string> Closure(ProjectInfo project)
+    private bool CanFollow(ProjectInfo project)
     {
-        var closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
-        var pending = new Stack<string>(closure);
-        while (pending.TryPop(out var path))
+        if (!_canFollow.TryGetValue(project.Path, out var result))
         {
-            foreach (var reference in (_projects.GetValueOrDefault(path)?.References ?? []).Where(closure.Add))
-            {
-                pending.Push(reference);
-            }
+            _canFollow[project.Path] = result = pruneSemantic && !Unresolved(project) && !_scope.Opaque(project) && source.CanFollow(_scope.Relevant(project));
         }
 
-        return closure;
+        return result;
     }
+
+    private bool Precise(ProjectInfo project) => source.Precise && !_scope.Opaque(project);
 
     // Analysis is incomplete when the project or any of its transitive references failed to load or compile.
     private bool Unresolved(ProjectInfo project)
@@ -63,38 +64,51 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
         if (!_unresolved.TryGetValue(project.Path, out var result))
         {
-            _unresolved[project.Path] = result = Closure(project).Any(path => source.Unresolved.Contains(Path.GetFullPath(path)));
+            _unresolved[project.Path] = result = _scope.Closure(project).Any(path => source.Unresolved.Contains(Path.GetFullPath(path)));
         }
 
         return result;
     }
 
-    internal bool SetupMayReachChange(ProjectInfo project, bool confined) => Unresolved(project) || source.SetupMayReachChange(project, confined, _projects);
+    /// <param name="recordedHooks">Whether a complete recording shows that no hook shared by several tests ran the change.</param>
+    internal bool SetupMayReachChange(ProjectInfo project, bool confined, bool recordedHooks = false) => Unresolved(project) || _scope.Opaque(project) ||
+        source.SetupMayReachChange(project, confined, _projects, recordedHooks);
 
-    internal bool CoversChanges(string[] instrumented) =>
-        changes.Length > 0 && changes.All(file =>
+    internal bool CoversChanges(string[] instrumented, ProjectInfo? project = null)
+    {
+        IReadOnlyCollection<string> relevant = project == null ? changes : _scope.Relevant(project);
+        return relevant.Count > 0 && relevant.All(file =>
         {
             var owners = projects.Where(p => p.Sources.Contains(file)).ToArray();
             return owners.Length > 0 && owners.All(p => instrumented.Contains(p.Path, Repository.PathsComparer));
         });
+    }
 
     // Edits, additions and removals confined to this project's C# files. Inputs include deleted
     // files from the merge base, which the current compile items no longer list.
     internal bool OnlyTestSourcesChanged(ProjectInfo project) =>
-        pruneSemantic && source.Precise && changes.Length > 0 &&
-        changes.All(file => file.EndsWith(".cs", StringComparison.Ordinal) && project.Inputs.Contains(file));
+        pruneSemantic && Precise(project) && _scope.Relevant(project) is { Count: > 0 } relevant &&
+        relevant.All(file => file.EndsWith(".cs", StringComparison.Ordinal) && project.Inputs.Contains(file));
+
+    internal bool ChangesInputs(ProjectInfo project) => changes.Any(project.Inputs.Contains);
+
+    internal bool Observes(IEnumerable<string> members) => members.Any(source.Observes);
+
+    internal bool MayLeaveProcess(ProjectInfo project) => _scope.Closure(project)
+        .Select(path => _projects.GetValueOrDefault(path)).OfType<ProjectInfo>().Append(project).Any(source.MayLeaveProcess);
 
     private static string MethodKey(ImpactTest test) => test.Class.Replace('+', '.') + "::" + test.Method;
 
     internal string? Reason(ProjectInfo project, ImpactTest test, Dictionary<string, string[]> history,
-        bool canPrune = false, bool testEdits = false, bool sharedSetup = false)
+        bool canPrune = false, bool testEdits = false, bool sharedSetup = false, bool recordedIdle = false)
     {
         if (test.Links.ContainsKey("Always"))
         {
             return "AlwaysRun";
         }
 
-        if (_full || !testEdits && _affected.ContainsKey(project.Path) && changes.Any(project.Inputs.Contains))
+        var follow = !_full && !testEdits && CanFollow(project);
+        if (_full || !testEdits && !follow && _affected.ContainsKey(project.Path) && changes.Any(project.Inputs.Contains))
         {
             return "Project input or build graph changed";
         }
@@ -106,11 +120,10 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
 
         // A new call target can be absent from a valid baseline recording.
         string? unresolved = null;
-        var follow = _canFollow && !testEdits && !Unresolved(project);
         var reached = follow ? Follow(project, test) : default;
         if (reached.Hit != null)
         {
-            return $"Can run changed {reached.Hit}";
+            return reached.Hit.Contains("::", StringComparison.Ordinal) ? $"Can run changed {reached.Hit}" : $"Can use changed type {reached.Hit}";
         }
 
         var reaches = !follow && (semantic || coverage) ? source.ReachesChange(MethodKey(test), out unresolved) : null;
@@ -122,7 +135,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var hits = history.GetValueOrDefault(test.Id) ?? [];
         foreach (var key in hits)
         {
-            if (source.Changed.Contains(key) || key.StartsWith("service:", StringComparison.Ordinal) && _signals.Contains(key[8..]))
+            if (source.Observes(key) || key.StartsWith("service:", StringComparison.Ordinal) && _signals.Contains(key[8..]))
             {
                 return $"Observed {key}";
             }
@@ -148,18 +161,26 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             }
         }
 
+        var isAffected = _affected.TryGetValue(project.Path, out var selected);
+        if (isAffected && selected!.ActiveComponents.Length > 0 && test.Links.Count == 0 &&
+            changes.Any(file => !_scope.Relevant(project).Contains(file)))
+        {
+            // Source analysis and recordings only cover the files that the project uses. Others can affect it through a component.
+            return "Unmarked test in a linked suite";
+        }
+
         if (testEdits)
         {
             // Nothing outside explicit calls reaches the change, so unresolved external calls cannot either.
             return source.CallsReachChange(MethodKey(test), project) ? "Changed test or call path to a change" : null;
         }
 
-        if (!_affected.TryGetValue(project.Path, out var selected))
+        if (!isAffected)
         {
             return null;
         }
 
-        if (selected.ComponentOnly)
+        if (selected!.ComponentOnly)
         {
             return test.Links.Count == 0 ? "Unmarked test in a linked suite" : null;
         }
@@ -169,20 +190,20 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return reached.Unknown != null ? $"{selected.Reason} (cannot follow {reached.Unknown})" : null;
         }
 
-        if (!sharedSetup && source.Precise && (pruneSemantic && reaches == false ||
-            coverage && canPrune && hits.Any(h => h.Contains("::", StringComparison.Ordinal))))
+        if (!sharedSetup && Precise(project) && (pruneSemantic && reaches == false ||
+            coverage && canPrune && (recordedIdle || hits.Any(h => h.Contains("::", StringComparison.Ordinal)))))
         {
             return null;
         }
 
         return selected.Reason + (!pruneSemantic ? "" :
-            !source.Precise ? " (semantic analysis cannot narrow this change)" :
+            !Precise(project) ? " (semantic analysis cannot narrow this change)" :
             Unresolved(project) ? " (the project or a dependency could not be analyzed)" :
             sharedSetup ? " (a hook, constructor, data source or dispatched member may reach the change)" :
             unresolved != null ? $" (cannot follow every call in {unresolved})" : "");
     }
 
-    private bool MatchesType(string name) => !source.Precise || name.Contains('`') ||
+    private bool MatchesType(string name) => _typesUnknown || name.Contains('`') || source.TouchesLink(name) ||
         source.Changed.Any(m => m == name || m.StartsWith(name + "::", StringComparison.Ordinal) ||
             // Links can name a derived type while the change names the declaring
             // interface or base class. The manifest has no inheritance metadata.

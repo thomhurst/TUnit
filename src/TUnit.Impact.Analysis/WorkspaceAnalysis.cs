@@ -88,7 +88,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
         void AddTokens(SyntaxNode parent)
         {
-            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => bodies || !IsBody(node)))
+            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => !IsVersion(node) && (bodies || !IsBody(node))))
             {
                 if (item.IsToken)
                 {
@@ -143,6 +143,12 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
         return hash.GetHashAndReset();
 
+        // The SDK writes the commit into the informational version, so every commit changes this file in every project.
+        static bool IsVersion(SyntaxNode node) => node is AttributeListSyntax { Target.Identifier.RawKind: (int)SyntaxKind.AssemblyKeyword } list &&
+            list.Attributes.All(attribute => attribute.Name.DescendantTokens().Last().ValueText is "AssemblyInformationalVersionAttribute" or
+                    "AssemblyInformationalVersion" or "AssemblyFileVersionAttribute" or "AssemblyFileVersion" or "AssemblyVersionAttribute" or "AssemblyVersion" &&
+                attribute.ArgumentList?.Arguments.All(argument => argument.Expression.IsKind(SyntaxKind.StringLiteralExpression)) == true);
+
         static bool IsBody(SyntaxNode node) => node is BlockSyntax or ArrowExpressionClauseSyntax && node.Parent is BaseMethodDeclarationSyntax;
     }
 
@@ -188,6 +194,30 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token, generated, external)).ToArray() : null);
         });
         return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
+    }
+
+    // Some changes need the compilation: a using directive affects names, and a generator can use a type without naming it.
+    internal static void ResolveChanges(SourceImpact source, Compilation compilation, IReadOnlySet<string> generated, CancellationToken token)
+    {
+        var imports = source.ImportFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            if (imports.TryGetValue(tree.FilePath, out var file))
+            {
+                source.ResolveImports(file, compilation.GetSemanticModel(tree), token);
+            }
+        }
+
+        if (source.Touched.Types.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var tree in compilation.SyntaxTrees.Where(tree => generated.Contains(tree.FilePath) && !Reachability.NamesItsInputs(tree.FilePath)))
+        {
+            source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
+            source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
+        }
     }
 
     // Each worker keeps bound code in memory. On 18 cores, more than four were no faster and used more memory.
@@ -524,12 +554,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 foreach (var part in index.Files.Values)
                 {
-                    source.Merge(part.Index);
-                    foreach (var reach in part.Reach ?? [])
-                    {
-                        (source.Reach ??= new()).Merge(compilation.AssemblyName!, reach);
-                    }
+                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? []);
                 }
+
+                ResolveChanges(source, compilation, generated, token);
             }
 
             return Failed() ? new SourceImpact() : source;

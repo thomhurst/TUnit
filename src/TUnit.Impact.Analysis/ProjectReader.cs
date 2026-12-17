@@ -90,6 +90,11 @@ internal static class ProjectReader
                     {
                         var reference = Relative(item.GetMetadataValue("FullPath"));
                         info.References.Add(reference);
+                        if (item.GetMetadataValue("ReferenceOutputAssembly").Equals("false", StringComparison.OrdinalIgnoreCase))
+                        {
+                            info.BuildReferences.Add(reference);
+                        }
+
                         if (!item.GetMetadataValue("ReferenceOutputAssembly").Equals("false", StringComparison.OrdinalIgnoreCase) &&
                             Path.GetFileNameWithoutExtension(reference) is not ("TUnit.Engine" or "TUnit.Core" or "TUnit.Assertions"))
                         {

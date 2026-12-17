@@ -79,6 +79,45 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("System.Reflection.AssemblyInformationalVersionAttribute(\"1.0.0+abc\")", "System.Reflection.AssemblyInformationalVersionAttribute(\"1.0.0+def\")", true)]
+    [Arguments("System.Reflection.AssemblyVersion(\"1.0.0.0\")", "System.Reflection.AssemblyVersion(\"2.0.0.0\")", true)]
+    [Arguments("System.Reflection.AssemblyMetadata(\"a\", \"b\")", "System.Reflection.AssemblyMetadata(\"a\", \"c\")", false)]
+    [Arguments("System.Reflection.AssemblyVersion(First.Value)", "System.Reflection.AssemblyVersion(Second.Value)", false)]
+    public async Task Semantic_Cache_Survives_A_New_Generated_Version(string before, string after, bool same)
+    {
+        await Assert.That(Surface(before) == Surface(after)).IsEqualTo(same);
+        await Assert.That(Hash(before) == Hash(after)).IsEqualTo(same);
+
+        static CSharpCompilation Compile(string attribute) =>
+            CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText($"[assembly: {attribute}]", path: "Fixture.AssemblyInfo.cs")]);
+        static string Hash(string attribute) => WorkspaceAnalysis.HashFiles(Compile(attribute), default).Values.Single();
+        static string Surface(string attribute)
+        {
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            WorkspaceAnalysis.AppendSurface(hash, Compile(attribute).SyntaxTrees, default);
+            return Convert.ToHexString(hash.GetHashAndReset());
+        }
+    }
+
+    [Test]
+    public async Task Index_Fingerprint_Ignores_What_Only_The_Merge_Base_Has()
+    {
+        static ProjectInfo[] Current() => [new("Lib.csproj") { Inputs = { "Lib.cs" } }, new("Tests.csproj") { Inputs = { "Tests.cs" } }];
+        ProjectInfo[] previous = [new("Lib.csproj") { Inputs = { "Lib.cs", "Old.cs" } },
+            new("Tests.csproj") { Inputs = { "Tests.cs", "OldTests.cs" }, References = { "Lib.csproj" } }];
+        var merged = Current();
+        GraphStore.MergeBaseline(merged, previous);
+        await Assert.That(merged[1].Inputs).Contains("OldTests.cs");
+        await Assert.That(merged[1].References).Contains("Lib.csproj");
+        foreach (var i in new[] { 0, 1 })
+        {
+            await Assert.That(Fingerprint(merged, i)).IsEqualTo(Fingerprint(Current(), i));
+        }
+
+        static string Fingerprint(ProjectInfo[] projects, int index) => new TestIndex("", projects).ManifestFingerprint(projects[index]);
+    }
+
+    [Test]
     public async Task Semantic_Cache_Key_Sees_Text_That_The_Parser_Skipped()
     {
         await Assert.That(SurfaceKey(SourceFile("A.cs", "class A { } )")))
@@ -1238,6 +1277,92 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task A_Recording_Excludes_Tests_Despite_An_Unresolved_Shared_Hook()
+    {
+        const string app = "namespace App { public static class Price { public static int Read() => 1; } }";
+        const string suite = """
+            namespace Shop
+            {
+                class Hooks { [TUnit.Core.Before] public static void Setup() => System.Console.WriteLine(); }
+                class OrderTests { [TUnit.Core.Test] public void Totals() => System.Console.WriteLine(); }
+            }
+            """;
+        ProjectInfo[] projects = [new("App.csproj") { Assemblies = { "App" }, Sources = { "App.cs" }, Inputs = { "App.cs" } },
+            new("Tests.csproj") { Assemblies = { "Fixture" }, IsTest = true, References = { "App.csproj" } }];
+        var source = new SourceImpact();
+        source.Read("App.cs", app, app.Replace("=> 1", "=> 2"), false);
+        Index(source, TestStubs + app + suite);
+        var planner = new TestPlanner(projects, new(), [new Selection("App.csproj", false, "App.cs", []), new Selection("Tests.csproj", true, "App.cs", [])],
+            [], ["App.cs"], source, coverage: true, pruneSemantic: true);
+        await Assert.That(planner.SetupMayReachChange(projects[1], false)).IsTrue();
+        await Assert.That(planner.SetupMayReachChange(projects[1], false, recordedHooks: true)).IsFalse();
+        await Assert.That(planner.CoversChanges(["App.csproj"], projects[1])).IsTrue();
+        await Assert.That(planner.Observes(["App.Price::Read"])).IsTrue();
+        await Assert.That(planner.MayLeaveProcess(projects[1])).IsFalse();
+
+        // A test without recorded calls is only idle when the recording can say so.
+        await Assert.That(Reason(idle: false)).IsNotNull();
+        await Assert.That(Reason(idle: true)).IsNull();
+
+        string? Reason(bool idle) => planner.Reason(projects[1], SuiteTest("Totals"), new() { ["Shop.OrderTests.Totals"] = [] }, canPrune: true, recordedIdle: idle);
+    }
+
+    [Test]
+    public async Task A_Recording_Is_No_Evidence_When_The_Suite_Starts_A_Process()
+    {
+        var source = new SourceImpact();
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText("class Fixture { void Start() => System.Diagnostics.Process.Start(\"app\"); }")], ImpactReachabilityTests.References);
+        source.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        ProjectInfo[] projects = [new("Helpers.csproj") { Assemblies = { "Fixture" } }, new("Tests.csproj") { Assemblies = { "Tests" }, IsTest = true, References = { "Helpers.csproj" } },
+            new("Other.csproj") { Assemblies = { "Other" }, IsTest = true }];
+        var planner = new TestPlanner(projects, new(), [], [], ["App.cs"], source, coverage: true);
+        // A helper in a referenced project can start it too.
+        await Assert.That(planner.MayLeaveProcess(projects[1])).IsTrue();
+        await Assert.That(planner.MayLeaveProcess(projects[2])).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Recording_Does_Not_Judge_A_File_That_Only_A_Component_Claims()
+    {
+        const string app = "namespace App { public static class Price { public static int Read() => 1; } }";
+        ProjectInfo[] projects = [new("App.csproj") { Sources = { "App.cs" }, Inputs = { "App.cs" } }, new("Tests.csproj") { IsTest = true, References = { "App.csproj" } }];
+        var source = new SourceImpact();
+        source.Read("App.cs", app, app.Replace("=> 1", "=> 2"), false);
+        source.Read("web/app.ts", null, null, false);
+
+        await Assert.That(Reason([])).IsNull();
+        await Assert.That(Reason(["web"])).IsEqualTo("Unmarked test in a linked suite");
+
+        string? Reason(string[] components) => new TestPlanner(projects, new(), [new Selection("Tests.csproj", true, "App.cs", []) { ActiveComponents = components }],
+            [], ["App.cs", "web/app.ts"], source, coverage: true).Reason(projects[1], SuiteTest("Totals"), [], canPrune: true, recordedIdle: true);
+    }
+
+    [Test]
+    public async Task An_Empty_Or_Damaged_Index_Is_Not_Called_Stale()
+    {
+        var root = Directory.CreateTempSubdirectory("impact-empty-index-");
+        try
+        {
+            ProjectInfo[] projects = [new("Tests.csproj") { IsTest = true }];
+            var index = new TestIndex(root.FullName, projects);
+            await Assert.That(index.MissingReason(projects[0])).IsEqualTo("it has no index");
+            await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(projects[0]), "manifest.bin"), new { Fingerprint = index.ManifestFingerprint(projects[0]), Tests = Array.Empty<object>() });
+            await Assert.That(await index.LoadAsync(projects[0], false, false)).IsEmpty();
+            await Assert.That(index.MissingReason(projects[0])).IsEqualTo("its index has no tests");
+
+            index = new TestIndex(root.FullName, projects);
+            await File.WriteAllTextAsync(Path.Combine(index.DirectoryFor(projects[0]), "manifest.bin"), "damaged");
+            await Assert.That(await index.LoadAsync(projects[0], false, false)).IsNull();
+            await Assert.That(index.MissingReason(projects[0])).IsEqualTo("its index cannot be read");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Test]
     public async Task Dynamic_Calls_Keep_A_Test_After_An_Unrelated_Edit()
     {
         var before = Suite.Replace("[TUnit.Core.Test] public void Other() { }", "[TUnit.Core.Test] public void Other() { dynamic value = 1; value.Run(); }");
@@ -1487,11 +1612,25 @@ public class ImpactAnalysisTests
     }
 
     [Test]
-    public async Task Deleted_Input_Overrides_A_Matching_Glob()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Deleted_File_That_Only_A_Component_Claims_Selects_The_Component(bool fallback)
     {
-        var config = new ImpactConfig { Components = { ["api"] = new Component { Files = ["src/**"] } } };
-        var result = Impact.Analyze([new("Api.csproj"), new("Other.csproj")], config, ["src/Removed.cs"], deletedFiles: ["src/Removed.cs"]);
-        await Assert.That(result.Length).IsEqualTo(2);
+        string[] files = ["web/**"];
+        var config = new ImpactConfig
+        {
+            Components = { ["web"] = new Component { Files = fallback ? [] : files, FallbackFiles = fallback ? files : [], Tests = ["Browser.csproj"] } }
+        };
+        ProjectInfo[] projects = [new("Api.csproj"), new("Browser.csproj") { IsTest = true }];
+        var deleted = Impact.Analyze(projects, config, ["web/old.ts"], deletedFiles: ["web/old.ts"]);
+        await Assert.That(deleted.Select(p => (p.Project, p.ComponentOnly))).IsEquivalentTo([("Browser.csproj", true)]);
+
+        // Nothing claims the second file.
+        var unclaimed = Impact.Analyze(projects, config, ["web/old.ts", "tools/old.sh"], deletedFiles: ["web/old.ts", "tools/old.sh"]);
+        await Assert.That(unclaimed.Select(p => p.Reason)).IsEquivalentTo(["Full run (deleted tools/old.sh)", "Full run (deleted tools/old.sh)"]);
+        // Nor can a component narrow the loss of a build file.
+        var build = Impact.Analyze(projects, config, ["web/Old.props"], deletedFiles: ["web/Old.props"]);
+        await Assert.That(build.Length).IsEqualTo(2);
     }
 
     [Test]

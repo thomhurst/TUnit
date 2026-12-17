@@ -6,8 +6,8 @@ using Microsoft.CodeAnalysis.Operations;
 namespace TUnit.ImpactAnalysis;
 
 // Use symbols for body edits and for added or removed members and types. Signature edits,
-// directives, generic types, risky removals and unsupported languages retain the enclosing
-// project selection.
+// generic types and risky removals need Reachability, which can follow the uses of a whole type.
+// Directives and unsupported languages retain the enclosing project selection.
 internal sealed class SourceImpact
 {
     // All overloads share Namespace.Type::Method. Removing one can silently
@@ -24,8 +24,8 @@ internal sealed class SourceImpact
     // once per diff and index, independently of whether the workspace reused a cached graph.
     private readonly HashSet<string> _removedNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _extensionNames = new(StringComparer.Ordinal);
-    // A type added or removed in another file can change how an unchanged name binds.
-    private readonly HashSet<string> _changedTypeNames = new(StringComparer.Ordinal);
+    // A type or static member added or removed in another file can change how an unchanged name binds.
+    private readonly HashSet<string> _changedNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _referencedNames = new(StringComparer.Ordinal);
     private bool? _mayRebind;
     // Full paths of projects without a complete index. Their dependents keep project-level selection.
@@ -36,18 +36,111 @@ internal sealed class SourceImpact
     // Only with --reachable.
     internal Reachability? Reach { get; set; }
 
+    // What one changed file contributes. A project is only judged by the files that it can use.
+    private sealed class FileChange
+    {
+        internal HashSet<string> Changed { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
+        // Changed members of those types. "Type::*" means every member.
+        internal HashSet<string> TypeMembers { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
+    }
+
+    private readonly Dictionary<string, FileChange> _files = new(Repository.PathsComparer);
+    private FileChange _file;
+    private readonly HashSet<string> _opaque = new(Repository.PathsComparer);
+    // Files whose using directives changed. The workspace decides what those directives affect.
+    private readonly Dictionary<string, TypeChanges> _imports = new(Repository.PathsComparer);
+    // Declared in files that can now bind a name differently.
+    private readonly FileChange _rebound = new();
+    private bool _typeLevel;
+
+    internal SourceImpact()
+    {
+        _files.Add("", _file = new FileChange());
+    }
+
+    /// <summary>Types and members that count as changed with everything that uses them. Only with --reachable.</summary>
+    internal Reachability.Touched Touched { get; } = new();
+
+    /// <summary>Whether a changed file could not be compared, so every project that uses it keeps project-level selection.</summary>
+    internal bool IsOpaque(string file) => _opaque.Contains(file) || _imports.ContainsKey(file);
+
+    /// <summary>Whether the file stays opaque even with a workspace.</summary>
+    internal bool IsUnsupported(string file) => _opaque.Contains(file);
+
+    /// <summary>Whether indexing the sources could narrow the selection of some project.</summary>
+    internal bool CanNarrow => Precise || _typeLevel;
+
     /// <summary>
     /// Whether <see cref="Reach"/> can judge the change. It needs every changed member in the index, except removed
     /// ones. A change that uses static mutable state can affect tests that never run it.
     /// </summary>
-    internal bool CanFollowTests => Reach != null && Precise &&
-        !_removedReferences.Overlaps(_staticNames ??= _static.Where(key => !key.StartsWith("type:", StringComparison.Ordinal))
-            .Select(key => key[(TypeOf(key).Length + 2)..]).ToHashSet(StringComparer.Ordinal)) && Changed.All(key =>
-        (Reach.Contains(key) || _removedNames.Contains(key[(TypeOf(key).Length + 2)..])) && !_static.Contains("type:" + TypeOf(key)) &&
-        (!_calls.TryGetValue(key, out var calls) || !calls.Overlaps(_static)));
+    internal bool CanFollowTests => CanFollow(null);
 
-    public bool Precise => Changed.Count > 0 && !(_mayRebind ??=
-        _removedNames.Overlaps(_extensionNames) || _changedTypeNames.Overlaps(_referencedNames));
+    /// <param name="files">The changed files that a project can use, or null for all of them.</param>
+    internal bool CanFollow(IReadOnlySet<string>? files)
+    {
+        if (Reach == null || Changed.Count == 0 && !_typeLevel ||
+            _removedReferences.Overlaps(_staticNames ??= _static.Where(key => !key.StartsWith("type:", StringComparison.Ordinal))
+                .Select(MemberOf).ToHashSet(StringComparer.Ordinal)))
+        {
+            return false;
+        }
+
+        // Members outside a file come from a direct comparison.
+        var changes = _files.Where(pair => files == null || pair.Key.Length == 0 || files.Contains(pair.Key)).Select(pair => pair.Value).Append(_rebound).ToArray();
+        return changes.SelectMany(change => change.Changed).All(key => (Reach.Contains(key) || _removedNames.Contains(MemberOf(key))) && !UsesStaticState(key)) &&
+            !changes.SelectMany(change => change.RemovedBases).Any(type => Reach.MayBeModelConfiguration(type, Touched.Types)) &&
+            !changes.SelectMany(change => change.Types).Any(type => _static.Contains("type:" + type)) &&
+            !changes.SelectMany(change => change.TypeMembers).Any(key => MemberOf(key) == "*" ? UsersOfStaticState.Contains(TypeOf(key)) : UsesStaticState(key));
+
+        bool UsesStaticState(string key) => _static.Contains("type:" + TypeOf(key)) || _calls.TryGetValue(key, out var calls) && calls.Overlaps(_static);
+    }
+
+    private readonly HashSet<string> _addedTypes = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Type, string Base)> _addedBases = [];
+    private HashSet<string>? _usersOfStaticState;
+    private HashSet<string> UsersOfStaticState => _usersOfStaticState ??= _calls.Where(pair => pair.Value.Overlaps(_static))
+        .Select(pair => TypeOf(pair.Key)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Whether a recording that lists this member saw the change run. Metadata writes Type`1 for Type&lt;T&gt;.</summary>
+    internal bool Observes(string key)
+    {
+        if (Changed.Contains(key))
+        {
+            return true;
+        }
+
+        if (!_typeLevel)
+        {
+            return false;
+        }
+
+        _observable ??= Changed.Select(member => Reachability.MetadataName(TypeOf(member)) + "::" + MemberOf(member))
+            .Concat(Touched.Types.Select(Reachability.MetadataName)).ToHashSet(StringComparer.Ordinal);
+        return _observable.Contains(key) || _observable.Contains(TypeOf(key));
+    }
+
+    private HashSet<string>? _observable;
+
+    /// <summary>Whether a declared link to this type or member can mean a changed type.</summary>
+    internal bool TouchesLink(string name)
+    {
+        if (Touched.Types.Count == 0)
+        {
+            return false;
+        }
+
+        var type = name.Contains("::", StringComparison.Ordinal) ? TypeOf(name) : name;
+        // Without an index, nothing says whether the type derives from a changed one.
+        return Reach?.IsTouched(type, Touched) ?? true;
+    }
+
+    public bool Precise => Changed.Count > 0 && !_typeLevel && !MayRebind;
+
+    internal bool MayRebind => _mayRebind ??=
+        _removedNames.Overlaps(_extensionNames) || _changedNames.Overlaps(_referencedNames);
 
     // Members the compiler calls through a pattern instead of an explicit invocation.
     internal static readonly HashSet<string> PatternMembers = new(StringComparer.Ordinal)
@@ -63,11 +156,14 @@ internal sealed class SourceImpact
         "op_True", "op_False", "Invoke", "Main", "Finalize", "ToString", "Equals", "GetHashCode"
     };
 
-    internal static async Task<SourceImpact> ReadAsync(Repository repository, string[]? changes = null)
+    /// <param name="types">Whether an edit outside a method body can mark its type as changed. Only <see cref="Reachability"/> can follow that.</param>
+    internal static async Task<SourceImpact> ReadAsync(Repository repository, string[]? changes = null, bool types = false)
     {
         var impact = new SourceImpact();
         changes ??= repository.Changes;
-        if (changes.Length == 0 || changes.Any(f => !f.EndsWith(".cs", StringComparison.Ordinal)))
+        var sources = changes.Where(file => file.EndsWith(".cs", StringComparison.Ordinal)).ToArray();
+        impact._opaque.UnionWith(changes.Except(sources, StringComparer.Ordinal));
+        if (sources.Length == 0)
         {
             return impact;
         }
@@ -75,15 +171,16 @@ internal sealed class SourceImpact
         HashSet<string> existing;
         try
         {
-            existing = (await Repository.GitAsync(repository.Root, ["ls-tree", "-z", "--name-only", repository.MergeBase, "--", .. changes]))
+            existing = (await Repository.GitAsync(repository.Root, ["ls-tree", "-z", "--name-only", repository.MergeBase, "--", .. sources]))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         }
         catch (InvalidOperationException)
         {
+            impact._opaque.UnionWith(sources);
             return impact;
         }
 
-        foreach (var file in changes)
+        foreach (var file in sources)
         {
             string? original = null;
             if (existing.Contains(file))
@@ -94,25 +191,172 @@ internal sealed class SourceImpact
                 }
                 catch (InvalidOperationException)
                 {
-                    return new SourceImpact();
+                    impact._opaque.Add(file);
+                    continue;
                 }
             }
 
-            var current = File.Exists(file) ? await File.ReadAllTextAsync(file) : null;
-            if (original == null && current == null || !impact.Compare(original, current))
-            {
-                return new SourceImpact();
-            }
+            impact.Read(file, original, File.Exists(file) ? await File.ReadAllTextAsync(file) : null, types);
         }
 
         return impact;
     }
 
+    /// <summary>Records the difference between two versions of a file, or that they cannot be compared.</summary>
+    internal void Read(string file, string? before, string? after, bool types)
+    {
+        _files[file] = _file = new FileChange();
+        if (before == null && after == null || !Compare(before, after, types) && !(types && CompareTypes(before, after, file)))
+        {
+            _opaque.Add(file);
+        }
+    }
+
+    /// <summary>
+    /// Records every type that differs between two versions of a file. Returns false when the difference reaches
+    /// code that names none of them.
+    /// </summary>
+    private bool CompareTypes(string? before, string? after, string file)
+    {
+        var oldRoot = CSharpSyntaxTree.ParseText(before ?? "").GetCompilationUnitRoot();
+        var root = CSharpSyntaxTree.ParseText(after ?? "").GetCompilationUnitRoot();
+        if (root.ContainsDiagnostics || oldRoot.ContainsDiagnostics || UnsupportedDirectives(root) || UnsupportedDirectives(oldRoot) ||
+            TypeChanges.Compare(oldRoot, root) is not { } changes)
+        {
+            return false;
+        }
+
+        _typeLevel = true;
+        _mayRebind = null;
+        foreach (var (old, method) in changes.Bodies)
+        {
+            var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
+            Changed.Add(key);
+            _file.Changed.Add(key);
+            RecordRemoved(old, [method]);
+        }
+
+        foreach (var (old, current) in changes.Edits)
+        {
+            RecordRemoved(old, current);
+        }
+
+        Touched.Types.UnionWith(changes.Types);
+        _file.Types.UnionWith(changes.Types);
+        _file.TypeMembers.UnionWith(changes.Members);
+        _file.RemovedBases.UnionWith(changes.RemovedBases);
+        _changedNames.UnionWith(changes.Names);
+        _addedTypes.UnionWith(changes.AddedTypes);
+        _addedBases.UnionWith(changes.AddedBases);
+        if (changes.AddedImports.Count + changes.RemovedImports.Count > 0)
+        {
+            _imports.Add(file, changes);
+        }
+
+        return true;
+    }
+
+    /// <summary>Marks the code that changed using directives bind differently. The file stays opaque when that is unknown.</summary>
+    internal void ResolveImports(string file, SemanticModel model, CancellationToken token = default)
+    {
+        // A file can belong to more than one compilation, such as one per target framework.
+        if (!_imports.TryGetValue(file, out var changes) && !_resolvedImports.TryGetValue(file, out changes))
+        {
+            return;
+        }
+
+        var change = _files[file];
+        if (TypeChanges.FindRebound(model, changes.AddedImports, changes.RemovedImports, token) is not { } nodes)
+        {
+            _opaque.Add(file);
+            return;
+        }
+
+        foreach (var node in nodes)
+        {
+            if (node.Ancestors().FirstOrDefault(TypeChanges.IsType) is not { } type)
+            {
+                _opaque.Add(file);
+                return;
+            }
+
+            if (node.FirstAncestorOrSelf<BaseListSyntax>() != null)
+            {
+                // The base list reads the same, but nothing here tells what it named before.
+                change.RemovedBases.Add("");
+            }
+
+            var key = TypeChanges.Key(type);
+            if (node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is not { } method ||
+                !change.Changed.Contains(key + "::" + method.Identifier.ValueText))
+            {
+                Touched.Types.Add(key);
+                change.Types.Add(key);
+                change.TypeMembers.Add(key + "::*");
+            }
+        }
+
+        _imports.Remove(file);
+        _resolvedImports[file] = changes;
+    }
+
+    private readonly Dictionary<string, TypeChanges> _resolvedImports = new(Repository.PathsComparer);
+
+    /// <summary>The changed files whose using directives need the workspace.</summary>
+    internal IEnumerable<string> ImportFiles => _imports.Keys.Concat(_resolvedImports.Keys);
+
+    /// <summary>
+    /// Adds the index of one file. A changed name can bind differently in every file that mentions it, and the index
+    /// of the current sources no longer shows the old target.
+    /// </summary>
+    internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts)
+    {
+        Merge(index);
+        foreach (var part in parts)
+        {
+            (Reach ??= new()).Merge(assembly, part);
+        }
+
+        if (_changedNames.Overlaps(index.ReferencedNames) || _removedNames.Overlaps(index.ExtensionNames))
+        {
+            foreach (var part in parts)
+            {
+                // A base that the edit did not add can name an added type now, and nothing tells what it named before.
+                if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents
+                        .Any(name => _changedNames.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
+                {
+                    _rebound.RemovedBases.Add("");
+                }
+
+                Touched.Types.UnionWith(part.Types.Keys);
+                Touched.Members.UnionWith(part.Members.Keys);
+                _rebound.Types.UnionWith(part.Types.Keys);
+                _rebound.TypeMembers.UnionWith(part.Members.Keys);
+            }
+        }
+    }
+
+    // Compare whole expressions: A.Value can disappear while B.Value stays.
+    private void RecordRemoved(SyntaxNode old, IReadOnlyCollection<SyntaxNode> current)
+    {
+        var kept = current.SelectMany(References).Select(name => name.Text).ToHashSet(StringComparer.Ordinal);
+        _removedReferences.UnionWith(References(old).Where(name => !kept.Contains(name.Text)).Select(name => name.Name));
+
+        static IEnumerable<(string Text, string Name)> References(SyntaxNode node) =>
+            node.DescendantNodes().OfType<IdentifierNameSyntax>().Select(name =>
+                ((name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access.WithoutTrivia() : (SyntaxNode)name).ToString(),
+                    name.Identifier.ValueText));
+    }
+
+    private static bool UnsupportedDirectives(SyntaxNode node) => node.ContainsDirectives &&
+        node.DescendantTrivia().Any(trivia => trivia.IsDirective &&
+            !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia) && !trivia.IsKind(SyntaxKind.NullableDirectiveTrivia));
+
     /// <summary>
     /// Records edited, added and removed methods between two versions of a file. A missing version
     /// is an added or deleted file. Returns false when the difference reaches outside those members.
     /// </summary>
-    internal bool Compare(string? before, string? after)
+    internal bool Compare(string? before, string? after, bool canCompareTypes = false)
     {
         var oldRoot = CSharpSyntaxTree.ParseText(before ?? "").GetRoot();
         var root = CSharpSyntaxTree.ParseText(after ?? "").GetRoot();
@@ -149,6 +393,12 @@ internal sealed class SourceImpact
             return false;
         }
 
+        // Reflection on a type also finds the types nested in it. Only the type comparison records those.
+        if (canCompareTypes && removedTypes.Concat(addedTypes).Any(t => t.Parent is TypeDeclarationSyntax))
+        {
+            return false;
+        }
+
         // Adding or removing a type can redirect calls. Only strip declarations whose
         // explicit members are all accounted for by the method index.
         if (removedTypes.Any(t => !MethodOnlyType(t)) || addedTypes.Any(t => !MethodOnlyType(t)) ||
@@ -171,21 +421,21 @@ internal sealed class SourceImpact
             if (!SyntaxFactory.AreEquivalent(oldMethods[identity], method))
             {
                 Record(method);
-                RecordRemoved(oldMethods[identity], method);
+                RecordRemoved(oldMethods[identity], [method]);
             }
         }
 
         _mayRebind = null;
         foreach (var type in addedTypes.Concat(removedTypes))
         {
-            _changedTypeNames.Add(type.Identifier.ValueText);
+            _changedNames.Add(type.Identifier.ValueText);
         }
 
         foreach (var method in removed)
         {
             _removedNames.Add(method.Identifier.ValueText);
             Record(method);
-            RecordRemoved(method, null);
+            RecordRemoved(method, []);
         }
 
         foreach (var method in added)
@@ -195,24 +445,12 @@ internal sealed class SourceImpact
 
         return true;
 
-        void Record(MethodDeclarationSyntax method) =>
-            Changed.Add(Containers(method) + "::" + method.Identifier.ValueText);
-
-        // Compare whole expressions: A.Value can disappear while B.Value stays.
-        void RecordRemoved(MethodDeclarationSyntax old, MethodDeclarationSyntax? current)
+        void Record(MethodDeclarationSyntax method)
         {
-            var kept = current == null ? [] : References(current).Select(name => name.Text).ToHashSet(StringComparer.Ordinal);
-            _removedReferences.UnionWith(References(old).Where(name => !kept.Contains(name.Text)).Select(name => name.Name));
+            var key = Containers(method) + "::" + method.Identifier.ValueText;
+            Changed.Add(key);
+            _file.Changed.Add(key);
         }
-
-        static IEnumerable<(string Text, string Name)> References(MethodDeclarationSyntax method) =>
-            method.DescendantNodes().OfType<IdentifierNameSyntax>().Select(name =>
-                ((name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access.WithoutTrivia() : (SyntaxNode)name).ToString(),
-                    name.Identifier.ValueText));
-
-        static bool UnsupportedDirectives(SyntaxNode node) => node.ContainsDirectives &&
-            node.DescendantTrivia().Any(trivia => trivia.IsDirective &&
-                !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia) && !trivia.IsKind(SyntaxKind.NullableDirectiveTrivia));
 
         // An added or deleted file may only declare types: no assembly attributes, global usings or top-level code.
         static bool OnlyTypes(SyntaxNode node) => node is CompilationUnitSyntax unit && unit.AttributeLists.Count == 0 &&
@@ -326,6 +564,7 @@ internal sealed class SourceImpact
         _uncertain.UnionWith(index.Uncertain);
         _static.UnionWith(index.Static);
         _staticNames = null;
+        _usersOfStaticState = null;
         _extensionNames.UnionWith(index.ExtensionNames);
         _referencedNames.UnionWith(index.ReferencedNames);
         _mayRebind = null;
@@ -423,6 +662,10 @@ internal sealed class SourceImpact
                 else if (Hook(type) || DataSource(type) && bearer is IPropertySymbol)
                 {
                     entries.Add(Key(bearer));
+                    if (Hook(type))
+                    {
+                        Entries("hook:" + model.Compilation.AssemblyName).Add(Key(bearer));
+                    }
                 }
             }
 
@@ -763,6 +1006,10 @@ internal sealed class SourceImpact
                     {
                         // External methods can invoke callbacks or dispatch through a container.
                         _uncertain.Add(key);
+                        if (LeavesProcess(referenced))
+                        {
+                            Entries("process:" + model.Compilation.AssemblyName).Add(key);
+                        }
                     }
                 }
                 else if (requiresBinding)
@@ -783,6 +1030,14 @@ internal sealed class SourceImpact
         };
     }
 
+    // A recording cannot see application code that runs in another process.
+    private static bool LeavesProcess(ISymbol symbol) => symbol.ContainingType is { } type &&
+        (type.ToDisplayString() is "System.Diagnostics.Process" or "System.Diagnostics.ProcessStartInfo" ||
+            type.ContainingNamespace.ToDisplayString() is var space && (space.StartsWith("Aspire.", StringComparison.Ordinal) ||
+                space.StartsWith("DotNet.Testcontainers", StringComparison.Ordinal) || space.StartsWith("Testcontainers", StringComparison.Ordinal)));
+
+    internal bool MayLeaveProcess(ProjectInfo project) => project.Assemblies.Any(assembly => _entries.ContainsKey("process:" + assembly));
+
     // Syntax ValueText and reflection manifest names omit C# keyword escapes.
     internal static readonly SymbolDisplayFormat KeyFormat = SymbolDisplayFormat.CSharpErrorMessageFormat
         .RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
@@ -790,6 +1045,8 @@ internal sealed class SourceImpact
     internal static string Key(ISymbol symbol) => symbol.ContainingType.OriginalDefinition.ToDisplayString(KeyFormat) + "::" + MemberName(symbol.Name);
 
     private static string TypeOf(string key) => key[..Math.Max(0, key.IndexOf("::", StringComparison.Ordinal))];
+
+    private static string MemberOf(string key) => key[(TypeOf(key).Length + 2)..];
 
     /// <summary>
     /// Whether a changed, added or removed member may run through code that nothing in the
@@ -804,8 +1061,13 @@ internal sealed class SourceImpact
     /// a framework or library can call it without a visible call, so every entry that might reach a
     /// change through an unresolved call also counts.
     /// </param>
+    /// <param name="projects">All projects, to find the module initializers of dependencies.</param>
+    /// <param name="recordedHooks">
+    /// Whether a complete recording shows that no hook shared by several tests ran the change. Then an unresolved call
+    /// in a hook does not count. The recording credits hooks that run per test to their own test.
+    /// </param>
     internal bool SetupMayReachChange(ProjectInfo project, bool confined = true,
-        IReadOnlyDictionary<string, ProjectInfo>? projects = null)
+        IReadOnlyDictionary<string, ProjectInfo>? projects = null, bool recordedHooks = false)
     {
         if (!Precise)
         {
@@ -925,8 +1187,9 @@ internal sealed class SourceImpact
             }
 
             // An entry missing from the index is unknown too.
+            var hooks = recordedHooks ? project.Assemblies.SelectMany(a => _entries.GetValueOrDefault("hook:" + a) ?? []).ToHashSet(StringComparer.Ordinal) : [];
             return _calls.Keys.Any(key => !key.StartsWith("TUnit.Generated.", StringComparison.Ordinal) &&
-                    tainted.Contains(key) && Declared(key)) ||
+                    tainted.Contains(key) && Declared(key) && !hooks.Contains(key)) ||
                 entries.Any(e => !e.StartsWith("type:", StringComparison.Ordinal) && !e.StartsWith("name:", StringComparison.Ordinal) &&
                     !e.StartsWith("unbound:", StringComparison.Ordinal) && !_calls.ContainsKey(e));
         }

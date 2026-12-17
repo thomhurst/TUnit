@@ -21,6 +21,8 @@ internal sealed class Reachability
         public HashSet<string> Creates { get; set; } = [];
         // Types named by a type argument, typeof or an attribute. A framework can create them and call any member.
         public HashSet<string> Names { get; set; } = [];
+        // Types that this code depends on in any way, such as the type of an expression or of a constant it reads.
+        public HashSet<string> Uses { get; set; } = [];
         public string? Unknown { get; set; }
         public bool ConfiguresModel { get; set; }
         // Looks up members of a type it got at run time. The type belongs to some instance the test can create.
@@ -35,7 +37,18 @@ internal sealed class Reachability
         public HashSet<string> Callbacks { get; set; } = [];
         // Types of properties and serializable fields. A serializer that receives this type creates them too.
         public HashSet<string> ValueTypes { get; set; } = [];
+        // The names in the base list, as TypeChanges.BaseName writes them, and the names that they stand for behind an alias.
+        public HashSet<string> Parents { get; set; } = [];
+        // Types in the declaration, such as base types and constraints. A change to one of them changes this type too.
+        public HashSet<string> Uses { get; set; } = [];
         public Dictionary<string, HashSet<string>> Implements { get; set; } = [];
+    }
+
+    /// <summary>Types that changed in any way, and members that can bind differently. Everything that uses one is affected.</summary>
+    internal sealed class Touched
+    {
+        internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> Members { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
@@ -79,6 +92,7 @@ internal sealed class Reachability
             member.Dispatches.UnionWith(source.Dispatches);
             member.Creates.UnionWith(source.Creates);
             member.Names.UnionWith(source.Names);
+            member.Uses.UnionWith(source.Uses);
             member.Unknown ??= source.Unknown;
             member.ConfiguresModel |= source.ConfiguresModel;
             member.FindsMembers |= source.FindsMembers;
@@ -91,6 +105,8 @@ internal sealed class Reachability
             type.Members.UnionWith(source.Members);
             type.Callbacks.UnionWith(source.Callbacks);
             type.ValueTypes.UnionWith(source.ValueTypes);
+            type.Uses.UnionWith(source.Uses);
+            type.Parents.UnionWith(source.Parents);
             foreach (var (slot, members) in source.Implements)
             {
                 if (!type.Implements.TryGetValue(slot, out var all))
@@ -111,21 +127,44 @@ internal sealed class Reachability
         startup.UnionWith(part.Startup);
     }
 
+    /// <summary>
+    /// Whether a removed type with this base could have configured an Entity Framework model that the code builds. Entity
+    /// Framework finds configurations by their interface, so no call leads to one that is gone.
+    /// </summary>
+    /// <param name="type">The metadata name of the base. Only an unchanged type of that name proves what the base was.</param>
+    /// <param name="changed">The types that changed.</param>
+    internal bool MayBeModelConfiguration(string type, IReadOnlySet<string> changed) => _all.Members.Values.Any(member => member.ConfiguresModel) &&
+        !_all.Types.Keys.Any(key => MetadataName(key) == type && !changed.Contains(key) && !_all.ModelConfigurations.Contains(key));
+
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
 
     /// <summary>
-    /// Whether the test can run a changed member. <c>Hit</c> is a changed member it can run. <c>Unknown</c> says
-    /// why the answer is not certain. The test cannot run any changed member when both are null.
+    /// Whether a link names a changed type, or a type that a changed type is part of. A type without an index can be either.
+    /// Links separate nested types with a dot.
+    /// </summary>
+    internal bool IsTouched(string type, Touched touched) => (_graph ??= new Graph(_all)).IsTouched(type, touched);
+
+    /// <summary>
+    /// Whether the test can run a changed member or use a changed type. <c>Hit</c> is that member or type. <c>Unknown</c>
+    /// says why the answer is not certain. The change cannot affect the test when both are null.
     /// </summary>
     /// <param name="type">The test class, with nested types separated by a dot.</param>
     /// <param name="assemblies">The assemblies the test host loads.</param>
-    internal (string? Hit, string? Unknown) Follow(string type, string method, IReadOnlyCollection<string> assemblies, IReadOnlySet<string> changed) =>
-        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? []), changed);
+    internal (string? Hit, string? Unknown) Follow(string type, string method, IReadOnlyCollection<string> assemblies, IReadOnlySet<string> changed,
+        Touched? touched = null) =>
+        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? []), changed, touched ?? Nothing);
+
+    private static readonly Touched Nothing = new();
+
+    // The manifest and recordings write Type`1 where source keys write Type<T>. Type parameter lists hold only
+    // names, commas and spaces, so every dot separates two names.
+    internal static string MetadataName(string key) => string.Join(".", key.Split('.').Select(part =>
+        part.IndexOf('<') is var start && start < 0 ? part : part[..start] + "`" + (part.Count(c => c == ',') + 1)));
 
     // Integer IDs and reused buffers: a large suite follows thousands of tests through tens of thousands of members.
     private sealed class Graph
     {
-        private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, string? Unknown, bool FindsMembers);
+        private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -145,7 +184,13 @@ internal sealed class Reachability
         private bool _findsMembers;
         // Changed members that the current sources no longer declare, by the type that declared them.
         private readonly Dictionary<int, string> _removed = [];
-        private string? _removedHit;
+        private string? _typeHit;
+        // Judged once for all tests.
+        private Touched? _touched;
+        private (int Types, int Members) _touchedCount;
+        private bool[] _touchedTypes = [];
+        // A changed type nested in this one, possibly removed.
+        private readonly Dictionary<int, string> _touchedInside = [];
         private int _run;
 
         internal Graph(Part source)
@@ -158,7 +203,8 @@ internal sealed class Reachability
             foreach (var (key, member) in source.Members)
             {
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
-                    Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names), member.Unknown, member.FindsMembers);
+                    Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
+                    Types(member.Uses), member.Unknown, member.FindsMembers);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -217,20 +263,81 @@ internal sealed class Reachability
             }
         }
 
-        private static string MetadataName(string key) => string.Join(".", SplitTypes(key).Select(part =>
-            part.IndexOf('<') is var start && start < 0 ? part : part[..start] + "`" + (part.Count(c => c == ',') + 1)));
-
-        // Type parameter lists hold only names, commas and spaces, so every dot separates two names.
-        private static string[] SplitTypes(string key) => key.Split('.');
-
-        internal (string? Hit, string? Unknown) Follow(string testType, string method, IEnumerable<string> startup, IReadOnlySet<string> changed)
+        // A change to a type also changes the types whose declarations use it, such as derived types.
+        private void Touch(Touched touched)
         {
+            if (_touched == touched && _touchedCount == (touched.Types.Count, touched.Members.Count))
+            {
+                return;
+            }
+
+            _touched = touched;
+            _touchedCount = (touched.Types.Count, touched.Members.Count);
+            _touchedTypes = new bool[_typeNodes.Length];
+            _touchedInside.Clear();
+            foreach (var key in touched.Types)
+            {
+                for (var end = key.LastIndexOf('.'); end > 0; end = key.LastIndexOf('.', end - 1))
+                {
+                    if (_types.TryGetValue(key[..end], out var container))
+                    {
+                        _touchedInside.TryAdd(container, key);
+                    }
+                }
+            }
+
+            var users = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var (key, type) in _source.Types)
+            {
+                foreach (var used in type.Uses.Concat(type.Bases))
+                {
+                    if (!users.TryGetValue(used, out var list))
+                    {
+                        users.Add(used, list = []);
+                    }
+
+                    list.Add(key);
+                }
+            }
+
+            var pending = new Stack<string>(touched.Types);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            while (pending.TryPop(out var key))
+            {
+                if (!seen.Add(key))
+                {
+                    continue;
+                }
+
+                if (_types.TryGetValue(key, out var id))
+                {
+                    _touchedTypes[id] = true;
+                }
+
+                foreach (var user in users.GetValueOrDefault(key) ?? [])
+                {
+                    pending.Push(user);
+                }
+            }
+        }
+
+        internal bool IsTouched(string type, Touched touched)
+        {
+            Touch(touched);
+            return !_source.Types.ContainsKey(type) || _touchedTypes[_types[type]];
+        }
+
+        private string TypeName(int id) => _types.First(pair => pair.Value == id).Key;
+
+        internal (string? Hit, string? Unknown) Follow(string testType, string method, IEnumerable<string> startup, IReadOnlySet<string> changed, Touched touched)
+        {
+            Touch(touched);
             _run++;
             _pending.Clear();
             _liveTypes.Clear();
             _findsMembers = false;
             _removed.Clear();
-            _removedHit = null;
+            _typeHit = null;
             foreach (var key in changed)
             {
                 // Reflection can still name a removed member, and fail when it is gone.
@@ -290,16 +397,24 @@ internal sealed class Reachability
             }
 
             string? unknown = null;
-            while (_removedHit == null && _pending.TryPop(out var current))
+            while (_typeHit == null && _pending.TryPop(out var current))
             {
                 if (_nodes[current] is not { } node)
                 {
                     continue;
                 }
 
-                if (changed.Contains(node.Key))
+                if (changed.Contains(node.Key) || touched.Members.Contains(node.Key))
                 {
                     return (node.Key, null);
+                }
+
+                foreach (var type in node.Uses)
+                {
+                    if (_touchedTypes[type])
+                    {
+                        return (TypeName(type), null);
+                    }
                 }
 
                 if (node.Unknown != null)
@@ -349,7 +464,7 @@ internal sealed class Reachability
                 }
             }
 
-            return _removedHit != null ? (_removedHit, null) : (null, unknown);
+            return _typeHit != null ? (_typeHit, null) : (null, unknown);
         }
 
         private void Push(int member)
@@ -378,6 +493,11 @@ internal sealed class Reachability
             }
 
             _live[type] = _run;
+            if (_touchedTypes[type])
+            {
+                _typeHit ??= TypeName(type);
+            }
+
             _liveTypes.Add(type);
             if (_findsMembers)
             {
@@ -415,7 +535,13 @@ internal sealed class Reachability
             _named[type] = _run;
             if (_removed.TryGetValue(type, out var removed))
             {
-                _removedHit ??= removed;
+                _typeHit ??= removed;
+            }
+
+            // Whoever received the type can look for the types nested in it.
+            if (_touchedInside.TryGetValue(type, out var inside))
+            {
+                _typeHit ??= inside;
             }
 
             Live(type);
@@ -446,6 +572,25 @@ internal sealed class Reachability
         return part;
     }
 
+    /// <summary>
+    /// Whether the generated code names every type that it depends on, or only depends on the member it implements.
+    /// Others can collect types, so an edit can change their output without a trace. The OpenAPI generator of ASP.NET Core
+    /// copies documentation comments, for example.
+    /// </summary>
+    internal static bool NamesItsInputs(string path) => path.Split('/', '\\') is [.., "System.Text.RegularExpressions.Generator" or
+        "System.Text.Json.SourceGeneration" or "Microsoft.Extensions.Logging.Generators" or "Microsoft.Interop.LibraryImportGenerator" or
+        "TUnit.Core.SourceGenerator" or "TUnit.Assertions.SourceGenerator" or "TUnit.Assertions.Should.SourceGenerator" or "TUnit.Mocks.SourceGenerator", _, _];
+
+    internal static IEnumerable<string> DeclaredMembers(SemanticModel model, CancellationToken token) => model.SyntaxTree.GetRoot(token).DescendantNodes()
+        .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
+        .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
+
+    /// <summary>
+    /// The types that generated code declares. Their declarations can depend on something else too, such as the values
+    /// of an enum, an attribute or a base list.
+    /// </summary>
+    internal static IEnumerable<string> DeclaredTypes(SyntaxNode root) => root.DescendantNodes().Where(TypeChanges.IsType).Select(TypeChanges.Key);
+
     // Generated files are at <generator assembly>/<generator type>/<name>.g.cs.
     private static bool IsGeneratedByTUnit(string path) => path.EndsWith(".g.cs", StringComparison.Ordinal) &&
         path.Split('/', '\\') is [.., "TUnit.Core.SourceGenerator", var generator, _] &&
@@ -456,6 +601,8 @@ internal sealed class Reachability
         // Compiler patterns can call these on an instance without an expression that names them.
         private static readonly HashSet<string> ImplicitMembers =
             new(SourceImpact.PatternMembers, StringComparer.Ordinal) { "Length", "Count", "this[]", "PrintMembers", "EqualityContract" };
+
+        private readonly Dictionary<INamedTypeSymbol, string?> _keys = new(SymbolEqualityComparer.Default);
 
         private static string TypeKey(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
         private static string Key(ISymbol symbol) => SourceImpact.Key(symbol);
@@ -472,6 +619,14 @@ internal sealed class Reachability
                 if (model.GetDeclaredSymbol(declaration, token) is INamedTypeSymbol type)
                 {
                     AddType(type);
+                }
+            }
+
+            foreach (var declaration in root.DescendantNodes().Where(TypeChanges.IsType))
+            {
+                if (model.GetDeclaredSymbol(declaration, token) is INamedTypeSymbol type)
+                {
+                    AddDeclaration(part.Type(TypeKey(type)), type, declaration);
                 }
             }
 
@@ -517,6 +672,113 @@ internal sealed class Reachability
         private IMethodSymbol? PrimaryConstructor(TypeDeclarationSyntax owner) => model.GetDeclaredSymbol(owner, token)?.InstanceConstructors
             .FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) == owner));
 
+        private void AddDeclaration(Type node, INamedTypeSymbol type, SyntaxNode declaration)
+        {
+            foreach (var parent in (declaration as BaseTypeDeclarationSyntax)?.BaseList?.Types.Select(parent => parent.Type) ?? [])
+            {
+                node.Parents.Add(TypeChanges.BaseName(parent));
+                if (model.GetTypeInfo(parent, token).Type is { } bound)
+                {
+                    node.Parents.Add(bound.MetadataName);
+                }
+            }
+
+            AddUses(node.Uses, type.BaseType);
+            foreach (var used in type.Interfaces.Concat(type.TypeParameters.SelectMany(parameter => parameter.ConstraintTypes)))
+            {
+                AddUses(node.Uses, used);
+            }
+
+            // A delegate is all signature. The values of an enum can come from constants of other types.
+            AddUses(node.Uses, declaration is EnumDeclarationSyntax or DelegateDeclarationSyntax ? declaration : null);
+            foreach (var used in type.DelegateInvokeMethod is { } invoke ? invoke.Parameters.Select(parameter => parameter.Type).Append(invoke.ReturnType) : [])
+            {
+                AddUses(node.Uses, used);
+            }
+
+            // Reflection on the type can create these attributes. AddType covers the attributes of the other types themselves.
+            var attributes = type.TypeParameters.SelectMany(parameter => parameter.GetAttributes());
+            if (declaration is EnumDeclarationSyntax or DelegateDeclarationSyntax)
+            {
+                attributes = attributes.Concat(type.GetAttributes()).Concat(type.GetMembers().OfType<IFieldSymbol>().SelectMany(field => field.GetAttributes()))
+                    .Concat(type.DelegateInvokeMethod is { } signature
+                        ? signature.GetReturnTypeAttributes().Concat(signature.Parameters.SelectMany(parameter => parameter.GetAttributes())) : []);
+            }
+
+            if (attributes.ToArray() is { Length: > 0 } created)
+            {
+                var key = TypeKey(type) + "::.attributes";
+                node.Members.Add(key);
+                AddAttributes(part.Member(key), created, type);
+            }
+
+            // The arguments of an attribute can come from constants too.
+            if (declaration is BaseTypeDeclarationSyntax { AttributeLists: var lists })
+            {
+                foreach (var list in lists.Concat((declaration as TypeDeclarationSyntax)?.TypeParameterList?.Parameters.SelectMany(parameter => parameter.AttributeLists) ?? []))
+                {
+                    AddUses(node.Uses, list);
+                }
+            }
+        }
+
+        private void AddUses(HashSet<string> uses, SyntaxNode? code)
+        {
+            foreach (var expression in code?.DescendantNodes().OfType<ExpressionSyntax>() ?? [])
+            {
+                AddUses(uses, model.GetTypeInfo(expression, token).Type);
+                AddUses(uses, model.GetSymbolInfo(expression, token).Symbol?.ContainingType);
+            }
+        }
+
+        private void AddUses(HashSet<string> uses, ITypeSymbol? type)
+        {
+            switch (type)
+            {
+                case IArrayTypeSymbol array:
+                    AddUses(uses, array.ElementType);
+                    break;
+                case IPointerTypeSymbol pointer:
+                    AddUses(uses, pointer.PointedAtType);
+                    break;
+                case IFunctionPointerTypeSymbol { Signature: var signature }:
+                    AddUses(uses, signature.ReturnType);
+                    foreach (var parameter in signature.Parameters)
+                    {
+                        AddUses(uses, parameter.Type);
+                    }
+
+                    break;
+                case INamedTypeSymbol named:
+                    // The members of an extension block belong to its class.
+                    while (named is { IsExtension: true, ContainingType: { } container })
+                    {
+                        named = container;
+                    }
+
+                    // Asked for every expression, and writing the key is slow.
+                    if (!_keys.TryGetValue(named.OriginalDefinition, out var key))
+                    {
+                        _keys.Add(named.OriginalDefinition, key = InSource(named) ? TypeKey(named) : null);
+                    }
+
+                    if (key != null)
+                    {
+                        uses.Add(key);
+                    }
+
+                    foreach (var argument in AllTypeArguments(named))
+                    {
+                        if (argument is not ITypeParameterSymbol)
+                        {
+                            AddUses(uses, argument);
+                        }
+                    }
+
+                    break;
+            }
+        }
+
         private void AddType(INamedTypeSymbol type)
         {
             var key = TypeKey(type);
@@ -524,7 +786,7 @@ internal sealed class Reachability
             var initializers = part.Member(key + "::.initializers");
             if (type.BaseType is { } parent)
             {
-                AddNames(initializers.Names, parent.TypeArguments);
+                AddNames(initializers.Names, AllTypeArguments(parent));
                 if (InSource(parent))
                 {
                     node.Bases.Add(TypeKey(parent));
@@ -639,6 +901,12 @@ internal sealed class Reachability
             var key = Key(symbol);
             var member = part.Member(key);
             var owner = TypeKey(symbol.ContainingType);
+            AddUses(member.Uses, symbol.ContainingType);
+            foreach (var attributes in (syntax is VariableDeclaratorSyntax ? syntax.Parent!.Parent! : syntax).DescendantNodes().OfType<AttributeListSyntax>())
+            {
+                AddUses(member.Uses, attributes);
+            }
+
             if (symbol is IMethodSymbol { AssociatedSymbol: { } associated })
             {
                 part.Member(Key(associated)).Calls.Add(key);
@@ -658,8 +926,14 @@ internal sealed class Reachability
             }
 
             AddAttributes(member, symbol.GetAttributes(), symbol.ContainingType);
+            if (symbol is IPropertySymbol indexer)
+            {
+                AddAttributes(member, indexer.Parameters.SelectMany(parameter => parameter.GetAttributes()), symbol.ContainingType);
+            }
+
             if (symbol is IMethodSymbol method)
             {
+                AddAttributes(member, method.GetReturnTypeAttributes().Concat(method.TypeParameters.SelectMany(parameter => parameter.GetAttributes())), symbol.ContainingType);
                 foreach (var parameter in method.Parameters)
                 {
                     AddAttributes(member, parameter.GetAttributes(), symbol.ContainingType);
@@ -764,6 +1038,10 @@ internal sealed class Reachability
         private static bool HasDataSource(ISymbol symbol) =>
             symbol.GetAttributes().Any(attribute => SourceImpact.DataSource(attribute.AttributeClass));
 
+        // Outer<Item>.Nested has its argument on the containing type.
+        private static IEnumerable<ITypeSymbol> AllTypeArguments(INamedTypeSymbol type) =>
+            type.ContainingType is { IsGenericType: true } outer ? type.TypeArguments.Concat(AllTypeArguments(outer)) : type.TypeArguments;
+
         private void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types)
         {
             foreach (var type in types)
@@ -779,7 +1057,7 @@ internal sealed class Reachability
                         names.Add(TypeKey(named));
                     }
 
-                    AddNames(names, named.TypeArguments);
+                    AddNames(names, AllTypeArguments(named));
                 }
             }
         }
@@ -809,6 +1087,7 @@ internal sealed class Reachability
                         AddSymbol(member, loopInfo.DisposeMethod);
                         AddSymbol(member, loopInfo.CurrentConversion.MethodSymbol);
                         AddSymbol(member, loopInfo.ElementConversion.MethodSymbol);
+                        AddUses(member.Uses, loopInfo.ElementType);
                         if (loop is ForEachVariableStatementSyntax variables)
                         {
                             AddDeconstruction(member, model.GetDeconstructionInfo(variables));
@@ -864,6 +1143,8 @@ internal sealed class Reachability
             AddSymbol(member, conversion.MethodSymbol);
             // Code that receives a plain object can only use it through reflection, as serializers do.
             var info = model.GetTypeInfo(expression, token);
+            AddUses(member.Uses, info.Type);
+            AddUses(member.Uses, info.ConvertedType);
             AddStruct(member, info.Type);
             if (conversion.IsReference && info.ConvertedType is { } target && info.Type is { } hidden)
             {
@@ -932,6 +1213,8 @@ internal sealed class Reachability
                 ElementBindingExpressionSyntax or BinaryExpressionSyntax or PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or AssignmentExpressionSyntax)
             {
                 var symbol = model.GetSymbolInfo(expression, token);
+                // Reading a constant or an enum member calls nothing.
+                AddUses(member.Uses, symbol.Symbol?.ContainingType);
                 if (NamesKnownType(member, expression, symbol.Symbol))
                 {
                     return;
@@ -1063,6 +1346,12 @@ internal sealed class Reachability
             {
                 AddNames(member.Names, method.TypeArguments);
                 symbol = method.ReducedFrom ?? method;
+            }
+
+            if (symbol is IFieldSymbol { IsConst: true, ContainingType: not null } && InSource(symbol))
+            {
+                // Its value can come from another constant.
+                member.Calls.Add(Key(symbol));
             }
 
             if (symbol?.ContainingType is not { } type || symbol is not (IMethodSymbol or IPropertySymbol or IEventSymbol or IFieldSymbol { IsConst: false }) ||

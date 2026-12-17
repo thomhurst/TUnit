@@ -52,17 +52,23 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             // from a clean recording at this exact baseline with the same test inputs.
             var history = recording?.Hits ?? [];
             var canPrune = recording is { Complete: true } && recording.Baseline == baseline &&
-                recording.Fingerprint == TestIndex.Fingerprint(project) && planner.CoversChanges(recording.Instrumented);
+                recording.Fingerprint == TestIndex.Fingerprint(project) && planner.CoversChanges(recording.Instrumented, project);
+            // A recording cannot see into another process, so it is no evidence for a test or hook that may start one.
+            var observesAll = canPrune && recording!.Shared != null && !planner.MayLeaveProcess(project);
+            // An older recording does not say which calls came from hooks and fixtures that several tests share.
+            var shared = canPrune && recording!.Shared != null && planner.Observes(recording.Shared);
+            var idle = observesAll
+                ? history.Where(pair => pair.Value.Length == 0).Select(pair => pair.Key).Except(recording!.Skipped ?? []).ToHashSet() : [];
             // TFM-specific links can differ for a shared test ID. Include the union.
             var groups = tests.GroupBy(t => t.Id).ToArray();
             var keep = new Dictionary<string, string>();
             // Runtime hooks, data factories and dispatch can execute changed code without an explicit call.
             var confined = planner.OnlyTestSourcesChanged(project);
-            var sharedSetup = planner.SetupMayReachChange(project, confined);
+            var sharedSetup = shared || planner.SetupMayReachChange(project, confined, observesAll);
             var testEdits = semantic && confined && !sharedSetup;
             foreach (var group in groups.OrderBy(g => g.Key, StringComparer.Ordinal))
             {
-                var reason = group.Select(t => planner.Reason(project, t, history, canPrune, testEdits, sharedSetup)).FirstOrDefault(r => r != null);
+                var reason = group.Select(t => planner.Reason(project, t, history, canPrune, testEdits, sharedSetup, idle.Contains(t.Id))).FirstOrDefault(r => r != null);
                 if (reason != null)
                 {
                     keep.Add(group.Key, reason);
@@ -75,7 +81,7 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
             {
                 selections.TryAdd(project.Path, new Selection(project.Path, true, "Test dependency", []));
             }
-            else if (testEdits)
+            else if (testEdits || planner.ChangesInputs(project))
             {
                 // Removed tests or unused helpers leave no test to run, but the project must still build.
                 selections[project.Path] = new Selection(project.Path, true, "Build check (no affected tests)", [], BuildOnly: true);
