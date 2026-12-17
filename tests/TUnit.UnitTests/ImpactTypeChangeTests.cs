@@ -582,10 +582,12 @@ public class ImpactTypeChangeTests
     [Arguments("name that a namespace block imports before the type that the file imports", "using Lib.Abstractions;\nnamespace Lib.Handlers { using Vendor; public sealed class Far : IHandler { public void Handle() { } } }", "all")]
     [Arguments("qualified name whose first part an import of the block can find", "namespace Lib.Handlers { using Vendor; public sealed class Far : Outer.Base { } }", "all")]
     [Arguments("qualified name that a namespace finds before the imports of the file", "using Vendor;\nnamespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
-    [Arguments("partial declaration whose own block imports the base", "namespace Lib.Handlers { using Plain; public partial class Far { } } " +
-        "namespace Lib.Handlers { using Vendor; public partial class Far : Base { } }", "all")]
-    [Arguments("partial declaration whose own block imports a base of the repository", "namespace Lib.Handlers { using Vendor; public partial class Far { } } " +
-        "namespace Lib.Handlers { using Plain; public partial class Far : Base { } }", "Uses")]
+    [Arguments("partial declaration whose own block imports the base", "namespace Lib.Handlers { using global::Plain; public partial class Far { } } " +
+        "namespace Lib.Handlers { using global::Vendor; public partial class Far : Base { } }", "all")]
+    [Arguments("partial declaration whose own block imports a base of the repository", "namespace Lib.Handlers { using global::Vendor; public partial class Far { } } " +
+        "namespace Lib.Handlers { using global::Plain; public partial class Far : Base { } }", "Uses")]
+    [Arguments("import that a namespace block can resolve to a namespace of an assembly", "namespace Lib.Handlers { using Plain; public sealed class Far : Base { } }", "all")]
+    [Arguments("import that resolves to a namespace of the repository first", "namespace Lib { using Abstractions; public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("name that an alias of the file gives another meaning", "using IHandler = Lib.Abstractions.Configuration<Lib.Abstractions.Order>;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { }", "all")]
     public async Task A_Removed_Type_Is_Judged_By_The_Base_That_Its_Imports_Find(string scenario, string removed, string expected)
     {

@@ -157,7 +157,15 @@ internal sealed class Reachability
 
         foreach (var (namespaces, imported) in removed.Scopes)
         {
-            var names = namespaces.Select(space => space.Length == 0 ? removed.Name : space + "." + removed.Name).ToHashSet(StringComparer.Ordinal);
+            // A using directive means the most specific namespace that exists. One that the repository does not declare can come from
+            // an assembly, so the directive can mean a namespace that this cannot see.
+            if (namespaces.Any(candidates => candidates.Length > 1 && !DeclaresNamespace(candidates[0])))
+            {
+                return true;
+            }
+
+            var names = namespaces.Select(candidates => candidates.FirstOrDefault(DeclaresNamespace) ?? candidates[0])
+                .Select(space => space.Length == 0 ? removed.Name : space + "." + removed.Name).ToHashSet(StringComparer.Ordinal);
             var found = _all.Types.Keys.Where(key => names.Contains(MetadataName(key))).ToArray();
             if (found.Length > 0)
             {
@@ -172,6 +180,26 @@ internal sealed class Reachability
         }
 
         return true;
+    }
+
+    private HashSet<string>? _namespaces;
+
+    // The namespaces that types of the repository are declared in, with the namespaces around them.
+    private bool DeclaresNamespace(string space)
+    {
+        if (_namespaces == null)
+        {
+            _namespaces = new HashSet<string>(StringComparer.Ordinal) { "" };
+            foreach (var name in _all.Types.Keys.Select(MetadataName))
+            {
+                for (var end = name.LastIndexOf('.'); end > 0; end = name.LastIndexOf('.', end - 1))
+                {
+                    _namespaces.Add(name[..end]);
+                }
+            }
+        }
+
+        return _namespaces.Contains(space);
     }
 
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
@@ -1108,8 +1136,9 @@ internal sealed class Reachability
             static bool InSystem(IMethodSymbol method) => method.ContainingNamespace?.ToDisplayString() is { } space &&
                 (space == "System" || space.StartsWith("System.", StringComparison.Ordinal));
 
-            // Callbacks are kept by the registration, but a framework method that takes one can run it now.
-            bool Deferred(ExpressionSyntax expression, bool callbacks) => expression switch
+            // Callbacks are kept by the registration, but a framework method that takes one can run it now. So does a user-defined
+            // conversion of a value, such as an implicit operator that turns a literal into an option of the repository.
+            bool Deferred(ExpressionSyntax expression, bool callbacks) => !model.GetConversion(expression, token).IsUserDefined && expression switch
             {
                 AnonymousFunctionExpressionSyntax => callbacks,
                 TypeOfExpressionSyntax or LiteralExpressionSyntax or DefaultExpressionSyntax => true,

@@ -419,6 +419,11 @@ public class ImpactReachabilityTests
         class Hooks { [Before(HookType.TestSession)] public static void Log() => Library.Use(typeof(Tests)); }
         class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
         """)]
+    [Arguments("registration of a value that a conversion of the repository makes", """
+        class Options { public static implicit operator Options(int value) { App.Changed(); return new Options(); } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<Options>(42); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("test that runs another test of its class by name", """
         class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(this, null); [Test] public void Another() => App.Changed(); }
         """)]

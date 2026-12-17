@@ -17,9 +17,11 @@ internal sealed class TypeChanges
     /// <summary>
     /// A base type that a type no longer lists. <see cref="Scopes"/> are the places where the compiler looks for
     /// <see cref="Name"/>, in its order: the namespaces that each one can find it in, and whether it imports namespaces, which
-    /// code outside the repository can declare types in. Without scopes, the syntax cannot tell which type it was.
+    /// code outside the repository can declare types in. Each namespace is a list of the namespaces that its name can mean, most
+    /// specific first: a using directive inside a namespace block means the first of them that exists. Without scopes, the syntax
+    /// cannot tell which type it was.
     /// </summary>
-    internal sealed record RemovedBase(string Name, IReadOnlyList<(string[] Namespaces, bool Imported)> Scopes)
+    internal sealed record RemovedBase(string Name, IReadOnlyList<(string[][] Namespaces, bool Imported)> Scopes)
     {
         internal static readonly RemovedBase Unknown = new("", []);
     }
@@ -409,11 +411,11 @@ internal sealed class TypeChanges
         var full = string.Join(".", parts);
         if (rooted)
         {
-            return new RemovedBase(full, [([""], false)]);
+            return new RemovedBase(full, [([[""]], false)]);
         }
 
         // From the innermost namespace outwards: the types of each namespace, then the namespaces that its block imports.
-        var scopes = new List<(string[], bool)>();
+        var scopes = new List<(string[][], bool)>();
         var blocks = type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().ToArray();
         for (var i = 0; i < blocks.Length; i++)
         {
@@ -422,7 +424,7 @@ internal sealed class TypeChanges
             for (var length = segments.Length; length > 0; length--)
             {
                 var space = string.Join(".", (outer.Length > 0 ? [outer] : Array.Empty<string>()).Concat(segments.Take(length)));
-                scopes.Add(([space], false));
+                scopes.Add(([[space]], false));
                 if (length == segments.Length && blocks[i].Usings.Any(directive => directive.Alias == null))
                 {
                     scopes.Add((Imported(blocks[i].Usings, space), true));
@@ -430,7 +432,7 @@ internal sealed class TypeChanges
             }
         }
 
-        scopes.Add(([""], false));
+        scopes.Add(([[""]], false));
         // Global using directives in other files, and those that the SDK adds, belong here too.
         scopes.Add((Imported(root.Usings, ""), true));
         // An import only finds types, so the first part of a qualified name that it finds is a type that the repository may not have.
@@ -440,18 +442,19 @@ internal sealed class TypeChanges
         static string MetadataPart(SimpleNameSyntax part) =>
             part.Identifier.ValueText + (part is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "");
 
-        // A namespace in a using directive inside a namespace block can also be relative to that block.
-        static string[] Imported(SyntaxList<UsingDirectiveSyntax> usings, string space) => usings.Where(directive => directive.Alias == null)
-            .SelectMany(directive =>
+        // A namespace in a using directive inside a namespace block can also be relative to that block, and then means the most
+        // specific of those namespaces that exists.
+        static string[][] Imported(SyntaxList<UsingDirectiveSyntax> usings, string space) => usings.Where(directive => directive.Alias == null)
+            .Select(directive =>
             {
                 var target = Text(directive.NamespaceOrType).Replace(" ", "");
                 if (target.StartsWith("global::", StringComparison.Ordinal))
                 {
-                    return [target["global::".Length..]];
+                    return new[] { target["global::".Length..] };
                 }
 
                 var prefixes = space.Split('.', StringSplitOptions.RemoveEmptyEntries);
-                return Enumerable.Range(0, prefixes.Length + 1).Select(length => string.Join(".", prefixes.Take(length).Append(target)));
+                return Enumerable.Range(0, prefixes.Length + 1).Reverse().Select(length => string.Join(".", prefixes.Take(length).Append(target))).ToArray();
             }).ToArray();
     }
 
