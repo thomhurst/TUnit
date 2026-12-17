@@ -433,13 +433,14 @@ internal sealed class Reachability
     }
 
     /// <param name="generated">Paths of the files that source generators produced.</param>
-    internal static Part Index(SemanticModel model, CancellationToken token = default, IReadOnlySet<string>? generated = null)
+    /// <param name="external">Assemblies of referenced projects outside the repository. They are not indexed, so they count as libraries.</param>
+    internal static Part Index(SemanticModel model, CancellationToken token = default, IReadOnlySet<string>? generated = null, IReadOnlySet<string>? external = null)
     {
         var part = new Part();
         // TUnit's generated sources call every test from a module initializer. Attributes already describe those calls.
         if (generated?.Contains(model.SyntaxTree.FilePath) != true || !IsGeneratedByTUnit(model.SyntaxTree.FilePath))
         {
-            new Walker(model, part, token).Run();
+            new Walker(model, part, token, external).Run();
         }
 
         return part;
@@ -450,7 +451,7 @@ internal sealed class Reachability
         path.Split('/', '\\') is [.., "TUnit.Core.SourceGenerator", var generator, _] &&
         generator.StartsWith("TUnit.Core.SourceGenerator.", StringComparison.Ordinal);
 
-    private sealed class Walker(SemanticModel model, Part part, CancellationToken token)
+    private sealed class Walker(SemanticModel model, Part part, CancellationToken token, IReadOnlySet<string>? external)
     {
         // Compiler patterns can call these on an instance without an expression that names them.
         private static readonly HashSet<string> ImplicitMembers =
@@ -458,7 +459,9 @@ internal sealed class Reachability
 
         private static string TypeKey(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
         private static string Key(ISymbol symbol) => SourceImpact.Key(symbol);
-        private static bool InSource(ISymbol symbol) => symbol.OriginalDefinition.Locations.Any(location => location.IsInSource);
+        // Code of a project outside the repository has source locations, but no index, so calls into it would lead nowhere.
+        private bool InSource(ISymbol symbol) => symbol.OriginalDefinition.Locations.Any(location => location.IsInSource) &&
+            external?.Contains(symbol.OriginalDefinition.ContainingAssembly?.Name ?? "") != true;
         private static bool IsNamed(ITypeSymbol? type, string name) => type?.OriginalDefinition.ToDisplayString().Split('<')[0] == name;
 
         internal void Run()
@@ -609,7 +612,7 @@ internal sealed class Reachability
                 _ => null
             };
 
-            static void AddImplementation(Type node, ISymbol slot, ISymbol member)
+            void AddImplementation(Type node, ISymbol slot, ISymbol member)
             {
                 if (!InSource(slot))
                 {
@@ -698,7 +701,7 @@ internal sealed class Reachability
             }
         }
 
-        private static void AddAttributes(Member member, IEnumerable<AttributeData> attributes, INamedTypeSymbol? owner)
+        private void AddAttributes(Member member, IEnumerable<AttributeData> attributes, INamedTypeSymbol? owner)
         {
             foreach (var attribute in attributes)
             {
@@ -745,7 +748,7 @@ internal sealed class Reachability
         private static bool HasDataSource(ISymbol symbol) =>
             symbol.GetAttributes().Any(attribute => SourceImpact.DataSource(attribute.AttributeClass));
 
-        private static void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types)
+        private void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types)
         {
             foreach (var type in types)
             {
@@ -1070,7 +1073,7 @@ internal sealed class Reachability
         }
 
         // A struct can exist without a constructor call: default, an array element or an unassigned field.
-        private static void AddStruct(Member member, ITypeSymbol? type)
+        private void AddStruct(Member member, ITypeSymbol? type)
         {
             if (type is INamedTypeSymbol { TypeKind: TypeKind.Struct } value && InSource(value))
             {

@@ -96,10 +96,11 @@ public class ImpactReachabilityTests
     // Every scenario edits the body of App.Changed.
     private const string App = "public static class App { public static void Changed() { } public static void Other() { } }";
 
-    private static SourceImpact Edit(string code, bool console = false)
+    private static SourceImpact Edit(string code, bool console = false, MetadataReference? outside = null, IReadOnlySet<string>? external = null)
     {
         var compilation = CSharpCompilation.Create("Fixture",
-            [CSharpSyntaxTree.ParseText(Usings + code, path: "Fixture.cs"), CSharpSyntaxTree.ParseText(App, path: "App.cs")], References,
+            [CSharpSyntaxTree.ParseText(Usings + code, path: "Fixture.cs"), CSharpSyntaxTree.ParseText(App, path: "App.cs")],
+            outside == null ? References : [.. References, outside],
             new CSharpCompilationOptions(console ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary));
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length > 0)
@@ -116,7 +117,7 @@ public class ImpactReachabilityTests
         foreach (var model in compilation.SyntaxTrees.Select(tree => compilation.GetSemanticModel(tree)))
         {
             source.Index(model);
-            source.Reach.Merge("Fixture", Reachability.Index(model));
+            source.Reach.Merge("Fixture", Reachability.Index(model, external: external));
         }
 
         return source;
@@ -411,6 +412,33 @@ public class ImpactReachabilityTests
     public async Task Drops_Tests_That_Cannot_Run_The_Change(string scenario, string code)
     {
         await Assert.That(Outcome(Edit(code))).IsEqualTo("unaffected").Because(scenario);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Code_Of_A_Project_Outside_The_Repository_Counts_As_A_Library(bool outsideRepository)
+    {
+        // A project reference keeps source locations, but Impact does not index a project outside the repository.
+        var outside = CSharpCompilation.Create("Outside", [CSharpSyntaxTree.ParseText("""
+            namespace External
+            {
+                public interface IHandler { void Handle(); }
+                public static class Runner { public static void Run(IHandler handler) => handler.Handle(); }
+            }
+            """, path: "/outside/Runner.cs")], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var source = Edit("""
+            class Handler : External.IHandler { public void Handle() => App.Changed(); }
+            class Tests { [Test] public void Check() => External.Runner.Run(new Handler()); }
+            """, outside: outside.ToMetadataReference(), external: outsideRepository ? new HashSet<string> { "Outside" } : null);
+        if (!outsideRepository)
+        {
+            // Inside the repository the project is indexed, and Runner.Run dispatches to the created Handler.
+            source.Reach!.Merge("Outside", Reachability.Index(outside.GetSemanticModel(outside.SyntaxTrees[0])));
+        }
+
+        // Outside it, Handle is a callback that the library can call on any created Handler.
+        await Assert.That(Outcome(source)).IsEqualTo("runs");
     }
 
     [Test]

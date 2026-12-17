@@ -162,7 +162,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
     /// <summary>Reuses the index of every unchanged file and binds the others.</summary>
     internal static (ProjectIndex Index, int Bound) Refresh(Compilation compilation, ProjectIndex? cached,
-        IReadOnlyDictionary<string, string> hashes, CancellationToken token, bool reachable = false, IReadOnlySet<string>? generated = null)
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token, bool reachable = false, IReadOnlySet<string>? generated = null,
+        IReadOnlySet<string>? external = null)
     {
         var files = new ConcurrentDictionary<string, FileIndex>(StringComparer.Ordinal);
         var bound = 0;
@@ -184,7 +185,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
 
             files[file.Key] = new FileIndex(hash, part.Snapshot(),
-                reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token, generated)).ToArray() : null);
+                reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token, generated, external)).ToArray() : null);
         });
         return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
     }
@@ -390,6 +391,9 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             var graph = solution.GetProjectDependencyGraph();
             var stamps = new Dictionary<ProjectId, string>();
+            // Reachability treats the code of these projects as a library, because they are not indexed.
+            var external = solution.Projects.Where(project => project.FilePath is { } location && IsExternalProject(Environment.CurrentDirectory, location))
+                .Select(project => project.AssemblyName).ToHashSet(StringComparer.Ordinal);
             foreach (var id in graph.GetTopologicallySortedProjects(token))
             {
                 var project = solution.GetProject(id)!;
@@ -419,6 +423,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
                 Add(project.FilePath!);
                 Add(reachable.ToString());
+                foreach (var name in external.Order(StringComparer.Ordinal))
+                {
+                    Add(name);
+                }
                 Add(compilation.AssemblyName ?? "");
                 Add(compilation.Options.OutputKind.ToString());
                 Add(compilation.Options.OptimizationLevel.ToString());
@@ -496,7 +504,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     }
                 }
 
-                var (index, bound) = Refresh(compilation, cached, hashes, token, reachable, generated);
+                var (index, bound) = Refresh(compilation, cached, hashes, token, reachable, generated, external);
                 FilesIndexed += bound;
                 if (cached == null)
                 {
