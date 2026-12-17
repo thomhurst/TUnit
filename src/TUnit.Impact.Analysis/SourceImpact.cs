@@ -204,7 +204,7 @@ internal sealed class SourceImpact
     internal void Read(string file, string? before, string? after, bool types)
     {
         _files[file] = _file = new FileChange();
-        if (before == null && after == null || !Compare(before, after) && !(types && CompareTypes(before, after, file)))
+        if (before == null && after == null || !Compare(before, after, types) && !(types && CompareTypes(before, after, file)))
         {
             _opaque.Add(file);
         }
@@ -339,7 +339,7 @@ internal sealed class SourceImpact
     /// Records edited, added and removed methods between two versions of a file. A missing version
     /// is an added or deleted file. Returns false when the difference reaches outside those members.
     /// </summary>
-    internal bool Compare(string? before, string? after)
+    internal bool Compare(string? before, string? after, bool canCompareTypes = false)
     {
         var oldRoot = CSharpSyntaxTree.ParseText(before ?? "").GetRoot();
         var root = CSharpSyntaxTree.ParseText(after ?? "").GetRoot();
@@ -372,6 +372,12 @@ internal sealed class SourceImpact
         // Static imports and extension lookup can rebind unchanged calls to another type.
         // The import may live in another file, and the current graph has lost the old edge.
         if (removed.Any(m => m.Modifiers.Any(SyntaxKind.StaticKeyword) || m.Parent is ExtensionBlockDeclarationSyntax))
+        {
+            return false;
+        }
+
+        // A removed nested type also changes the type that contained it, which only the type comparison records.
+        if (canCompareTypes && removedTypes.Any(t => t.Parent is TypeDeclarationSyntax))
         {
             return false;
         }

@@ -170,6 +170,13 @@ public class ImpactTypeChangeTests
         "_ = typeof(Callback).GetMethod(\"Invoke\")!.ReturnType.GetFields().Length;")]
     [Arguments("parameter of a delegate", "public class Payload { public int A; } public delegate void Callback(Payload[] items);", "int A;", "int A; public int B;",
         "_ = typeof(Callback).GetMethod(\"Invoke\")!.GetParameters().Length;")]
+    [Arguments("removed nested type", "public class Outer { public class Inner { public int Value; } public class Kept { } }", "public class Inner { public int Value; }", "",
+        "_ = typeof(Outer).GetNestedTypes().Length;")]
+    [Arguments("removed nested type with only methods", "public class Outer { public class Inner { public int Get() => 1; } public class Kept { } }", "public class Inner { public int Get() => 1; }", "",
+        "_ = typeof(Outer).GetNestedTypes().Length;")]
+    [Arguments("removed method", "public class Outer { public int Get() => 1; public int Kept() => 1; }", "public int Get() => 1;", "", "_ = typeof(Outer).GetMethods().Length;")]
+    [Arguments("added nested type", "public class Outer { public class Kept { } }", "public class Kept { }", "public class Kept { } public class Inner { public int Value; }",
+        "_ = typeof(Outer).GetNestedTypes().Length;")]
     [Arguments("type only tested for", "public class Item { public int A = 1; }", "= 1", "= 2", "object o = 1; _ = o is Item;")]
     [Arguments("overload that wins now", "public static class Run { public static void Go(long a) { } }", "{ } }", "{ } public static void Go(int a) { } }", "Run.Go(1);")]
     [Arguments("extension that wins now", "public static class Run { public static void Go(this object a) { } } public static class More { }",

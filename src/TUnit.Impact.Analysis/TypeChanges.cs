@@ -115,6 +115,12 @@ internal sealed class TypeChanges
             Members.Add(key + "::*");
         }
 
+        if (after.Length == 0 && before[0].Parent is { } container && IsType(container))
+        {
+            // Reflection on the container no longer finds the nested type, and the index has no trace of it.
+            Types.Add(Key(container));
+        }
+
         // Entity Framework finds these by their interface, so no remaining code names a removed one.
         var bases = string.Join(" ", current.OfType<BaseTypeDeclarationSyntax>().Select(type => type.BaseList == null ? "" : Text(type.BaseList)));
         if (old.OfType<BaseTypeDeclarationSyntax>().Any(type => type.BaseList != null && Text(type.BaseList) is var list &&
