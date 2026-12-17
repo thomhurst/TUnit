@@ -15,33 +15,46 @@ internal static class MembershipCheck
 
     // Contains decides: a set has its own comparer, and a query over a set can use it too.
     internal static AssertionResult IsIn<T>(T value, IEnumerable<T> collection)
-        => collection.Contains(value)
-            ? AssertionResult.Passed
-            : AssertionResult.Failed(Describe(value, "is not in", collection));
-
-    internal static AssertionResult IsNotIn<T>(T value, IEnumerable<T> collection)
-        => collection.Contains(value)
-            ? AssertionResult.Failed(Describe(value, "is in", collection))
-            : AssertionResult.Passed;
-
-    private static string Describe<T>(T value, string relation, IEnumerable<T> collection)
     {
-        int? knownCount = collection switch
+        if (collection.Contains(value))
         {
-            ICollection<T> items => items.Count,
-            IReadOnlyCollection<T> items => items.Count,
-            _ => null,
-        };
-
-        // Any other sequence is not read again for the message: it may not give its items twice, or never end.
-        if (knownCount is not { } count)
-        {
-            return $"found {MessageValue.Format(value)}";
+            return AssertionResult.Passed;
         }
 
-        var preview = MessageValue.FormatItems(collection.Take(PreviewMax));
-        var more = count > PreviewMax ? $", and {count - PreviewMax} more..." : "";
+        // The collection was read to its end, so it can be read once more for the message.
+        return AssertionResult.Failed(ListItems(collection) is { } items
+            ? $"{MessageValue.Format(value)} is not in [{items}]"
+            : $"found {MessageValue.Format(value)}");
+    }
 
-        return $"{MessageValue.Format(value)} {relation} [{preview}{more}]";
+    internal static AssertionResult IsNotIn<T>(T value, IEnumerable<T> collection)
+    {
+        if (!collection.Contains(value))
+        {
+            return AssertionResult.Passed;
+        }
+
+        // A lazy sequence is not read past the value: it may wait for its next item, or never end.
+        var isInMemory = collection is ICollection<T> or System.Collections.ICollection;
+
+        return AssertionResult.Failed(isInMemory && ListItems(collection) is { } items
+            ? $"{MessageValue.Format(value)} is in [{items}]"
+            : $"found {MessageValue.Format(value)}");
+    }
+
+    private static string? ListItems<T>(IEnumerable<T> collection)
+    {
+        try
+        {
+            var items = collection as ICollection<T> ?? collection.ToList();
+            var preview = MessageValue.FormatItems(items.Take(PreviewMax));
+
+            return items.Count > PreviewMax ? $"{preview}, and {items.Count - PreviewMax} more..." : preview;
+        }
+        catch (Exception)
+        {
+            // Not every sequence gives its items twice. The assertion failed already, so only the list is left out.
+            return null;
+        }
     }
 }

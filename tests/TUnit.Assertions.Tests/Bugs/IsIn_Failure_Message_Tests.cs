@@ -95,11 +95,29 @@ public class IsIn_Failure_Message_Tests
     }
 
     [Test]
-    public async Task A_Sequence_Is_Not_Read_Again_For_The_Message()
+    public async Task IsIn_Lists_The_Items_Of_A_Query()
+    {
+        var numbers = new List<int> { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+
+        await AssertMessage(async () => await Assert.That(5).IsIn(numbers.Take(2).Select(n => n * 10)), "to be in the collection", "5 is not in [10, 20]");
+        await AssertMessage(async () => await Assert.That(5).IsIn(numbers.Select(n => n * 10)), "to be in the collection", "5 is not in [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, and 2 more...]");
+        await AssertMessage(async () => await Assert.That(5).IsIn(numbers.Where(n => n > 100)), "to be in the collection", "5 is not in []");
+    }
+
+    [Test]
+    public async Task A_Sequence_That_Is_Read_Only_Once_Still_Fails_With_A_Message()
+    {
+        await AssertMessage(async () => await Assert.That(5).IsIn(Once([1, 2])), "to be in the collection", "found 5");
+        await AssertMessage(async () => await Assert.That(5).IsIn(new OnceWithCount([1, 2])), "to be in the collection", "found 5");
+        await AssertMessage(async () => await Assert.That(2).IsNotIn(new OnceWithCount([1, 2])), "to not be in the collection", "found 2");
+    }
+
+    [Test]
+    public async Task IsNotIn_Does_Not_Read_Past_The_Value()
     {
         await AssertMessage(async () => await Assert.That(3).IsNotIn(Endless()), "to not be in the collection", "found 3");
         await AssertMessage(async () => await Assert.That(3).IsNotIn(ThreeItemsThenThrows()), "to not be in the collection", "found 3");
-        await AssertMessage(async () => await Assert.That(5).IsIn(Once([1, 2])), "to be in the collection", "found 5");
+        await AssertMessage(async () => await Assert.That(2).IsNotIn(new Queue<int>([1, 2])), "to not be in the collection", "2 is in [1, 2]");
     }
 
     [Test]
@@ -130,5 +148,16 @@ public class IsIn_Failure_Message_Tests
             await Assert.That("ANN").IsIn(query);
             await Assert.That(async () => await Assert.That("ANN").IsNotIn(query)).Throws<AssertionException>();
         }
+    }
+
+    private sealed class OnceWithCount(int[] items) : IReadOnlyCollection<int>
+    {
+        private readonly IEnumerable<int> _items = Once(items);
+
+        public int Count => items.Length;
+
+        public IEnumerator<int> GetEnumerator() => _items.GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }
