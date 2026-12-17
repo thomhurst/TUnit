@@ -219,11 +219,11 @@ tunit-impact explain --coverage
 tunit-impact run --coverage --shadow
 ```
 
-`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. Unsupported source changes widen selection. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. A test host loads its own project and transitive references. For edits confined to test sources, Impact limits semantic analysis to affected suites and their dependencies. For application edits, repository-wide plans also check suites outside the build plan for additional callers. If a project fails to load or compile, Impact keeps project-level selection for that project and everything that depends on it. NuGet restore warnings do not widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
+`--semantic` uses Roslyn to follow direct C# method calls transitively. It compares method bodies with the merge base. An edit that it cannot compare keeps every test of the projects that use the file, directly or through a reference. A changed file that a test project cannot use, such as a front-end file that only a component claims, does not affect how Impact judges that project. Impact loads C# compilations through an MSBuild workspace, including generated trees available to the workspace. A test host loads its own project and transitive references. For edits confined to test sources, Impact limits semantic analysis to affected suites and their dependencies. For application edits, repository-wide plans also check suites outside the build plan for additional callers. If a project fails to load or compile, Impact keeps project-level selection for that project and everything that depends on it. NuGet restore warnings do not widen selection. Runtime dispatch, reflection, shared fixtures and dynamic data still warrant full validation.
 
 To select individual tests, `list` and `explain` need an index that matches the current sources. Editing application code makes the index of every dependent test project stale. Run `tunit-impact index` again after the edit. Impact skips semantic analysis for test projects without a current index and prints their names. `run` refreshes the index itself.
 
-For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. [`--reachable`](#select-tests-by-what-they-can-run) goes further. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. When a call is the reason, `explain` names the member that contains it. For shared setup or an unsupported edit, it gives a general reason.
+For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. [`--reachable`](#select-tests-by-what-they-can-run) goes further. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. The recording also covers hooks that several tests share, so a session hook that did not run the changed method does not keep the suite. A recorded test that called no application code is excluded too, unless it was skipped or the test project starts processes, containers or Aspire resources, which a recording cannot see into. When a call is the reason, `explain` names the member that contains it. For shared setup or an unsupported edit, it gives a general reason.
 
 ### Select tests by what they can run
 
@@ -235,6 +235,14 @@ tunit-impact run --semantic --reachable --shadow
 
 Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. When the test looks up members by reflection or passes on the result of `GetType()`, every member of those types counts. A test is skipped only when none of that code changed.
 
+One change can edit application code and its tests. Impact follows both, and selects the tests that can run either edit.
+
+An edit outside a method body, such as a new field, constructor parameter, property or constant, marks its type as changed. Impact then keeps every test that can use the type, or a type derived from it, in any way. Changed `using` directives only matter where they change what a name refers to. These edits keep every test of the projects that use the file, because they can affect code that names no changed type:
+
+- Global usings, assembly attributes, top-level statements, and files with conditional compilation or `#region`.
+- Removed session, assembly, `BeforeEvery` and `AfterEvery` hooks, and removed module initializers.
+- Removed implicit conversions and Entity Framework type configurations.
+
 Impact keeps a test when it cannot follow the code and its project depends on the change:
 
 - The code searches an assembly for types, passes an assembly or module to a library outside .NET, uses `dynamic` or looks up a type by a computed name.
@@ -243,13 +251,13 @@ Impact keeps a test when it cannot follow the code and its project depends on th
 
 A test that starts an application without a project reference to it needs a [declared link](#declare-other-links), as without this option.
 
-The limits of `--semantic` still apply. Only edits to method bodies, and some added or removed methods, can narrow. An edit in a file that declares a generic type keeps the whole project. An edit that touches static mutable state is judged by `--semantic` alone.
+An edit to a source generator that the tests build with keeps the whole project. So does a changed file that is not C# and that the project or its references use. An edit that touches static mutable state is judged by `--semantic` alone.
 
 Impact can skip a test that runs the change only through shared state. Examples are an object that another test created and a process-wide event. It can also miss types that a library finds by a naming convention. Use `--shadow` until you trust the selection, and run all tests regularly. With `--reachable`, a [recording](#try-method-analysis-and-historical-coverage) can only add tests to the selection, so it covers some of these cases. When Impact falls back to `--semantic`, `--coverage` can still exclude tests.
 
 ### Edit, add or remove tests
 
-With `--semantic`, when every change is in one test project's C# files, Impact selects individual tests:
+With `--semantic`, when a test project uses no other changed file than its own C# files, Impact selects individual tests:
 
 - An edited or added test runs. So does every test whose direct calls reach an edited or added method.
 - Removing only ordinary instance tests or unused instance helpers can leave no tests to run. The project is still built, so a removed member that is still in use fails the run. `list --json` and the GitHub matrix mark such a project with `buildOnly`, and `explain` shows `Build check (no affected tests)`.
@@ -418,6 +426,6 @@ Write generated reports and filters outside the checkout or ignore them in Git. 
 
 ## Limits of the beta
 
-Unmapped paths that `ignore` does not cover widen selection to the repository. A changed project file, or a `.props` or `.targets` file that projects import, selects the projects that evaluate it at the merge base or in the checkout, and their dependents. A build file that no evaluated project imports, such as one imported only under another configuration, and changes to `global.json`, `nuget.config` or `tunit.impact.json` widen selection to the repository. A deleted file selects the projects that listed it as an input at the merge base, and their dependents. Any other deletion, including a file matched only by a component glob, widens selection to the repository. For a pure version edit in `Directory.Packages.props`, Impact can follow direct package consumers and their dependents. It selects every project that imports the file for structural changes, unknown consumers or transitive pinning.
+Unmapped paths that `ignore` does not cover widen selection to the repository. A changed project file, or a `.props` or `.targets` file that projects import, selects the projects that evaluate it at the merge base or in the checkout, and their dependents. A build file that no evaluated project imports, such as one imported only under another configuration, and changes to `global.json`, `nuget.config` or `tunit.impact.json` widen selection to the repository. A deleted file selects the projects that listed it as an input at the merge base, and their dependents. If only a component glob matches a deleted file, the deletion activates the component, as an edit does. Any other deletion widens selection to the repository. Impact reads the inputs of the configuration that you select. If a project uses a file only under another configuration and a component also claims that file, editing or deleting it selects only the component. For a pure version edit in `Directory.Packages.props`, Impact can follow direct package consumers and their dependents. It selects every project that imports the file for structural changes, unknown consumers or transitive pinning.
 
 Impact evaluates the current checkout in Debug by default. Use `--configuration Release`, `--runtime linux-x64` or `--workers 2` to control evaluation. A clean `list --base HEAD` primes a baseline graph. On a cache miss, Impact extracts a temporary Git archive of the merge base and evaluates it without switching branches. It combines previous and current project inputs and dependencies. A baseline evaluation failure widens selection to all projects. Repeat the command for each configuration and runtime you ship. A missing baseline, invalid configuration or MSBuild evaluation error fails the command. Treat a failure as a failed check or run your full suite. Keep a full run alongside the beta while evaluating it.

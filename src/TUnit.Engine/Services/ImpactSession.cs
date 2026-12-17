@@ -15,6 +15,10 @@ internal sealed class ImpactSession : IDisposable
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>>? _hits;
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, byte>>? _methods;
     private readonly ConcurrentDictionary<string, string>? _parents;
+    private readonly ConcurrentDictionary<int, byte>? _shared;
+    private readonly ConcurrentDictionary<string, byte>? _skipped;
+    // Only exists while recording.
+    private static AsyncLocal<bool>? _inSharedHook;
     private readonly string? _record = Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD_DIRECTORY")
         ?? Environment.GetEnvironmentVariable("TUNIT_IMPACT_RECORD");
     private readonly ActivityListener? _listener;
@@ -57,6 +61,9 @@ internal sealed class ImpactSession : IDisposable
         _hits = new();
         _methods = new();
         _parents = new();
+        _shared = new();
+        _skipped = new();
+        _inSharedHook = new();
         AppContext.SetData("TUnit.Impact.Hit", (Action<int>)Hit);
         _traces = new();
         TraceRegistry.ImpactOwner = _traces.Register;
@@ -86,8 +93,25 @@ internal sealed class ImpactSession : IDisposable
         ActivitySource.AddActivityListener(_listener);
     }
 
+    /// <summary>
+    /// Marks the current async flow as a session, assembly or class hook. The first test that needs such a hook runs it,
+    /// so its calls would otherwise count for that test alone.
+    /// </summary>
+    internal static void EnterSharedHook()
+    {
+        if (_inSharedHook is { } shared)
+        {
+            shared.Value = true;
+        }
+    }
+
     private void Hit(int method)
     {
+        if (TestContext.Current == null || _inSharedHook?.Value == true)
+        {
+            _shared!.TryAdd(method, 0);
+        }
+
         if (TestContext.Current?.Metadata.TestDetails is { } test)
         {
             Add(_methods!, test.TestId, method);
@@ -280,6 +304,7 @@ internal sealed class ImpactSession : IDisposable
 
         var id = context.ParentTestId ?? context.Metadata.TestDetails.TestId;
         _finished?.TryAdd(id, 0);
+        _skipped?.TryAdd(id, 0);
         if (!cancelled)
         {
             _outcomes?.Enqueue((new ImpactOutcome(id, false, _excluded?.Contains(id) == true, 0, Skipped: true),
@@ -368,6 +393,7 @@ internal sealed class ImpactSession : IDisposable
             TraceRegistry.ImpactLink = null;
             _traces!.Flush((id, key) => Add(_hits!, id, key));
             AppContext.SetData("TUnit.Impact.Hit", null);
+            _inSharedHook = null;
             var hits = MergeVariants(_hits!, StringComparer.Ordinal);
             if (Directory.Exists(_record))
             {
@@ -379,7 +405,8 @@ internal sealed class ImpactSession : IDisposable
                 }
 
                 var recording = new ImpactRecording(ImpactRecording.CurrentVersion, Environment.ProcessId,
-                    Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits, MergeVariants(_methods!, Comparer<int>.Default));
+                    Assembly.GetEntryAssembly()?.GetName().Name ?? "", complete, hits, MergeVariants(_methods!, Comparer<int>.Default),
+                    _shared!.Keys.Order().ToArray(), _skipped!.Keys.Order(StringComparer.Ordinal).ToArray());
                 File.WriteAllText(Path.Combine(_record, $"{Environment.ProcessId}-{Guid.NewGuid():N}.json"),
                     JsonSerializer.Serialize(recording, ImpactJson.Default.ImpactRecording));
             }

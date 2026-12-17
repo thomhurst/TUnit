@@ -37,6 +37,11 @@ internal sealed record ProjectInfo
     public Dictionary<string, HashSet<string>> FrameworkReferences { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> RuntimeReferences { get; } = new(Repository.PathsComparer);
     public HashSet<string> References { get; } = new(Repository.PathsComparer);
+    // Inputs and references that only the merge base has. They select tests, but do not describe the current sources.
+    public HashSet<string> BaselineInputs { get; } = new(Repository.PathsComparer);
+    public HashSet<string> BaselineReferences { get; } = new(Repository.PathsComparer);
+    // References that the output does not load, such as source generators.
+    public HashSet<string> BuildReferences { get; } = new(Repository.PathsComparer);
 }
 
 internal sealed record Component
@@ -234,9 +239,10 @@ internal static partial class Impact
         }
 
         // A deleted file only shows up in the merged baseline inputs of the projects that used it.
-        // Any other deletion, including one matched only by a glob, forces a full run.
+        // A component glob claims a deleted file as it claims an edited one. Any other deletion forces a full run.
         var deletedFile = deletedFiles?.FirstOrDefault(file => changes.Contains(file, Repository.PathsComparer) &&
-            !projects.Any(p => p.Inputs.Contains(file)));
+            !projects.Any(p => p.Inputs.Contains(file)) &&
+            !patterns.Values.Concat(fallbacks.Select(f => f.Matcher)).Any(matcher => matcher.Match(file).HasMatches));
         if (deletedFile != null)
         {
             return projects.Select(p => new Selection(p.Path, p.IsTest, $"Full run (deleted {deletedFile})", [])).ToArray();

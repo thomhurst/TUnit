@@ -18,7 +18,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
     // Attribute arguments can come from constants in any referenced project.
     // Keep coverage's test-only fingerprint separate so edits to application
     // code do not invalidate the very observations used to select its tests.
-    private string ManifestFingerprint(ProjectInfo project)
+    internal string ManifestFingerprint(ProjectInfo project)
     {
         var closure = new HashSet<string>(Repository.PathsComparer) { project.Path };
         var pending = new Queue<ProjectInfo>();
@@ -30,7 +30,8 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
                 _fingerprints.Add(current.Path, Fingerprint(current));
             }
 
-            foreach (var reference in current.References)
+            // The index command does not compare with the merge base, so neither can the fingerprint.
+            foreach (var reference in current.References.Where(reference => !current.BaselineReferences.Contains(reference)))
             {
                 if (_projects.TryGetValue(reference, out var dependency) && closure.Add(reference))
                 {
@@ -64,7 +65,7 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         // Builds rewrite generated sources under obj, such as assembly info, and analyzer
         // assemblies under bin after this runs for discovery. They derive from the hashed
         // project inputs, so leave them out.
-        var imports = project.Inputs.Where(path => Owned(path) && !project.Sources.Contains(path));
+        var imports = project.Inputs.Where(path => Owned(path) && !project.Sources.Contains(path) && !project.BaselineInputs.Contains(path));
         foreach (var file in project.Sources.Where(Owned).Concat(imports).Append(project.Path).Order(StringComparer.Ordinal))
         {
             hash.AppendData(Encoding.UTF8.GetBytes(file));
@@ -129,6 +130,10 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
             }
         }
     }
+
+    /// <summary>Why <see cref="LoadAsync"/> has no tests for the project.</summary>
+    internal string MissingReason(ProjectInfo project) => File.Exists(Path.Combine(DirectoryFor(project), "manifest.bin"))
+        ? "its sources, project files or environment changed after the last index" : "it has no index";
 
     public async Task<ImpactTest[]?> LoadAsync(ProjectInfo project, bool discover, bool refresh)
     {

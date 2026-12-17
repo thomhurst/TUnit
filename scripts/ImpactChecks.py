@@ -889,6 +889,128 @@ public class SuiteTests
     print("Narrowed an application edit despite a restore warning and an unrelated broken project.", flush=True)
 
 
+def mixed_edits(temp):
+    # One change can edit application code, tests, files of another component and code outside method bodies.
+    repo = temp / "mixed-edits"
+    for directory in ("Library", "Suite", "web"):
+        (repo / directory).mkdir(parents=True)
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    (repo / "tunit.impact.json").write_text('{"components":{"web":{"files":["web/**"]}}}')
+    (repo / "web/app.ts").write_text("1")
+    (repo / "web/old.ts").write_text("1")
+    (repo / "Library/Library.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+    code = repo / "Library/Code.cs"
+    # Not "Add": collection initializers call that name, so --semantic alone keeps the suite.
+    code.write_text("""
+namespace Library;
+public static class Adder { public static int Sum(int a, int b) => a + b; }
+public interface IGreeter { string Greet(); }
+public class Greeter : IGreeter { public string Greet() => "hello"; }
+""")
+    report = repo / "Library/Report.cs"
+    report.write_text("""
+namespace Library;
+public sealed class Report
+{
+    private readonly string _title = "report";
+    public string Title() => _title;
+}
+""")
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (repo / "Suite/Suite.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
+        f'<ItemGroup><ProjectReference Include="../Library/Library.csproj"/></ItemGroup>{imports}</Project>')
+    tests = repo / "Suite/Tests.cs"
+    tests.write_text("""
+using Library;
+public class SuiteTests
+{
+    [Test] public async Task Adds() => await Assert.That(Adder.Sum(1, 2)).IsEqualTo(3);
+    [Test] public async Task Greets() { IGreeter greeter = new Greeter(); await Assert.That(greeter.Greet()).IsEqualTo("hello"); }
+    [Test] public async Task Title() => await Assert.That(new Report().Title()).IsNotNull();
+    [Test] public async Task Unrelated() => await Assert.That("a".Length).IsEqualTo(1);
+}
+""")
+    hook = repo / "Suite/Hooks.cs"
+    hook.write_text('public static class Hooks { [Before(TestSession)] public static void Setup() => Console.WriteLine("setup"); }')
+    commit(repo)
+    add = (code, "a + b", "b + a")
+    cases = [
+        ("a body", [add], {"Adds"}),
+        ("a body and its test", [add, (tests, "Sum(1, 2)", "Sum(2, 1)")], {"Adds"}),
+        ("a body and a new test", [add, (tests, "    [Test] public async Task Title", "    [Test] public void Added() { }\n    [Test] public async Task Title")],
+         {"Adds", "Added"}),
+        ("a body and a web file", [add, (repo / "web/app.ts", "1", "2")], {"Adds"}),
+        ("a body and an unused import", [add, (report, "namespace Library;", "using System.Text;\nnamespace Library;")], {"Adds"}),
+        ("a body and new members", [add, (report, "public string", "private int _count; public int Count() => _count; public string")], {"Adds", "Title"}),
+        ("an initializer", [(report, '"report"', '"summary"')], {"Title"}),
+    ]
+
+    def select(*options):
+        impact(repo, "index")
+        plan = json.loads(impact(repo, "list", "--semantic", *options, "--json"))
+        kept = next(p for p in plan if p["project"] == "Suite/Suite.csproj")["tests"]
+        return {name for name in ("Adds", "Added", "Greets", "Title", "Unrelated") if any(f".{name}." in test for test in kept)}
+
+    for name, edits, expected in cases:
+        for file, old, new in edits:
+            text = file.read_text()
+            if old not in text:
+                raise RuntimeError(f"Nothing to edit for {name}")
+            file.write_text(text.replace(old, new))
+        selected = select("--reachable")
+        if selected != expected:
+            raise RuntimeError(f"Editing {name} selected {selected}, expected {expected}")
+        run(repo, "git", "checkout", "-q", ".")
+
+    # A commit changes the generated version of every project, and can delete inputs that the merge base still has.
+    (repo / "Suite/OldTests.cs").write_text("public class OldTests { [Test] public void Old() { } }")
+    run(repo, "git", "add", ".")
+    run(repo, "git", "commit", "-qm", "old tests")
+    (repo / "Suite/OldTests.cs").unlink()
+    code.write_text(code.read_text().replace("a + b", "b + a"))
+    run(repo, "git", "commit", "-qam", "delete a test file")
+
+    def explain():
+        result = subprocess.run(["dotnet", str(HOST), "impact", "--action", "explain", "--semantic", "--reachable", "--verbose", "--base", base],
+                                cwd=repo, capture_output=True, text=True, check=True)
+        return result.stdout, result.stderr
+
+    base = run(repo, "git", "rev-parse", "HEAD~1").strip()
+    impact(repo, "index")
+    plan, log = explain()
+    if ".Adds." not in plan or ".Unrelated." in plan:
+        raise RuntimeError(f"A deleted test file left the index unusable: {plan}{log}")
+    run(repo, "git", "commit", "-q", "--allow-empty", "-m", "empty")
+    _, log = explain()
+    if "cache misses 0," not in log:
+        raise RuntimeError(f"An empty commit discarded the call index: {log}")
+    run(repo, "git", "reset", "-q", "--hard", "HEAD~3")
+
+    (repo / "web/old.ts").unlink()
+    if selected := impact(repo, "list").splitlines():
+        raise RuntimeError(f"Deleting a file of an unrelated component selected {selected}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # A recording covers the calls of a shared hook, and a recorded test without application calls.
+    for setup, expected in [(None, {"Adds"}), ('typeof(Library.Adder).GetMethod("Sum")!.Invoke(null, [1, 1]);', {"Adds", "Greets", "Title", "Unrelated"})]:
+        if setup:
+            hook.write_text(hook.read_text().replace('=> Console.WriteLine("setup");', "{ " + setup + " }"))
+            run(repo, "git", "commit", "-qam", "call the library in a hook")
+        impact(repo, "record")
+        code.write_text(code.read_text().replace("a + b", "b + a"))
+        selected = select("--coverage")
+        if selected != expected:
+            raise RuntimeError(f"A recording selected {selected}, expected {expected}")
+        run(repo, "git", "checkout", "-q", ".")
+    print("Narrowed mixed edits, edits outside method bodies and recorded suites with a session hook.", flush=True)
+
+
 def parallel_suites(temp):
     repo = temp / "parallel"
     repo.mkdir()
@@ -1150,3 +1272,4 @@ if __name__ == "__main__":
             init_config(Path(directory))
             test_edits(Path(directory))
             application_edits(Path(directory))
+            mixed_edits(Path(directory))

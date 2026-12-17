@@ -260,16 +260,19 @@ try
     var pruneSemantic = semantic || mode == "aggressive";
     semantic |= mode is "balanced" or "aggressive";
     coverage |= mode == "aggressive";
-    var source = full || upstream.Length > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes);
+    var source = full || upstream.Length > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes, reachable);
     if (benchmark || semantic || coverage)
     {
-        var analyzed = scope;
+        // A project that uses a file outside the analysis keeps all its tests, so do not load it.
+        var changeScope = new ChangeScope(projects, changes, source);
+        var judged = source.CanNarrow ? scope.Where(p => !changeScope.ChangesBuild(p) && !changeScope.Relevant(p).Any(source.IsUnsupported)).ToArray() : scope;
+        var analyzed = judged;
         // Without a current index there are no tests to select, so analysis could not change the plan.
         // An application edit makes the index of every dependent test project stale.
-        if (!benchmark && source.Precise && native == null && !Runner.Discovers(command, scope.Length))
+        if (!benchmark && source.CanNarrow && native == null && !Runner.Discovers(command, scope.Length))
         {
             var indexed = new List<ProjectInfo>();
-            foreach (var test in scope.Where(p => p.IsTest))
+            foreach (var test in judged.Where(p => p.IsTest))
             {
                 if (await index.LoadAsync(test, false, false) is { Length: > 0 })
                 {
@@ -278,16 +281,16 @@ try
             }
 
             analyzed = indexed.ToArray();
-            var missing = scope.Where(p => p.IsTest).Except(analyzed).Select(p => p.Path).ToArray();
+            var missing = judged.Where(p => p.IsTest).Except(analyzed).Select(p => $"{p.Path}: {index.MissingReason(p)}").ToArray();
             if (missing.Length > 0)
             {
                 Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} skipped {missing.Length} test projects without a current index " +
-                    $"({string.Join(", ", missing)}). Run 'tunit-impact index' after editing to select individual tests.");
+                    $"({string.Join("; ", missing)}). Run 'tunit-impact index' after editing to select individual tests.");
             }
         }
 
-        var candidates = benchmark || source.Precise
-            ? WorkspaceAnalysis.ProjectsInScope(projects, analyzed, build, changes)
+        var candidates = benchmark || source.CanNarrow
+            ? WorkspaceAnalysis.ProjectsInScope(projects, analyzed, build, changes.Where(file => projects.Any(p => ChangeScope.Owns(p, file))).ToArray())
             : [];
         timer.Restart();
         var workspace = new WorkspaceAnalysis(reachable);

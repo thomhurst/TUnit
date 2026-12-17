@@ -142,8 +142,10 @@ internal sealed class GraphStore(string root, Repository repository, string conf
             {
                 project.IsTest |= old.IsTest;
                 project.TransitivePinning |= old.TransitivePinning;
-                project.Inputs.UnionWith(old.Inputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
-                project.References.UnionWith(old.References);
+                project.BaselineInputs.UnionWith(old.Inputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal) && !project.Inputs.Contains(f)));
+                project.BaselineReferences.UnionWith(old.References.Where(reference => !project.References.Contains(reference)));
+                project.Inputs.UnionWith(project.BaselineInputs);
+                project.References.UnionWith(project.BaselineReferences);
                 project.Packages.UnionWith(old.Packages);
             }
         }
