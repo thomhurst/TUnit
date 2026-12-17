@@ -8,7 +8,7 @@
 
 <script>window.tlumaConfig={source:"thomhurst/tunit",theme:"auto",brandColor:"green",button:"bottom-right",welcomePulse:!0,edgePadding:"1rem",autoOpen:!1,desktopFullscreenByDefault:!1}</script>
 <script src="https://tluma.ai/widget.js" async></script><link rel="stylesheet" href="/assets/css/styles.be4c87e3.css">
-<script src="/assets/js/runtime~main.8c8f81b0.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.52ef6e16.js" defer="defer"></script>
 <script src="/assets/js/main.977b37ed.js" defer="defer"></script>
 </head>
 <body>
@@ -71,6 +71,7 @@ just an unrecognised flag.</p><p>Use <code>--treenode-filter</code> instead:</p>
 <div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">dotnet run --treenode-filter &quot;/*/MyProject.Tests.Integration/*/*&quot;</span><br></div></code></pre></div></div>
 <p>Use a wildcard to match namespace prefixes:</p>
 <div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">dotnet run --treenode-filter &quot;/*/MyProject.Tests.Api*/*/*&quot;</span><br></div></code></pre></div></div>
+<p>A class declared outside any namespace has an empty namespace segment, which a filter cannot spell out. Use <code>*</code> for that segment, for example <code>/*/*/MyTests/*</code>.</p>
 <h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="filter-by-custom-property-value">Filter by custom property value<a href="#filter-by-custom-property-value" class="hash-link" aria-label="Direct link to Filter by custom property value" title="Direct link to Filter by custom property value" translate="no">​</a></h3>
 <p>TUnit supports filtering by <a class="" href="/docs/writing-tests/test-context#custom-properties">custom properties</a>. If a test has a property with a matching name and value, it will be included:</p>
 <div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">dotnet run --treenode-filter &quot;/*/*/*/*[Category=Smoke]&quot;</span><br></div></code></pre></div></div>
