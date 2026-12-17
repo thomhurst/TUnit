@@ -160,6 +160,28 @@ public async Task Nullable_Boolean_Null()
 }
 ```
 
+### Boxed Booleans (`object`)[​](#boxed-booleans-object "Direct link to boxed-booleans-object")
+
+Values a `bool` reach you boxed as `object` come from reflection, dictionaries, or deserialization. `IsTrue()` and `IsFalse()` also accept `object` and only pass when the value is a boxed `true`/`false`:
+
+```
+[Test]
+
+public async Task Boxed_Boolean()
+
+{
+
+    object value = true; // e.g. a boxed bool from a dictionary
+
+
+
+    await Assert.That(value).IsTrue();  // ✅ passes for boxed true
+
+    // Fails for boxed false, null, or any non-bool object
+
+}
+```
+
 ## Chaining Boolean Assertions[​](#chaining-boolean-assertions "Direct link to Chaining Boolean Assertions")
 
 Boolean assertions can be chained with other assertions:
