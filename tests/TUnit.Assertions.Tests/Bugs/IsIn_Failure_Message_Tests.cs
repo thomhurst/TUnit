@@ -23,6 +23,15 @@ public class IsIn_Failure_Message_Tests
         }
     }
 
+    private static IEnumerable<int> ThreeItemsThenThrows()
+    {
+        yield return 1;
+        yield return 2;
+        yield return 3;
+
+        throw new InvalidOperationException("read too far");
+    }
+
     private static IEnumerable<int> Once(int[] items)
     {
         var reads = 0;
@@ -54,6 +63,7 @@ public class IsIn_Failure_Message_Tests
         await AssertMessage(async () => await Assert.That(value).IsIn(withNull!), "to be in the collection", "c is not in [a, null, \"\"]");
         await AssertMessage(async () => await Assert.That((string?) null).IsIn("a"), "to be in the collection", "null is not in [a]");
         await AssertMessage(async () => await Assert.That(5).IsIn(new List<int>()), "to be in the collection", "5 is not in []");
+        await AssertMessage(async () => await Assert.That(5).IsIn(new Queue<int>([1, 2])), "to be in the collection", "5 is not in [1, 2]");
     }
 
     [Test]
@@ -71,16 +81,25 @@ public class IsIn_Failure_Message_Tests
         int[] items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
         await AssertMessage(async () => await Assert.That(0).IsIn(items), "to be in the collection", "0 is not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 2 more...]");
-        await AssertMessage(async () => await Assert.That(0).IsIn(Once(items)), "to be in the collection", "0 is not in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 2 more...]");
+        await AssertMessage(async () => await Assert.That(12).IsNotIn(items), "to not be in the collection", "12 is in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 2 more...]");
         await AssertMessage(async () => await Assert.That(10).IsNotIn(items.Take(10).ToArray()), "to not be in the collection", "10 is in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]");
     }
 
     [Test]
-    public async Task A_Sequence_Is_Read_Once_And_Only_As_Far_As_Needed()
+    public async Task A_Sequence_Is_Read_Up_To_The_Value()
     {
         await Assert.That(3).IsIn(Endless());
-        await AssertMessage(async () => await Assert.That(3).IsNotIn(Once([1, 2, 3, 4])), "to not be in the collection", "3 is in [1, 2, 3]");
-        await AssertMessage(async () => await Assert.That(5).IsIn(Once([1, 2])), "to be in the collection", "5 is not in [1, 2]");
+        await Assert.That(3).IsIn(ThreeItemsThenThrows());
+        await Assert.That(async () => await Assert.That(4).IsIn(ThreeItemsThenThrows())).Throws<InvalidOperationException>();
+        await Assert.That(async () => await Assert.That(4).IsNotIn(ThreeItemsThenThrows())).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task A_Sequence_Is_Not_Read_Again_For_The_Message()
+    {
+        await AssertMessage(async () => await Assert.That(3).IsNotIn(Endless()), "to not be in the collection", "found 3");
+        await AssertMessage(async () => await Assert.That(3).IsNotIn(ThreeItemsThenThrows()), "to not be in the collection", "found 3");
+        await AssertMessage(async () => await Assert.That(5).IsIn(Once([1, 2])), "to be in the collection", "found 5");
     }
 
     [Test]
@@ -99,5 +118,17 @@ public class IsIn_Failure_Message_Tests
 
         await Assert.That("ANN").IsIn(names);
         await AssertMessage(async () => await Assert.That("ANN").IsNotIn(names), "to not be in the collection", "ANN is in [Ann]");
+    }
+
+    [Test]
+    public async Task A_Query_Decides_As_Contains_Does()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Ann" };
+
+        foreach (var query in new[] { names.OrderBy(name => name), names.Distinct() })
+        {
+            await Assert.That("ANN").IsIn(query);
+            await Assert.That(async () => await Assert.That("ANN").IsNotIn(query)).Throws<AssertionException>();
+        }
     }
 }

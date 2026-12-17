@@ -13,51 +13,35 @@ internal static class MembershipCheck
     internal static AssertionResult IsNotIn<T>(T value, T[]? collection)
         => IsNotIn(value, (IEnumerable<T>) (collection ?? []));
 
+    // Contains decides: a set has its own comparer, and a query over a set can use it too.
     internal static AssertionResult IsIn<T>(T value, IEnumerable<T> collection)
-        => Contains(value, collection, out var firstItems, out var count)
+        => collection.Contains(value)
             ? AssertionResult.Passed
-            : AssertionResult.Failed($"{MessageValue.Format(value)} is not in [{Preview(firstItems, count)}]");
+            : AssertionResult.Failed(Describe(value, "is not in", collection));
 
     internal static AssertionResult IsNotIn<T>(T value, IEnumerable<T> collection)
-        => Contains(value, collection, out var firstItems, out var count)
-            ? AssertionResult.Failed($"{MessageValue.Format(value)} is in [{Preview(firstItems, count)}]")
+        => collection.Contains(value)
+            ? AssertionResult.Failed(Describe(value, "is in", collection))
             : AssertionResult.Passed;
 
-    // A collection decides itself, as it may have its own comparer. Any other sequence is read once, up to the value:
-    // it may be endless, or not give its items a second time for the message. Only the items to show are kept.
-    private static bool Contains<T>(T value, IEnumerable<T> collection, out IEnumerable<T> firstItems, out int count)
+    private static string Describe<T>(T value, string relation, IEnumerable<T> collection)
     {
-        if (collection is ICollection<T> known)
+        int? knownCount = collection switch
         {
-            firstItems = known;
-            count = known.Count;
-            return known.Contains(value);
+            ICollection<T> items => items.Count,
+            IReadOnlyCollection<T> items => items.Count,
+            _ => null,
+        };
+
+        // Any other sequence is not read again for the message: it may not give its items twice, or never end.
+        if (knownCount is not { } count)
+        {
+            return $"found {MessageValue.Format(value)}";
         }
 
-        var read = new List<T>();
-        firstItems = read;
-        count = 0;
+        var preview = MessageValue.FormatItems(collection.Take(PreviewMax));
+        var more = count > PreviewMax ? $", and {count - PreviewMax} more..." : "";
 
-        foreach (var item in collection ?? throw new ArgumentNullException(nameof(collection)))
-        {
-            count++;
-            if (read.Count < PreviewMax)
-            {
-                read.Add(item);
-            }
-
-            if (EqualityComparer<T>.Default.Equals(item, value))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static string Preview<T>(IEnumerable<T> firstItems, int count)
-    {
-        var preview = MessageValue.FormatItems(firstItems.Take(PreviewMax));
-        return count <= PreviewMax ? preview : $"{preview}, and {count - PreviewMax} more...";
+        return $"{MessageValue.Format(value)} {relation} [{preview}{more}]";
     }
 }
