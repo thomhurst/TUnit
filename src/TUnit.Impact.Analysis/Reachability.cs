@@ -1098,6 +1098,13 @@ internal sealed class Reachability
                     _ => false
                 };
 
+            bool OfRepository(ITypeSymbol? type) => type switch
+            {
+                IArrayTypeSymbol array => OfRepository(array.ElementType),
+                INamedTypeSymbol named => InSource(named) || AllTypeArguments(named).Any(OfRepository),
+                _ => false
+            };
+
             static bool InSystem(IMethodSymbol method) => method.ContainingNamespace?.ToDisplayString() is { } space &&
                 (space == "System" || space.StartsWith("System.", StringComparison.Ordinal));
 
@@ -1118,9 +1125,11 @@ internal sealed class Reachability
                 // A collection of a type of the repository runs its constructor and Add, or its builder, now.
                 CollectionExpressionSyntax collection => model.GetTypeInfo(collection, token).ConvertedType switch { IArrayTypeSymbol => true, INamedTypeSymbol target => !InSource(target), _ => false } &&
                     collection.Elements.All(element => element is ExpressionElementSyntax { Expression: var item } && Deferred(item, callbacks)),
-                // Such as string.Join of the names of the types.
+                // Such as string.Join of the names of the types. A value of a type of the repository can run its code there, such as
+                // ToString when string.Format formats it.
                 InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) &&
-                    called.TypeArguments.Length == 0 && Inert(nested.Expression) && nested.ArgumentList.Arguments.All(argument => Deferred(argument.Expression, callbacks: false)),
+                    called.TypeArguments.Length == 0 && Inert(nested.Expression) && nested.ArgumentList.Arguments.All(argument =>
+                        Deferred(argument.Expression, callbacks: false) && !OfRepository(model.GetTypeInfo(argument.Expression, token).Type)),
                 // A method group, which the library can call later. Its receiver, as in new Factory().Create, runs now.
                 IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax => callbacks && Inert(expression) && model.GetSymbolInfo(expression, token) is var info &&
                     (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { MethodKind: MethodKind.Ordinary },
