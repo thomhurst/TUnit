@@ -211,7 +211,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return "a project that takes part in its build changed";
         }
 
-        var file = _scope.Relevant(project).Where(source.IsOpaque).Order(StringComparer.Ordinal).FirstOrDefault();
+        var file = _scope.Relevant(project).Where(file => source.OpaqueReason(file) != null).Order(StringComparer.Ordinal).FirstOrDefault();
         return file == null ? null : $"{file} cannot be compared: {source.OpaqueReason(file)}";
     }
 

@@ -1069,14 +1069,16 @@ internal sealed class Reachability
         }
 
         /// <summary>
-        /// The types that a call registers code for, when it only hands a library that code: method groups, lambdas, types and
-        /// constants. The library keeps them for code that asks for those types, as the factories of TUnit.Mocks and the formatters of
-        /// MessagePack are. Null when the call can run code of the repository now.
+        /// The types that a call registers code for, when it only hands a library that code to keep for later: a library method named
+        /// Register, as those of TUnit.Mocks are, given method groups, lambdas, types and constants. The library keeps them for code
+        /// that asks for those types. Null when the call can run code of the repository now: a framework method, such as
+        /// Array.ForEach or Activator.CreateInstance, another library method, or a receiver, argument or array size that is computed.
         /// </summary>
         private string[]? Registered(InvocationExpressionSyntax call)
         {
-            if (model.GetSymbolInfo(call, token).Symbol is not IMethodSymbol method || InSource(method) ||
-                !call.ArgumentList.Arguments.All(argument => Deferred(argument.Expression)))
+            if (model.GetSymbolInfo(call, token).Symbol is not IMethodSymbol method || InSource(method) || InSystem(method) ||
+                !method.Name.StartsWith("Register", StringComparison.Ordinal) || !Inert(call.Expression) ||
+                !call.ArgumentList.Arguments.All(argument => Deferred(argument.Expression, callbacks: true)))
             {
                 return null;
             }
@@ -1086,18 +1088,42 @@ internal sealed class Reachability
                 .OfType<INamedTypeSymbol>().Where(InSource).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray();
             return types.Length > 0 ? types : null;
 
-            bool Deferred(ExpressionSyntax expression) => expression switch
+            // A name that runs no code of the repository when it is evaluated: a type, a method, or a member of a library.
+            bool Inert(ExpressionSyntax expression) => expression switch
             {
-                AnonymousFunctionExpressionSyntax or TypeOfExpressionSyntax or LiteralExpressionSyntax or DefaultExpressionSyntax => true,
+                IdentifierNameSyntax or GenericNameSyntax or PredefinedTypeSyntax or QualifiedNameSyntax or AliasQualifiedNameSyntax => Library(expression),
+                MemberAccessExpressionSyntax access => Library(access) && Inert(access.Expression),
+                _ => false
+            };
+
+            bool Library(ExpressionSyntax expression) => model.GetSymbolInfo(expression, token) is var info &&
+                (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) switch
+                {
+                    INamespaceOrTypeSymbol or IMethodSymbol => true,
+                    IFieldSymbol { ContainingType: var owner } => !InSource(owner),
+                    IPropertySymbol { ContainingType: var owner, Parameters.Length: 0 } => !InSource(owner),
+                    _ => false
+                };
+
+            static bool InSystem(IMethodSymbol method) => method.ContainingNamespace?.ToDisplayString() is { } space &&
+                (space == "System" || space.StartsWith("System.", StringComparison.Ordinal));
+
+            // Callbacks are kept by the registration, but a framework method that takes one can run it now.
+            bool Deferred(ExpressionSyntax expression, bool callbacks) => expression switch
+            {
+                AnonymousFunctionExpressionSyntax => callbacks,
+                TypeOfExpressionSyntax or LiteralExpressionSyntax or DefaultExpressionSyntax => true,
                 MemberAccessExpressionSyntax { Expression: TypeOfExpressionSyntax, Name.Identifier.ValueText: "Name" or "FullName" or "AssemblyQualifiedName" } => true,
-                ArrayCreationExpressionSyntax { Initializer: var initializer } => initializer?.Expressions.All(Deferred) != false,
-                ImplicitArrayCreationExpressionSyntax { Initializer: var initializer } => initializer.Expressions.All(Deferred),
-                CollectionExpressionSyntax collection => collection.Elements.All(element => element is ExpressionElementSyntax { Expression: var item } && Deferred(item)),
+                ArrayCreationExpressionSyntax { Type.RankSpecifiers: var ranks, Initializer: var initializer } =>
+                    ranks.SelectMany(rank => rank.Sizes).All(size => size is OmittedArraySizeExpressionSyntax or LiteralExpressionSyntax) &&
+                    initializer?.Expressions.All(item => Deferred(item, callbacks)) != false,
+                ImplicitArrayCreationExpressionSyntax { Initializer: var initializer } => initializer.Expressions.All(item => Deferred(item, callbacks)),
+                CollectionExpressionSyntax collection => collection.Elements.All(element => element is ExpressionElementSyntax { Expression: var item } && Deferred(item, callbacks)),
                 // Such as string.Join of the names of the types.
                 InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) &&
-                    called.TypeArguments.Length == 0 && nested.ArgumentList.Arguments.All(argument => Deferred(argument.Expression)),
-                // A method group, which the library can call later.
-                IdentifierNameSyntax or MemberAccessExpressionSyntax or GenericNameSyntax => model.GetSymbolInfo(expression, token) is var info &&
+                    called.TypeArguments.Length == 0 && Inert(nested.Expression) && nested.ArgumentList.Arguments.All(argument => Deferred(argument.Expression, callbacks: false)),
+                // A method group, which the library can call later. Its receiver, as in new Factory().Create, runs now.
+                IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax => callbacks && Inert(expression) && model.GetSymbolInfo(expression, token) is var info &&
                     (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { MethodKind: MethodKind.Ordinary },
                 _ => false
             };

@@ -304,7 +304,7 @@ try
         if (progress)
         {
             // Each of these keeps every test of the projects that use it.
-            foreach (var file in changes.Where(file => source.IsOpaque(file) && projects.Any(p => ChangeScope.Owns(p, file))).Order(StringComparer.Ordinal))
+            foreach (var file in changes.Where(file => source.OpaqueReason(file) != null && projects.Any(p => ChangeScope.Owns(p, file))).Order(StringComparer.Ordinal))
             {
                 Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} {file} cannot be compared: {source.OpaqueReason(file)}");
             }

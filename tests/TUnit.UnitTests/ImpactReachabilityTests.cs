@@ -59,7 +59,13 @@ public class ImpactReachabilityTests
                 public static void Register<T>(Func<T> factory) { }
                 public static void RegisterNamed(string name, Func<object> factory) { }
                 public static void RegisterValue<T>(T value) { }
+                public static void RegisterWhen<T>(object signal, Func<T> factory) { }
                 public static T Resolve<T>() => default!;
+            }
+            public sealed class Registrations
+            {
+                public static Registrations Shared { get; } = new();
+                public void Register<T>(Func<T> factory) { }
             }
             public class Matcher
             {
@@ -413,6 +419,12 @@ public class ImpactReachabilityTests
         class Hooks { [Before(HookType.TestSession)] public static void Log() => Library.Use(typeof(Tests)); }
         class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
         """)]
+    [Arguments("test that runs another test of its class by name", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(this, null); [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that runs a test of its class that it finds by reflection", """
+        class Tests { [Test] public void Check() => GetType().GetMethods()[1].Invoke(this, null); [Test] public void Another() => App.Changed(); }
+        """)]
     [Arguments("factory that a module initializer registers for a type the test asks for", """
         interface IClock { int Hour(); }
         static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
@@ -430,6 +442,45 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("module initializer that registers a type of the library", """
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<string>(Create); static string Create() { App.Changed(); return ""; } }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("module initializer that creates a type with a framework call", """
+        class Widget { public Widget() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => System.Activator.CreateInstance<Widget>(); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("module initializer that runs a lambda with a framework call", """
+        class Marker { }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => System.Array.ForEach(new Marker[1], _ => App.Changed()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("method group of an object that the module initializer creates", """
+        interface IClock { int Hour(); }
+        class Factory { public Factory() => App.Changed(); public IClock Create() => null!; }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.Register<IClock>(new Factory().Create); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration on a receiver that the module initializer computes", """
+        interface IClock { int Hour(); }
+        static class Startup
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Make().Register<IClock>(() => null!);
+            static Registrations Make() { App.Changed(); return Registrations.Shared; }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration with an array size that the module initializer computes", """
+        class Marker { }
+        static class Startup
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Marker>(new Marker[Count()], () => new Marker());
+            static int Count() { App.Changed(); return 1; }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration with a framework call that runs a lambda now", """
+        class Marker { }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Marker>(System.Threading.Tasks.Task.Run(() => App.Changed()), () => new Marker()); }
         class Tests { [Test] public void Check() { } }
         """)]
     public async Task Keeps_Tests_That_Can_Run_The_Change(string scenario, string code)
@@ -508,6 +559,11 @@ public class ImpactReachabilityTests
             [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterNamed(string.Join("|", new[] { typeof(IClock).FullName }), Create);
             static object Create() { App.Changed(); return null!; }
         }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("factory registered on a registry that a library holds", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registrations.Shared.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
         class Tests { [Test] public void Check() { } }
         """)]
     public async Task Drops_Tests_That_Cannot_Run_The_Change(string scenario, string code)

@@ -166,9 +166,11 @@ internal sealed class TypeChanges
             }
         }
 
-        foreach (var type in Bases(old).Where(type => !currentBases.Contains(Text(type))))
+        // Each partial declaration has the imports of its own block.
+        foreach (var (declaration, type) in before.Zip(old).SelectMany(pair => Bases([pair.Second]).Select(type => (pair.First, type)))
+                     .Where(pair => !currentBases.Contains(Text(pair.type))))
         {
-            RemovedBases.Add(Removed(before[0], type));
+            RemovedBases.Add(Removed(declaration, type));
             if (type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().FirstOrDefault() is { } first)
             {
                 BaseNames.Add(first.Identifier.ValueText);
@@ -368,7 +370,7 @@ internal sealed class TypeChanges
             return RemovedBase.Unknown;
         }
 
-        // A qualified name does not use imported namespaces, but its first part can be an alias.
+        // The first part of a qualified name can be an alias, or a type that an imported namespace has.
         var parts = new List<string>();
         var rooted = false;
         for (NameSyntax? part = name as NameSyntax; part != null;)
@@ -431,7 +433,9 @@ internal sealed class TypeChanges
         scopes.Add(([""], false));
         // Global using directives in other files, and those that the SDK adds, belong here too.
         scopes.Add((Imported(root.Usings, ""), true));
-        return new RemovedBase(full, parts.Count == 1 ? scopes : scopes.Where(scope => !scope.Item2).ToArray());
+        // An import only finds types, so the first part of a qualified name that it finds is a type that the repository may not have.
+        // Where an earlier namespace does not decide, the base is unknown.
+        return new RemovedBase(full, parts.Count == 1 ? scopes : scopes.Select(scope => scope.Item2 ? ([], true) : scope).ToArray());
 
         static string MetadataPart(SimpleNameSyntax part) =>
             part.Identifier.ValueText + (part is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "");

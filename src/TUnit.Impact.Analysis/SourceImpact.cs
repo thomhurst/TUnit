@@ -78,7 +78,25 @@ internal sealed class SourceImpact
 
     /// <summary>Why a changed file cannot be compared, or null when it can.</summary>
     internal string? OpaqueReason(string file) => _opaque.GetValueOrDefault(file) ??
-        (_imports.ContainsKey(file) ? "a changed using directive needs the compilation, which was not loaded" : null);
+        (_imports.ContainsKey(file) ? "a changed using directive needs the compilation, which was not loaded" : null) ?? _reasons?.GetValueOrDefault(file);
+
+    // The reasons of the analysis that a fallback replaces. They only explain the selection.
+    private Dictionary<string, string>? _reasons;
+
+    /// <summary>
+    /// An empty analysis, which keeps project-level selection, for when the workspace cannot be loaded. It still says why each
+    /// file could not be compared.
+    /// </summary>
+    internal SourceImpact Fallback()
+    {
+        var reasons = new Dictionary<string, string>(Repository.PathsComparer);
+        foreach (var file in _opaque.Keys.Concat(_imports.Keys))
+        {
+            reasons.TryAdd(file, OpaqueReason(file)!);
+        }
+
+        return new SourceImpact { _reasons = reasons };
+    }
 
     /// <summary>The changed C# files that were compared, and those that could not be.</summary>
     internal IEnumerable<string> Files => _files.Keys.Where(file => file.Length > 0).Concat(_opaque.Keys).Distinct(Repository.PathsComparer);
@@ -359,9 +377,13 @@ internal sealed class SourceImpact
     /// Checks the global using aliases of a compilation. One can give an attribute of a removed member the meaning of a
     /// hook, or stand for a removed base type. Other files cannot see the aliases of a file.
     /// </summary>
-    internal void ResolveAliases(Compilation compilation, CancellationToken token = default)
+    /// <param name="project">
+    /// The project of the compilation, whose inputs name the changed files that it can see, deleted ones included. Null for all of them.
+    /// </param>
+    internal void ResolveAliases(Compilation compilation, ProjectInfo? project = null, CancellationToken token = default)
     {
-        var files = _files.Where(pair => pair.Key.Length > 0 && (pair.Value.Attributes.Count > 0 || pair.Value.BaseNames.Count > 0)).ToArray();
+        var files = _files.Where(pair => pair.Key.Length > 0 && (pair.Value.Attributes.Count > 0 || pair.Value.BaseNames.Count > 0) &&
+            project?.Inputs.Contains(pair.Key) != false).ToArray();
         if (files.Length == 0)
         {
             return;

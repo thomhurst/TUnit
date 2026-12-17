@@ -559,12 +559,33 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Global_Alias_Only_Counts_For_Files_Of_Its_Project()
+    {
+        var source = new SourceImpact();
+        source.Read("Code.cs", "public class Code { [Setup] public static void Run() { } }", "public class Code { }", true);
+        var compilation = CSharpCompilation.Create("Other", [CSharpSyntaxTree.ParseText("global using Setup = TUnit.Core.BeforeEveryAttribute;", path: Path.GetFullPath("Usings.cs"))],
+            ImpactReachabilityTests.References);
+
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default, new ProjectInfo("Other.csproj") { Inputs = { "Usings.cs" } });
+        await Assert.That(source.OpaqueReason("Code.cs")).IsNull();
+        // A project that compiled the file, or did before it was deleted, sees the alias.
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Usings.cs", "Code.cs" } });
+        await Assert.That(source.OpaqueReason("Code.cs")).Contains("BeforeEveryAttribute");
+    }
+
+    [Test]
     [Arguments("interface from an imported namespace", "using Lib.Abstractions;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { public void Handle() { } }", "Uses")]
     [Arguments("configuration from an imported namespace", "using Lib.Abstractions;\nnamespace Lib.Handlers;\npublic sealed class Far : Configuration<Order> { }", "all")]
     [Arguments("interface from the namespace around it", "namespace Lib.Abstractions.Inner { public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("qualified interface", "namespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("global qualified interface", "public sealed class Far : global::Lib.Abstractions.IHandler { public void Handle() { } }", "Uses")]
     [Arguments("name that a namespace block imports before the type that the file imports", "using Lib.Abstractions;\nnamespace Lib.Handlers { using Vendor; public sealed class Far : IHandler { public void Handle() { } } }", "all")]
+    [Arguments("qualified name whose first part an import of the block can find", "namespace Lib.Handlers { using Vendor; public sealed class Far : Outer.Base { } }", "all")]
+    [Arguments("qualified name that a namespace finds before the imports of the file", "using Vendor;\nnamespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("partial declaration whose own block imports the base", "namespace Lib.Handlers { using Plain; public partial class Far { } } " +
+        "namespace Lib.Handlers { using Vendor; public partial class Far : Base { } }", "all")]
+    [Arguments("partial declaration whose own block imports a base of the repository", "namespace Lib.Handlers { using Vendor; public partial class Far { } } " +
+        "namespace Lib.Handlers { using Plain; public partial class Far : Base { } }", "Uses")]
     [Arguments("name that an alias of the file gives another meaning", "using IHandler = Lib.Abstractions.Configuration<Lib.Abstractions.Order>;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { }", "all")]
     public async Task A_Removed_Type_Is_Judged_By_The_Base_That_Its_Imports_Find(string scenario, string removed, string expected)
     {
@@ -573,7 +594,7 @@ public class ImpactTypeChangeTests
             ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } } " +
                 "namespace Lib.Abstractions { public interface IHandler { void Handle(); } public class Order { } " +
                 "public abstract class Configuration<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
-                "namespace Vendor { public class Unrelated { } }",
+                "namespace Vendor { public class Unrelated { } } namespace Plain { public class Base { } } namespace Outer { public class Base { } }",
             ["Removed.cs"] = removed.Replace("Configuration<Order>", "Configuration<Lib.Abstractions.Order>"),
             ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Builds() => " +
                 "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Abstractions.Order).Assembly); }",
@@ -648,12 +669,21 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
-    public async Task The_Reason_For_Keeping_A_Project_Names_The_File()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_Reason_For_Keeping_A_Project_Names_The_File(bool workspaceFailed)
     {
         var files = new Dictionary<string, string>(Files) { ["Code.cs"] = "namespace Lib; public class Hooks { [TUnit.Core.BeforeEvery(TUnit.Core.HookType.Test)] public static void Setup() { } }" };
         var edited = new Dictionary<string, string>(files) { ["Code.cs"] = "namespace Lib; public class Hooks { }" };
         var source = new SourceImpact();
         source.Read("Code.cs", files["Code.cs"], edited["Code.cs"], true);
+        if (workspaceFailed)
+        {
+            // The fallback keeps no analysis, only the reason.
+            source = source.Fallback();
+            await Assert.That(source.IsOpaque("Code.cs")).IsFalse();
+        }
+
         ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" }, Inputs = { "Code.cs" } };
         ProjectInfo suite = new("Suite.csproj") { Assemblies = { "Fixture" }, IsTest = true, References = { "Lib.csproj" }, Inputs = { "Suite.cs" } };
         var build = Impact.Analyze([library, suite], new(), ["Code.cs"], []);

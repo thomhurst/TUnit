@@ -202,9 +202,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     /// type, and a generator can use a type without naming it.
     /// </summary>
     /// <param name="generated">The generated files whose output may differ from that of the merge base.</param>
-    internal static void ResolveChanges(SourceImpact source, Compilation compilation, IReadOnlySet<string> generated, CancellationToken token)
+    /// <param name="project">The project of the compilation, or null to check the aliases against every changed file.</param>
+    internal static void ResolveChanges(SourceImpact source, Compilation compilation, IReadOnlySet<string> generated, CancellationToken token,
+        ProjectInfo? project = null)
     {
-        source.ResolveAliases(compilation, token);
+        source.ResolveAliases(compilation, project, token);
         var imports = source.ImportFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -275,7 +277,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     internal static async Task<IReadOnlySet<string>> ChangedGeneratedAsync(SourceImpact source, Project project, Solution? before,
         IReadOnlySet<string> candidates, CancellationToken token)
     {
-        if (candidates.Count == 0 || before?.GetProject(project.Id) is not { } old)
+        // Run even without candidates: a generator can stop writing a file, which only the merge base then has.
+        if (before?.GetProject(project.Id) is not { } old)
         {
             return candidates;
         }
@@ -327,9 +330,14 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         }
     }
 
+    // A source generator that is not known to name what its output depends on.
+    private static bool CollectsTypes(AnalyzerReference reference) => reference.GetGenerators(LanguageNames.CSharp).Length > 0 &&
+        !Reachability.NamesItsInputs(Path.Combine(reference.FullPath is { } path ? Path.GetFileNameWithoutExtension(path) : reference.Display, "Generator", "File.g.cs"));
+
     /// <summary>
-    /// A key for what a project of the repository builds: the content of the inputs of the project and its references inside the
-    /// repository. Unlike the built file, it stays the same when a commit only changes the version that the build writes into it.
+    /// A key for what a project of the repository builds: the content of the inputs of the project, the assemblies it references by
+    /// path, and its references inside the repository. Unlike the built file, it stays the same when a commit only changes the version
+    /// that the build writes into it.
     /// </summary>
     internal static string SourceStamp(ProjectInfo project, IReadOnlyDictionary<string, ProjectInfo> projects, string root)
     {
@@ -337,6 +345,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         var seen = new HashSet<string>(Repository.PathsComparer);
         var pending = new Stack<ProjectInfo>([project]);
         var inputs = new SortedSet<string>(StringComparer.Ordinal);
+        var binaries = new HashSet<string>(Repository.PathsComparer);
         while (pending.TryPop(out var current))
         {
             if (!seen.Add(current.Path))
@@ -346,6 +355,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             inputs.Add(current.Path);
             inputs.UnionWith(current.Inputs);
+            inputs.UnionWith(current.BinaryReferences);
+            binaries.UnionWith(current.BinaryReferences);
             foreach (var reference in current.References)
             {
                 if (projects.TryGetValue(reference, out var dependency))
@@ -363,10 +374,20 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         {
             hash.AppendData(Encoding.UTF8.GetBytes(input + "\0"));
             var path = Path.GetFullPath(input, root);
-            // Files outside the repository, such as those of the SDK, change with their path.
-            if (!IsExternalProject(root, path) && File.Exists(path))
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            // Files outside the repository, such as those of the SDK, change with their path, unless the project references them as
+            // assemblies, which a build elsewhere can replace.
+            if (!IsExternalProject(root, path))
             {
                 hash.AppendData(SHA256.HashData(File.ReadAllBytes(path)));
+            }
+            else if (binaries.Contains(input))
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0"));
             }
         }
 
@@ -374,11 +395,15 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     }
 
     /// <summary>The project of the repository whose build writes this file, such as an analyzer.</summary>
-    internal static ProjectInfo? Builder(string file, IEnumerable<ProjectInfo> projects, string root) => projects.FirstOrDefault(project =>
-        project.Outputs.Any(output => Repository.PathsComparer.Equals(Path.GetFullPath(output, root), file)) ||
-        // The build can also copy it from the intermediate directory of the project.
-        project.Outputs.Any(output => string.Equals(Path.GetFileName(output), Path.GetFileName(file), Repository.PathComparison)) &&
-        file.StartsWith(Path.GetDirectoryName(Path.GetFullPath(project.Path, root))! + Path.DirectorySeparatorChar, Repository.PathComparison));
+    internal static ProjectInfo? Builder(string file, IEnumerable<ProjectInfo> projects, string root)
+    {
+        var path = Path.GetFullPath(file, root);
+        return projects.FirstOrDefault(project =>
+            project.Outputs.Any(output => Repository.PathsComparer.Equals(Path.GetFullPath(output, root), path)) ||
+            // The build can also copy it from the intermediate directory of the project.
+            project.Outputs.Any(output => string.Equals(Path.GetFileName(output), Path.GetFileName(path), Repository.PathComparison)) &&
+            path.StartsWith(Path.GetDirectoryName(Path.GetFullPath(project.Path, root))! + Path.DirectorySeparatorChar, Repository.PathComparison));
+    }
 
     // Each worker keeps bound code in memory. On 18 cores, more than four were no faster and used more memory.
     private static readonly int Workers = Math.Clamp(Environment.ProcessorCount, 1, 4);
@@ -566,7 +591,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             if (Failed())
             {
                 Console.Error.WriteLine("Incomplete semantic workspace. Keeping project-level selection.");
-                return new SourceImpact();
+                return source.Fallback();
             }
 
             foreach (var missing in projects.Select(p => Path.GetFullPath(p.Path)).Where(path => !loaded.Contains(path)))
@@ -740,8 +765,9 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 }
 
                 // Only compare the output of generators that can depend on what they do not name, for projects that can see a change.
+                // Such a generator can also have stopped writing a file, so compare when it has no output too.
                 var unnamed = generated.Where(path => !Reachability.NamesItsInputs(path)).ToHashSet(StringComparer.Ordinal);
-                if (source.Touched.Types.Count > 0 && unnamed.Count > 0)
+                if (source.Touched.Types.Count > 0 && (unnamed.Count > 0 || project.AnalyzerReferences.Any(CollectsTypes)))
                 {
                     if (visible is { Count: 0 })
                     {
@@ -759,10 +785,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     }
                 }
 
-                ResolveChanges(source, compilation, unnamed, token);
+                ResolveChanges(source, compilation, unnamed, token, info);
             }
 
-            return Failed() ? new SourceImpact() : source;
+            return Failed() ? source.Fallback() : source;
 
             void Unresolve(string path, string reason)
             {
@@ -802,7 +828,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         catch (Exception error) when (error is not OperationCanceledException)
         {
             Console.Error.WriteLine($"Semantic analysis unavailable. Keeping project-level selection. {error.Message}");
-            return new SourceImpact();
+            return source.Fallback();
         }
     }
 }

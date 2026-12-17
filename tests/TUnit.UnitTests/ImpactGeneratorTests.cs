@@ -32,6 +32,23 @@ public class ImpactGeneratorTests
         }
     }
 
+    // Adds a field to Catalog only while a class named Item exists.
+    private sealed class WhileItem : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var items = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Item" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(items, (output, found) =>
+            {
+                if (found.Length > 0)
+                {
+                    output.AddSource("Catalog.g.cs", "public partial class Catalog { public int ItemCount; }");
+                }
+            });
+        }
+    }
+
     // Roslyn keeps the state of a generator by its instance, so hand out the same ones each time.
     private sealed class Generators(params IIncrementalGenerator[] generators) : AnalyzerReference
     {
@@ -48,13 +65,16 @@ public class ImpactGeneratorTests
 
     private const string Code = "public class Item { public int A = 1; } public class Report { public string Title() => \"a\"; }";
 
-    private static async Task<string[]> Changed(string before, string after)
+    private static async Task<string[]> Changed(string before, string after) => (await Compare(before, after)).Changed;
+
+    /// <param name="candidates">Whether to ask about the current output, or only look for output that the merge base alone has.</param>
+    private static async Task<(string[] Changed, SourceImpact Source)> Compare(string before, string after, bool candidates = true)
     {
         using var workspace = new AdhocWorkspace();
         var path = Path.GetFullPath("Generated/Code.cs");
         var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
             compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass())]));
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem())]));
         var document = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
             loader: TextLoader.From(TextAndVersion.Create(SourceText.From(after), VersionStamp.Default)), filePath: path));
         var current = document.Project;
@@ -65,8 +85,9 @@ public class ImpactGeneratorTests
         }
 
         var old = WorkspaceAnalysis.Before(current.Solution, new Dictionary<string, string?> { ["Generated/Code.cs"] = before }, []);
-        var changed = await WorkspaceAnalysis.ChangedGeneratedAsync(new SourceImpact(), current, old, generated, default);
-        return changed.Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray();
+        var source = new SourceImpact();
+        var changed = await WorkspaceAnalysis.ChangedGeneratedAsync(source, current, old, candidates ? generated : new HashSet<string>(), default);
+        return (changed.Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray(), source);
     }
 
     [Test]
@@ -77,6 +98,17 @@ public class ImpactGeneratorTests
         await Assert.That(await Changed(Code, Code.Replace("\"a\"", "\"b\""))).IsEmpty();
         // A new class changes the output of one of them.
         await Assert.That(await Changed(Code, Code + " public class Added { }")).IsEquivalentTo(["Classes.g.cs"]);
+    }
+
+    [Test]
+    public async Task Output_That_Only_The_Merge_Base_Has_Marks_What_It_Declared()
+    {
+        var code = Code + " public partial class Catalog { }";
+        // Removing Item leaves no current output to ask about, but the field that the generator wrote into Catalog is gone.
+        var (changed, source) = await Compare(code, code.Replace("public class Item { public int A = 1; } ", ""), candidates: false);
+        await Assert.That(changed).IsEmpty();
+        await Assert.That(source.Touched.Types).Contains("Catalog");
+        await Assert.That(source.Touched.Members.Any(member => member.Contains("ItemCount", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]
@@ -107,6 +139,8 @@ public class ImpactGeneratorTests
             Directory.CreateDirectory(Path.Combine(root, "tools/Rules/bin"));
             Directory.CreateDirectory(Path.Combine(root, "tools/Rules/obj"));
             Directory.CreateDirectory(Path.Combine(root, "tools/Shared"));
+            Directory.CreateDirectory(Path.Combine(root, "lib"));
+            await File.WriteAllTextAsync(Path.Combine(root, "lib/Vendor.dll"), "vendor 1");
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/Rules.csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/Rule.cs"), "class Rule { }");
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Shared/Shared.cs"), "class Shared { }");
@@ -116,6 +150,7 @@ public class ImpactGeneratorTests
             {
                 Inputs = { "tools/Rules/Rules.csproj", "tools/Rules/Rule.cs", "../sdk/Sdk.props" },
                 References = { "tools/Shared/Shared.csproj" },
+                BinaryReferences = { "lib/Vendor.dll" },
                 Outputs = { output }
             };
             var projects = new[] { rules, shared }.ToDictionary(p => p.Path);
@@ -131,7 +166,11 @@ public class ImpactGeneratorTests
             await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsEqualTo(stamp);
             // The sources of the analyzer and of the projects it references do.
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Shared/Shared.cs"), "class Shared { int a; }");
-            await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsNotEqualTo(stamp);
+            var changed = WorkspaceAnalysis.SourceStamp(rules, projects, root);
+            await Assert.That(changed).IsNotEqualTo(stamp);
+            // So does an assembly that it references by path, such as one that a constant of the analyzer comes from.
+            await File.WriteAllTextAsync(Path.Combine(root, "lib/Vendor.dll"), "vendor 2");
+            await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsNotEqualTo(changed);
         }
         finally
         {
