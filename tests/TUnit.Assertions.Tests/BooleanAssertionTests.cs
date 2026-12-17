@@ -78,4 +78,50 @@ public class BooleanAssertionTests
         await Assert.That(async () => await Assert.That(value).IsFalse())
             .Throws<AssertionException>();
     }
+
+    [Test]
+    public async Task Test_Object_IsTrue_WithBoxedTrue()
+    {
+        object value = true;
+        await Assert.That(value).IsTrue();
+    }
+
+    [Test]
+    public async Task Test_Object_IsTrue_WithBoxedFalse()
+    {
+        object value = false;
+        await Assert.That(async () => await Assert.That(value).IsTrue())
+            .Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task Test_Object_IsTrue_WithNull()
+    {
+        object? value = null;
+        await Assert.That(async () => await Assert.That(value).IsTrue())
+            .Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task Test_Object_IsTrue_WithNonBool()
+    {
+        object value = "yes";
+        await Assert.That(async () => await Assert.That(value).IsTrue())
+            .Throws<AssertionException>();
+    }
+
+    [Test]
+    public async Task Test_Object_IsFalse_WithBoxedFalse()
+    {
+        object value = false;
+        await Assert.That(value).IsFalse();
+    }
+
+    [Test]
+    public async Task Test_Object_IsFalse_WithBoxedTrue()
+    {
+        object value = true;
+        await Assert.That(async () => await Assert.That(value).IsFalse())
+            .Throws<AssertionException>();
+    }
 }
