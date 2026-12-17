@@ -607,9 +607,9 @@ public class InfrastructureGenerator : IIncrementalGenerator
                     sourceBuilder.Unindent();
                     sourceBuilder.AppendLine("}");
                     sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
-                    sourceBuilder.AppendLine($"var assembly_{i.ToString(CultureInfo.InvariantCulture)} = global::System.Reflection.Assembly.Load(\"{assemblyName.Replace("\"", "\\\"")}\");");
-                    sourceBuilder.AppendLine("// RunModuleConstructor runs the assembly's [ModuleInitializer], which performs the generated registrations");
-                    sourceBuilder.AppendLine($"global::System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly_{i.ToString(CultureInfo.InvariantCulture)}.ManifestModule.ModuleHandle);");
+                    sourceBuilder.AppendLine("// LoadAndInitialize carries [DynamicallyAccessedMembers] on its parameter, which is what");
+                    sourceBuilder.AppendLine("// keeps the named assembly under trimming/AOT even when nothing else references it.");
+                    sourceBuilder.AppendLine($"LoadAndInitialize(\"{assemblyName.Replace("\"", "\\\"")}\");");
                     sourceBuilder.Unindent();
                     sourceBuilder.AppendLine("}");
                     sourceBuilder.AppendLine("catch (global::System.Exception ex)");
@@ -648,6 +648,17 @@ public class InfrastructureGenerator : IIncrementalGenerator
                 sourceBuilder.Unindent();
                 sourceBuilder.AppendLine("}");
                 sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
+            }
+
+            sourceBuilder.AppendLine();
+            sourceBuilder.AppendLine("// Loads an anchor-less assembly and runs its [ModuleInitializer]. The parameter annotation");
+            sourceBuilder.AppendLine("// is what keeps the named assembly under trimming/AOT even when nothing else references it.");
+            sourceBuilder.AppendLine("[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)]");
+            using (sourceBuilder.BeginBlock("private static void LoadAndInitialize([global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)] string assemblyName)"))
+            {
+                sourceBuilder.AppendLine("var assembly = global::System.Reflection.Assembly.Load(assemblyName);");
+                sourceBuilder.AppendLine("// RunModuleConstructor runs the assembly's [ModuleInitializer], which performs the generated registrations");
+                sourceBuilder.AppendLine("global::System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);");
             }
         }
 

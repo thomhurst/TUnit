@@ -195,6 +195,12 @@ internal sealed class ReflectionHookDiscoveryService
         }
 #endif
 
+        // Load hook libraries the test project never touches directly, mirroring the by-name loads
+        // the source generator emits for anchor-less assemblies (#7968). Without this, reflection
+        // mode only scans already-loaded assemblies and would miss hooks declared in libraries that
+        // source-gen mode collects.
+        LoadReferencedHookAssemblies();
+
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
 
         foreach (var assembly in assemblies)
@@ -206,6 +212,62 @@ internal sealed class ReflectionHookDiscoveryService
         }
     }
 
+    /// <summary>
+    /// Walks the transitive reference graph of the loaded non-framework assemblies and loads each
+    /// not-yet-loaded assembly by name, like the source generator walks the compilation's reference
+    /// graph when it decides which assemblies to initialize (#7968). Traversal follows every
+    /// reference (framework prefixes excluded) so hook libraries reached only through other
+    /// libraries are covered too; the later scan still filters to assemblies referencing TUnit.Core.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Assembly.Load by name is reflection-based, but reflection mode is blocked under AOT")]
+    private static void LoadReferencedHookAssemblies()
+    {
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<Assembly>();
+
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            var name = assembly.GetName().Name;
+            visited.Add(name ?? string.Empty);
+
+            if (!assembly.IsDynamic && !IsFrameworkAssemblyName(name))
+            {
+                queue.Enqueue(assembly);
+            }
+        }
+
+        while (queue.Count > 0)
+        {
+            foreach (var referencedName in AssemblyReferenceCache.GetReferencedAssemblies(queue.Dequeue()))
+            {
+                var name = referencedName.Name;
+                if (name is null || !visited.Add(name) || IsFrameworkAssemblyName(name))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    queue.Enqueue(Assembly.Load(name));
+                }
+                catch
+                {
+                    // Not every reference resolves at runtime; skip the ones that fail to load.
+                }
+            }
+        }
+    }
+
+    private static bool IsFrameworkAssemblyName(string? name)
+    {
+        return name is null
+            || name.StartsWith("System.", StringComparison.Ordinal)
+            || name.StartsWith("Microsoft.", StringComparison.Ordinal)
+            || name == "mscorlib"
+            || name == "netstandard"
+            || name == "testhost";
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Assembly.GetReferencedAssemblies is reflection-based but safe for checking references")]
     private static bool ShouldScanAssembly(Assembly assembly)
     {
@@ -215,17 +277,7 @@ internal sealed class ReflectionHookDiscoveryService
         }
 
         var name = assembly.GetName().Name;
-        if (name == null)
-        {
-            return false;
-        }
-
-        // Skip system and framework assemblies
-        if (name.StartsWith("System.") ||
-            name.StartsWith("Microsoft.") ||
-            name == "mscorlib" ||
-            name == "netstandard" ||
-            name == "testhost")
+        if (IsFrameworkAssemblyName(name))
         {
             return false;
         }

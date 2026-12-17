@@ -44,6 +44,7 @@
     <ItemGroup>
         <ProjectReference Include="..\TUnit.TestProject.Library\TUnit.TestProject.Library.csproj" />
         <ProjectReference Include="..\TUnit.TestProject.Library.InternalOnly\TUnit.TestProject.Library.InternalOnly.csproj" />
+        <ProjectReference Include="..\TUnit.TestProject.Library.NoTypeReference\TUnit.TestProject.Library.NoTypeReference.csproj" />
         <ProjectReference Include="..\..\src\TUnit\TUnit.csproj" />
         <ProjectReference Include="..\..\src\TUnit.Core.SourceGenerator\TUnit.Core.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     </ItemGroup>
