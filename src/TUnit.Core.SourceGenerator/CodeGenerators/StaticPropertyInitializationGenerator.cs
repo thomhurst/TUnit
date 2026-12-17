@@ -276,6 +276,13 @@ public class StaticPropertyInitializationGenerator : IIncrementalGenerator
                         continue;
                     }
 
+                    // Leave unsupported sources to runtime discovery rather than registering
+                    // an initializer that returns null and hides the reflection fallback.
+                    if (property.Model.DataSourceAttribute is DataSourceAttribute.Fallback)
+                    {
+                        continue;
+                    }
+
                     // Static properties belong to their declaring type, not derived types
                     // Only add if we haven't seen this exact property before
                     if (uniqueStaticProperties.Add((segment.TypeKey, property.Name)))
