@@ -20,6 +20,59 @@ public static class StaticPropertyReflectionInitializer
 
     private static readonly ConditionalWeakTable<Type, SharedInitialization> _sharedInitializations = new();
 
+    private static readonly ConcurrentDictionary<Type, StaticPropertyMetadata[]> _runtimeInitializers = new();
+
+    // Cache metadata by the declaring type so inherited properties share the same session lease.
+    internal static IEnumerable<StaticPropertyMetadata> GetRuntimeInitializers(Type type)
+    {
+        if (type.ContainsGenericParameters)
+        {
+            yield break;
+        }
+
+        for (var current = type; current != null && current != typeof(object); current = current.BaseType)
+        {
+            foreach (var initializer in _runtimeInitializers.GetOrAdd(current, static declaringType =>
+                declaringType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                    .Where(property => property.CanWrite && GetFirstDataSourceAttribute(property) != null)
+                    .Select(property => new StaticPropertyMetadata
+                    {
+                        DeclaringType = declaringType,
+                        PropertyName = property.Name,
+                        PropertyType = property.PropertyType,
+                        InitializerAsync = () => InitializeStaticProperty(property, GetFirstDataSourceAttribute(property)!,
+                            TestSessionContext.GlobalStaticPropertyContext)
+                    }).ToArray()))
+            {
+                yield return initializer;
+            }
+        }
+    }
+
+    internal static IEnumerable<StaticPropertyMetadata> GetAllRuntimeInitializers()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic && ShouldScanAssembly(a)))
+        {
+            Type[] types;
+            try
+            {
+                types = assembly.GetExportedTypes();
+            }
+            catch (ReflectionTypeLoadException)
+            {
+                continue;
+            }
+
+            foreach (var type in types.Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }))
+            {
+                foreach (var initializer in GetRuntimeInitializers(type))
+                {
+                    yield return initializer;
+                }
+            }
+        }
+    }
+
     private sealed class SessionInitialization
     {
         public readonly ConcurrentDictionary<Type, bool> Types = new();
@@ -234,7 +287,7 @@ public static class StaticPropertyReflectionInitializer
     }
 
     [RequiresUnreferencedCode("Data source initialization may require dynamic code generation")]
-    private static async Task InitializeStaticProperty(PropertyInfo property, IDataSourceAttribute dataSourceAttr, TestBuilderContext context)
+    private static async Task<object?> InitializeStaticProperty(PropertyInfo property, IDataSourceAttribute dataSourceAttr, TestBuilderContext context)
     {
         // Create metadata for the data source, including the member DI must resolve.
         var propertyMetadata = ClassMetadataHelper.GetOrCreateClassMetadata(property.DeclaringType!)
@@ -265,9 +318,11 @@ public static class StaticPropertyReflectionInitializer
                 property.SetValue(null, value);
 
                 // Only use the first value for static properties
-                break;
+                return value;
             }
         }
+
+        return null;
     }
 
     private static async Task<object?> ResolveValue(object? value)

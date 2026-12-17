@@ -29,7 +29,7 @@ internal sealed class ReflectionStaticPropertyInitializer : IStaticPropertyIniti
                 await initializer();
             }
 
-            await StaticPropertyReflectionInitializer.InitializeAllStaticPropertiesAsync();
+            // Static values and their nested fixtures are initialized together by StaticPropertyHandler.
         }
         catch (Exception ex)
         {

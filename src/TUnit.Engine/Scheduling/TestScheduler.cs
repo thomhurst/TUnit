@@ -157,7 +157,13 @@ internal sealed class TestScheduler : ITestScheduler
         // Initialize static properties before tests run
         try
         {
-            await _staticPropertyHandler.InitializeStaticPropertiesAsync(cancellationToken).ConfigureAwait(false);
+            await _staticPropertyHandler.InitializeStaticPropertiesForTypesAsync(executableTests.Select(test =>
+            {
+                var details = test.Context.TestDetails;
+                return details.ClassType.IsGenericTypeDefinition && details.ClassGenericArguments.Length > 0
+                    ? details.ClassType.MakeGenericType(details.ClassGenericArguments)
+                    : details.ClassType;
+            }), cancellationToken).ConfigureAwait(false);
         }
         catch
         {
