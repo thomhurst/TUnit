@@ -27,6 +27,9 @@ internal sealed class Reachability
         public bool ConfiguresModel { get; set; }
         // Looks up members of a type it got at run time. The type belongs to some instance the test can create.
         public bool FindsMembers { get; set; }
+        // Code that a module initializer hands to a library for a type, such as a factory. It runs only when code asks the
+        // library for that type, so it counts once something uses the type. By the type, the members that hold that code.
+        public Dictionary<string, HashSet<string>> Registers { get; set; } = [];
     }
 
     internal sealed class Type
@@ -42,6 +45,8 @@ internal sealed class Reachability
         // Types in the declaration, such as base types and constraints. A change to one of them changes this type too.
         public HashSet<string> Uses { get; set; } = [];
         public Dictionary<string, HashSet<string>> Implements { get; set; } = [];
+        // Test methods. TUnit runs each one as a test of its own, so a lookup of the members of the type does not run them.
+        public HashSet<string> Tests { get; set; } = [];
     }
 
     /// <summary>Types that changed in any way, and members that can bind differently. Everything that uses one is affected.</summary>
@@ -96,6 +101,15 @@ internal sealed class Reachability
             member.Unknown ??= source.Unknown;
             member.ConfiguresModel |= source.ConfiguresModel;
             member.FindsMembers |= source.FindsMembers;
+            foreach (var (type, members) in source.Registers)
+            {
+                if (!member.Registers.TryGetValue(type, out var all))
+                {
+                    member.Registers.Add(type, all = []);
+                }
+
+                all.UnionWith(members);
+            }
         }
 
         foreach (var (key, source) in part.Types)
@@ -107,6 +121,7 @@ internal sealed class Reachability
             type.ValueTypes.UnionWith(source.ValueTypes);
             type.Uses.UnionWith(source.Uses);
             type.Parents.UnionWith(source.Parents);
+            type.Tests.UnionWith(source.Tests);
             foreach (var (slot, members) in source.Implements)
             {
                 if (!type.Implements.TryGetValue(slot, out var all))
@@ -131,10 +146,33 @@ internal sealed class Reachability
     /// Whether a removed type with this base could have configured an Entity Framework model that the code builds. Entity
     /// Framework finds configurations by their interface, so no call leads to one that is gone.
     /// </summary>
-    /// <param name="type">The metadata name of the base. Only an unchanged type of that name proves what the base was.</param>
+    /// <param name="removed">The base. Only unchanged types where the compiler finds its name first prove what it was.</param>
     /// <param name="changed">The types that changed.</param>
-    internal bool MayBeModelConfiguration(string type, IReadOnlySet<string> changed) => _all.Members.Values.Any(member => member.ConfiguresModel) &&
-        !_all.Types.Keys.Any(key => MetadataName(key) == type && !changed.Contains(key) && !_all.ModelConfigurations.Contains(key));
+    internal bool MayBeModelConfiguration(TypeChanges.RemovedBase removed, IReadOnlySet<string> changed)
+    {
+        if (!_all.Members.Values.Any(member => member.ConfiguresModel))
+        {
+            return false;
+        }
+
+        foreach (var (namespaces, imported) in removed.Scopes)
+        {
+            var names = namespaces.Select(space => space.Length == 0 ? removed.Name : space + "." + removed.Name).ToHashSet(StringComparer.Ordinal);
+            var found = _all.Types.Keys.Where(key => names.Contains(MetadataName(key))).ToArray();
+            if (found.Length > 0)
+            {
+                return found.Any(key => changed.Contains(key) || _all.ModelConfigurations.Contains(key));
+            }
+
+            // A library can declare a type in an imported namespace. Types in the namespaces of the repository are its own.
+            if (imported)
+            {
+                return true;
+            }
+        }
+
+        return true;
+    }
 
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
 
@@ -164,8 +202,9 @@ internal sealed class Reachability
     // Integer IDs and reused buffers: a large suite follows thousands of tests through tens of thousands of members.
     private sealed class Graph
     {
-        private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers);
-        private sealed record TypeNode(int[] Bases, int[] Members, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
+        private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
+            (int Type, int[] Members)[] Registers);
+        private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _types = new(StringComparer.Ordinal);
@@ -179,6 +218,10 @@ internal sealed class Reachability
         private readonly int[] _dispatched;
         private readonly int[] _live;
         private readonly int[] _named;
+        private readonly int[] _namedTests;
+        private readonly int[] _used;
+        // Registrations for types that nothing used yet in this run.
+        private readonly Dictionary<int, List<int[]>> _waiting = [];
         private readonly Stack<int> _pending = new();
         private readonly List<int> _liveTypes = [];
         private bool _findsMembers;
@@ -204,13 +247,14 @@ internal sealed class Reachability
             {
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
-                    Types(member.Uses), member.Unknown, member.FindsMembers);
+                    Types(member.Uses), member.Unknown, member.FindsMembers,
+                    member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray());
                 Set(nodes, Id(_members, key), node);
             }
 
             foreach (var (key, type) in source.Types)
             {
-                Set(typeNodes, Id(_types, key), new TypeNode(Types(type.Bases), Members(type.Members), Members(type.Callbacks),
+                Set(typeNodes, Id(_types, key), new TypeNode(Types(type.Bases), Members(type.Members.Except(type.Tests)), Members(type.Tests), Members(type.Callbacks),
                     Types(type.ValueTypes), type.Implements.Select(pair => (Id(_members, pair.Key), Members(pair.Value))).ToArray()));
                 if (key.Contains('<'))
                 {
@@ -241,6 +285,8 @@ internal sealed class Reachability
             _dispatched = new int[_nodes.Length];
             _live = new int[_typeNodes.Length];
             _named = new int[_typeNodes.Length];
+            _namedTests = new int[_typeNodes.Length];
+            _used = new int[_typeNodes.Length];
 
             static int Id(Dictionary<string, int> ids, string key)
             {
@@ -336,6 +382,7 @@ internal sealed class Reachability
             _pending.Clear();
             _liveTypes.Clear();
             _findsMembers = false;
+            _waiting.Clear();
             _removed.Clear();
             _typeHit = null;
             foreach (var key in changed)
@@ -415,6 +462,24 @@ internal sealed class Reachability
                     {
                         return (TypeName(type), null);
                     }
+
+                    Use(type);
+                }
+
+                foreach (var (type, members) in node.Registers)
+                {
+                    if (_used[type] == _run)
+                    {
+                        PushAll(members);
+                    }
+                    else if (_waiting.TryGetValue(type, out var waiting))
+                    {
+                        waiting.Add(members);
+                    }
+                    else
+                    {
+                        _waiting.Add(type, [members]);
+                    }
                 }
 
                 if (node.Unknown != null)
@@ -427,7 +492,7 @@ internal sealed class Reachability
                     _findsMembers = true;
                     for (var i = 0; i < _liveTypes.Count; i++)
                     {
-                        Name(_liveTypes[i]);
+                        Name(_liveTypes[i], true);
                     }
                 }
 
@@ -484,6 +549,24 @@ internal sealed class Reachability
             }
         }
 
+        // Code asks for the type, so what a module initializer registered for it can run.
+        private void Use(int type)
+        {
+            if (_used[type] == _run)
+            {
+                return;
+            }
+
+            _used[type] = _run;
+            if (_waiting.Remove(type, out var registered))
+            {
+                foreach (var members in registered)
+                {
+                    PushAll(members);
+                }
+            }
+        }
+
         // An instance can exist, so calls can dispatch to it.
         private void Live(int type)
         {
@@ -498,10 +581,11 @@ internal sealed class Reachability
                 _typeHit ??= TypeName(type);
             }
 
+            Use(type);
             _liveTypes.Add(type);
             if (_findsMembers)
             {
-                Name(type);
+                Name(type, true);
             }
 
             if (_typeNodes[type] is not { } node)
@@ -525,35 +609,59 @@ internal sealed class Reachability
         }
 
         // A container, serializer or other framework received the type.
-        private void Name(int type)
+        /// <param name="lookup">
+        /// Only a lookup of the members of an instance, such as GetType().GetMembers(). Its tests are left out: TUnit runs each
+        /// one as a test of its own, and the test class is one of the types that every test creates.
+        /// </param>
+        private void Name(int type, bool lookup = false)
         {
-            if (_named[type] == _run)
+            var first = _named[type] != _run;
+            var tests = !lookup && _namedTests[type] != _run;
+            if (!first && !tests)
             {
                 return;
             }
 
             _named[type] = _run;
-            if (_removed.TryGetValue(type, out var removed))
+            if (tests)
             {
-                _typeHit ??= removed;
+                _namedTests[type] = _run;
             }
 
-            // Whoever received the type can look for the types nested in it.
-            if (_touchedInside.TryGetValue(type, out var inside))
+            if (first)
             {
-                _typeHit ??= inside;
+                if (_removed.TryGetValue(type, out var removed))
+                {
+                    _typeHit ??= removed;
+                }
+
+                // Whoever received the type can look for the types nested in it.
+                if (_touchedInside.TryGetValue(type, out var inside))
+                {
+                    _typeHit ??= inside;
+                }
+
+                Live(type);
             }
 
-            Live(type);
             if (_typeNodes[type] is not { } node)
             {
                 return;
             }
 
-            PushAll(node.Members);
+            if (first)
+            {
+                PushAll(node.Members);
+            }
+
+            if (tests)
+            {
+                PushAll(node.Tests);
+            }
+
             foreach (var related in node.ValueTypes.Concat(node.Bases))
             {
-                Name(related);
+                Name(related, lookup);
             }
         }
     }
@@ -841,6 +949,11 @@ internal sealed class Reachability
                 }
 
                 node.Members.Add(Key(member));
+                if (member is IMethodSymbol && member.GetAttributes().Any(attribute => SourceImpact.Test(attribute.AttributeClass)))
+                {
+                    node.Tests.Add(Key(member));
+                }
+
                 if (member is IPropertySymbol property)
                 {
                     AddNames(node.ValueTypes, [property.Type]);
@@ -945,9 +1058,67 @@ internal sealed class Reachability
 
                 AddHooks(method, key, owner);
                 AddBuilder(member, method);
+                if (method.GetAttributes().Any(attribute => IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.ModuleInitializerAttribute")))
+                {
+                    AddCode(member, syntax, key);
+                    return;
+                }
             }
 
             AddCode(member, syntax);
+        }
+
+        /// <summary>
+        /// The types that a call registers code for, when it only hands a library that code: method groups, lambdas, types and
+        /// constants. The library keeps them for code that asks for those types, as the factories of TUnit.Mocks and the formatters of
+        /// MessagePack are. Null when the call can run code of the repository now.
+        /// </summary>
+        private string[]? Registered(InvocationExpressionSyntax call)
+        {
+            if (model.GetSymbolInfo(call, token).Symbol is not IMethodSymbol method || InSource(method) ||
+                !call.ArgumentList.Arguments.All(argument => Deferred(argument.Expression)))
+            {
+                return null;
+            }
+
+            var types = method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
+                .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type))
+                .OfType<INamedTypeSymbol>().Where(InSource).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray();
+            return types.Length > 0 ? types : null;
+
+            bool Deferred(ExpressionSyntax expression) => expression switch
+            {
+                AnonymousFunctionExpressionSyntax or TypeOfExpressionSyntax or LiteralExpressionSyntax or DefaultExpressionSyntax => true,
+                MemberAccessExpressionSyntax { Expression: TypeOfExpressionSyntax, Name.Identifier.ValueText: "Name" or "FullName" or "AssemblyQualifiedName" } => true,
+                ArrayCreationExpressionSyntax { Initializer: var initializer } => initializer?.Expressions.All(Deferred) != false,
+                ImplicitArrayCreationExpressionSyntax { Initializer: var initializer } => initializer.Expressions.All(Deferred),
+                CollectionExpressionSyntax collection => collection.Elements.All(element => element is ExpressionElementSyntax { Expression: var item } && Deferred(item)),
+                // Such as string.Join of the names of the types.
+                InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) &&
+                    called.TypeArguments.Length == 0 && nested.ArgumentList.Arguments.All(argument => Deferred(argument.Expression)),
+                // A method group, which the library can call later.
+                IdentifierNameSyntax or MemberAccessExpressionSyntax or GenericNameSyntax => model.GetSymbolInfo(expression, token) is var info &&
+                    (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { MethodKind: MethodKind.Ordinary },
+                _ => false
+            };
+        }
+
+        // The registrations of a module initializer get members of their own, keyed by the initializer.
+        private void AddRegistration(Member initializer, string key, InvocationExpressionSyntax call, string[] types)
+        {
+            var registration = key + "#" + call.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var member = part.Member(registration);
+            AddExpression(member, call);
+            AddCode(member, call);
+            foreach (var type in types)
+            {
+                if (!initializer.Registers.TryGetValue(type, out var members))
+                {
+                    initializer.Registers.Add(type, members = []);
+                }
+
+                members.Add(registration);
+            }
         }
 
         // The compiler calls the builder that a task-like return type declares, with no call in the source.
@@ -1062,10 +1233,19 @@ internal sealed class Reachability
             }
         }
 
-        private void AddCode(Member member, SyntaxNode code)
+        /// <param name="initializer">The key of the member when it is a module initializer, whose registrations count only for their types.</param>
+        private void AddCode(Member member, SyntaxNode code, string? initializer = null)
         {
-            foreach (var node in code.DescendantNodes(node => node is not AttributeListSyntax))
+            var registrations = initializer == null ? null : code.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Select(call => (call, Types: Registered(call))).Where(pair => pair.Types != null).ToDictionary(pair => (SyntaxNode)pair.call, pair => pair.Types!);
+            foreach (var node in code.DescendantNodes(node => node is not AttributeListSyntax && registrations?.ContainsKey(node) != true))
             {
+                if (registrations != null && registrations.TryGetValue(node, out var types))
+                {
+                    AddRegistration(member, initializer!, (InvocationExpressionSyntax)node, types);
+                    continue;
+                }
+
                 if (node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
                 {
                     AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);

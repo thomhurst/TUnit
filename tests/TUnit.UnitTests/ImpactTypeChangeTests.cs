@@ -3,6 +3,7 @@ extern alias analysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using analysis::TUnit.ImpactAnalysis;
+using ProjectInfo = analysis::TUnit.ImpactAnalysis.ProjectInfo;
 using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
 
 namespace TUnit.UnitTests;
@@ -518,5 +519,146 @@ public class ImpactTypeChangeTests
             ImpactReachabilityTests.References);
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string> { path }, default);
         await Assert.That(source.Touched.Members.Contains("Registry::All")).IsEqualTo(!named);
+    }
+
+    [Test]
+    [Arguments("#region around the edited method", "namespace Lib; public static class Doubler\n{\n    #region Public\n    public static int Twice(int a) => a * 2;\n    #endregion\n}",
+        "a * 2", "2 * a")]
+    [Arguments("#region and a changed field", "namespace Lib; public sealed class Counter\n{\n    #region State\n    private int _count = 1;\n    #endregion\n    public int Count() => _count;\n}",
+        "= 1", "= 2")]
+    [Arguments("attribute that is not a hook", "namespace Lib; public class ProducesAttribute(int code) : System.Attribute { } public class Api { [Produces(200)] public int Get() => 1; }",
+        "(200)", "(201)")]
+    [Arguments("attribute that is not a hook on a removed method", "namespace Lib; public class ProducesAttribute(int code) : System.Attribute { } public class Api { [Produces(200)] public int Get() => 1; public int List() => 1; }",
+        "[Produces(200)] public int Get() => 1; ", "")]
+    [Arguments("hook that only runs for the tests of its class", "namespace Lib; public class Api { [TUnit.Core.Before(TUnit.Core.HookType.Test)] public void Setup() { } }",
+        "public void Setup() { }", "public void Prepare() { }")]
+    public async Task Edits_Of_Unused_Code_Keep_No_Test(string scenario, string code, string old, string text)
+    {
+        var files = new Dictionary<string, string>(Files) { ["Code.cs"] = code.ReplaceLineEndings("\n") };
+        await Assert.That(Select(files, Edit(files, ("Code.cs", old, text)))).IsEqualTo("").Because(scenario);
+    }
+
+    [Test]
+    [Arguments("alias of a hook", "global using Setup = TUnit.Core.BeforeEveryAttribute;", "all")]
+    [Arguments("alias of a hook that leaves out the suffix", "global using SetupAttribute = TUnit.Core.BeforeEveryAttribute;", "all")]
+    [Arguments("alias of another attribute", "global using Setup = System.ObsoleteAttribute;", "")]
+    public async Task A_Global_Alias_In_Another_File_Can_Make_A_Removed_Attribute_A_Hook(string scenario, string alias, string expected)
+    {
+        var files = new Dictionary<string, string>(Files)
+        {
+            ["Usings.cs"] = alias,
+            ["Code.cs"] = "public class Code { [Setup(TUnit.Core.HookType.Test)] public static void Run() { } }"
+        };
+        if (expected.Length == 0)
+        {
+            files["Code.cs"] = files["Code.cs"].Replace("[Setup(TUnit.Core.HookType.Test)]", "[Setup]");
+        }
+
+        var edited = new Dictionary<string, string>(files) { ["Code.cs"] = "public class Code { }" };
+        await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("interface from an imported namespace", "using Lib.Abstractions;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { public void Handle() { } }", "Uses")]
+    [Arguments("configuration from an imported namespace", "using Lib.Abstractions;\nnamespace Lib.Handlers;\npublic sealed class Far : Configuration<Order> { }", "all")]
+    [Arguments("interface from the namespace around it", "namespace Lib.Abstractions.Inner { public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("qualified interface", "namespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("global qualified interface", "public sealed class Far : global::Lib.Abstractions.IHandler { public void Handle() { } }", "Uses")]
+    [Arguments("name that a namespace block imports before the type that the file imports", "using Lib.Abstractions;\nnamespace Lib.Handlers { using Vendor; public sealed class Far : IHandler { public void Handle() { } } }", "all")]
+    [Arguments("name that an alias of the file gives another meaning", "using IHandler = Lib.Abstractions.Configuration<Lib.Abstractions.Order>;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { }", "all")]
+    public async Task A_Removed_Type_Is_Judged_By_The_Base_That_Its_Imports_Find(string scenario, string removed, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } } " +
+                "namespace Lib.Abstractions { public interface IHandler { void Handle(); } public class Order { } " +
+                "public abstract class Configuration<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
+                "namespace Vendor { public class Unrelated { } }",
+            ["Removed.cs"] = removed.Replace("Configuration<Order>", "Configuration<Lib.Abstractions.Order>"),
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Abstractions.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var after = Edit(files, ("Lib.cs", "a + b", "b + a"));
+        after.Remove("Removed.cs");
+        await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("renamed", "private static int Create(int a) => a;", "private static int Make(int a) => a;", "Size() => Create(1)", "Size() => Make(1)", "WidgetSize")]
+    [Arguments("new signature", "private static int Create(int a) => a;", "private static int Create(long a) => (int)a;", "", "", "WidgetSize")]
+    [Arguments("removed", "private static int Create(int a) => a;", "", "Size() => Create(1)", "Size() => 1", "WidgetSize")]
+    [Arguments("public", "public static int Create(int a) => a;", "public static int Make(int a) => a;", "Size() => Create(1)", "Size() => Make(1)", "GadgetSize,WidgetSize")]
+    [Arguments("removed extension block", "private static int Create(int a) => a; extension(string text) { public static int Create() => 3; }", "private static int Create(int a) => a;", "", "", "GadgetSize,WidgetSize")]
+    [Arguments("used by a nested type", "private static int Create(int a) => a;", "private static int Make(int a) => a; static class Inner { public static int Get() => Make(1); }",
+        "Size() => Create(1)", "Size() => Inner.Get()", "WidgetSize")]
+    public async Task A_Changed_Private_Static_Member_Only_Rebinds_Its_Own_Type(string scenario, string old, string text, string oldCall, string call, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Widget.cs"] = "namespace Lib; public static class Widget { public static int Size() => Create(1); " + old + " }",
+            ["Gadget.cs"] = "namespace Lib; public static class Gadget { public static int Size() => Create(); private static int Create() => 2; }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class WidgetTests { [Test] public void WidgetSize() => Widget.Size(); } " +
+                "public class GadgetTests { [Test] public void GadgetSize() => Gadget.Size(); } public class OtherTests { [Test] public void Other() { } }"
+        };
+        var edited = Edit(files, ("Widget.cs", old, text));
+        if (oldCall.Length > 0)
+        {
+            edited = Edit(edited, ("Widget.cs", oldCall, call));
+        }
+
+        await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Changed_Name_Only_Rebinds_Code_Of_Projects_That_Can_Use_The_File()
+    {
+        const string before = "namespace Other; public static class Helper { public static int Create(int a) => a; }";
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Other/Helper.cs", before, before.Replace("int Create(int a)", "int Create(long a)").Replace("=> a;", "=> (int)a;"), true);
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText("namespace Lib; public static class Gadget { public static int Size() => Create(); private static int Create() => 2; }", path: Path.GetFullPath("Lib/Gadget.cs"))],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], new HashSet<string>());
+        }
+
+        await Assert.That(source.Touched.Types).DoesNotContain("Lib.Gadget");
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], new HashSet<string> { "Other/Helper.cs" });
+        }
+
+        await Assert.That(source.Touched.Types).Contains("Lib.Gadget");
+    }
+
+    [Test]
+    [Arguments("class A { #if DEBUG\n int a;\n#endif\n }", "class A { #if DEBUG\n int b;\n#endif\n }", "#if DEBUG")]
+    [Arguments("class A { [TUnit.Core.BeforeEvery(TUnit.Core.HookType.Test)] public static void Setup() { } }", "class A { }", "A::Setup has an attribute that may be a hook (BeforeEvery)")]
+    [Arguments("global using System.Linq; class A { }", "class A { }", "a global using directive changed")]
+    [Arguments("class A : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { }", "class A { }", "A no longer implements IEntityTypeConfiguration")]
+    public async Task Says_Why_A_File_Cannot_Be_Compared(string before, string after, string reason)
+    {
+        var source = new SourceImpact();
+        source.Read("Code.cs", before.Replace("#if", "\n#if"), after.Replace("#if", "\n#if"), true);
+        await Assert.That(source.IsOpaque("Code.cs")).IsTrue();
+        await Assert.That(source.OpaqueReason("Code.cs")).Contains(reason);
+    }
+
+    [Test]
+    public async Task The_Reason_For_Keeping_A_Project_Names_The_File()
+    {
+        var files = new Dictionary<string, string>(Files) { ["Code.cs"] = "namespace Lib; public class Hooks { [TUnit.Core.BeforeEvery(TUnit.Core.HookType.Test)] public static void Setup() { } }" };
+        var edited = new Dictionary<string, string>(files) { ["Code.cs"] = "namespace Lib; public class Hooks { }" };
+        var source = new SourceImpact();
+        source.Read("Code.cs", files["Code.cs"], edited["Code.cs"], true);
+        ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" }, Inputs = { "Code.cs" } };
+        ProjectInfo suite = new("Suite.csproj") { Assemblies = { "Fixture" }, IsTest = true, References = { "Lib.csproj" }, Inputs = { "Suite.cs" } };
+        var build = Impact.Analyze([library, suite], new(), ["Code.cs"], []);
+        var planner = new TestPlanner([library, suite], new(), build, [], ["Code.cs"], source, false, true);
+        var reason = planner.Reason(suite, new ImpactTest("Adds", "Suite.AdderTests", "Adds", []), []);
+        await Assert.That(reason).Contains("Code.cs cannot be compared: Lib.Hooks::Setup has an attribute that may be a hook (BeforeEvery)");
     }
 }

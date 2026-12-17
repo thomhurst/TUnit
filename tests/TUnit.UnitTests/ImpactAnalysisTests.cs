@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using TUnit.Core.Enums;
 using analysis::TUnit.ImpactAnalysis;
+using ProjectInfo = analysis::TUnit.ImpactAnalysis.ProjectInfo;
 using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
 using ImpactOutcome = TUnit.Engine.ImpactData.ImpactOutcome;
 

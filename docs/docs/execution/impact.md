@@ -223,7 +223,7 @@ tunit-impact run --coverage --shadow
 
 To select individual tests, `list` and `explain` need an index that matches the current sources. Editing application code makes the index of every dependent test project stale. Run `tunit-impact index` again after the edit. Impact skips semantic analysis for test projects without a current index and prints their names. `run` refreshes the index itself.
 
-For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. [`--reachable`](#select-tests-by-what-they-can-run) goes further. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. The recording also covers hooks that several tests share, so a session hook that did not run the changed method does not keep the suite. A recorded test that called no application code is excluded too, unless it was skipped or the test project starts processes, containers or Aspire resources, which a recording cannot see into. When a call is the reason, `explain` names the member that contains it. For shared setup or an unsupported edit, it gives a general reason.
+For application edits, `--semantic` alone keeps every test with a call it cannot follow, such as a call into a library or an `await`. Most tests that use assertions fall into this group, so expect little narrowing. [`--reachable`](#select-tests-by-what-they-can-run) goes further. Adding `--coverage` can still exclude such a test when a complete, matching recording shows that it does not reach the change. The recording also covers hooks that several tests share, so a session hook that did not run the changed method does not keep the suite. A recorded test that called no application code is excluded too, unless it was skipped or the test project starts processes, containers or Aspire resources, which a recording cannot see into. When a call is the reason, `explain` names the member that contains it. For an edit that it cannot compare, it names the file and why. For shared setup, it gives a general reason.
 
 ### Select tests by what they can run
 
@@ -233,14 +233,14 @@ For application edits, `--semantic` alone keeps every test with a call it cannot
 tunit-impact run --semantic --reachable --shadow
 ```
 
-Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. When the test looks up members by reflection or passes on the result of `GetType()`, every member of those types counts. A test is skipped only when none of that code changed.
+Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. When the test looks up members by reflection or passes on the result of `GetType()`, every member of those types counts, except other tests of a test class: TUnit runs each of those as a test of its own. Code that a module initializer only hands to a library for a type, such as a mock factory or a serializer registration, counts for the tests that use that type. A test is skipped only when none of that code changed.
 
 One change can edit application code and its tests. Impact follows both, and selects the tests that can run either edit.
 
-An edit outside a method body, such as a new field, constructor parameter, property or constant, marks its type as changed. Impact then keeps every test that can use the type, or a type derived from it, in any way. Changed `using` directives only matter where they change what a name refers to. These edits keep every test of the projects that use the file, because they can affect code that names no changed type:
+An edit outside a method body, such as a new field, constructor parameter, property or constant, marks its type as changed. Impact then keeps every test that can use the type, or a type derived from it, in any way. Changed `using` directives only matter where they change what a name refers to. An added, removed or renamed static member also marks the code that mentions its name, in the projects that can use the file. For a private member, that is only its own type. These edits keep every test of the projects that use the file, because they can affect code that names no changed type:
 
-- Global usings, assembly attributes, top-level statements, and files with conditional compilation or `#region`.
-- Removed session, assembly, `BeforeEvery` and `AfterEvery` hooks, and removed module initializers.
+- Global usings, assembly attributes, top-level statements, and files with conditional compilation. `#region`, `#pragma warning` and `#nullable` are fine.
+- Removed session, assembly, `BeforeEvery` and `AfterEvery` hooks, and removed module initializers, also behind an alias. Other attributes are fine.
 - Removed implicit conversions and Entity Framework type configurations.
 
 Impact keeps a test when it cannot follow the code and its project depends on the change:
@@ -251,7 +251,7 @@ Impact keeps a test when it cannot follow the code and its project depends on th
 
 A test that starts an application without a project reference to it needs a [declared link](#declare-other-links), as without this option.
 
-An edit to a source generator that the tests build with keeps the whole project. Impact only sees the current output of a generator. If an edit to other code makes a generator leave out a declaration, a test that looks for that declaration by reflection can be skipped. So does a changed file that is not C# and that the project or its references use. An edit that touches static mutable state is judged by `--semantic` alone.
+An edit to a source generator that the tests build with keeps the whole project. Some generators can depend on types that their output does not name. After an edit outside a method body, Impact runs those on the merge base too, and counts the generated files whose output differs as changed. So does a changed file that is not C# and that the project or its references use. An edit that touches static mutable state is judged by `--semantic` alone.
 
 Impact can skip a test that runs the change only through shared state. Examples are an object that another test created and a process-wide event. It can also miss types that a library finds by a naming convention. Use `--shadow` until you trust the selection, and run all tests regularly. With `--reachable`, a [recording](#try-method-analysis-and-historical-coverage) can only add tests to the selection, so it covers some of these cases. When Impact falls back to `--semantic`, `--coverage` can still exclude tests.
 

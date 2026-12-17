@@ -3,6 +3,7 @@ extern alias analysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using analysis::TUnit.ImpactAnalysis;
+using ProjectInfo = analysis::TUnit.ImpactAnalysis.ProjectInfo;
 using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
 
 namespace TUnit.UnitTests;
@@ -53,6 +54,13 @@ public class ImpactReachabilityTests
                 public static void Inspect(FormattableString text) { }
             }
             public static class Scanner<T> { public static void Scan(T value) { } }
+            public static class Registry
+            {
+                public static void Register<T>(Func<T> factory) { }
+                public static void RegisterNamed(string name, Func<object> factory) { }
+                public static void RegisterValue<T>(T value) { }
+                public static T Resolve<T>() => default!;
+            }
             public class Matcher
             {
                 public static bool operator ==(Type type, Matcher matcher) => true;
@@ -401,6 +409,29 @@ public class ImpactReachabilityTests
         class Probe { public static bool operator ==(Type type, Probe probe) => true; public static bool operator !=(Type type, Probe probe) => false; public override bool Equals(object? other) => false; public override int GetHashCode() => 0; }
         class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType() == new Probe()); } }
         """)]
+    [Arguments("test of a class that a library receives", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log() => Library.Use(typeof(Tests)); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("factory that a module initializer registers for a type the test asks for", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() => Registry.Resolve<IClock>(); }
+        """)]
+    [Arguments("factory registered for a type that the test uses before the initializer is followed", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() { IClock? clock = null; Library.Use(clock!); } }
+        """)]
+    [Arguments("module initializer that runs the factory itself", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterValue<IClock>(Create()); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("module initializer that registers a type of the library", """
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<string>(Create); static string Create() { App.Changed(); return ""; } }
+        class Tests { [Test] public void Check() { } }
+        """)]
     public async Task Keeps_Tests_That_Can_Run_The_Change(string scenario, string code)
     {
         await Assert.That(Outcome(Edit(code))).IsEqualTo("runs").Because(scenario);
@@ -456,6 +487,29 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("hook of another class", "class Others { [Before(HookType.Test)] public void Setup() => App.Changed(); } class Tests { [Test] public void Check() { } }")]
     [Arguments("other test in the class", "class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }")]
+    [Arguments("other test in the class, with a hook that looks up the members of what it gets", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) => Library.Use(context.GetType().GetMembers().Length); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("factory that a module initializer registers for an unused type", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() => Registry.Resolve<string>(); }
+        """)]
+    [Arguments("lambda that a module initializer registers for an unused type", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(() => { App.Changed(); return null!; }); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("factory that a module initializer registers under the names of unused types", """
+        interface IClock { int Hour(); }
+        static class ClockFactory
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterNamed(string.Join("|", new[] { typeof(IClock).FullName }), Create);
+            static object Create() { App.Changed(); return null!; }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
     public async Task Drops_Tests_That_Cannot_Run_The_Change(string scenario, string code)
     {
         await Assert.That(Outcome(Edit(code))).IsEqualTo("unaffected").Because(scenario);
