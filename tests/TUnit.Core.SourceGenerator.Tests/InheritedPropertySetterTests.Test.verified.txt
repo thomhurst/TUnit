@@ -260,6 +260,7 @@ internal static class TUnit_TestProject_InheritedPropertySetterTests_Test_TestSo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.InheritedPropertySetterTests>(
             methodName: "Test",
             fullyQualifiedName: "TUnit.TestProject.InheritedPropertySetterTests.Test",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 70,
             methodMetadata: __mm_0,

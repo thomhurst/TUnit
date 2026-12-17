@@ -94,13 +94,8 @@ internal sealed class ImpactSession : IDisposable
         }
     }
 
-    // Reflection uses an empty namespace where Roslyn emits its display placeholder.
-    // Keep this normalization local to Impact so platform UIDs remain unchanged.
-    internal static string NormalizeId(string id) =>
-        id.StartsWith("<global namespace>.", StringComparison.Ordinal) ? id["<global namespace>".Length..] : id;
-
     private static void Add<T>(ConcurrentDictionary<string, ConcurrentDictionary<T, byte>> hits, string id, T key) where T : notnull =>
-        hits.GetOrAdd(NormalizeId(id), static _ => new ConcurrentDictionary<T, byte>()).TryAdd(key, 0);
+        hits.GetOrAdd(id, static _ => new ConcurrentDictionary<T, byte>()).TryAdd(key, 0);
 
     // Attribute the hits of runtime variants to the test that created them.
     private Dictionary<string, T[]> MergeVariants<T>(ConcurrentDictionary<string, ConcurrentDictionary<T, byte>> hits, IComparer<T> order)
@@ -114,7 +109,7 @@ internal sealed class ImpactSession : IDisposable
 
     internal bool RequiresFullDiscovery => _planPath != null || _outcomes != null;
 
-    private static string Id(AbstractExecutableTest test) => NormalizeId(test.Context.Metadata.TestDetails.TestId);
+    private static string Id(AbstractExecutableTest test) => test.Context.Metadata.TestDetails.TestId;
 
     internal async ValueTask PrepareAsync(IReadOnlyCollection<AbstractExecutableTest> tests,
         CancellationToken token)
@@ -124,7 +119,7 @@ internal sealed class ImpactSession : IDisposable
         if (_outcomes != null)
         {
             _placeholders = tests.OfType<DeferredEnumerationExecutableTest>()
-                .Select(t => NormalizeId(t.Context.Metadata.TestDetails.TestId)).ToHashSet();
+                .Select(t => t.Context.Metadata.TestDetails.TestId).ToHashSet();
         }
 
         if (_planPath != null)
@@ -176,7 +171,7 @@ internal sealed class ImpactSession : IDisposable
                         var d = t.Context.Metadata.TestDetails;
                         var links = d.CustomPropertiesIfCreated?.Where(p => p.Key.StartsWith("TUnit.Impact.", StringComparison.Ordinal))
                             .ToDictionary(p => p.Key.Substring("TUnit.Impact.".Length), p => p.Value) ?? [];
-                        return new ImpactTest(NormalizeId(d.TestId), d.ClassType.FullName ?? d.ClassType.Name, d.MethodName, links);
+                        return new ImpactTest(d.TestId, d.ClassType.FullName ?? d.ClassType.Name, d.MethodName, links);
                     }).ToArray());
                 var file = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json");
                 await File.WriteAllTextAsync(file, JsonSerializer.Serialize(manifest, ImpactJson.Default.ImpactManifest), token).ConfigureAwait(false);
@@ -283,7 +278,7 @@ internal sealed class ImpactSession : IDisposable
             _cancelled = true;
         }
 
-        var id = NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId);
+        var id = context.ParentTestId ?? context.Metadata.TestDetails.TestId;
         _finished?.TryAdd(id, 0);
         if (!cancelled)
         {
@@ -296,7 +291,7 @@ internal sealed class ImpactSession : IDisposable
     {
         if (_parents != null && context.ParentTestId is { } parent)
         {
-            _parents[NormalizeId(context.Metadata.TestDetails.TestId)] = NormalizeId(parent);
+            _parents[context.Metadata.TestDetails.TestId] = parent;
         }
 
         if (_finished == null)
@@ -304,7 +299,7 @@ internal sealed class ImpactSession : IDisposable
             return;
         }
 
-        var id = NormalizeId(context.ParentTestId ?? context.Metadata.TestDetails.TestId);
+        var id = context.ParentTestId ?? context.Metadata.TestDetails.TestId;
         _finished.TryAdd(id, 0);
         if (_outcomes == null)
         {

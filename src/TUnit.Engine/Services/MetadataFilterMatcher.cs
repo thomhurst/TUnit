@@ -317,14 +317,13 @@ internal sealed partial class MetadataFilterMatcher : IMetadataFilterMatcher
         // This matches the format used by TestIdentifierService.WriteTypeNameWithGenerics
         var classNameForMatching = BuildClassNameForMatching(metadata.TestClassType);
 
-        // Build expected prefix: {Namespace}.{ClassName} or just {ClassName} for empty namespace
+        // Build expected prefix: {Namespace}.{ClassName}. TestIdentifierService writes the '.' even when the
+        // namespace is empty, so the id of a test in the global namespace starts with it.
         // The class name may be followed by '.', '<', or '(' depending on:
         // - '.' for regular classes (e.g., MyClass.0.0.Method)
         // - '<' for generic classes (e.g., MyClass<System.Int32>.0.0.Method)
         // - '(' for classes with constructor parameters (e.g., MyClass(System.String).0.0.Method)
-        var expectedClassPrefix = string.IsNullOrEmpty(namespaceName)
-            ? classNameForMatching
-            : $"{namespaceName}.{classNameForMatching}";
+        var expectedClassPrefix = $"{namespaceName}.{classNameForMatching}";
 
         foreach (var uid in filter.TestNodeUids)
         {

@@ -229,6 +229,7 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests>(
             methodName: "BaseTest",
             fullyQualifiedName: "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.BaseTest",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 8,
             categories: new string[] { "BaseCategory" },
@@ -303,6 +304,7 @@ internal static class TUnit_TestProject_InheritedTestsFromDifferentProjectTests_
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.InheritedTestsFromDifferentProjectTests>(
             methodName: "BaseTestWithMultipleCategories",
             fullyQualifiedName: "TUnit.TestProject.InheritedTestsFromDifferentProjectTests.BaseTestWithMultipleCategories",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 15,
             categories: new string[] { "AnotherBaseCategory", "MultipleCategories" },

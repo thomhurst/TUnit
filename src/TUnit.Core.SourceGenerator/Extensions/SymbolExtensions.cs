@@ -4,6 +4,20 @@ namespace TUnit.Core.SourceGenerator.Extensions;
 
 public static class SymbolExtensions
 {
+    private static readonly SymbolDisplayFormat MetadataNamespaceFormat = new(
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
+
+    /// <summary>
+    /// The namespace as <see cref="Type.Namespace"/> reports it at run time, or an empty string for the global
+    /// namespace. The default display format differs from that: it names the global namespace
+    /// <c>&lt;global namespace&gt;</c> and escapes keywords (<c>My.@event</c>). Test ids and filter paths contain
+    /// the namespace, so emitted metadata must match reflection mode (#8134).
+    /// </summary>
+    public static string GetMetadataNamespace(this ISymbol symbol)
+        => symbol.ContainingNamespace is { IsGlobalNamespace: false } containingNamespace
+            ? containingNamespace.ToDisplayString(MetadataNamespaceFormat)
+            : string.Empty;
+
     public static bool IsConst(this ISymbol? symbol, out object? constantValue)
     {
         if (symbol is null)

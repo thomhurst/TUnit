@@ -180,4 +180,38 @@ public class MetadataFilterMatcherTests
 
         await Assert.That(hints.HasHints).IsFalse();
     }
+
+    // Ids start with '.' when the namespace is empty, so the matcher must expect it. Otherwise running a
+    // global-namespace test by its id, as IDEs do, finds no tests (#8134).
+    [Test]
+    [Arguments("", ".MetadataFilterMatcherTests.1.1.Run.1.1.0", true)]
+    [Arguments("", "My.Ns.MetadataFilterMatcherTests.1.1.Run.1.1.0", false)]
+    [Arguments("", ".MetadataFilterMatcherTestsOther.1.1.Run.1.1.0", false)]
+    [Arguments("My.Ns", "My.Ns.MetadataFilterMatcherTests.1.1.Run.1.1.0", true)]
+    [Arguments("My.Ns", "My.Ns.MetadataFilterMatcherTests.1.1.Run.1.1.0_inherited1", true)]
+    [Arguments("My.Ns", ".MetadataFilterMatcherTests.1.1.Run.1.1.0", false)]
+    public async Task UidFilter_Matches_Class_In_Its_Namespace(string @namespace, string uid, bool expected)
+    {
+        var classMetadata = TestContext.Current!.Metadata.TestDetails.MethodMetadata.Class;
+        var metadata = new TestMetadata<MetadataFilterMatcherTests>
+        {
+            TestName = "Run",
+            TestClassType = typeof(MetadataFilterMatcherTests),
+            TestMethodName = "Run",
+            DataSources = [],
+            ClassDataSources = [],
+            PropertyDataSources = [],
+            FilePath = "",
+            LineNumber = 0,
+            AttributeFactory = static () => [],
+            MethodMetadata = MethodMetadataFactory.Create("Run", typeof(MetadataFilterMatcherTests), typeof(void),
+                classMetadata with { Namespace = @namespace })
+        };
+
+#pragma warning disable TPEXP
+        var filter = new TestNodeUidListFilter([new TestNodeUid(uid)]);
+#pragma warning restore TPEXP
+
+        await Assert.That(new MetadataFilterMatcher().CouldMatchFilter(metadata, filter)).IsEqualTo(expected);
+    }
 }

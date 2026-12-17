@@ -195,6 +195,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._1924.None.Tests>(
             methodName: "Test",
             fullyQualifiedName: "TUnit.TestProject.Bugs._1924.None.Tests.Test",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,
@@ -290,6 +291,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._1924.None.Tests2>(
             methodName: "Test",
             fullyQualifiedName: "TUnit.TestProject.Bugs._1924.None.Tests2.Test",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,
@@ -385,6 +387,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new glo
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.Bugs._1924.None.Tests3>(
             methodName: "Test",
             fullyQualifiedName: "TUnit.TestProject.Bugs._1924.None.Tests3.Test",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 16,
             hasDataSource: true,

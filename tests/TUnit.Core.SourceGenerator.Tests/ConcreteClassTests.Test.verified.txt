@@ -137,6 +137,7 @@ internal static class TUnit_TestProject_AbstractTests_ConcreteClass2_AssertClass
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.AbstractTests.ConcreteClass2>(
             methodName: "AssertClassName",
             fullyQualifiedName: "TUnit.TestProject.AbstractTests.ConcreteClass2.AssertClassName",
+            inheritanceDepth: 2,
             filePath: "",
             lineNumber: 6,
             methodMetadata: __mm_0,
@@ -205,6 +206,7 @@ internal static class TUnit_TestProject_AbstractTests_ConcreteClass1_AssertClass
         global::TUnit.Core.TestEntryFactory.Create<global::TUnit.TestProject.AbstractTests.ConcreteClass1>(
             methodName: "AssertClassName",
             fullyQualifiedName: "TUnit.TestProject.AbstractTests.ConcreteClass1.AssertClassName",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 6,
             methodMetadata: __mm_0,

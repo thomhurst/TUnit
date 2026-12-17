@@ -90,7 +90,7 @@ internal static class MetadataGenerationHelper
         writer.AppendLine($"Type = typeof({typeSymbol.GloballyQualified()}),");
         writer.AppendLine($"TypeInfo = {CodeGenerationHelpers.GenerateTypeInfo(typeSymbol)},");
         writer.AppendLine($"Name = \"{typeSymbol.Name}\",");
-        writer.AppendLine($"Namespace = \"{typeSymbol.ContainingNamespace?.ToDisplayString() ?? ""}\",");
+        writer.AppendLine($"Namespace = \"{typeSymbol.GetMetadataNamespace()}\",");
         writer.AppendLine($"Assembly = {GenerateAssemblyMetadataGetOrAdd(typeSymbol.ContainingAssembly)},");
 
         // For abstract classes, skip constructor processing since they cannot be instantiated directly
@@ -180,7 +180,7 @@ internal static class MetadataGenerationHelper
         writer.AppendLine($"Type = typeof({typeSymbol.GloballyQualified()}),");
         writer.AppendLine($"TypeInfo = {CodeGenerationHelpers.GenerateTypeInfo(typeSymbol)},");
         writer.AppendLine($"Name = \"{typeSymbol.Name}\",");
-        writer.AppendLine($"Namespace = \"{typeSymbol.ContainingNamespace?.ToDisplayString() ?? ""}\",");
+        writer.AppendLine($"Namespace = \"{typeSymbol.GetMetadataNamespace()}\",");
         writer.AppendLine($"Assembly = {GenerateAssemblyMetadataGetOrAdd(typeSymbol.ContainingAssembly)},");
         // For abstract classes, skip constructor processing since they cannot be instantiated directly
         // For concrete classes, only consider public constructors

@@ -3666,6 +3666,7 @@ global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int[]), "values", new 
             methodName: "Inherited<string>",
             fullyQualifiedName: "TUnit.TestProject.Bugs._7099.GenericParamsArrayDerived.Inherited<string>",
             methodTypeArgumentsIdentity: "<string>",
+            inheritanceDepth: 1,
             filePath: "",
             lineNumber: 314,
             hasDataSource: true,
