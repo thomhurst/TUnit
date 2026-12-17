@@ -90,26 +90,36 @@ internal static class MembershipCheck
     }
 
     private static string Describe<T>(T value, string relation, IEnumerable<T> collection, List<T>? read, int? readCount)
+        => ListItems(collection, read, readCount) is { } items
+            ? $"{MessageValue.Format(value)} {relation} [{items}]"
+            : $"found {MessageValue.Format(value)}";
+
+    private static string? ListItems<T>(IEnumerable<T> collection, List<T>? read, int? readCount)
     {
-        (IEnumerable<T>? Items, int? Count) shown = collection switch
+        try
         {
-            ICollection<T> known => (known, known.Count),
-            System.Collections.ICollection known => (collection, known.Count),
-            _ => (read, readCount),
-        };
+            // What was read here is not read again. Any other collection is in memory and compared by itself.
+            var items = read ?? collection as ICollection<T>;
 
-        if (shown.Items is null)
-        {
-            return $"found {MessageValue.Format(value)}";
+            if (items is null)
+            {
+                return null;
+            }
+
+            var count = read is null ? items.Count : readCount ?? (collection as System.Collections.ICollection)?.Count;
+            var rest = (count - Math.Min(items.Count, PreviewMax)) switch
+            {
+                null => ", ...",
+                > 0 and var more => $", and {more} more...",
+                _ => "",
+            };
+
+            return MessageValue.FormatItems(items.Take(PreviewMax)) + rest;
         }
-
-        var rest = shown.Count switch
+        catch (Exception)
         {
-            null => ", ...",
-            > PreviewMax => $", and {shown.Count - PreviewMax} more...",
-            _ => "",
-        };
-
-        return $"{MessageValue.Format(value)} {relation} [{MessageValue.FormatItems(shown.Items.Take(PreviewMax))}{rest}]";
+            // The assertion failed, also when an item throws in ToString(). Only the list is left out.
+            return null;
+        }
     }
 }

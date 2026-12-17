@@ -28,6 +28,8 @@ public class IsIn_Decides_As_Contains_Tests
 
         // Lazy, not from LINQ
         yield return () => ("sequence", source => source);
+        yield return () => ("sequence with a count", source => new SequenceWithCount<int>(source, 5));
+        yield return () => ("sequence that is a non-generic collection", source => new NonGenericCollection<int>(source, 5));
         yield return () => ("iterator", source => Iterate(source));
         yield return () => ("iterator that throws at the end", source => Iterate(source, throwAtTheEnd: true));
         yield return () => ("empty iterator", _ => Iterate<int>([]));
@@ -186,6 +188,24 @@ public class IsIn_Decides_As_Contains_Tests
         {
             throw new InvalidOperationException("read to the end");
         }
+    }
+
+    private class SequenceWithCount<T>(IEnumerable<T> source, int count) : IReadOnlyCollection<T>
+    {
+        public int Count => count;
+
+        public IEnumerator<T> GetEnumerator() => source.GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class NonGenericCollection<T>(IEnumerable<T> source, int count) : SequenceWithCount<T>(source, count), ICollection
+    {
+        bool ICollection.IsSynchronized => false;
+
+        object ICollection.SyncRoot => this;
+
+        void ICollection.CopyTo(Array array, int index) => throw new NotSupportedException();
     }
 
     /// <summary>Counts how often it is read, how many items are taken and how often reading is ended.</summary>

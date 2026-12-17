@@ -77,7 +77,8 @@ public class IsIn_Failure_Message_Tests
 
         await AssertMessage(async () => await Assert.That(value).IsNotIn("a", "b"), NotIn, "a is in [a, b]");
         await AssertMessage(async () => await Assert.That(1).IsNotIn(new List<int> { 1, 2 }), NotIn, "1 is in [1, 2]");
-        await AssertMessage(async () => await Assert.That(1).IsNotIn(new Queue<int>([1, 2])), NotIn, "1 is in [1, 2]");
+        await AssertMessage(async () => await Assert.That(1).IsNotIn(new Queue<int>([1, 2])), NotIn, "1 is in [1, and 1 more...]");
+        await AssertMessage(async () => await Assert.That(2).IsNotIn(new Queue<int>([1, 2])), NotIn, "2 is in [1, 2]");
     }
 
     [Test]
@@ -91,6 +92,7 @@ public class IsIn_Failure_Message_Tests
         await AssertMessage(async () => await Assert.That(0).IsIn(items.Take(10).ToArray()), In, $"0 is not in [{FirstTen}]");
         await AssertMessage(async () => await Assert.That(0).IsIn(Once(items.Take(10).ToArray())), In, $"0 is not in [{FirstTen}]");
         await AssertMessage(async () => await Assert.That(12).IsNotIn(items), NotIn, $"12 is in [{FirstTen}, and 2 more...]");
+        await AssertMessage(async () => await Assert.That(11).IsNotIn(new Queue<int>(items)), NotIn, $"11 is in [{FirstTen}, and 2 more...]");
     }
 
     [Test]
@@ -143,6 +145,22 @@ public class IsIn_Failure_Message_Tests
 
         await AssertMessage(async () => await Assert.That("Bob").IsIn(names.OrderBy(name => name)), In, "found Bob");
         await AssertMessage(async () => await Assert.That("Ann").IsNotIn(names.Distinct()), NotIn, "found Ann");
+    }
+
+    [Test]
+    public async Task An_Item_That_Cannot_Be_Shown_Does_Not_Replace_The_Failure()
+    {
+        Unprintable? value = null;
+        Unprintable[] items = [new()];
+
+        await AssertMessage(async () => await Assert.That(value).IsIn(items), In, "found null");
+        await AssertMessage(async () => await Assert.That(value).IsIn(items.Select(item => item)), In, "found null");
+        await Assert.That(value).IsIn(items).Or.IsNull();
+    }
+
+    private sealed class Unprintable
+    {
+        public override string ToString() => throw new InvalidOperationException("cannot be shown");
     }
 
     private sealed class OnceWithCount(int[] items) : IReadOnlyCollection<int>
