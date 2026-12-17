@@ -430,8 +430,8 @@ public class ImpactTypeChangeTests
     [Arguments("[System.ComponentModel.Description(\"1 item\")] public partial class Registry { }", "Registry")]
     [Arguments("public class Marker { }", "Marker")]
     [Arguments("public interface IMarker { } public partial class Handwritten : IMarker { }", "IMarker,Handwritten")]
-    [Arguments("[System.CodeDom.Compiler.GeneratedCode(\"a\", \"1\")] public partial class Handwritten { void Run() { } }", null)]
-    public async Task Generated_Declarations_Can_Depend_On_A_Changed_Type(string code, string? type)
+    [Arguments("[System.CodeDom.Compiler.GeneratedCode(\"a\", \"1\")] public partial class Handwritten { void Run() { } }", "Handwritten")]
+    public async Task Generated_Declarations_Can_Depend_On_A_Changed_Type(string code, string types)
     {
         const string before = "public class Item { public int A = 1; }";
         const string path = "obj/Handlers.Generator/Handlers.Generator.Registry/Registry.g.cs";
@@ -439,7 +439,23 @@ public class ImpactTypeChangeTests
         source.Read("Code.cs", before, before.Replace("= 1", "= 2"), true);
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code, path: path)], ImpactReachabilityTests.References);
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string> { path }, default);
-        await Assert.That(source.Touched.Types.Where(name => name != "Item")).IsEquivalentTo(type?.Split(',') ?? []);
+        await Assert.That(source.Touched.Types.Where(name => name != "Item")).IsEquivalentTo(types.Split(','));
+    }
+
+    [Test]
+    [Arguments("[Marker]")]
+    [Arguments("[MarkerAttribute]")]
+    public async Task A_Changed_Alias_Of_An_Attribute_Selects_Its_Users(string use)
+    {
+        var code = "using MarkerAttribute = FirstAttribute; namespace Lib { " + use + " public class Marked { } public class Plain { } }";
+        var files = new Dictionary<string, string>
+        {
+            ["Attributes.cs"] = "public class FirstAttribute : System.Attribute { } public class SecondAttribute : System.Attribute { }",
+            ["Code.cs"] = code,
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() { _ = typeof(Lib.Marked).GetCustomAttributes(false).Length; } " +
+                "[Test] public void Other() { _ = typeof(Lib.Plain).GetCustomAttributes(false).Length; } }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Code.cs", "= FirstAttribute", "= SecondAttribute")))).IsEqualTo("Uses");
     }
 
     [Test]

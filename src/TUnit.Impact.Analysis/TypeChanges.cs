@@ -351,7 +351,9 @@ internal sealed class TypeChanges
         {
             if (import.Alias is { } alias)
             {
-                result.AddRange(nodes.OfType<SimpleNameSyntax>().Where(name => name.Identifier.ValueText == alias));
+                // An attribute can leave out the suffix of an alias too.
+                result.AddRange(nodes.OfType<SimpleNameSyntax>().Where(name => name.Identifier.ValueText == alias ||
+                    name.Parent is AttributeSyntax && name.Identifier.ValueText + "Attribute" == alias));
                 continue;
             }
 

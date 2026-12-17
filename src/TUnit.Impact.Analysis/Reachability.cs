@@ -566,14 +566,10 @@ internal sealed class Reachability
         .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
 
     /// <summary>
-    /// The generated types whose declaration itself can depend on something else, such as the values of an enum. Of a
-    /// partial type, the generator may only own the members.
+    /// The types that generated code declares. Their declarations can depend on something else too, such as the values
+    /// of an enum, an attribute or a base list.
     /// </summary>
-    internal static IEnumerable<string> DeclaredTypes(SyntaxNode root) => root.DescendantNodes().Where(node => TypeChanges.IsType(node) &&
-        (node is not TypeDeclarationSyntax type || !type.Modifiers.Any(SyntaxKind.PartialKeyword) || type.BaseList != null ||
-            type.AttributeLists.SelectMany(list => list.Attributes)
-            .Any(attribute => attribute.ArgumentList != null && !attribute.Name.ToString().Contains("GeneratedCode", StringComparison.Ordinal))))
-        .Select(TypeChanges.Key);
+    internal static IEnumerable<string> DeclaredTypes(SyntaxNode root) => root.DescendantNodes().Where(TypeChanges.IsType).Select(TypeChanges.Key);
 
     // Generated files are at <generator assembly>/<generator type>/<name>.g.cs.
     private static bool IsGeneratedByTUnit(string path) => path.EndsWith(".g.cs", StringComparison.Ordinal) &&
