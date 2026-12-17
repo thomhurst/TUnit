@@ -48,6 +48,7 @@ public class ImpactReachabilityTests
                 public static void AddLibrary(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
                 public static void Use(object value) { }
                 public static void Scan(Module module) { }
+                public static void ScanAll<T>(T[] values) { }
             }
         }
         """;
@@ -276,6 +277,23 @@ public class ImpactReachabilityTests
         struct Service { public Service() { } public static void Run() => App.Changed(); }
         class Tests { [Test] public void Check() { Service? service = new Service(); service?.GetType().GetMethod("Run")!.Invoke(null, null); } }
         """)]
+    [Arguments("run-time type passed on", """
+        struct Service { public Service() => App.Changed(); }
+        class Tests { [Test] public void Check() { Service service = default; Activator.CreateInstance(service.GetType()); } }
+        """)]
+    [Arguments("run-time type of a base class", """
+        class Base { }
+        class Service : Base { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { Base value = new Service(); Library.Use(value.GetType()); } }
+        """)]
+    [Arguments("event initializer", """
+        class Service { public event Action Ready = Build(); static Action Build() { App.Changed(); return () => { }; } public void Raise() => Ready(); }
+        class Tests { [Test] public async Task Check() { await Task.Yield(); new Service(); } }
+        """)]
+    [Arguments("static event initializer", """
+        static class Service { public static event Action Ready = Build(); static Action Build() { App.Changed(); return () => { }; } public static void Go() { } public static void Raise() => Ready(); }
+        class Tests { [Test] public void Check() => Service.Go(); }
+        """)]
     [Arguments("type created after the member lookup", """
         class Service { public void Run() => App.Changed(); }
         class Tests { [Test] public void Check() { Find(Make()); } static object Make() => Build(); static Service Build() => new(); static void Find(object value) => value.GetType().GetMethods(); }
@@ -312,6 +330,8 @@ public class ImpactReachabilityTests
     [Test]
     [Arguments("dynamic", "class Tests { [Test] public void Check() { dynamic value = 1; value.Run(); } }")]
     [Arguments("type search", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly.GetTypes()); }")]
+    [Arguments("modules passed to a generic method", "class Tests { [Test] public void Check() => Library.ScanAll(typeof(Tests).Assembly.GetModules()); }")]
+    [Arguments("assembly passed as an object", "class Tests { [Test] public void Check() => Library.Use(typeof(Tests).Assembly); }")]
     [Arguments("module passed to a library", "class Tests { [Test] public void Check() => Library.Scan(typeof(Tests).Module); }")]
     [Arguments("type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Missing\")!); }")]
     [Arguments("type by computed name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(Environment.NewLine)!); }")]
@@ -338,6 +358,10 @@ public class ImpactReachabilityTests
     [Arguments("no call", "class Tests { [Test] public void Check() => App.Other(); }")]
     [Arguments("external call", "class Tests { [Test] public async Task Check() { await Task.Yield(); Library.Use(1); } }")]
     [Arguments("platform type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Any.Name, System.Net.Http\")!); }")]
+    [Arguments("name of a run-time type", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType().Name + (service.GetType() == typeof(int))); } }
+        """)]
     [Arguments("reflection on a known type", "class Tests { [Test] public void Check() => typeof(Tests).GetProperties(); }")]
     [Arguments("framework registration", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddOptions(); }")]
     [Arguments("other implementation", """

@@ -623,6 +623,11 @@ internal sealed class Reachability
                 AddNames(member.Names, HasDataSource(symbol) ? [type] : type is INamedTypeSymbol named ? named.TypeArguments : []);
             }
 
+            else if (symbol is IEventSymbol && syntax is VariableDeclaratorSyntax)
+            {
+                part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
+            }
+
             AddAttributes(member, symbol.GetAttributes(), symbol.ContainingType);
             if (symbol is IMethodSymbol method)
             {
@@ -818,6 +823,10 @@ internal sealed class Reachability
             if (conversion.IsReference && info.ConvertedType?.SpecialType == SpecialType.System_Object && info.Type is { } hidden)
             {
                 AddNames(member.Names, [hidden]);
+                if (HoldsAssembly(hidden))
+                {
+                    member.Unknown ??= "an assembly passed as an object";
+                }
             }
 
             if (conversion.IsInterpolatedStringHandler || conversion.IsCollectionExpression || conversion.IsBoxing)
@@ -878,6 +887,12 @@ internal sealed class Reachability
                     return;
                 }
 
+                if (expression is InvocationExpressionSyntax && symbol.Symbol is IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
+                    !OnlyIdentifiesType(expression))
+                {
+                    member.FindsMembers = true;
+                }
+
                 if (symbol.Symbol != null && FindsMembers(symbol.Symbol))
                 {
                     // typeof names the type, and that already follows every member.
@@ -935,6 +950,16 @@ internal sealed class Reachability
             return true;
         }
 
+        // Reading the name of a run-time type or comparing it cannot run its members. Any other use can.
+        private static bool OnlyIdentifiesType(ExpressionSyntax expression) => expression.Parent switch
+        {
+            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText is "Name" or "FullName" or "Namespace" or "AssemblyQualifiedName" or
+                "ToString" or "Equals" or "GetHashCode" or "IsAssignableFrom" or "IsAssignableTo" or "IsSubclassOf" or "IsInstanceOfType",
+            BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
+            InterpolationSyntax or ExpressionStatementSyntax => true,
+            _ => false
+        };
+
         private static bool FindsMembers(ISymbol symbol) =>
             IsNamed(symbol.ContainingType, "System.Type") && !symbol.IsStatic && symbol.Name is "GetMethod" or "GetMethods" or "GetProperty" or "GetProperties" or
                 "GetConstructor" or "GetConstructors" or "GetEvent" or "GetEvents" or "GetMember" or "GetMembers" or
@@ -973,6 +998,12 @@ internal sealed class Reachability
             if (symbol is IMethodSymbol method)
             {
                 AddNames(member.Names, method.TypeArguments);
+                // A generic parameter hides the assembly from the signature.
+                if (!InSource(method) && !InFramework(method) && method.TypeArguments.Any(HoldsAssembly))
+                {
+                    member.Unknown ??= method.ContainingType.ToDisplayString() + "." + method.Name;
+                }
+
                 symbol = method.ReducedFrom ?? method;
             }
 
@@ -1050,14 +1081,17 @@ internal sealed class Reachability
             }
         }
 
+        private static bool InFramework(IMethodSymbol method) => method.ContainingType?.ContainingNamespace.ToDisplayString() is { } space &&
+            (space == "System" || space.StartsWith("System.", StringComparison.Ordinal) || space.StartsWith("TUnit.", StringComparison.Ordinal));
+
         private static bool SearchesAssembly(IMethodSymbol method)
         {
-            var space = method.ContainingType.ContainingNamespace.ToDisplayString();
-            var framework = space == "System" || space.StartsWith("System.", StringComparison.Ordinal) || space.StartsWith("TUnit.", StringComparison.Ordinal);
-            if (framework)
+            if (InFramework(method))
             {
                 return false;
             }
+
+            var space = method.ContainingType.ContainingNamespace.ToDisplayString();
 
             // MVC and Razor find controllers, pages and components in the application's assemblies.
             if (method.Name.Contains("Assembl", StringComparison.Ordinal) ||

@@ -233,7 +233,7 @@ For application edits, `--semantic` alone keeps every test with a call it cannot
 tunit-impact run --semantic --reachable --shadow
 ```
 
-Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. When the test looks up members by reflection, every member of those types counts. A test is skipped only when none of that code changed.
+Impact starts at each test and follows everything the test can run, including hooks, data sources, fixtures and constructors. An interface or virtual call leads only to types that the test creates, or passes to a library as a type argument, `typeof` or attribute. When the test looks up members by reflection or passes on the result of `GetType()`, every member of those types counts. A test is skipped only when none of that code changed.
 
 Impact keeps a test when it cannot follow the code and its project depends on the change:
 
