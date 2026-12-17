@@ -44,6 +44,14 @@ internal static class PropertyInjectionPlanBuilder
             {
                 foreach (var metadata in propertySource.GetPropertyMetadata())
                 {
+                    // Static data sources are initialized and owned by the session, not each test.
+                    var property = metadata.ContainingType.GetProperty(metadata.PropertyName,
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+                    if ((property?.GetMethod ?? property?.SetMethod)?.IsStatic == true)
+                    {
+                        continue;
+                    }
+
                     // Skip if we've already processed a property with this name (overridden in derived class)
                     if (processedProperties.Add(metadata.PropertyName))
                     {
@@ -77,7 +85,7 @@ internal static class PropertyInjectionPlanBuilder
         WalkInheritanceChain(type, currentType =>
         {
             var properties = currentType.GetProperties(
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                 .Where(p => p.CanWrite || p.SetMethod?.IsPublic == false);  // Include init-only properties
 
             foreach (var property in properties)
