@@ -61,6 +61,18 @@ public class ImpactGeneratorTests
         }
     }
 
+    // Passes its line to CallerLineNumber, which a class named Shifted moves down.
+    private sealed class Lines : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var shifted = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Shifted" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(shifted, (output, found) => output.AddSource("Lines.g.cs", (found.Length > 0 ? "\n" : "") +
+                "public static class Lines { public static int Line([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line; public static int Here() => Line(); }"));
+        }
+    }
+
     // Roslyn keeps the state of a generator by its instance, so hand out the same ones each time.
     private sealed class Generators(params IIncrementalGenerator[] generators) : AnalyzerReference
     {
@@ -86,7 +98,7 @@ public class ImpactGeneratorTests
         var path = Path.GetFullPath("Generated/Code.cs");
         var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
             compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem(), new Versioned())]));
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem(), new Versioned(), new Lines())]));
         var document = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
             loader: TextLoader.From(TextAndVersion.Create(SourceText.From(after), VersionStamp.Default)), filePath: path));
         var current = document.Project;
@@ -112,6 +124,8 @@ public class ImpactGeneratorTests
         await Assert.That(await Changed(Code, Code + " public class Added { }")).IsEquivalentTo(["Classes.g.cs"]);
         // A new version of the assembly is a change of the output too.
         await Assert.That(await Changed(Code, Code + " public class Released { }")).IsEquivalentTo(["Classes.g.cs", "Version.g.cs"]);
+        // So is a call that moved to another line, whose CallerLineNumber changes.
+        await Assert.That(await Changed(Code, Code + " public class Shifted { }")).IsEquivalentTo(["Classes.g.cs", "Lines.g.cs"]);
     }
 
     [Test]
@@ -161,6 +175,8 @@ public class ImpactGeneratorTests
             Directory.CreateDirectory(Path.Combine(root, "tools/Shared"));
             Directory.CreateDirectory(Path.Combine(root, "lib"));
             await File.WriteAllTextAsync(Path.Combine(root, "lib/Vendor.dll"), "vendor 1");
+            const string Assets = """{ "project": { "version": "1.0.0" }, "libraries": { "Floating/1.0.0": { } } }""";
+            await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets);
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/Rules.csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/Rule.cs"), "class Rule { }");
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Shared/Shared.cs"), "class Shared { }");
@@ -171,6 +187,7 @@ public class ImpactGeneratorTests
                 Inputs = { "tools/Rules/Rules.csproj", "tools/Rules/Rule.cs", "../sdk/Sdk.props" },
                 References = { "tools/Shared/Shared.csproj" },
                 BinaryReferences = { "lib/Vendor.dll" },
+                RestoreAssets = { "tools/Rules/obj/project.assets.json" },
                 Outputs = { output }
             };
             var projects = new[] { rules, shared }.ToDictionary(p => p.Path);
@@ -182,6 +199,8 @@ public class ImpactGeneratorTests
             var nested = new ImpactProject("tools/Rules/Nested/Rules.csproj") { Outputs = { Path.Combine(root, "tools/Rules/Nested/bin/Rules.dll") } };
             await Assert.That(WorkspaceAnalysis.Builder(Path.Combine(root, "tools/Rules/Nested/bin/Rules.dll"), [rules, nested], root)).IsSameReferenceAs(nested);
             await Assert.That(WorkspaceAnalysis.Builder(Path.Combine(root, "tools/Rules/Nested/obj/Rules.dll"), [rules, nested], root)).IsSameReferenceAs(nested);
+            // A copy of that name elsewhere in the directory of the project is not known to come from its build.
+            await Assert.That(WorkspaceAnalysis.Builder(Path.Combine(root, "tools/Rules/vendor/Rules.dll"), [rules, nested], root)).IsNull();
 
             var stamp = WorkspaceAnalysis.SourceStamp(rules, projects, root);
             // A build that only writes a new version into the analyzer, or touches a file, changes nothing.
@@ -194,7 +213,14 @@ public class ImpactGeneratorTests
             await Assert.That(changed).IsNotEqualTo(stamp);
             // So does an assembly that it references by path, such as one that a constant of the analyzer comes from.
             await File.WriteAllTextAsync(Path.Combine(root, "lib/Vendor.dll"), "vendor 2");
-            await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsNotEqualTo(changed);
+            var rebuilt = WorkspaceAnalysis.SourceStamp(rules, projects, root);
+            await Assert.That(rebuilt).IsNotEqualTo(changed);
+            // A new version of the project leaves the packages it restored as they were.
+            await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets.Replace("\"1.0.0\" }", "\"2.0.0\" }"));
+            await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsEqualTo(rebuilt);
+            // A floating version that restore resolves anew changes the stamp.
+            await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets.Replace("Floating/1.0.0", "Floating/1.1.0"));
+            await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsNotEqualTo(rebuilt);
         }
         finally
         {

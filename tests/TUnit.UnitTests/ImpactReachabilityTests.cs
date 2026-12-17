@@ -60,6 +60,7 @@ public class ImpactReachabilityTests
                 public static void RegisterNamed(string name, Func<object> factory) { }
                 public static void RegisterValue<T>(T value) { }
                 public static void RegisterWhen<T>(object signal, Func<T> factory) { }
+                public static void RegisterValues<T>(System.Collections.Generic.HashSet<T> values) { }
                 public static T Resolve<T>() => default!;
             }
             public sealed class Registrations
@@ -437,6 +438,17 @@ public class ImpactReachabilityTests
     [Arguments("registration of a value that a framework call formats", """
         struct Widget { public override string ToString() { App.Changed(); return ""; } }
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Widget>(string.Format("{0}", default(Widget)), () => new Widget()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration of a set that hashes values of the repository", """
+        struct Widget { public override int GetHashCode() { App.Changed(); return 0; } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValues<Widget>([default(Widget)]); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration with a method of the repository in a System namespace", """
+        namespace System.Example { static class Options { public static string Describe(string name) { App.Changed(); return name; } } }
+        class Widget { }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Widget>(System.Example.Options.Describe("x"), () => new Widget()); }
         class Tests { [Test] public void Check() { } }
         """)]
     [Arguments("test that runs another test of its class by name", """

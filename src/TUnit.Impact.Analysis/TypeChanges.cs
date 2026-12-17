@@ -365,6 +365,15 @@ internal sealed class TypeChanges
         return null;
     }
 
+    /// <summary>A name as the compiler reads it: <c>@App.Data</c> is <c>App.Data</c>.</summary>
+    internal static string Dotted(NameSyntax name) => name switch
+    {
+        QualifiedNameSyntax qualified => Dotted(qualified.Left) + "." + Dotted(qualified.Right),
+        AliasQualifiedNameSyntax alias => alias.Alias.Identifier.ValueText + "::" + Dotted(alias.Name),
+        SimpleNameSyntax simple => simple.Identifier.ValueText,
+        _ => name.ToString()
+    };
+
     private static HashSet<string> Aliases(SyntaxNode node) => node.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>()
         .Select(directive => directive.Alias?.Name.Identifier.ValueText).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
@@ -423,8 +432,8 @@ internal sealed class TypeChanges
         var blocks = type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().ToArray();
         for (var i = 0; i < blocks.Length; i++)
         {
-            var outer = string.Join(".", blocks.Skip(i + 1).Reverse().Select(block => Text(block.Name).Replace(" ", "")));
-            var segments = Text(blocks[i].Name).Replace(" ", "").Split('.');
+            var outer = string.Join(".", blocks.Skip(i + 1).Reverse().Select(block => Dotted(block.Name)));
+            var segments = Dotted(blocks[i].Name).Split('.');
             for (var length = segments.Length; length > 0; length--)
             {
                 var space = string.Join(".", (outer.Length > 0 ? [outer] : Array.Empty<string>()).Concat(segments.Take(length)));
@@ -453,7 +462,7 @@ internal sealed class TypeChanges
             ? RemovedBase.Unresolvable : usings.Where(directive => directive.Alias == null)
             .Select(directive =>
             {
-                var target = Text(directive.NamespaceOrType).Replace(" ", "");
+                var target = directive.NamespaceOrType is NameSyntax name ? Dotted(name) : Text(directive.NamespaceOrType).Replace(" ", "");
                 if (target.StartsWith("global::", StringComparison.Ordinal))
                 {
                     return new[] { target["global::".Length..] };

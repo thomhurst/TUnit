@@ -1122,12 +1122,19 @@ internal sealed class Reachability
                     ranks.SelectMany(rank => rank.Sizes).All(size => size is OmittedArraySizeExpressionSyntax or LiteralExpressionSyntax) &&
                     initializer?.Expressions.All(item => Deferred(item, callbacks)) != false,
                 ImplicitArrayCreationExpressionSyntax { Initializer: var initializer } => initializer.Expressions.All(item => Deferred(item, callbacks)),
-                // A collection of a type of the repository runs its constructor and Add, or its builder, now.
-                CollectionExpressionSyntax collection => model.GetTypeInfo(collection, token).ConvertedType switch { IArrayTypeSymbol => true, INamedTypeSymbol target => !InSource(target), _ => false } &&
+                // A collection of a type of the repository runs its constructor and Add, or its builder, now. Another collection can
+                // call into its elements, such as GetHashCode in a HashSet, so those may not have types of the repository.
+                CollectionExpressionSyntax collection => model.GetTypeInfo(collection, token).ConvertedType switch
+                    {
+                        IArrayTypeSymbol => true,
+                        INamedTypeSymbol target => !InSource(target) && !collection.Elements.Any(element =>
+                            element is ExpressionElementSyntax { Expression: var item } && OfRepository(model.GetTypeInfo(item, token).Type)),
+                        _ => false
+                    } &&
                     collection.Elements.All(element => element is ExpressionElementSyntax { Expression: var item } && Deferred(item, callbacks)),
                 // Such as string.Join of the names of the types. A value of a type of the repository can run its code there, such as
                 // ToString when string.Format formats it.
-                InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) &&
+                InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) && !InSource(called) &&
                     called.TypeArguments.Length == 0 && Inert(nested.Expression) && nested.ArgumentList.Arguments.All(argument =>
                         Deferred(argument.Expression, callbacks: false) && !OfRepository(model.GetTypeInfo(argument.Expression, token).Type)),
                 // A method group, which the library can call later. Its receiver, as in new Factory().Create, runs now.

@@ -83,20 +83,25 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
     // Hashes the tokens and directives of a file. Some generators, such as LoggerMessage, emit the same
     // top-level declarations in a different order on each run. That order cannot change how code binds.
-    /// <param name="versions">
-    /// Whether to leave out assembly version attributes, which a build writes on every commit. Comparing generated output keeps them.
+    /// <param name="exact">
+    /// Whether to keep assembly version attributes, which a build writes on every commit, and the line of each token, which
+    /// CallerLineNumber passes on. Comparing generated output keeps both.
     /// </param>
-    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token, bool versions = true)
+    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token, bool exact = false)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
         void AddTokens(SyntaxNode parent)
         {
-            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => !(versions && IsVersion(node)) && (bodies || !IsBody(node))))
+            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => !(!exact && IsVersion(node)) && (bodies || !IsBody(node))))
             {
                 if (item.IsToken)
                 {
                     Add(item.AsToken().Text);
+                    if (exact)
+                    {
+                        Add(item.AsToken().GetLocation().GetLineSpan().StartLinePosition.Line.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
                 }
                 else if (!bodies && IsBody(item.AsNode()!))
                 {
@@ -309,7 +314,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 current.Add(tree.FilePath);
                 if (candidates.Contains(tree.FilePath) && (!previous.TryGetValue(tree.FilePath, out var earlier) ||
-                        !Digest(earlier, true, token, versions: false).AsSpan().SequenceEqual(Digest(tree, true, token, versions: false))))
+                        !Digest(earlier, true, token, exact: true).AsSpan().SequenceEqual(Digest(tree, true, token, exact: true))))
                 {
                     changed.Add(tree.FilePath);
                 }
@@ -350,6 +355,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         var pending = new Stack<ProjectInfo>([project]);
         var inputs = new SortedSet<string>(StringComparer.Ordinal);
         var binaries = new HashSet<string>(Repository.PathsComparer);
+        var packages = new SortedSet<string>(StringComparer.Ordinal);
         while (pending.TryPop(out var current))
         {
             if (!seen.Add(current.Path))
@@ -361,6 +367,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             inputs.UnionWith(current.Inputs);
             inputs.UnionWith(current.BinaryReferences);
             binaries.UnionWith(current.BinaryReferences);
+            packages.UnionWith(current.RestoreAssets);
             foreach (var reference in current.References)
             {
                 if (projects.TryGetValue(reference, out var dependency))
@@ -395,6 +402,29 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
         }
 
+        // The packages that restore resolved, which a floating version can change without an edit. Not the rest of the file, which
+        // can carry the version of the project.
+        foreach (var assets in packages)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(assets + "\0"));
+            var path = Path.GetFullPath(assets, root);
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+                if (document.RootElement.TryGetProperty("libraries", out var libraries))
+                {
+                    foreach (var library in libraries.EnumerateObject().Select(library => library.Name).Order(StringComparer.Ordinal))
+                    {
+                        hash.AppendData(Encoding.UTF8.GetBytes(library + "\0"));
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0"));
+            }
+        }
+
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
@@ -403,9 +433,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     {
         var path = Path.GetFullPath(file, root);
         return projects.FirstOrDefault(project => project.Outputs.Any(output => Repository.PathsComparer.Equals(Path.GetFullPath(output, root), path))) ??
-            // The build can also copy it from the intermediate directory of the project, the innermost one that has such an output.
+            // The build can also reference it in the intermediate directory of the project, the innermost one that has such an output. A
+            // file of that name elsewhere, such as a vendored copy, is not known to come from the project.
             projects.Where(project => project.Outputs.Any(output => string.Equals(Path.GetFileName(output), Path.GetFileName(path), Repository.PathComparison)) &&
-                path.StartsWith(Path.GetDirectoryName(Path.GetFullPath(project.Path, root))! + Path.DirectorySeparatorChar, Repository.PathComparison))
+                path.StartsWith(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project.Path, root))!, "obj") + Path.DirectorySeparatorChar, Repository.PathComparison))
                 .MaxBy(project => Path.GetFullPath(project.Path, root).Length);
     }
 

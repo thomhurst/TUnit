@@ -582,6 +582,7 @@ public class ImpactTypeChangeTests
     [Arguments("configuration of an assembly in the namespace of the type", "namespace Lib.Handlers { public sealed class Far : Base { } }", "all")]
     [Arguments("configuration of an assembly that a relative import finds first", "namespace Outer.Inner { using Shared; public sealed class Far : Base { } }", "all")]
     [Arguments("base of the repository that the namespace finds first", "namespace Lib { public sealed class Far : Base { } }", "Uses")]
+    [Arguments("configuration that a relative import of an escaped namespace finds first", "namespace @Outer.@Inner { using Shared; public sealed class Far : Base { } }", "all")]
     [Arguments("configuration that a static import of a namespace block finds first", "namespace Lib.Other { using static Vendor.Container; public sealed class Far : Base { } }", "all")]
     public async Task A_Removed_Base_Is_Found_Where_The_Compiler_Finds_It(string scenario, string removed, string expected)
     {
@@ -613,6 +614,18 @@ public class ImpactTypeChangeTests
         var library = CSharpCompilation.Create("Lib", [CSharpSyntaxTree.ParseText("namespace App { public class Kept { } }", path: Path.GetFullPath("Lib.cs"))],
             [.. ImpactReachabilityTests.References, Vendor]);
         WorkspaceAnalysis.ResolveChanges(source, library, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Lib.cs", "Far.cs" } });
+        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+    }
+
+    [Test]
+    public async Task A_Removed_Base_Counts_For_Every_Target_Framework_Of_A_Project()
+    {
+        var source = new SourceImpact();
+        source.Read("Far.cs", "namespace App { using Common; public sealed class Far : Base { } }", null, true);
+        var project = new ProjectInfo("Lib.csproj") { Inputs = { "Far.cs" } };
+        // Each target framework has a compilation of its own, which can reference other assemblies.
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Plain]), new HashSet<string>(), default, project);
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default, project);
         await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
     }
 

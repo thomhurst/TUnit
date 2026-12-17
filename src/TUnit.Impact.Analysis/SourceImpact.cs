@@ -48,7 +48,8 @@ internal sealed class SourceImpact
         // file that several projects compile can mean other types in each.
         internal List<TypeChanges.RemovedBase> ResolvedBases { get; } = [];
         internal HashSet<TypeChanges.RemovedBase> Settled { get; } = new(ReferenceEqualityComparer.Instance);
-        internal HashSet<string> ResolvedBy { get; } = new(Repository.PathsComparer);
+        // By compilation: a project that targets several frameworks has one for each, which can reference other assemblies.
+        internal HashSet<object> ResolvedBy { get; } = new(ReferenceEqualityComparer.Instance);
         internal IEnumerable<TypeChanges.RemovedBase> Bases => ResolvedBases.Concat(RemovedBases.Where(removed => !Settled.Contains(removed)));
         // Types and static members that the edit added or removed. Unchanged code that mentions one can bind differently now,
         // but only in projects that can use this file.
@@ -442,7 +443,7 @@ internal sealed class SourceImpact
         foreach (var (file, change) in _files)
         {
             if (file.Length == 0 || project?.Inputs.Contains(file) == false || change.RemovedBases.All(removed => removed.Scopes.Count == 0) ||
-                !change.ResolvedBy.Add(project?.Path ?? ""))
+                !change.ResolvedBy.Add(compilation))
             {
                 continue;
             }
@@ -450,8 +451,8 @@ internal sealed class SourceImpact
             // Global using directives of other files import into every file.
             globals ??= [.. compilation.SyntaxTrees.Select(tree => tree.GetRoot(token)).OfType<CompilationUnitSyntax>()
                 .SelectMany(root => root.Usings).Where(directive => directive.GlobalKeyword.RawKind != 0 && directive.Alias == null &&
-                    directive.StaticKeyword.RawKind == 0 && directive.NamespaceOrType != null)
-                .Select(directive => directive.NamespaceOrType!.ToString().Replace(" ", "").Replace("global::", ""))];
+                    directive.StaticKeyword.RawKind == 0 && directive.NamespaceOrType is NameSyntax)
+                .Select(directive => TypeChanges.Dotted((NameSyntax)directive.NamespaceOrType!).Replace("global::", ""))];
             foreach (var removed in change.RemovedBases.Where(removed => removed.Scopes.Count > 0))
             {
                 if (Resolve(removed) is { } result)
