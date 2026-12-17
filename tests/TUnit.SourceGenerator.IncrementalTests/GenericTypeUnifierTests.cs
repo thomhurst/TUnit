@@ -15,6 +15,10 @@ public class GenericTypeUnifierTests
         namespace Probe;
         public sealed class Shapes<T, U> { public sealed class Inner<V> { } }
         public sealed class ValueShapes<S> where S : struct { }
+        public interface IRow<A, B, C> { }
+        public sealed class Partial : IRow<System.Collections.Generic.List<int>, string, int> { }
+        public sealed class Ambiguous : IRow<int, string, int>, IRow<long, string, int> { }
+        public sealed class Agreeing : IRow<int, string, int>, IRow<int, string, long> { }
         public struct Value { }
         public sealed class Token { public static implicit operator Token(string value) => new(); }
         public sealed class Plain { }
@@ -119,6 +123,44 @@ public class GenericTypeUnifierTests
         await Assert.That(Infer((Array(T), Array(Int, 2)))).IsNull();
         await Assert.That(Infer((Array(T), Int))).IsNull();
         await Assert.That(Infer((Array(T), Array(Int)), (Array(T), Array(Long)))).IsNull();
+    }
+
+    [Test]
+    public async Task Failed_Supertype_Restores_Existing_And_New_Bounds()
+    {
+        var bindings = new GenericTypeUnifier.Bindings<ITypeSymbol>(Model.Comparer);
+        bindings.Add(T, Short);
+        var nested = Generic("System.Collections.Generic.IEnumerable`1", T);
+        var parameter = Generic("Probe.IRow`3", nested, U, Str);
+
+        // The nested enumerable adds an exact bound to T and the second column binds U before the last fails.
+        await Assert.That(GenericTypeUnifier.TryUnify(Model, parameter, Compilation.GetTypeByMetadataName("Probe.Partial")!, bindings,
+            requireAssignableClosedParts: true)).IsFalse();
+        await Assert.That(bindings.Contains(U)).IsFalse();
+        await Assert.That(GenericTypeUnifier.TryResolve(Model, bindings, out var resolved)).IsTrue();
+        await AssertType(resolved[T], Short);
+    }
+
+    [Test]
+    public async Task Ambiguous_Supertypes_Restore_The_Original_Bounds()
+    {
+        var bindings = new GenericTypeUnifier.Bindings<ITypeSymbol>(Model.Comparer);
+        bindings.Add(T, Short);
+        var parameter = Generic("Probe.IRow`3", T, U, Int);
+
+        await Assert.That(GenericTypeUnifier.TryUnify(Model, parameter, Compilation.GetTypeByMetadataName("Probe.Ambiguous")!, bindings)).IsFalse();
+        await Assert.That(bindings.Contains(U)).IsFalse();
+        await Assert.That(GenericTypeUnifier.TryResolve(Model, bindings, out var resolved)).IsTrue();
+        await AssertType(resolved[T], Short);
+    }
+
+    [Test]
+    public async Task Agreeing_Supertypes_Keep_The_Inferred_Bounds()
+    {
+        // The closed third column does not constrain inference.
+        var parameter = Generic("Probe.IRow`3", T, U, Int);
+        var resolved = Infer((T, Short), (parameter, Compilation.GetTypeByMetadataName("Probe.Agreeing")!));
+        await AssertType(resolved![T], Int);
     }
 
     [Test]
