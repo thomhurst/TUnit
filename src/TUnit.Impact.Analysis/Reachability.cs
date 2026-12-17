@@ -143,6 +143,9 @@ internal sealed class Reachability
         private readonly Stack<int> _pending = new();
         private readonly List<int> _liveTypes = [];
         private bool _findsMembers;
+        // Changed members that the current sources no longer declare, by the type that declared them.
+        private readonly Dictionary<int, string> _removed = [];
+        private string? _removedHit;
         private int _run;
 
         internal Graph(Part source)
@@ -226,6 +229,18 @@ internal sealed class Reachability
             _pending.Clear();
             _liveTypes.Clear();
             _findsMembers = false;
+            _removed.Clear();
+            _removedHit = null;
+            foreach (var key in changed)
+            {
+                // Reflection can still name a removed member, and fail when it is gone.
+                if ((!_members.TryGetValue(key, out var id) || _nodes[id] == null) && key.IndexOf("::", StringComparison.Ordinal) is > 0 and var separator &&
+                    _types.TryGetValue(key[..separator], out var declaring))
+                {
+                    _removed.TryAdd(declaring, key);
+                }
+            }
+
             var testTypes = _genericTypes.GetValueOrDefault(testType) ?? [testType];
             if (!_source.Types.ContainsKey(testTypes[0]))
             {
@@ -275,7 +290,7 @@ internal sealed class Reachability
             }
 
             string? unknown = null;
-            while (_pending.TryPop(out var current))
+            while (_removedHit == null && _pending.TryPop(out var current))
             {
                 if (_nodes[current] is not { } node)
                 {
@@ -334,7 +349,7 @@ internal sealed class Reachability
                 }
             }
 
-            return (null, unknown);
+            return _removedHit != null ? (_removedHit, null) : (null, unknown);
         }
 
         private void Push(int member)
@@ -398,6 +413,11 @@ internal sealed class Reachability
             }
 
             _named[type] = _run;
+            if (_removed.TryGetValue(type, out var removed))
+            {
+                _removedHit ??= removed;
+            }
+
             Live(type);
             if (_typeNodes[type] is not { } node)
             {

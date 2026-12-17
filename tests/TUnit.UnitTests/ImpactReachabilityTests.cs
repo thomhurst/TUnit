@@ -515,6 +515,28 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    public async Task Removing_A_Method_Keeps_Tests_That_Find_It_By_Reflection()
+    {
+        const string removed = "public void Run() { }";
+        const string code = "class Service { public void Stop() { } " + removed + " } class Tests { " +
+            "[Test] public void Check() => typeof(Service).GetMethod(\"Run\")!.Invoke(new Service(), null); " +
+            "[Test] public void Lookup() { var service = new Service(); service.GetType().GetMethod(\"Run\"); } " +
+            "[Test] public void Other() => new Service().Stop(); }";
+        var after = code.Replace(removed, "");
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code, after)).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var model = compilation.GetSemanticModel(compilation.SyntaxTrees[0]);
+        source.Index(model);
+        source.Reach.Merge("Fixture", Reachability.Index(model));
+        await Assert.That(source.CanFollowTests).IsTrue();
+        await Assert.That(Outcome(source)).IsEqualTo("runs");
+        await Assert.That(Outcome(source, method: "Lookup")).IsEqualTo("runs");
+        await Assert.That(Outcome(source, method: "Other")).IsEqualTo("unaffected");
+    }
+
+    [Test]
     [Arguments("removed write", "Global.Value = 1;", "", false)]
     [Arguments("another member keeps the name", "Global.Value = 1; var x = other.Value;", "var x = other.Value;", false)]
     [Arguments("unrelated removal", "var x = other.Value; x++;", "var x = other.Value;", true)]
