@@ -290,8 +290,7 @@ public static class StaticPropertyReflectionInitializer
     private static async Task<object?> InitializeStaticProperty(PropertyInfo property, IDataSourceAttribute dataSourceAttr, TestBuilderContext context)
     {
         // Create metadata for the data source, including the member DI must resolve.
-        var propertyMetadata = ClassMetadataHelper.GetOrCreateClassMetadata(property.DeclaringType!)
-            .Properties.First(p => p.Name == property.Name);
+        var propertyMetadata = ClassMetadataHelper.GetPropertyMetadata(property);
         var metadata = new DataGeneratorMetadata
         {
             TestBuilderContext = new TestBuilderContextAccessor(context),
