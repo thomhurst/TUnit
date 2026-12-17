@@ -23,6 +23,8 @@ internal sealed class TypeChanges
     internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
     // Each changed or removed member, with the current members of the same signature.
     internal List<(SyntaxNode Before, SyntaxNode[] After)> Edits { get; } = [];
+    // Simple names of the base types that a type no longer lists, including those of a removed type.
+    internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
     internal List<Import> AddedImports { get; } = [];
     internal List<Import> RemovedImports { get; } = [];
 
@@ -120,6 +122,11 @@ internal sealed class TypeChanges
             return false;
         }
 
+        // One of these can have had that interface.
+        var currentBases = Bases(current).Select(Text).ToHashSet(StringComparer.Ordinal);
+        RemovedBases.UnionWith(Bases(old).Where(type => !currentBases.Contains(Text(type)))
+            .Select(type => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault()?.Identifier.ValueText ?? ""));
+
         if (!old.Select(Header).SequenceEqual(current.Select(Header), StringComparer.Ordinal))
         {
             Members.Add(key + "::*");
@@ -193,6 +200,9 @@ internal sealed class TypeChanges
 
     private static MethodDeclarationSyntax WithoutBody(MethodDeclarationSyntax method) =>
         method.WithBody(null).WithExpressionBody(null).WithSemicolonToken(default);
+
+    private static IEnumerable<TypeSyntax> Bases(SyntaxNode[] parts) =>
+        parts.OfType<BaseTypeDeclarationSyntax>().SelectMany(part => part.BaseList?.Types.Select(type => type.Type) ?? []);
 
     private static string Header(SyntaxNode node) => node switch
     {

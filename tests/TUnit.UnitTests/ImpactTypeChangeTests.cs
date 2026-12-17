@@ -321,6 +321,28 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("configuration through a base class", "ConfigurationBase<Order>", true, "all")]
+    [Arguments("base class of the project", "Plain", true, "Uses")]
+    [Arguments("base type of a library", "System.Collections.Generic.List<Order>", true, "all")]
+    [Arguments("no model to configure", "ConfigurationBase<Order>", false, "Uses")]
+    public async Task A_Removed_Type_Can_Have_Configured_A_Model(string scenario, string type, bool buildsModel, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public class Order { } public class Plain { } public static class Adder { public static int Add(int a, int b) => a + b; } " +
+                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } }",
+            ["Model.cs"] = "public static class Model { public static void Build() { " +
+                (buildsModel ? "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Model).Assembly);" : "") + " } }",
+            ["Removed.cs"] = "namespace Lib; public class Removed : " + type + " { }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Builds() => Model.Build(); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var after = Edit(files, Body);
+        after.Remove("Removed.cs");
+        await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
     public async Task Links_Match_A_Changed_Type_And_What_Derives_From_It()
     {
         const string before = "public class Base { public int A = 1; } public class Derived : Base { } public class Alone { }";

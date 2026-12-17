@@ -124,6 +124,19 @@ internal sealed class Reachability
         startup.UnionWith(part.Startup);
     }
 
+    /// <summary>
+    /// Whether a removed type with this base could have configured an Entity Framework model that the code builds. Entity
+    /// Framework finds configurations by their interface, so no call leads to one that is gone.
+    /// </summary>
+    internal bool MayBeModelConfiguration(string name) => _all.Members.Values.Any(member => member.ConfiguresModel) &&
+        (_all.ModelConfigurations.Any(type => SimpleName(type) == name) || !_all.Types.Keys.Any(type => SimpleName(type) == name));
+
+    private static string SimpleName(string key)
+    {
+        var name = key[(key.LastIndexOf('.') + 1)..];
+        return name.IndexOf('<') is var start && start < 0 ? name : name[..start];
+    }
+
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
 
     /// <summary>

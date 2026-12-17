@@ -43,6 +43,7 @@ internal sealed class SourceImpact
         internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
         // Changed members of those types. "Type::*" means every member.
         internal HashSet<string> TypeMembers { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
     }
 
     private readonly Dictionary<string, FileChange> _files = new(Repository.PathsComparer);
@@ -90,6 +91,7 @@ internal sealed class SourceImpact
         // Members outside a file come from a direct comparison.
         var changes = _files.Where(pair => files == null || pair.Key.Length == 0 || files.Contains(pair.Key)).Select(pair => pair.Value).Append(_rebound).ToArray();
         return changes.SelectMany(change => change.Changed).All(key => (Reach.Contains(key) || _removedNames.Contains(MemberOf(key))) && !UsesStaticState(key)) &&
+            !changes.SelectMany(change => change.RemovedBases).Any(Reach.MayBeModelConfiguration) &&
             !changes.SelectMany(change => change.Types).Any(type => _static.Contains("type:" + type)) &&
             !changes.SelectMany(change => change.TypeMembers).Any(key => MemberOf(key) == "*" ? UsersOfStaticState.Contains(TypeOf(key)) : UsesStaticState(key));
 
@@ -240,6 +242,7 @@ internal sealed class SourceImpact
         Touched.Types.UnionWith(changes.Types);
         _file.Types.UnionWith(changes.Types);
         _file.TypeMembers.UnionWith(changes.Members);
+        _file.RemovedBases.UnionWith(changes.RemovedBases);
         _changedNames.UnionWith(changes.Names);
         if (changes.AddedImports.Count + changes.RemovedImports.Count > 0)
         {
