@@ -83,13 +83,16 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
     // Hashes the tokens and directives of a file. Some generators, such as LoggerMessage, emit the same
     // top-level declarations in a different order on each run. That order cannot change how code binds.
-    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token)
+    /// <param name="versions">
+    /// Whether to leave out assembly version attributes, which a build writes on every commit. Comparing generated output keeps them.
+    /// </param>
+    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token, bool versions = true)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
         void AddTokens(SyntaxNode parent)
         {
-            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => !IsVersion(node) && (bodies || !IsBody(node))))
+            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => !(versions && IsVersion(node)) && (bodies || !IsBody(node))))
             {
                 if (item.IsToken)
                 {
@@ -306,7 +309,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 current.Add(tree.FilePath);
                 if (candidates.Contains(tree.FilePath) && (!previous.TryGetValue(tree.FilePath, out var earlier) ||
-                        !Digest(earlier, true, token).AsSpan().SequenceEqual(Digest(tree, true, token))))
+                        !Digest(earlier, true, token, versions: false).AsSpan().SequenceEqual(Digest(tree, true, token, versions: false))))
                 {
                     changed.Add(tree.FilePath);
                 }
@@ -399,11 +402,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     internal static ProjectInfo? Builder(string file, IEnumerable<ProjectInfo> projects, string root)
     {
         var path = Path.GetFullPath(file, root);
-        return projects.FirstOrDefault(project =>
-            project.Outputs.Any(output => Repository.PathsComparer.Equals(Path.GetFullPath(output, root), path)) ||
-            // The build can also copy it from the intermediate directory of the project.
-            project.Outputs.Any(output => string.Equals(Path.GetFileName(output), Path.GetFileName(path), Repository.PathComparison)) &&
-            path.StartsWith(Path.GetDirectoryName(Path.GetFullPath(project.Path, root))! + Path.DirectorySeparatorChar, Repository.PathComparison));
+        return projects.FirstOrDefault(project => project.Outputs.Any(output => Repository.PathsComparer.Equals(Path.GetFullPath(output, root), path))) ??
+            // The build can also copy it from the intermediate directory of the project, the innermost one that has such an output.
+            projects.Where(project => project.Outputs.Any(output => string.Equals(Path.GetFileName(output), Path.GetFileName(path), Repository.PathComparison)) &&
+                path.StartsWith(Path.GetDirectoryName(Path.GetFullPath(project.Path, root))! + Path.DirectorySeparatorChar, Repository.PathComparison))
+                .MaxBy(project => Path.GetFullPath(project.Path, root).Length);
     }
 
     // Each worker keeps bound code in memory. On 18 cores, more than four were no faster and used more memory.

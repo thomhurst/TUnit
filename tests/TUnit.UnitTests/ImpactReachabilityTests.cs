@@ -429,6 +429,11 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<Options>([]); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("registration of a value that a framework call creates from a type", """
+        class Marker { public Marker() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<object>(System.Activator.CreateInstance(typeof(Marker))); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("test that runs another test of its class by name", """
         class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(this, null); [Test] public void Another() => App.Changed(); }
         """)]

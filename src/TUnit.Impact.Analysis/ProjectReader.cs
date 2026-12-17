@@ -105,14 +105,18 @@ internal static class ProjectReader
                             }
                         }
                     }
-                    else if (item.ItemType.Equals("Reference", StringComparison.OrdinalIgnoreCase) &&
-                        item.GetMetadataValue("HintPath") is { Length: > 0 } hint)
+                    else
                     {
-                        info.BinaryReferences.Add(Relative(Path.GetFullPath(hint, project.DirectoryPath)));
-                    }
-                    else if (fileItems.Contains(item.ItemType))
-                    {
-                        info.Inputs.Add(Relative(item.GetMetadataValue("FullPath")));
+                        if (item.ItemType.Equals("Reference", StringComparison.OrdinalIgnoreCase) &&
+                            item.GetMetadataValue("HintPath") is { Length: > 0 } hint)
+                        {
+                            info.BinaryReferences.Add(Relative(Path.GetFullPath(hint, project.DirectoryPath)));
+                        }
+
+                        if (fileItems.Contains(item.ItemType))
+                        {
+                            info.Inputs.Add(Relative(item.GetMetadataValue("FullPath")));
+                        }
                     }
                 }
 

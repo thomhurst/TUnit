@@ -25,6 +25,9 @@ internal sealed class TypeChanges
     internal sealed record RemovedBase(string Name, IReadOnlyList<(string[][] Namespaces, bool Imported)> Scopes, string? Resolved = null)
     {
         internal static readonly RemovedBase Unknown = new("", []);
+
+        /// <summary>The namespaces of a scope that this cannot list, such as one with a static import. The base is then unknown.</summary>
+        internal static readonly string[][] Unresolvable = [[]];
     }
 
     internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
@@ -438,14 +441,16 @@ internal sealed class TypeChanges
         scopes.Add((Imported(root.Usings, ""), true));
         // An import only finds types, so the first part of a qualified name that it finds is a type that the repository may not have.
         // Where an earlier namespace does not decide, the base is unknown.
-        return new RemovedBase(full, parts.Count == 1 ? scopes : scopes.Select(scope => scope.Item2 ? ([], true) : scope).ToArray());
+        return new RemovedBase(full, parts.Count == 1 ? scopes : scopes.Select(scope => scope.Item2 ? (RemovedBase.Unresolvable, true) : scope).ToArray());
 
         static string MetadataPart(SimpleNameSyntax part) =>
             part.Identifier.ValueText + (part is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "");
 
         // A namespace in a using directive inside a namespace block can also be relative to that block, and then means the most
         // specific of those namespaces that exists.
-        static string[][] Imported(SyntaxList<UsingDirectiveSyntax> usings, string space) => usings.Where(directive => directive.Alias == null)
+        // A static import gives the nested types of a type, which this does not resolve, so the scope becomes unknown.
+        static string[][] Imported(SyntaxList<UsingDirectiveSyntax> usings, string space) => usings.Any(directive => directive.Alias == null && directive.StaticKeyword.RawKind != 0)
+            ? RemovedBase.Unresolvable : usings.Where(directive => directive.Alias == null)
             .Select(directive =>
             {
                 var target = Text(directive.NamespaceOrType).Replace(" ", "");

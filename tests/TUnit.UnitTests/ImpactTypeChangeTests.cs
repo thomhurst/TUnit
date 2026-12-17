@@ -560,14 +560,18 @@ public class ImpactTypeChangeTests
     }
 
     // An assembly that declares Entity Framework configurations in namespaces that the repository uses too.
-    private static readonly MetadataReference Vendor = CreateVendor();
+    private const string Configuration = " : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<object> { public void Configure(object builder) { } }";
 
-    private static MetadataReference CreateVendor()
+    private static readonly MetadataReference Vendor = CreateAssembly("Vendor",
+        "namespace Lib.Handlers { public class Base" + Configuration + " } namespace Outer.Inner.Shared { public class Base" + Configuration + " } " +
+        "namespace Common { public class Base" + Configuration + " } namespace Vendor { public static class Container { public class Base" + Configuration + " } }");
+
+    // The same name without a configuration.
+    private static readonly MetadataReference Plain = CreateAssembly("Plain", "namespace Common { public class Base { } }");
+
+    private static MetadataReference CreateAssembly(string name, string code)
     {
-        const string Configuration = " : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<object> { public void Configure(object builder) { } }";
-        var compilation = CSharpCompilation.Create("Vendor", [CSharpSyntaxTree.ParseText(
-                "namespace Lib.Handlers { public class Base" + Configuration + " } namespace Outer.Inner.Shared { public class Base" + Configuration + " } " +
-                "namespace Common { public class Base" + Configuration + " }")],
+        var compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(code)],
             ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var image = new MemoryStream();
         var result = compilation.Emit(image);
@@ -578,6 +582,7 @@ public class ImpactTypeChangeTests
     [Arguments("configuration of an assembly in the namespace of the type", "namespace Lib.Handlers { public sealed class Far : Base { } }", "all")]
     [Arguments("configuration of an assembly that a relative import finds first", "namespace Outer.Inner { using Shared; public sealed class Far : Base { } }", "all")]
     [Arguments("base of the repository that the namespace finds first", "namespace Lib { public sealed class Far : Base { } }", "Uses")]
+    [Arguments("configuration that a static import of a namespace block finds first", "namespace Lib.Other { using static Vendor.Container; public sealed class Far : Base { } }", "all")]
     public async Task A_Removed_Base_Is_Found_Where_The_Compiler_Finds_It(string scenario, string removed, string expected)
     {
         var files = new Dictionary<string, string>
@@ -608,6 +613,21 @@ public class ImpactTypeChangeTests
         var library = CSharpCompilation.Create("Lib", [CSharpSyntaxTree.ParseText("namespace App { public class Kept { } }", path: Path.GetFullPath("Lib.cs"))],
             [.. ImpactReachabilityTests.References, Vendor]);
         WorkspaceAnalysis.ResolveChanges(source, library, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Lib.cs", "Far.cs" } });
+        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+    }
+
+    [Test]
+    public async Task A_Removed_Base_Of_A_Shared_File_Counts_For_Every_Project_That_Compiles_It()
+    {
+        var source = new SourceImpact();
+        source.Read("Far.cs", "namespace App { using Common; public sealed class Far : Base { } }", null, true);
+        var owners = new ProjectInfo("Lib.csproj") { Inputs = { "Far.cs" } };
+        // In the first project the base is a plain type of a library, which the analysis drops.
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("First", [], [.. ImpactReachabilityTests.References, Plain]), new HashSet<string>(), default, owners);
+        await Assert.That(source.RemovedBases).IsEmpty();
+        // The second project references a configuration of that name.
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Second", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default,
+            new ProjectInfo("Other.csproj") { Inputs = { "Far.cs" } });
         await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
     }
 

@@ -44,6 +44,12 @@ internal sealed class SourceImpact
         // Changed members of those types. "Type::*" means every member.
         internal HashSet<string> TypeMembers { get; } = new(StringComparer.Ordinal);
         internal List<TypeChanges.RemovedBase> RemovedBases { get; } = [];
+        // What the compilation of each project that owns the file resolved those to, which of them one resolved, and by whom. A
+        // file that several projects compile can mean other types in each.
+        internal List<TypeChanges.RemovedBase> ResolvedBases { get; } = [];
+        internal HashSet<TypeChanges.RemovedBase> Settled { get; } = new(ReferenceEqualityComparer.Instance);
+        internal HashSet<string> ResolvedBy { get; } = new(Repository.PathsComparer);
+        internal IEnumerable<TypeChanges.RemovedBase> Bases => ResolvedBases.Concat(RemovedBases.Where(removed => !Settled.Contains(removed)));
         // Types and static members that the edit added or removed. Unchanged code that mentions one can bind differently now,
         // but only in projects that can use this file.
         internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
@@ -125,7 +131,7 @@ internal sealed class SourceImpact
         // Members outside a file come from a direct comparison.
         var changes = _files.Where(pair => files == null || pair.Key.Length == 0 || files.Contains(pair.Key)).Select(pair => pair.Value).Append(_rebound).ToArray();
         return changes.SelectMany(change => change.Changed).All(key => (Reach.Contains(key) || _removedNames.Contains(MemberOf(key))) && !UsesStaticState(key)) &&
-            !changes.SelectMany(change => change.RemovedBases).Any(type => Reach.MayBeModelConfiguration(type, Touched.Types)) &&
+            !changes.SelectMany(change => change.Bases).Any(type => Reach.MayBeModelConfiguration(type, Touched.Types)) &&
             !changes.SelectMany(change => change.Types).Any(type => _static.Contains("type:" + type)) &&
             !changes.SelectMany(change => change.TypeMembers).Any(key => MemberOf(key) == "*" ? UsersOfStaticState.Contains(TypeOf(key)) : UsesStaticState(key));
 
@@ -421,13 +427,13 @@ internal sealed class SourceImpact
     }
 
     /// <summary>The bases that removed or changed types no longer list. For tests.</summary>
-    internal IEnumerable<TypeChanges.RemovedBase> RemovedBases => _files.Values.SelectMany(change => change.RemovedBases);
+    internal IEnumerable<TypeChanges.RemovedBase> RemovedBases => _files.Values.SelectMany(change => change.Bases);
 
     /// <summary>
     /// Resolves the bases that removed or changed types no longer list, as the compiler would have found their names: in the
     /// compilation of the project of the file, which sees the assemblies that the project references and nothing else. A base of
     /// a library that is no model configuration is dropped. One of the repository is resolved to its name, so the index can tell
-    /// whether it is one, now or before the change. Anything else stays unknown.
+    /// whether it is one, now or before the change. Anything else stays unknown. Each project that owns the file adds what it finds.
     /// </summary>
     /// <param name="project">The project of the compilation, whose inputs name its changed files. Null for all of them.</param>
     internal void ResolveBases(Compilation compilation, ProjectInfo? project = null, CancellationToken token = default)
@@ -435,7 +441,8 @@ internal sealed class SourceImpact
         string[]? globals = null;
         foreach (var (file, change) in _files)
         {
-            if (file.Length == 0 || project?.Inputs.Contains(file) == false || change.RemovedBases.All(removed => removed.Resolved != null || removed.Scopes.Count == 0))
+            if (file.Length == 0 || project?.Inputs.Contains(file) == false || change.RemovedBases.All(removed => removed.Scopes.Count == 0) ||
+                !change.ResolvedBy.Add(project?.Path ?? ""))
             {
                 continue;
             }
@@ -445,21 +452,15 @@ internal sealed class SourceImpact
                 .SelectMany(root => root.Usings).Where(directive => directive.GlobalKeyword.RawKind != 0 && directive.Alias == null &&
                     directive.StaticKeyword.RawKind == 0 && directive.NamespaceOrType != null)
                 .Select(directive => directive.NamespaceOrType!.ToString().Replace(" ", "").Replace("global::", ""))];
-            var resolved = new List<TypeChanges.RemovedBase>();
-            foreach (var removed in change.RemovedBases)
+            foreach (var removed in change.RemovedBases.Where(removed => removed.Scopes.Count > 0))
             {
-                if (removed.Resolved != null || removed.Scopes.Count == 0)
+                if (Resolve(removed) is { } result)
                 {
-                    resolved.Add(removed);
+                    change.ResolvedBases.Add(result);
                 }
-                else if (Resolve(removed) is { } result)
-                {
-                    resolved.Add(result);
-                }
-            }
 
-            change.RemovedBases.Clear();
-            change.RemovedBases.AddRange(resolved);
+                change.Settled.Add(removed);
+            }
         }
 
         // Null when a library type that is no model configuration was found.
@@ -469,7 +470,7 @@ internal sealed class SourceImpact
             for (var i = 0; i < removed.Scopes.Count; i++)
             {
                 var (namespaces, imported) = removed.Scopes[i];
-                if (imported && namespaces.Length == 0)
+                if (ReferenceEquals(namespaces, TypeChanges.RemovedBase.Unresolvable))
                 {
                     return TypeChanges.RemovedBase.Unknown;
                 }

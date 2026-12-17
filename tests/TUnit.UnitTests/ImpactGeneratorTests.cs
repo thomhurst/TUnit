@@ -49,6 +49,18 @@ public class ImpactGeneratorTests
         }
     }
 
+    // Writes the version of the assembly, which a class named Released raises.
+    private sealed class Versioned : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var released = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Released" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(released, (output, found) => output.AddSource("Version.g.cs",
+                $"[assembly: System.Reflection.AssemblyVersion(\"{(found.Length > 0 ? "2.0.0" : "1.0.0")}\")] public static class Anchor {{ }}"));
+        }
+    }
+
     // Roslyn keeps the state of a generator by its instance, so hand out the same ones each time.
     private sealed class Generators(params IIncrementalGenerator[] generators) : AnalyzerReference
     {
@@ -74,7 +86,7 @@ public class ImpactGeneratorTests
         var path = Path.GetFullPath("Generated/Code.cs");
         var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
             compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
-            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem())]));
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new Constant(), new PerClass(), new WhileItem(), new Versioned())]));
         var document = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
             loader: TextLoader.From(TextAndVersion.Create(SourceText.From(after), VersionStamp.Default)), filePath: path));
         var current = document.Project;
@@ -98,6 +110,8 @@ public class ImpactGeneratorTests
         await Assert.That(await Changed(Code, Code.Replace("\"a\"", "\"b\""))).IsEmpty();
         // A new class changes the output of one of them.
         await Assert.That(await Changed(Code, Code + " public class Added { }")).IsEquivalentTo(["Classes.g.cs"]);
+        // A new version of the assembly is a change of the output too.
+        await Assert.That(await Changed(Code, Code + " public class Released { }")).IsEquivalentTo(["Classes.g.cs", "Version.g.cs"]);
     }
 
     [Test]
@@ -164,6 +178,10 @@ public class ImpactGeneratorTests
             await Assert.That(WorkspaceAnalysis.Builder(output, projects.Values, root)).IsSameReferenceAs(rules);
             await Assert.That(WorkspaceAnalysis.Builder(Path.Combine(root, "tools/Rules/obj/Rules.dll"), projects.Values, root)).IsSameReferenceAs(rules);
             await Assert.That(WorkspaceAnalysis.Builder(Path.Combine(root, "packages/Rules.dll"), projects.Values, root)).IsNull();
+            // A project inside the directory of another, with an output of the same name, builds its own.
+            var nested = new ImpactProject("tools/Rules/Nested/Rules.csproj") { Outputs = { Path.Combine(root, "tools/Rules/Nested/bin/Rules.dll") } };
+            await Assert.That(WorkspaceAnalysis.Builder(Path.Combine(root, "tools/Rules/Nested/bin/Rules.dll"), [rules, nested], root)).IsSameReferenceAs(nested);
+            await Assert.That(WorkspaceAnalysis.Builder(Path.Combine(root, "tools/Rules/Nested/obj/Rules.dll"), [rules, nested], root)).IsSameReferenceAs(nested);
 
             var stamp = WorkspaceAnalysis.SourceStamp(rules, projects, root);
             // A build that only writes a new version into the analyzer, or touches a file, changes nothing.

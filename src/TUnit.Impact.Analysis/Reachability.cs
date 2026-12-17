@@ -1103,10 +1103,13 @@ internal sealed class Reachability
 
             // Callbacks are kept by the registration, but a framework method that takes one can run it now. So does a user-defined
             // conversion of a value, such as an implicit operator that turns a literal into an option of the repository.
+            // Callbacks and types are only kept by the registration itself: a framework method, such as Activator.CreateInstance, can
+            // create the type now.
             bool Deferred(ExpressionSyntax expression, bool callbacks) => !model.GetConversion(expression, token).IsUserDefined && expression switch
             {
                 AnonymousFunctionExpressionSyntax => callbacks,
-                TypeOfExpressionSyntax or LiteralExpressionSyntax or DefaultExpressionSyntax => true,
+                TypeOfExpressionSyntax => callbacks,
+                LiteralExpressionSyntax or DefaultExpressionSyntax => true,
                 MemberAccessExpressionSyntax { Expression: TypeOfExpressionSyntax, Name.Identifier.ValueText: "Name" or "FullName" or "AssemblyQualifiedName" } => true,
                 ArrayCreationExpressionSyntax { Type.RankSpecifiers: var ranks, Initializer: var initializer } =>
                     ranks.SelectMany(rank => rank.Sizes).All(size => size is OmittedArraySizeExpressionSyntax or LiteralExpressionSyntax) &&
