@@ -19,9 +19,10 @@ internal sealed class TypeChanges
     /// <see cref="Name"/>, in its order: the namespaces that each one can find it in, and whether it imports namespaces, which
     /// code outside the repository can declare types in. Each namespace is a list of the namespaces that its name can mean, most
     /// specific first: a using directive inside a namespace block means the first of them that exists. Without scopes, the syntax
-    /// cannot tell which type it was.
+    /// cannot tell which type it was. The compilation of the project resolves the name in these scopes into <see cref="Resolved"/>.
     /// </summary>
-    internal sealed record RemovedBase(string Name, IReadOnlyList<(string[][] Namespaces, bool Imported)> Scopes)
+    /// <param name="Resolved">The type of the repository that the compiler finds, by its metadata name. Null until then.</param>
+    internal sealed record RemovedBase(string Name, IReadOnlyList<(string[][] Namespaces, bool Imported)> Scopes, string? Resolved = null)
     {
         internal static readonly RemovedBase Unknown = new("", []);
     }

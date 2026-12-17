@@ -44,8 +44,9 @@ public class ImpactTypeChangeTests
         .ToDictionary(file => file.Item1, file => file.Item2.ReplaceLineEndings("\n"));
 
     /// <summary>Returns the methods of the tests that stay selected, or "all" when the analysis gives up.</summary>
+    /// <param name="references">Assemblies that the code references besides the fixture.</param>
     private static string Select(Dictionary<string, string> before, Dictionary<string, string> after, string[]? others = null,
-        ImpactConfig? config = null, bool types = true)
+        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null)
     {
         var changes = before.Keys.Union(after.Keys).Where(file => before.GetValueOrDefault(file) != after.GetValueOrDefault(file)).Concat(others ?? []).ToArray();
         ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" } };
@@ -63,7 +64,7 @@ public class ImpactTypeChangeTests
         }
 
         var compilation = CSharpCompilation.Create("Fixture", after.Select(file => CSharpSyntaxTree.ParseText(file.Value, path: Path.GetFullPath(file.Key))),
-            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+            [.. ImpactReachabilityTests.References, .. references ?? []], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         if (compilation.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { } error)
         {
             throw new InvalidOperationException(error.ToString());
@@ -345,7 +346,7 @@ public class ImpactTypeChangeTests
     [Test]
     [Arguments("configuration through a base class", "ConfigurationBase<Order>", true, "all")]
     [Arguments("base class of the project", "Plain", true, "Uses")]
-    [Arguments("base type of a library", "System.Collections.Generic.List<Order>", true, "all")]
+    [Arguments("base type of a library that configures nothing", "System.Collections.Generic.List<Order>", true, "Uses")]
     [Arguments("library type with the name of a project type", "Vendor.Plain", true, "all")]
     [Arguments("imported type with the name of a type elsewhere", "Elsewhere", true, "all")]
     [Arguments("generic type with the name of another type", "Plain<Order>", true, "all")]
@@ -558,6 +559,58 @@ public class ImpactTypeChangeTests
         await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
     }
 
+    // An assembly that declares Entity Framework configurations in namespaces that the repository uses too.
+    private static readonly MetadataReference Vendor = CreateVendor();
+
+    private static MetadataReference CreateVendor()
+    {
+        const string Configuration = " : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<object> { public void Configure(object builder) { } }";
+        var compilation = CSharpCompilation.Create("Vendor", [CSharpSyntaxTree.ParseText(
+                "namespace Lib.Handlers { public class Base" + Configuration + " } namespace Outer.Inner.Shared { public class Base" + Configuration + " } " +
+                "namespace Common { public class Base" + Configuration + " }")],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new MemoryStream();
+        var result = compilation.Emit(image);
+        return result.Success ? MetadataReference.CreateFromImage(image.ToArray()) : throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
+    }
+
+    [Test]
+    [Arguments("configuration of an assembly in the namespace of the type", "namespace Lib.Handlers { public sealed class Far : Base { } }", "all")]
+    [Arguments("configuration of an assembly that a relative import finds first", "namespace Outer.Inner { using Shared; public sealed class Far : Base { } }", "all")]
+    [Arguments("base of the repository that the namespace finds first", "namespace Lib { public sealed class Far : Base { } }", "Uses")]
+    public async Task A_Removed_Base_Is_Found_Where_The_Compiler_Finds_It(string scenario, string removed, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } public class Order { } public class Base { } } " +
+                "namespace Shared { public class Base { } }",
+            ["Removed.cs"] = removed,
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var after = Edit(files, ("Lib.cs", "a + b", "b + a"));
+        after.Remove("Removed.cs");
+        await Assert.That(Select(files, after, references: [Vendor])).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Removed_Base_Is_Only_Resolved_By_The_Project_Of_Its_File()
+    {
+        var source = new SourceImpact();
+        source.Read("Far.cs", "namespace App { using Common; public sealed class Far : Base { } }", null, true);
+        // A test project can declare a type that the library cannot see.
+        var tests = CSharpCompilation.Create("Tests", [CSharpSyntaxTree.ParseText("namespace App.Common { public class Base { } }", path: Path.GetFullPath("Suite.cs"))],
+            ImpactReachabilityTests.References);
+        WorkspaceAnalysis.ResolveChanges(source, tests, new HashSet<string>(), default, new ProjectInfo("Suite.csproj") { Inputs = { "Suite.cs" } });
+        await Assert.That(source.RemovedBases.Single().Resolved).IsNull();
+
+        var library = CSharpCompilation.Create("Lib", [CSharpSyntaxTree.ParseText("namespace App { public class Kept { } }", path: Path.GetFullPath("Lib.cs"))],
+            [.. ImpactReachabilityTests.References, Vendor]);
+        WorkspaceAnalysis.ResolveChanges(source, library, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Lib.cs", "Far.cs" } });
+        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+    }
+
     [Test]
     public async Task A_Global_Alias_Only_Counts_For_Files_Of_Its_Project()
     {
@@ -579,14 +632,14 @@ public class ImpactTypeChangeTests
     [Arguments("interface from the namespace around it", "namespace Lib.Abstractions.Inner { public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("qualified interface", "namespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("global qualified interface", "public sealed class Far : global::Lib.Abstractions.IHandler { public void Handle() { } }", "Uses")]
-    [Arguments("name that a namespace block imports before the type that the file imports", "using Lib.Abstractions;\nnamespace Lib.Handlers { using Vendor; public sealed class Far : IHandler { public void Handle() { } } }", "all")]
+    [Arguments("name that a namespace block would import before the type that the file imports", "using Lib.Abstractions;\nnamespace Lib.Handlers { using Vendor; public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("qualified name whose first part an import of the block can find", "namespace Lib.Handlers { using Vendor; public sealed class Far : Outer.Base { } }", "all")]
     [Arguments("qualified name that a namespace finds before the imports of the file", "using Vendor;\nnamespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("partial declaration whose own block imports the base", "namespace Lib.Handlers { using global::Plain; public partial class Far { } } " +
         "namespace Lib.Handlers { using global::Vendor; public partial class Far : Base { } }", "all")]
     [Arguments("partial declaration whose own block imports a base of the repository", "namespace Lib.Handlers { using global::Vendor; public partial class Far { } } " +
         "namespace Lib.Handlers { using global::Plain; public partial class Far : Base { } }", "Uses")]
-    [Arguments("import that a namespace block can resolve to a namespace of an assembly", "namespace Lib.Handlers { using Plain; public sealed class Far : Base { } }", "all")]
+    [Arguments("import inside a namespace block that only the global namespace has", "namespace Lib.Handlers { using Plain; public sealed class Far : Base { } }", "Uses")]
     [Arguments("import that resolves to a namespace of the repository first", "namespace Lib { using Abstractions; public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
     [Arguments("name that an alias of the file gives another meaning", "using IHandler = Lib.Abstractions.Configuration<Lib.Abstractions.Order>;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { }", "all")]
     public async Task A_Removed_Type_Is_Judged_By_The_Base_That_Its_Imports_Find(string scenario, string removed, string expected)

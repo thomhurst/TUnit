@@ -207,6 +207,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         ProjectInfo? project = null)
     {
         source.ResolveAliases(compilation, project, token);
+        source.ResolveBases(compilation, project, token);
         var imports = source.ImportFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
         foreach (var tree in compilation.SyntaxTrees)
         {

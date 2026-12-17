@@ -146,7 +146,10 @@ internal sealed class Reachability
     /// Whether a removed type with this base could have configured an Entity Framework model that the code builds. Entity
     /// Framework finds configurations by their interface, so no call leads to one that is gone.
     /// </summary>
-    /// <param name="removed">The base. Only unchanged types where the compiler finds its name first prove what it was.</param>
+    /// <param name="removed">
+    /// The base. Only one that the compilation of its project resolved to a type of the repository can prove what it was: the
+    /// current type can have changed since.
+    /// </param>
     /// <param name="changed">The types that changed.</param>
     internal bool MayBeModelConfiguration(TypeChanges.RemovedBase removed, IReadOnlySet<string> changed)
     {
@@ -155,51 +158,13 @@ internal sealed class Reachability
             return false;
         }
 
-        foreach (var (namespaces, imported) in removed.Scopes)
+        if (removed.Resolved is not { } name)
         {
-            // A using directive means the most specific namespace that exists. One that the repository does not declare can come from
-            // an assembly, so the directive can mean a namespace that this cannot see.
-            if (namespaces.Any(candidates => candidates.Length > 1 && !DeclaresNamespace(candidates[0])))
-            {
-                return true;
-            }
-
-            var names = namespaces.Select(candidates => candidates.FirstOrDefault(DeclaresNamespace) ?? candidates[0])
-                .Select(space => space.Length == 0 ? removed.Name : space + "." + removed.Name).ToHashSet(StringComparer.Ordinal);
-            var found = _all.Types.Keys.Where(key => names.Contains(MetadataName(key))).ToArray();
-            if (found.Length > 0)
-            {
-                return found.Any(key => changed.Contains(key) || _all.ModelConfigurations.Contains(key));
-            }
-
-            // A library can declare a type in an imported namespace. Types in the namespaces of the repository are its own.
-            if (imported)
-            {
-                return true;
-            }
+            return true;
         }
 
-        return true;
-    }
-
-    private HashSet<string>? _namespaces;
-
-    // The namespaces that types of the repository are declared in, with the namespaces around them.
-    private bool DeclaresNamespace(string space)
-    {
-        if (_namespaces == null)
-        {
-            _namespaces = new HashSet<string>(StringComparer.Ordinal) { "" };
-            foreach (var name in _all.Types.Keys.Select(MetadataName))
-            {
-                for (var end = name.LastIndexOf('.'); end > 0; end = name.LastIndexOf('.', end - 1))
-                {
-                    _namespaces.Add(name[..end]);
-                }
-            }
-        }
-
-        return _namespaces.Contains(space);
+        var found = _all.Types.Keys.Where(key => MetadataName(key) == name).ToArray();
+        return found.Length == 0 || found.Any(key => changed.Contains(key) || _all.ModelConfigurations.Contains(key));
     }
 
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
@@ -1147,7 +1112,9 @@ internal sealed class Reachability
                     ranks.SelectMany(rank => rank.Sizes).All(size => size is OmittedArraySizeExpressionSyntax or LiteralExpressionSyntax) &&
                     initializer?.Expressions.All(item => Deferred(item, callbacks)) != false,
                 ImplicitArrayCreationExpressionSyntax { Initializer: var initializer } => initializer.Expressions.All(item => Deferred(item, callbacks)),
-                CollectionExpressionSyntax collection => collection.Elements.All(element => element is ExpressionElementSyntax { Expression: var item } && Deferred(item, callbacks)),
+                // A collection of a type of the repository runs its constructor and Add, or its builder, now.
+                CollectionExpressionSyntax collection => model.GetTypeInfo(collection, token).ConvertedType switch { IArrayTypeSymbol => true, INamedTypeSymbol target => !InSource(target), _ => false } &&
+                    collection.Elements.All(element => element is ExpressionElementSyntax { Expression: var item } && Deferred(item, callbacks)),
                 // Such as string.Join of the names of the types.
                 InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) &&
                     called.TypeArguments.Length == 0 && Inert(nested.Expression) && nested.ArgumentList.Arguments.All(argument => Deferred(argument.Expression, callbacks: false)),

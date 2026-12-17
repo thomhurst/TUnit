@@ -420,6 +420,151 @@ internal sealed class SourceImpact
         }
     }
 
+    /// <summary>The bases that removed or changed types no longer list. For tests.</summary>
+    internal IEnumerable<TypeChanges.RemovedBase> RemovedBases => _files.Values.SelectMany(change => change.RemovedBases);
+
+    /// <summary>
+    /// Resolves the bases that removed or changed types no longer list, as the compiler would have found their names: in the
+    /// compilation of the project of the file, which sees the assemblies that the project references and nothing else. A base of
+    /// a library that is no model configuration is dropped. One of the repository is resolved to its name, so the index can tell
+    /// whether it is one, now or before the change. Anything else stays unknown.
+    /// </summary>
+    /// <param name="project">The project of the compilation, whose inputs name its changed files. Null for all of them.</param>
+    internal void ResolveBases(Compilation compilation, ProjectInfo? project = null, CancellationToken token = default)
+    {
+        string[]? globals = null;
+        foreach (var (file, change) in _files)
+        {
+            if (file.Length == 0 || project?.Inputs.Contains(file) == false || change.RemovedBases.All(removed => removed.Resolved != null || removed.Scopes.Count == 0))
+            {
+                continue;
+            }
+
+            // Global using directives of other files import into every file.
+            globals ??= [.. compilation.SyntaxTrees.Select(tree => tree.GetRoot(token)).OfType<CompilationUnitSyntax>()
+                .SelectMany(root => root.Usings).Where(directive => directive.GlobalKeyword.RawKind != 0 && directive.Alias == null &&
+                    directive.StaticKeyword.RawKind == 0 && directive.NamespaceOrType != null)
+                .Select(directive => directive.NamespaceOrType!.ToString().Replace(" ", "").Replace("global::", ""))];
+            var resolved = new List<TypeChanges.RemovedBase>();
+            foreach (var removed in change.RemovedBases)
+            {
+                if (removed.Resolved != null || removed.Scopes.Count == 0)
+                {
+                    resolved.Add(removed);
+                }
+                else if (Resolve(removed) is { } result)
+                {
+                    resolved.Add(result);
+                }
+            }
+
+            change.RemovedBases.Clear();
+            change.RemovedBases.AddRange(resolved);
+        }
+
+        // Null when a library type that is no model configuration was found.
+        TypeChanges.RemovedBase? Resolve(TypeChanges.RemovedBase removed)
+        {
+            var parts = removed.Name.Split('.');
+            for (var i = 0; i < removed.Scopes.Count; i++)
+            {
+                var (namespaces, imported) = removed.Scopes[i];
+                if (imported && namespaces.Length == 0)
+                {
+                    return TypeChanges.RemovedBase.Unknown;
+                }
+
+                IEnumerable<string[]> spaces = namespaces;
+                if (imported && i == removed.Scopes.Count - 1)
+                {
+                    spaces = spaces.Concat(globals!.Select(name => new[] { name }));
+                }
+
+                var found = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+                foreach (var candidates in spaces)
+                {
+                    // A using directive means the most specific of its namespaces that exists.
+                    var space = candidates.Select(Namespace).FirstOrDefault(symbol => symbol != null);
+                    if (space == null)
+                    {
+                        continue;
+                    }
+
+                    // An imported namespace only gives its types.
+                    INamespaceOrTypeSymbol? current = Member(space, parts[0], typesOnly: imported);
+                    foreach (var part in parts.Skip(1))
+                    {
+                        current = current == null ? null : Member(current, part, typesOnly: false);
+                    }
+
+                    if (current is INamedTypeSymbol type)
+                    {
+                        found.Add(type);
+                    }
+                    else if (current != null || Member(space, parts[0], typesOnly: imported) != null)
+                    {
+                        // The name leads somewhere that is not a type, which the compiler would not accept.
+                        return TypeChanges.RemovedBase.Unknown;
+                    }
+                }
+
+                if (found.Count == 1 && found.First() is var symbol)
+                {
+                    if (Configures(symbol))
+                    {
+                        return TypeChanges.RemovedBase.Unknown;
+                    }
+
+                    return symbol.DeclaringSyntaxReferences.Length == 0 ? null : removed with { Resolved = MetadataName(symbol) };
+                }
+
+                if (found.Count > 1)
+                {
+                    return TypeChanges.RemovedBase.Unknown;
+                }
+            }
+
+            return TypeChanges.RemovedBase.Unknown;
+        }
+
+        INamespaceSymbol? Namespace(string name)
+        {
+            var current = compilation.GlobalNamespace;
+            foreach (var part in name.Split('.', StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = current.GetNamespaceMembers().FirstOrDefault(member => member.Name == part);
+                if (current == null)
+                {
+                    return null;
+                }
+            }
+
+            return current;
+        }
+
+        INamespaceOrTypeSymbol? Member(INamespaceOrTypeSymbol container, string part, bool typesOnly)
+        {
+            var tick = part.IndexOf('`');
+            var name = tick < 0 ? part : part[..tick];
+            var arity = tick < 0 ? 0 : int.Parse(part[(tick + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+            var types = container.GetTypeMembers(name, arity).Where(type => compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)).ToArray();
+            if (types.Length > 0)
+            {
+                return types.Length == 1 ? types[0] : null;
+            }
+
+            return !typesOnly && arity == 0 && container is INamespaceSymbol space ? space.GetNamespaceMembers().FirstOrDefault(member => member.Name == name) : null;
+        }
+
+        static bool Configures(INamedTypeSymbol type) => type.AllInterfaces.Prepend(type).Any(candidate =>
+            candidate.MetadataName == "IEntityTypeConfiguration`1" && candidate.ContainingNamespace.ToDisplayString() == "Microsoft.EntityFrameworkCore");
+
+        // The name that the index gives a type, with the number of type arguments of each part.
+        static string MetadataName(INamedTypeSymbol type) => type.ContainingType is { } outer
+            ? MetadataName(outer) + "." + type.MetadataName
+            : (type.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() + "." : "") + type.MetadataName;
+    }
+
     /// <summary>
     /// Adds the index of one file. A changed name can bind differently in every file that mentions it, and the index
     /// of the current sources no longer shows the old target.

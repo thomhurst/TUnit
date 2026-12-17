@@ -424,6 +424,11 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<Options>(42); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("registration of a collection of the repository", """
+        class Options : System.Collections.Generic.List<int> { public Options() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<Options>([]); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("test that runs another test of its class by name", """
         class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(this, null); [Test] public void Another() => App.Changed(); }
         """)]
