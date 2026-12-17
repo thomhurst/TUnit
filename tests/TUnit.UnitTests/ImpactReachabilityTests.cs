@@ -50,6 +50,7 @@ public class ImpactReachabilityTests
                 public static void Scan(Module module) { }
                 public static void ScanAll<T>(T[] values) { }
                 public static void ScanProvider(ICustomAttributeProvider provider) { }
+                public static void Inspect(FormattableString text) { }
             }
             public static class Scanner<T> { public static void Scan(T value) { } }
             public class Matcher
@@ -335,6 +336,10 @@ public class ImpactReachabilityTests
         struct Service { static Service() => App.Changed(); public void Run() { } }
         class Tests { [Test] public void Check() => default(Service).Run(); }
         """)]
+    [Arguments("run-time type in a formattable string", """
+        class Service { public void Run() => App.Changed(); }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Inspect($"{service.GetType()}"); } }
+        """)]
     [Arguments("generic method group", """
         static class Worker { public static void Run<T>() => App.Changed(); }
         class Tests { [Test] public void Check() { Action run = Worker.Run<int>; run(); } }
@@ -391,7 +396,7 @@ public class ImpactReachabilityTests
     [Arguments("platform type by name", "class Tests { [Test] public void Check() => Library.Use(Type.GetType(\"Any.Name, System.Net.Http\")!); }")]
     [Arguments("name of a run-time type", """
         class Service { public void Run() => App.Changed(); }
-        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType().Name + (service.GetType() == typeof(int))); } }
+        class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType().Name + (service.GetType() == typeof(int)) + $"{service.GetType()}"); } }
         """)]
     [Arguments("reflection on a known type", "class Tests { [Test] public void Check() => typeof(Tests).GetProperties(); }")]
     [Arguments("framework registration", "class Tests { [Test] public void Check() => Register(null!); static void Register(IServiceCollection services) => services.AddOptions(); }")]

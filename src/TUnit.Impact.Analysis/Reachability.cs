@@ -964,7 +964,9 @@ internal sealed class Reachability
             // A user-defined operator receives the type and can do anything with it.
             BinaryExpressionSyntax binary => (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression)) &&
                 ComparesIdentity(model.GetSymbolInfo(binary, token).Symbol),
-            InterpolationSyntax or ExpressionStatementSyntax => true,
+            // FormattableString, IFormattable and custom handlers keep the value itself.
+            InterpolationSyntax { Parent: InterpolatedStringExpressionSyntax text } => model.GetTypeInfo(text, token).ConvertedType?.SpecialType == SpecialType.System_String,
+            ExpressionStatementSyntax => true,
             _ => false
         };
 
