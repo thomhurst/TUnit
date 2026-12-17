@@ -23,7 +23,8 @@ internal sealed class TypeChanges
     internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
     // Each changed or removed member, with the current members of the same signature.
     internal List<(SyntaxNode Before, SyntaxNode[] After)> Edits { get; } = [];
-    // Simple names of the base types that a type no longer lists, including those of a removed type.
+    // The base types that a type no longer lists, including those of a removed type. Each is the metadata name that it has
+    // if it is in the namespace of that type, or empty when the syntax cannot tell.
     internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
     internal List<Import> AddedImports { get; } = [];
     internal List<Import> RemovedImports { get; } = [];
@@ -124,8 +125,10 @@ internal sealed class TypeChanges
 
         // One of these can have had that interface.
         var currentBases = Bases(current).Select(Text).ToHashSet(StringComparer.Ordinal);
-        RemovedBases.UnionWith(Bases(old).Where(type => !currentBases.Contains(Text(type)))
-            .Select(type => type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().LastOrDefault()?.Identifier.ValueText ?? ""));
+        // A namespace member wins over every import. A nested type can also find its base in the types around it.
+        var scope = before.Length > 0 && before[0].Parent is BaseNamespaceDeclarationSyntax or CompilationUnitSyntax ? Scope(before[0]) : null;
+        RemovedBases.UnionWith(Bases(old).Where(type => !currentBases.Contains(Text(type))).Select(type => scope == null || type is not SimpleNameSyntax name ? "" :
+            (scope.Length > 0 ? scope + "." : "") + name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "")));
 
         if (!old.Select(Header).SequenceEqual(current.Select(Header), StringComparer.Ordinal))
         {

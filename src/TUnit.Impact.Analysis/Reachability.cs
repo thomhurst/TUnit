@@ -128,14 +128,10 @@ internal sealed class Reachability
     /// Whether a removed type with this base could have configured an Entity Framework model that the code builds. Entity
     /// Framework finds configurations by their interface, so no call leads to one that is gone.
     /// </summary>
-    internal bool MayBeModelConfiguration(string name) => _all.Members.Values.Any(member => member.ConfiguresModel) &&
-        (_all.ModelConfigurations.Any(type => SimpleName(type) == name) || !_all.Types.Keys.Any(type => SimpleName(type) == name));
-
-    private static string SimpleName(string key)
-    {
-        var name = key[(key.LastIndexOf('.') + 1)..];
-        return name.IndexOf('<') is var start && start < 0 ? name : name[..start];
-    }
+    /// <param name="type">The metadata name of the base. Only an unchanged type of that name proves what the base was.</param>
+    /// <param name="changed">The types that changed.</param>
+    internal bool MayBeModelConfiguration(string type, IReadOnlySet<string> changed) => _all.Members.Values.Any(member => member.ConfiguresModel) &&
+        !_all.Types.Keys.Any(key => MetadataName(key) == type && !changed.Contains(key) && !_all.ModelConfigurations.Contains(key));
 
     internal bool Contains(string member) => _all.Members.ContainsKey(member);
 
@@ -651,6 +647,11 @@ internal sealed class Reachability
         {
             AddUses(node.Uses, type.BaseType);
             foreach (var used in type.Interfaces.Concat(type.TypeParameters.SelectMany(parameter => parameter.ConstraintTypes)))
+            {
+                AddUses(node.Uses, used);
+            }
+
+            foreach (var used in type.DelegateInvokeMethod is { } invoke ? invoke.Parameters.Select(parameter => parameter.Type).Append(invoke.ReturnType) : [])
             {
                 AddUses(node.Uses, used);
             }

@@ -166,6 +166,10 @@ public class ImpactTypeChangeTests
     [Arguments("type argument of a containing type", "public class Outer<T> where T : new() { public class Nested { public string Value() => new T().ToString()!; } } " +
         "public class Text { } public class Marker : Text { } public class Derived : Outer<Marker>.Nested { }", "class Marker : Text", "class Marker", "_ = new Derived().Value();")]
     [Arguments("delegate", "public delegate void Run(int a); public static class Runs { public static Run Get() => null!; }", "Run(int a)", "Run(long a)", "_ = Runs.Get();")]
+    [Arguments("return type of a delegate", "public class Payload { public int A; } public delegate Payload Callback();", "int A;", "int A; public int B;",
+        "_ = typeof(Callback).GetMethod(\"Invoke\")!.ReturnType.GetFields().Length;")]
+    [Arguments("parameter of a delegate", "public class Payload { public int A; } public delegate void Callback(Payload[] items);", "int A;", "int A; public int B;",
+        "_ = typeof(Callback).GetMethod(\"Invoke\")!.GetParameters().Length;")]
     [Arguments("type only tested for", "public class Item { public int A = 1; }", "= 1", "= 2", "object o = 1; _ = o is Item;")]
     [Arguments("overload that wins now", "public static class Run { public static void Go(long a) { } }", "{ } }", "{ } public static void Go(int a) { } }", "Run.Go(1);")]
     [Arguments("extension that wins now", "public static class Run { public static void Go(this object a) { } } public static class More { }",
@@ -324,13 +328,16 @@ public class ImpactTypeChangeTests
     [Arguments("configuration through a base class", "ConfigurationBase<Order>", true, "all")]
     [Arguments("base class of the project", "Plain", true, "Uses")]
     [Arguments("base type of a library", "System.Collections.Generic.List<Order>", true, "all")]
+    [Arguments("library type with the name of a project type", "Vendor.Plain", true, "all")]
+    [Arguments("imported type with the name of a type elsewhere", "Elsewhere", true, "all")]
+    [Arguments("generic type with the name of another type", "Plain<Order>", true, "all")]
     [Arguments("no model to configure", "ConfigurationBase<Order>", false, "Uses")]
     public async Task A_Removed_Type_Can_Have_Configured_A_Model(string scenario, string type, bool buildsModel, string expected)
     {
         var files = new Dictionary<string, string>
         {
-            ["Lib.cs"] = "namespace Lib; public class Order { } public class Plain { } public static class Adder { public static int Add(int a, int b) => a + b; } " +
-                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } }",
+            ["Lib.cs"] = "namespace Lib { public class Order { } public class Plain { } namespace Other { public class Elsewhere { } } public static class Adder { public static int Add(int a, int b) => a + b; } " +
+                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } }",
             ["Model.cs"] = "public static class Model { public static void Build() { " +
                 (buildsModel ? "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Model).Assembly);" : "") + " } }",
             ["Removed.cs"] = "namespace Lib; public class Removed : " + type + " { }",

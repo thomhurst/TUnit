@@ -1339,7 +1339,7 @@ public class ImpactAnalysisTests
     }
 
     [Test]
-    public async Task An_Index_Without_Tests_Is_Not_Called_Stale()
+    public async Task An_Empty_Or_Damaged_Index_Is_Not_Called_Stale()
     {
         var root = Directory.CreateTempSubdirectory("impact-empty-index-");
         try
@@ -1350,6 +1350,11 @@ public class ImpactAnalysisTests
             await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(projects[0]), "manifest.bin"), new { Fingerprint = index.ManifestFingerprint(projects[0]), Tests = Array.Empty<object>() });
             await Assert.That(await index.LoadAsync(projects[0], false, false)).IsEmpty();
             await Assert.That(index.MissingReason(projects[0])).IsEqualTo("its index has no tests");
+
+            index = new TestIndex(root.FullName, projects);
+            await File.WriteAllTextAsync(Path.Combine(index.DirectoryFor(projects[0]), "manifest.bin"), "damaged");
+            await Assert.That(await index.LoadAsync(projects[0], false, false)).IsNull();
+            await Assert.That(index.MissingReason(projects[0])).IsEqualTo("its index cannot be read");
         }
         finally
         {
