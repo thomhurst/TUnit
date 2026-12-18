@@ -135,9 +135,18 @@ const config: Config = {
           items: [
             {href: 'https://github.com/thomhurst/TUnit/issues', label: 'Issues'},
             {href: 'https://github.com/thomhurst/TUnit/discussions', label: 'Discussions'},
-            {href: 'https://github.com/sponsors/thomhurst', label: 'Sponsor'},
-            {href: 'https://tomlonghurst.dev/', label: 'More libraries'},
           ],
+        },
+        {
+          href: 'https://tomlonghurst.dev/',
+          label: 'More by Tom',
+          position: 'left',
+        },
+        {
+          href: 'https://github.com/sponsors/thomhurst',
+          label: 'Sponsor',
+          className: 'navbar-sponsor',
+          position: 'right',
         },
         {
           href: 'https://www.nuget.org/packages/TUnit',

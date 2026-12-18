@@ -193,6 +193,32 @@ html[data-theme='light'] .navbar__logo { filter: brightness(0.52) saturate(1.7);
 .navbar-sidebar__brand { background: var(--tunit-paper); border-bottom: 1px solid var(--tunit-border); }
 .navbar-sidebar__back { color: var(--tunit-ink); background: var(--tunit-surface); }
 
+.navbar__link.navbar-sponsor {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #be185d;
+  color: white;
+  font-weight: 700;
+}
+.navbar-sponsor::before { content: '♥' / ''; margin-right: 0.35rem; }
+.navbar__link.navbar-sponsor:hover { background: #9d174d; }
+
+@media (max-width: 996px) {
+  .navbar__brand { margin-right: 0.25rem; }
+  /* Keep search in the layout so it leaves room for Sponsor. */
+  .navbar__items--right > :has(.DocSearch-Button) { position: static; margin-left: 0.5rem; }
+  .navbar__link.navbar-sponsor { padding-inline: 0.5rem; }
+  .navbar-sponsor svg { display: none; }
+}
+
+@media (min-width: 997px) and (max-width: 1150px) {
+  .navbar .DocSearch-Button-Keys { display: none; }
+  .navbar { padding-inline: 1rem; --ifm-navbar-item-padding-horizontal: 0.5rem; }
+  .navbar__brand { margin-right: 0.75rem; }
+}
+
 /* On doc pages, the navbar's edge is a test bar that turns green as you read. */
 @supports (animation-timeline: scroll()) {
   html.docs-doc-page .navbar::after {
