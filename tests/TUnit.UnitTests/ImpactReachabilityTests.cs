@@ -672,7 +672,7 @@ public class ImpactReachabilityTests
         class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
         """)]
     [Arguments("session hook that matches the methods of the test class with patterns", """
-        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) { if (context.GetType().GetMethod("Check") is { IsStatic: false } method && method is System.Reflection.MethodInfo found) Library.Use(found.Name); } }
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) { if (context.GetType().GetMethod("Check") is { IsStatic: false, Name: var name } method && method is System.Reflection.MethodInfo found) Library.Use(found.Name + name); } }
         class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
         """)]
     [Arguments("session hook that counts the methods of the test class in a local", """

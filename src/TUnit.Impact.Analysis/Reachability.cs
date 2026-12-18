@@ -1609,9 +1609,10 @@ internal sealed class Reachability
                 // Text keeps only the name. A FormattableString or a handler of its own keeps the value.
                 InterpolationSyntax { Parent: InterpolatedStringExpressionSyntax text } =>
                     model.GetTypeInfo(text, token).ConvertedType?.SpecialType is not (SpecialType.System_String or SpecialType.System_Object),
-                // A pattern that binds the value to a variable whose type hides it, as object does, hands it on.
+                // A pattern that binds the value itself to a variable whose type hides it, as object does, hands it on. A
+                // variable bound to one of its properties holds that property only.
                 IsPatternExpressionSyntax or SwitchStatementSyntax or SwitchExpressionSyntax => value.Parent.DescendantNodes()
-                    .OfType<SingleVariableDesignationSyntax>().Any(designation => designation.Ancestors().Any(node => node is PatternSyntax) &&
+                    .OfType<SingleVariableDesignationSyntax>().Any(designation => BindsValue(designation) &&
                         model.GetDeclaredSymbol(designation, token) is ILocalSymbol bound && !CarriesMember(bound.Type)),
                 ExpressionStatementSyntax => false,
                 BinaryExpressionSyntax binary => !binary.IsKind(SyntaxKind.EqualsExpression) && !binary.IsKind(SyntaxKind.NotEqualsExpression) &&
@@ -1622,6 +1623,24 @@ internal sealed class Reachability
                 ElementAccessExpressionSyntax or TypeOfExpressionSyntax => false,
                 _ => true
             };
+
+            static bool BindsValue(SyntaxNode designation)
+            {
+                for (var node = designation.Parent; node != null; node = node.Parent)
+                {
+                    switch (node)
+                    {
+                        case SubpatternSyntax or ListPatternSyntax or PositionalPatternClauseSyntax or PropertyPatternClauseSyntax:
+                            return false;
+                        case PatternSyntax:
+                            continue;
+                        default:
+                            return node is IsPatternExpressionSyntax or CasePatternSwitchLabelSyntax or SwitchExpressionArmSyntax;
+                    }
+                }
+
+                return false;
+            }
 
             bool Hidden() => value is ExpressionSyntax stored && !CarriesMember(model.GetTypeInfo(stored, token).ConvertedType);
 
