@@ -815,6 +815,7 @@ public class ImpactTypeChangeTests
     [Arguments("a comment above a collection initializer whose Add takes the line", "Bag.cs", "// top\n", "// top\n// more\n", "CallsG,CallsK")]
     [Arguments("a comment above a collection expression whose Add takes the line", "Bag.cs", "// list\n", "// list\n// more\n", "CallsK")]
     [Arguments("a comment above collection expressions whose elements pick an Add", "Mixed.cs", "// top\n", "// top\n// more\n", "Names")]
+    [Arguments("a comment above an indexer initializer and a generic Add that take the line", "Indexed.cs", "// idx\n", "// idx\n// more\n", "Fills,Gens")]
     [Arguments("spaces in a collection expression whose Add does not pass its text on", "Bag.cs", "=> [5];", "=> [ 5 ];", "")]
     [Arguments("spaces in an element whose Add passes its text on", "Bag.cs", "{ 1+2, \"x\" }", "{ 1 + 2, \"x\" }", "CallsH")]
     [Arguments("a comment in an element when only the constructor leaves out the text", "Bag.cs", "new Box { 3 }", "new Box { 3 /* note */ }", "")]
@@ -840,6 +841,12 @@ public class ImpactTypeChangeTests
                 """.ReplaceLineEndings("\n"),
             ["Other.cs"] = "namespace Lib;\npublic class B\n{\n#if NEVER\n    public int Z() => 1;\n#endif\n}\n",
             ["Marked.cs"] = "namespace Lib;\n// top\n[Line] public class C { }\n",
+            ["Indexed.cs"] = "namespace Lib;\n// idx\n" +
+                "public class Grid { public int this[int i, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] { get => line; set { } } }\n" +
+                "public class Fill { public Grid Make() => new Grid { [1] = 2 }; }\n" +
+                "public class Gen : System.Collections.IEnumerable { public void Add<T>(T value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { } " +
+                "public System.Collections.IEnumerator GetEnumerator() => null!; }\n" +
+                "public class MakesGen { public Gen Make() => [Mixed.Seven()]; }\n",
             // [Seven()] calls Add(int), which takes no line; [Name()] calls the Add that takes one.
             ["Mixed.cs"] = "namespace Lib;\n// top\npublic class Mixed : System.Collections.IEnumerable\n{\n    public void Add(int value) { }\n" +
                 "    public void Add(string value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }\n" +
@@ -860,7 +867,7 @@ public class ImpactTypeChangeTests
             ["Audit.cs"] = "namespace TUnit.Example;\n// top\n[Audit] public class D { }\n" +
                 "public sealed class AuditAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { }\n",
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
-                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); [Test] public void Mixes() => new Ints().Make(); [Test] public void Names() => new Strings().Make(); }"
+                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); [Test] public void Mixes() => new Ints().Make(); [Test] public void Names() => new Strings().Make(); [Test] public void Fills() => new Fill().Make(); [Test] public void Gens() => new MakesGen().Make(); }"
         };
         await Assert.That(Select(files, Edit(files, (file, old, text)))).IsEqualTo(expected).Because(scenario);
     }

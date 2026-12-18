@@ -535,6 +535,7 @@ internal sealed class SourceImpact
                     PrimaryConstructorBaseTypeSyntax primary => primary.ArgumentList,
                     ElementAccessExpressionSyntax access => access.ArgumentList,
                     ElementBindingExpressionSyntax binding => (BaseArgumentListSyntax)binding.ArgumentList,
+                    ImplicitElementAccessSyntax access => access.ArgumentList,
                     _ => null
                 })?.Arguments.Select(argument => (Name: argument.NameColon?.Name.Identifier.ValueText, Text: argument.Expression.ToString())).ToArray() ?? []
             };
@@ -587,7 +588,7 @@ internal sealed class SourceImpact
         }
 
         static bool IsCall(SyntaxNode node) => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or
-            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax;
+            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax or ImplicitElementAccessSyntax;
 
         // TUnit's own attributes take the line only to report where a test is.
         bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied
@@ -635,7 +636,10 @@ internal sealed class SourceImpact
                 .Where(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
             return collection.Elements.Any(element => Element(element) is not { } added
                 ? adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)))
-                : adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)) && compilation.ClassifyConversion(added, add.Parameters[0].Type).IsImplicit));
+                : adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)) &&
+                    // A generic Add infers its type arguments from the element, which this does not: count it.
+                    (add.IsGenericMethod || add.Parameters[0].Type.TypeKind == TypeKind.TypeParameter ||
+                        compilation.ClassifyConversion(added, add.Parameters[0].Type).IsImplicit)));
 
             // The type of what an element adds, before C# converts it. Null for a constant, which converts to more types.
             static ITypeSymbol? Element(IOperation element) => element switch
