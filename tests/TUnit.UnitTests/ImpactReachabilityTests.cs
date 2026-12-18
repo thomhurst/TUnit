@@ -232,6 +232,10 @@ public class ImpactReachabilityTests
         class Scope : IDisposable { public void Dispose() => App.Changed(); }
         class Tests { [Test] public void Check() { using var scope = new Scope(); } }
         """)]
+    [Arguments("conversion of what a generic library method returns", """
+        class Price { public static implicit operator Price(int[] values) { App.Changed(); return new Price(); } }
+        class Tests { [Test] public void Check() { Price price = System.Array.Empty<int>(); } }
+        """)]
     [Arguments("hook in the class", "class Tests { [Before(HookType.Test)] public void Setup() => App.Changed(); [Test] public void Check() { } }")]
     [Arguments("hook in a base class", """
         class Base { [Before(HookType.Class)] public static void Setup() => App.Changed(); }

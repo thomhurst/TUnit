@@ -1679,6 +1679,13 @@ internal sealed class Reachability
                     AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);
                 }
 
+                // Not a case of the switch below: the call is an expression too.
+                if (node is InvocationExpressionSyntax invocation &&
+                    model.GetSymbolInfo(invocation, token).Symbol is IMethodSymbol { IsGenericMethod: true } called && !InSource(called))
+                {
+                    AddAsks(member, called.TypeArguments);
+                }
+
                 switch (node)
                 {
                     case GenericNameSyntax generic:
@@ -1687,10 +1694,6 @@ internal sealed class Reachability
                     case TypeOfExpressionSyntax typeOf when model.GetTypeInfo(typeOf.Type, token).Type is { } type:
                         AddNames(member.Names, [type]);
                         AddAsks(member, [type]);
-                        break;
-                    case InvocationExpressionSyntax invocation when model.GetSymbolInfo(invocation, token).Symbol is IMethodSymbol { IsGenericMethod: true } called &&
-                        !InSource(called):
-                        AddAsks(member, called.TypeArguments);
                         break;
                     case CommonForEachStatementSyntax loop:
                         var loopInfo = model.GetForEachStatementInfo(loop);
