@@ -1,5 +1,4 @@
 import Link from '@docusaurus/Link';
-import TestRunner from '../components/TestRunner';
 import Layout from '@theme/Layout';
 import {Highlight, themes} from 'prism-react-renderer';
 import {useCallback, useEffect, useRef, useState, type CSSProperties, type JSX, type PointerEvent, type ReactNode} from 'react';
@@ -8,28 +7,22 @@ import latestBenchmarks from '@site/static/benchmarks/latest.json';
 
 import styles from './index.module.css';
 
-/* The page follows one test through a working day. Each chapter owns one of the five note colours. */
 const chapters = [
-  {id: 'type', label: 'As you type'},
-  {id: 'build', label: 'As you build'},
-  {id: 'run', label: 'As it runs'},
-  {id: 'measured', label: 'Measured'},
-  {id: 'grow', label: 'As it grows'},
+  {id: 'type', label: 'Analyzers'},
+  {id: 'build', label: 'Discovery'},
+  {id: 'run', label: 'Parallelism'},
+  {id: 'measured', label: 'Benchmarks'},
+  {id: 'grow', label: 'Integrations'},
 ];
-
-function noteColour(index: number): CSSProperties {
-  return {'--note': `var(--tunit-note-${index + 1})`} as CSSProperties;
-}
 
 function Hero(): JSX.Element {
   return (
     <header className={styles.hero}>
       <div className={`${styles.container} ${styles.heroTop}`}>
-        <div className={styles.heroAside}>
-          <div className={styles.eyebrow}><span aria-hidden="true">&gt;_</span> .NET testing framework</div>
+        <div>
           <h1 className={styles.heroTitle}>TUnit</h1>
           <p>
-            Catch mistakes as you type, discover tests at compile time, and run them in parallel by default.
+            A .NET testing framework that finds tests at compile time and runs them in parallel.
           </p>
           <div className={styles.actions}>
             <Link className={styles.primaryButton} to="/docs/getting-started/installation">
@@ -38,17 +31,11 @@ function Hero(): JSX.Element {
             <Link className={styles.textLink} to="/docs/guides/philosophy">Why TUnit?</Link>
           </div>
         </div>
-        <div className={styles.workstation}><TestRunner /></div>
+        <WorkerTrace />
       </div>
       <nav className={`${styles.container} ${styles.timeline}`} aria-label="On this page">
-        {chapters.map((chapter, index) => (
-          <a key={chapter.id} href={`#${chapter.id}`} style={noteColour(index)}>
-            <span aria-hidden="true">0{index + 1}</span>
-            {chapter.label}
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-              <path d="M8 2v12m-5-5 5 5 5-5" />
-            </svg>
-          </a>
+        {chapters.map(chapter => (
+          <a key={chapter.id} href={`#${chapter.id}`}>{chapter.label}</a>
         ))}
       </nav>
     </header>
@@ -59,7 +46,7 @@ function ChapterHead({index, title, children}: {index: number; title: string; ch
   const chapter = chapters[index];
   return (
     <div className={styles.chapterHead}>
-      <p className={styles.chapterLabel} style={noteColour(index)}><span aria-hidden="true">0{index + 1}</span>{chapter.label}</p>
+      <p className={styles.chapterLabel}>{chapter.label}</p>
       <h2 id={`${chapter.id}-title`} className={styles.sectionTitle}>{title}</h2>
       {children}
     </div>
@@ -126,7 +113,7 @@ function TypeChapter(): JSX.Element {
   return (
     <section id="type" className={styles.chapter} aria-labelledby="type-title">
       <div className={`${styles.container} ${styles.split}`}>
-        <ChapterHead index={0} title="Mistakes show up in the editor.">
+        <ChapterHead index={0} title="Catch a missing await.">
           <p>
             Analyzers read your tests while you write them. A forgotten await, a hook with the wrong
             signature or a data source that doesn't fit its test is flagged in the editor, before anything runs.
@@ -181,7 +168,7 @@ function BuildChapter(): JSX.Element {
   return (
     <section id="build" className={`${styles.chapter} ${styles.chapterTint}`} aria-labelledby="build-title">
       <div className={`${styles.container} ${styles.split}`}>
-        <ChapterHead index={1} title="Your tests are found by the compiler.">
+        <ChapterHead index={1} title="Discover tests at build time.">
           <p>
             A source generator writes the code that registers every test while your project builds. Nothing scans
             assemblies with reflection at startup, so the first test starts straight away, and test projects can
@@ -262,12 +249,12 @@ function buildTests(): SimTest[] {
 const simTests = buildTests();
 
 /* Each test goes on the worker that can start it soonest, once the rules that apply to it allow. */
-function planSchedule(rules: Rules): Schedule {
+function planSchedule(rules: Rules, workersAvailable = workerCount): Schedule {
   const lane = new Uint8Array(simTests.length);
   const start = new Float32Array(simTests.length);
   const end = new Float32Array(simTests.length);
   const placed = new Uint8Array(simTests.length);
-  const workers = new Array<number>(workerCount).fill(0);
+  const workers = new Array<number>(workersAvailable).fill(0);
   const apiSlots = [0, 0];
   let databaseFree = 0;
 
@@ -285,7 +272,7 @@ function planSchedule(rules: Rules): Schedule {
 
     // Among the workers that give the earliest start, take the one that was busy latest, to leave fewer gaps.
     let worker = 0;
-    for (let w = 1; w < workerCount; w++) {
+    for (let w = 1; w < workersAvailable; w++) {
       const candidate = Math.max(workers[w], ready);
       const best = Math.max(workers[worker], ready);
       if (candidate < best || (candidate === best && workers[w] > workers[worker])) worker = w;
@@ -300,6 +287,57 @@ function planSchedule(rules: Rules): Schedule {
   };
   simTests.forEach((_, index) => place(index));
   return {lane, start, totalMs: Math.max(...workers)};
+}
+
+// The overview uses the same simulated suite as the scheduling example below.
+const traces = [2, 4, workerCount].map(count => ({
+  count,
+  schedule: planSchedule({exclusive: false, ordered: false, limited: false}, count),
+}));
+
+function WorkerTrace(): JSX.Element {
+  const [trace, setTrace] = useState(traces[traces.length - 1]);
+  const [inspected, setInspected] = useState<SimTest>();
+  const {count, schedule} = trace;
+  return (
+    <figure className={styles.trace}>
+      <figcaption>
+        <span>{simTests.length} tests / simulated run</span>
+        <output>{schedule.totalMs} ms</output>
+      </figcaption>
+      <div className={styles.plot} aria-hidden="true">
+        {simTests.map((test, index) => (
+          <span key={index} onPointerEnter={() => setInspected(test)} onPointerLeave={() => setInspected(undefined)}
+            className={styles[test.group]}
+            style={{
+              left: `${schedule.start[index] / schedule.totalMs * 100}%`,
+              width: `${test.ms / schedule.totalMs * 100}%`,
+              top: `${schedule.lane[index] / count * 100}%`,
+              height: `${100 / count}%`,
+            }} />
+        ))}
+      </div>
+      <div className={styles.traceControls}>
+        Workers
+        {traces.map(option => (
+          <button key={option.count} type="button" aria-pressed={option === trace}
+            aria-label={`${option.count} workers`} onClick={() => setTrace(option)}>
+            {option.count}
+          </button>
+        ))}
+      </div>
+      <div className={styles.detail} aria-hidden="true">
+        {inspected ? `${inspected.name} · ${inspected.ms} ms` : (
+          <>
+            <span className={styles.chain}>Schema</span>
+            <span className={styles.api}>API</span>
+            <span className={styles.database}>Database</span>
+            <span className={styles.plain}>Other</span>
+          </>
+        )}
+      </div>
+    </figure>
+  );
 }
 
 /* The time axis never rescales: it fits the longest of the eight possible schedules. */
@@ -334,7 +372,7 @@ function RunChapter(): JSX.Element {
   return (
     <section id="run" className={styles.chapter} aria-labelledby="run-title">
       <div className={styles.container}>
-        <ChapterHead index={2} title="Say how your tests relate. TUnit schedules the rest.">
+        <ChapterHead index={2} title="Which tests can run together?">
           <p>
             Tests run in parallel unless you say otherwise. When some of them share a database, need an order
             or would swamp a service, one attribute says so. Switch them on and watch the same run rearrange.
