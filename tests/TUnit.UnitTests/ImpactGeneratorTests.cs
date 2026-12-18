@@ -150,7 +150,10 @@ public class ImpactGeneratorTests
         using var workspace = new AdhocWorkspace();
         var project = workspace.AddProject("Fixture", LanguageNames.CSharp);
         var candidates = new HashSet<string> { "obj/Generator/Registry.g.cs" };
-        await Assert.That(await WorkspaceAnalysis.ChangedGeneratedAsync(new SourceImpact(), project, null, candidates, default)).IsEquivalentTo(candidates);
+        var source = new SourceImpact();
+        await Assert.That(await WorkspaceAnalysis.ChangedGeneratedAsync(source, project, null, candidates, default)).IsEquivalentTo(candidates);
+        // Nothing tells which registrations the output dropped.
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
     }
 
     [Test]

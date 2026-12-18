@@ -265,6 +265,7 @@ internal sealed class SourceImpact
         if (before != null && after != null)
         {
             _file.Lines = ChangedLines(before, after);
+            RecordInitialization(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
         }
 
         if (before == null && after == null)
@@ -853,9 +854,34 @@ internal sealed class SourceImpact
             kept[statement] = count - 1;
         }
 
+        // A call that an expression body makes is the same as that of a statement, which only adds a semicolon.
         static IEnumerable<string> Statements(BaseMethodDeclarationSyntax method) =>
             (method.ExpressionBody is { } arrow ? [arrow.Expression] : method.Body?.Statements ?? (IEnumerable<SyntaxNode>)[])
+            .Select(statement => statement is ExpressionStatementSyntax { Expression: var expression } ? expression : statement)
             .Select(statement => string.Concat(statement.DescendantTokens().Select(token => token.Text)));
+    }
+
+    /// <summary>
+    /// Records the types whose constructors, static constructor, field and property initializers, parameters or bases the edit
+    /// changed: what creating one, or first using its type, runs. A type that only one version declares is not recorded.
+    /// </summary>
+    internal void RecordInitialization(SyntaxNode old, SyntaxNode current)
+    {
+        var before = Initialization(old);
+        foreach (var (key, text) in Initialization(current))
+        {
+            if (before.TryGetValue(key, out var earlier) && earlier != text)
+            {
+                Touched.Initialized.Add(key);
+            }
+        }
+
+        static Dictionary<string, string> Initialization(SyntaxNode root) => root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+            .GroupBy(TypeChanges.Key, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => string.Join("\n", group.SelectMany(type =>
+                type.Members.Where(member => member is ConstructorDeclarationSyntax or BaseFieldDeclarationSyntax or PropertyDeclarationSyntax { Initializer: not null })
+                    .Cast<SyntaxNode>().Prepend(type.ParameterList).Prepend(type.BaseList).OfType<SyntaxNode>())
+                .Select(node => string.Concat(node.DescendantTokens().Select(token => token.Text)))), StringComparer.Ordinal);
     }
 
     /// <summary>Records the methods of a generated file whose new output dropped a statement of the old one.</summary>
@@ -871,6 +897,11 @@ internal sealed class SourceImpact
             if (methods.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList)) is { } counterpart)
             {
                 RecordDropped(key, method, counterpart);
+            }
+            else
+            {
+                // Renamed or gone, so what it registered cannot be told apart from what another initializer registers now.
+                Touched.MayHaveDropped = true;
             }
         }
     }

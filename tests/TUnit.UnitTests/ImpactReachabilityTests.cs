@@ -1020,11 +1020,12 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    [Arguments("only registrations", "", "", false, "", "Startup::Register")]
-    [Arguments("a registration among other code", "App.Other();", "", false, "Startup::Register", "Startup::Register")]
-    [Arguments("an overload with other code", "", "internal static int Register(int value) => value + 1;", false, "Startup::Register", "Startup::Register")]
-    [Arguments("a dropped registration", "", "", true, "Startup::Register", "Startup::Register")]
-    public async Task A_Changed_Module_Initializer_Counts_Where_Its_Code_Can_Run(string scenario, string more, string overload, bool dropped, string unused, string used)
+    [Arguments("only registrations", "", "", "", "", "Startup::Register")]
+    [Arguments("a registration among other code", "App.Other();", "", "", "Startup::Register", "Startup::Register")]
+    [Arguments("an overload with other code", "", "internal static int Register(int value) => value + 1;", "", "Startup::Register", "Startup::Register")]
+    [Arguments("a dropped registration", "", "", "this", "Startup::Register", "Startup::Register")]
+    [Arguments("generated output that could not be compared", "", "", "any", "Startup::Register", "Startup::Register")]
+    public async Task A_Changed_Module_Initializer_Counts_Where_Its_Code_Can_Run(string scenario, string more, string overload, string dropped, string unused, string used)
     {
         var code = Usings + App + """
             class Widget { } class Gadget { }
@@ -1048,11 +1049,16 @@ public class ImpactReachabilityTests
         var generated = new Reachability.Touched();
         generated.Types.Add("Startup");
         generated.Members.Add("Startup::Register");
-        if (dropped)
+        if (dropped == "this")
         {
             // Code that resolves a type whose registration the edit dropped finds none now, but the initializer no longer names it.
             edited.Dropped.Add("Startup::Register");
             generated.Dropped.Add("Startup::Register");
+        }
+        else if (dropped == "any")
+        {
+            edited.MayHaveDropped = true;
+            generated.MayHaveDropped = true;
         }
 
         foreach (var (changed, touched) in new[] { (new HashSet<string> { "Startup::Register" }, edited), (new HashSet<string>(), generated) })
@@ -1063,13 +1069,15 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    [Arguments("a dropped registration", "Registry.Register<Widget>(F); Registry.Register<Gadget>(F);", "Registry.Register<Widget>(F);", true)]
-    [Arguments("a dropped duplicate", "Registry.Register<Widget>(F); Registry.Register<Widget>(F);", "Registry.Register<Widget>(F);", true)]
-    [Arguments("an added registration", "Registry.Register<Widget>(F);", "Registry.Register<Widget>(F); Registry.Register<Gadget>(F);", false)]
-    [Arguments("reordered registrations", "Registry.Register<Widget>(F); Registry.Register<Gadget>(F);", "Registry.Register<Gadget>(F);\n Registry.Register<Widget>(F);", false)]
+    [Arguments("a dropped registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); }", true)]
+    [Arguments("a dropped duplicate", "{ Registry.Register<Widget>(F); Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); }", true)]
+    [Arguments("an added registration", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", false)]
+    [Arguments("reordered registrations", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Gadget>(F);\n Registry.Register<Widget>(F); }", false)]
+    [Arguments("an expression body that became a block", "=> Registry.Register<Widget>(F);", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", false)]
+    [Arguments("a block that dropped what became an expression body", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "=> Registry.Register<Widget>(F);", true)]
     public async Task An_Edit_That_Drops_A_Statement_Is_Recorded(string scenario, string before, string after, bool dropped)
     {
-        const string code = "static class Startup { internal static void Register() { BODY } static object F() => null!; }";
+        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; }";
         var source = new SourceImpact { Reach = new() };
         await Assert.That(source.Compare(code.Replace("BODY", before), code.Replace("BODY", after))).IsTrue();
         await Assert.That(source.Touched.Dropped.Contains("Startup::Register")).IsEqualTo(dropped).Because(scenario);
@@ -1077,6 +1085,80 @@ public class ImpactReachabilityTests
         var generated = new SourceImpact();
         generated.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", before)).GetRoot(), CSharpSyntaxTree.ParseText(code.Replace("BODY", after)).GetRoot());
         await Assert.That(generated.Touched.Dropped.Contains("Startup::Register")).IsEqualTo(dropped).Because(scenario);
+        await Assert.That(generated.Touched.MayHaveDropped).IsFalse().Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything()
+    {
+        // What the old Initialize registered cannot be matched with what Register registers now.
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText("static class Startup { internal static void Initialize() { Registry.Register<Widget>(F); Registry.Register<Gadget>(F); } }").GetRoot(),
+            CSharpSyntaxTree.ParseText("static class Startup { internal static void Register() { Registry.Register<Widget>(F); } }").GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+    }
+
+    [Test]
+    [Arguments("a constructor that no longer runs code", "Factory() { App.Other(); }", "Factory() { }", true)]
+    [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
+    [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]
+    [Arguments("a comment in the constructor", "Factory() { }", "Factory() { /* none */ }", false)]
+    public async Task An_Edit_Of_How_A_Type_Is_Created_Is_Recorded(string scenario, string before, string after, bool initialized)
+    {
+        const string code = "namespace Lib; sealed class Factory { public static readonly Factory Instance = new Factory(); MEMBER }";
+        var source = new SourceImpact();
+        source.Read("Factory.cs", code.Replace("MEMBER", before), code.Replace("MEMBER", after), true);
+        await Assert.That(source.Touched.Initialized.Contains("Lib.Factory")).IsEqualTo(initialized).Because(scenario);
+    }
+
+    [Test]
+    [Arguments(false, "")]
+    [Arguments(true, "Startup::Register")]
+    public async Task A_Registered_Factory_Whose_Creation_Changed_Counts_For_Every_Test(bool initialized, string hit)
+    {
+        // The edit may have removed code from the constructor that ran as the module initializer read Factory.Instance.
+        var code = Usings + App + """
+            class Widget { }
+            sealed class Factory : IHandler { public static readonly Factory Instance = new Factory(); Factory() { } public void Handle() => App.Changed(); }
+            static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+            class Tests { [Test] public void Check() { } }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        if (initialized)
+        {
+            touched.Initialized.Add("Factory");
+        }
+
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string> { "Factory::.ctor" }, touched).Hit ?? "").IsEqualTo(hit);
+    }
+
+    [Test]
+    public async Task Another_File_Of_A_Partial_Type_Keeps_A_Registration_Only_Initializer()
+    {
+        // The other file declares nothing of Register, but its index still names every static member of Startup.
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + App + """
+            class Widget { } class Gadget { }
+            static partial class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                {
+                    Registry.Register<Widget>(() => new Widget());
+                    Registry.Register<Gadget>(() => new Gadget());
+                }
+            }
+            class Tests { [Test] public void Check() { } }
+            """), CSharpSyntaxTree.ParseText("static partial class Startup { internal static int Count() => 1; }")], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(tree)));
+        }
+
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string> { "Startup::Register" }).Hit).IsNull();
     }
 
     [Test]

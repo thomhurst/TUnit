@@ -287,6 +287,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         // Run even without candidates: a generator can stop writing a file, which only the merge base then has.
         if (before?.GetProject(project.Id) is not { } old)
         {
+            // Nothing to compare with: an initializer of the output may have dropped a registration.
+            source.Touched.MayHaveDropped |= candidates.Count > 0;
             return candidates;
         }
 
@@ -320,6 +322,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     if (earlier != null)
                     {
                         source.RecordDropped(earlier.GetRoot(token), tree.GetRoot(token));
+                        source.RecordInitialization(earlier.GetRoot(token), tree.GetRoot(token));
                     }
                 }
             }
@@ -339,6 +342,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         catch (Exception error) when (error is not OperationCanceledException)
         {
             Console.Error.WriteLine($"Cannot run the source generators of {project.Name} on the merge base. Counting their output as changed. {error.Message}");
+            source.Touched.MayHaveDropped |= candidates.Count > 0;
             return candidates;
         }
     }

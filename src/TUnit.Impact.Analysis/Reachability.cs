@@ -36,8 +36,18 @@ internal sealed class Reachability
         // library for that type, so it counts once something uses the type. By the type, the members that hold that code.
         public Dictionary<string, HashSet<string>> Registers { get; set; } = [];
         // A module initializer whose code is only registrations. A change to it changes what it registers, so it counts only
-        // where one of those registrations can run.
+        // where one of those registrations can run. Unless a declaration with the same key, such as an overload, or an equally
+        // named member of another project, has other code: see Ordinary.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool OnlyRegisters { get; set; }
+        // Whether a declaration of the member has code other than registrations. A member that only stands for a declaration
+        // elsewhere, such as in another file of a partial type, has neither.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Ordinary { get; set; }
+        // Types whose initialization a registration-only initializer takes to run no code of the repository, such as a factory
+        // that a static field holds. An edit of how one is created can have removed code that the initializer used to run.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Eager { get; set; }
         // The simple names that code mentions, where a changed name can only rebind this member when it mentions it. Null for
         // the other members: SourceImpact counts them all as rebound.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -69,6 +79,10 @@ internal sealed class Reachability
         // Changed methods whose edit dropped a statement. A module initializer that only registers code then no longer registers
         // what it dropped, which matters to code that uses a type it no longer registers, so it counts like other changed code.
         internal HashSet<string> Dropped { get; } = new(StringComparer.Ordinal);
+        // Whether generated code could not be compared with that of the merge base, so any initializer may have dropped one.
+        internal bool MayHaveDropped { get; set; }
+        // Types whose constructors, static constructor or field and property initializers the edit changed.
+        internal HashSet<string> Initialized { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
@@ -113,7 +127,13 @@ internal sealed class Reachability
             var added = !_all.Members.ContainsKey(key);
             var member = _all.Member(key);
             // Equally named members of two projects merge. Each one must only register.
-            member.OnlyRegisters = source.OnlyRegisters && (added || member.OnlyRegisters);
+            member.OnlyRegisters |= source.OnlyRegisters;
+            member.Ordinary |= source.Ordinary;
+            if (source.Eager != null)
+            {
+                (member.Eager ??= new(StringComparer.Ordinal)).UnionWith(source.Eager);
+            }
+
             member.Mentions = added ? source.Mentions : member.Mentions == null || source.Mentions == null ? null : [.. member.Mentions, .. source.Mentions];
 
             member.Calls.UnionWith(source.Calls);
@@ -221,7 +241,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
-            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters);
+            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -270,7 +290,8 @@ internal sealed class Reachability
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
                     Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers, Types(member.Attributes),
-                    member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters);
+                    member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
+                    member.Eager?.ToArray() ?? []);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -480,9 +501,15 @@ internal sealed class Reachability
                     return (initializer, null);
                 }
 
+                // Creating such a factory may have run code before the edit, as the initializer runs: that code ran for every test.
+                if (node.Eager.Length > 0 && node.Eager.Any(touched.Initialized.Contains))
+                {
+                    return (node.Key, null);
+                }
+
                 // A changed module initializer that only registers code changes nothing until a registration runs.
                 var changes = changed.Contains(node.Key) || touched.Members.Contains(node.Key);
-                if (changes && (!node.OnlyRegisters || touched.Dropped.Contains(node.Key)))
+                if (changes && (!node.OnlyRegisters || touched.MayHaveDropped || touched.Dropped.Contains(node.Key)))
                 {
                     return (node.Key, null);
                 }
@@ -770,8 +797,8 @@ internal sealed class Reachability
             new(SourceImpact.PatternMembers, StringComparer.Ordinal) { "Length", "Count", "this[]", "PrintMembers", "EqualityContract" };
 
         private readonly Dictionary<INamedTypeSymbol, string?> _keys = new(SymbolEqualityComparer.Default);
-        // Members with code other than registrations. Overloads share a key, so one of them is enough to clear OnlyRegisters.
-        private readonly HashSet<Member> _ordinary = [];
+        // While a module initializer is read: the types of the repository whose creation its registrations take to run no code.
+        private HashSet<string>? _eager;
 
         private static string TypeKey(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
         private static string Key(ISymbol symbol) => SourceImpact.Key(symbol);
@@ -1260,6 +1287,8 @@ internal sealed class Reachability
                     return true;
                 }
 
+                _eager?.Add(TypeKey(type));
+
                 return type.StaticConstructors.All(constructor => constructor.IsImplicitlyDeclared) &&
                     type.GetMembers().Where(member => member is { IsStatic: true } and (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
                         .All(member => member.DeclaringSyntaxReferences.All(reference => reference.GetSyntax(token) switch
@@ -1475,8 +1504,15 @@ internal sealed class Reachability
         /// <param name="initializer">The key of the member when it is a module initializer, whose registrations count only for their types.</param>
         private void AddCode(Member member, SyntaxNode code, string? initializer = null)
         {
+            _eager = initializer == null ? null : new(StringComparer.Ordinal);
             var registrations = initializer == null ? null : code.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Select(call => (call, Types: Registered(call))).Where(pair => pair.Types != null).ToDictionary(pair => (SyntaxNode)pair.call, pair => pair.Types!);
+            if (_eager is { Count: > 0 } && registrations is { Count: > 0 })
+            {
+                (member.Eager ??= new(StringComparer.Ordinal)).UnionWith(_eager);
+            }
+
+            _eager = null;
             var onlyRegisters = false;
             if (registrations is { Count: > 0 } && code is BaseMethodDeclarationSyntax method)
             {
@@ -1486,12 +1522,14 @@ internal sealed class Reachability
                 onlyRegisters = statements.All(expression => expression != null && registrations.ContainsKey(expression));
             }
 
-            if (!onlyRegisters)
+            if (onlyRegisters)
             {
-                _ordinary.Add(member);
+                member.OnlyRegisters = true;
             }
-
-            member.OnlyRegisters = onlyRegisters && !_ordinary.Contains(member);
+            else
+            {
+                member.Ordinary = true;
+            }
             foreach (var node in code.DescendantNodes(node => node is not AttributeListSyntax && registrations?.ContainsKey(node) != true))
             {
                 if (registrations != null && registrations.TryGetValue(node, out var types))
