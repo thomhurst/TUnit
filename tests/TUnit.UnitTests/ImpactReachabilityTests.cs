@@ -89,6 +89,7 @@ public class ImpactReachabilityTests
                 public static void RegisterWith<T>(object factory) { }
                 public static void RegisterAt<T>(object factory, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }
                 public static int Line([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
+                public static string File([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
                 public static T Resolve<T>() => default!;
             }
             public sealed class Grid { public int this[int index, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] => line; }
@@ -1431,6 +1432,7 @@ public class ImpactReachabilityTests
     [Arguments("Registry.RegisterAt<Widget>(new object[0]);")]
     [Arguments("Registry.Register<Widget>(() => { Registry.Line(); return new Widget(); });")]
     [Arguments("Registry.Register<Widget>(() => { _ = new Grid()[0]; return new Widget(); });")]
+    [Arguments("Registry.Register<Widget>(() => { Registry.File(); return new Widget(); });")]
     public async Task A_Registration_That_Takes_The_Caller_Line_Counts_As_Changed_When_Statements_Are_Added(string registration)
     {
         // Adding a registration above it moves its line, which the comparison of the text cannot see.

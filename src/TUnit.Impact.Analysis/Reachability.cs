@@ -56,7 +56,7 @@ internal sealed class Reachability
         // declares it, or a typeof. A registration of only types of libraries runs for that code.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public HashSet<string>? Asks { get; set; }
-        // A registration that leaves out a [CallerLineNumber] or [CallerArgumentExpression] argument: the compiler passes a value that
+        // A registration that leaves out a [CallerLineNumber], [CallerArgumentExpression] or [CallerFilePath] argument: the compiler passes a value that
         // the comparison of its text with the merge base cannot see.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Positional { get; set; }
@@ -1466,7 +1466,9 @@ internal sealed class Reachability
                     _ => []
                 }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
                     IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
-                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")) == true));
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute") ||
+                    // A #line directive around it can change the file, which the comparison of statements does not see.
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerFilePathAttribute")) == true));
             AddExpression(member, call);
             AddCode(member, call);
             foreach (var type in types)
