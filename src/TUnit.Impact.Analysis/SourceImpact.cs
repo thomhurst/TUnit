@@ -1417,6 +1417,19 @@ internal sealed class SourceImpact
         }
 
         RecordAdded(old, current);
+
+        // Output whose using directives changed, such as an alias that names another factory now, can bind its statements to
+        // other code while they read the same, and ResolveImports does not look at generated output.
+        if (!Usings(old).SequenceEqual(Usings(current), StringComparer.Ordinal))
+        {
+            foreach (var key in methods.Keys)
+            {
+                Touched.Kept[key] = new(StringComparer.Ordinal);
+            }
+        }
+
+        static IEnumerable<string> Usings(SyntaxNode root) => root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<UsingDirectiveSyntax>().Select(directive => string.Join(" ", directive.DescendantTokens().Select(token => token.Text)));
     }
 
     /// <summary>

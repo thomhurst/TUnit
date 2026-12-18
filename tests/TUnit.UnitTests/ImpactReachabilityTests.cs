@@ -1195,6 +1195,22 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("using Factory = Lib.FactoryA;", "using Factory = Lib.FactoryB;", false)]
+    [Arguments("namespace Gen { using Factory = Lib.FactoryA;", "namespace Gen { using Factory = Lib.FactoryB;", false)]
+    [Arguments("namespace Gen { using Factory = Lib.FactoryA;", "namespace Gen { using Factory = Lib.FactoryA;", true)]
+    public async Task Generated_Output_Whose_Usings_Changed_Keeps_No_Registration(string before, string after, bool kept)
+    {
+        // Factory.Create reads the same, but names another factory when the alias changed.
+        const string code = "HEAD static class Startup { internal static void Register() { Registry.Register<Widget>(Factory.Create); BODY } }";
+        string Version(string head, string body) => code.Replace("HEAD", head).Replace("BODY", body) + (head.StartsWith("namespace") ? " }" : "");
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(Version(before, "")).GetRoot(),
+            CSharpSyntaxTree.ParseText(Version(after, "Registry.Register<Gadget>(Factory.Create);")).GetRoot());
+        var key = before.StartsWith("namespace") ? "Gen.Startup::Register" : "Startup::Register";
+        await Assert.That(source.Touched.Kept[key].Count != 0).IsEqualTo(kept);
+    }
+
+    [Test]
     public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything()
     {
         // What the old Initialize registered cannot be matched with what Register registers now.
