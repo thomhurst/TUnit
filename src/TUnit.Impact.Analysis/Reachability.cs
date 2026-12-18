@@ -1577,7 +1577,9 @@ internal sealed class Reachability
         private static bool CarriesMember(ITypeSymbol? type) => type switch
         {
             IArrayTypeSymbol array => CarriesMember(array.ElementType),
-            INamedTypeSymbol named => Bases(named).Any(current => IsNamed(current, "System.Reflection.MemberInfo")) || named.TypeArguments.Any(CarriesMember),
+            // A handle can become the member again, as MethodBase.GetMethodFromHandle does.
+            INamedTypeSymbol named => Bases(named).Any(current => IsNamed(current, "System.Reflection.MemberInfo")) || IsNamed(named, "System.RuntimeMethodHandle") ||
+                named.TypeArguments.Any(CarriesMember),
             _ => false
         };
 
@@ -1682,7 +1684,9 @@ internal sealed class Reachability
                     IsNamed(type, "System.Reflection.ConstructorInfo") || IsNamed(type, "System.Reflection.MethodInvoker") ||
                     IsNamed(type, "System.Reflection.ConstructorInvoker")) ||
                 method.Name == "InvokeMember" && IsNamed(type, "System.Type") ||
-                method.Name == "CreateDelegate" && (IsNamed(type, "System.Delegate") || IsNamed(type, "System.Reflection.MethodInfo")));
+                method.Name == "CreateDelegate" && (IsNamed(type, "System.Delegate") || IsNamed(type, "System.Reflection.MethodInfo")) ||
+                // A pointer to the code of the method, which unsafe code can call.
+                method.Name == "GetFunctionPointer" && IsNamed(type, "System.RuntimeMethodHandle"));
 
         private static bool FindsMembers(ISymbol symbol) =>
             IsNamed(symbol.ContainingType, "System.Type") && !symbol.IsStatic && symbol.Name is "GetMethod" or "GetMethods" or "GetProperty" or "GetProperties" or

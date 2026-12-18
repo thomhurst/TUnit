@@ -124,7 +124,7 @@ public class ImpactReachabilityTests
         var compilation = CSharpCompilation.Create("Fixture",
             [CSharpSyntaxTree.ParseText(Usings + code, path: "Fixture.cs"), CSharpSyntaxTree.ParseText(App, path: "App.cs")],
             outside == null ? References : [.. References, outside],
-            new CSharpCompilationOptions(console ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(console ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length > 0)
         {
@@ -527,6 +527,12 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("test that binds a test of its class to an object in a list pattern", """
         class Tests { [Test] public void Check() { if (GetType().GetMethods() is [object found, ..]) Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that calls a test of its class through a function pointer", """
+        unsafe class Tests { [Test] public void Check() => ((delegate*<void>)GetType().GetMethod("Another")!.MethodHandle.GetFunctionPointer())(); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library the handle of a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(GetType().GetMethod("Another")!.MethodHandle); [Test] public static void Another() => App.Changed(); }
         """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
