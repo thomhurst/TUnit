@@ -285,8 +285,9 @@ internal sealed class SourceImpact
     // Compares lines from both ends. Line breaks stay in the lines, so a file whose line endings change differs on every line.
     private static (int First, int End, bool Moves)? ChangedLines(string before, string after)
     {
-        var old = before.Split('\n');
-        var current = after.Split('\n');
+        // A checkout can turn line breaks into CRLF, which the merge base does not have. That moves no line.
+        var old = before.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+        var current = after.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
         var first = 0;
         while (first < old.Length && first < current.Length && old[first] == current[first])
         {
@@ -305,6 +306,19 @@ internal sealed class SourceImpact
         }
 
         return (first, current.Length - same, old.Length != current.Length);
+    }
+
+    /// <summary>
+    /// Whether to compare what source generators write with what they wrote on the merge base. A changed type can change what a
+    /// generator collects. So can an edit of only comments or one that moves lines: a generator can write a comment or a line.
+    /// </summary>
+    internal bool ComparesGenerated => Touched.Types.Count > 0 || _files.Values.Any(change => change.OnlyTrivia || change.Lines is { Moves: true });
+
+    /// <summary>Records that generated output differs from that of the merge base, which the comparison of the sources did not see.</summary>
+    internal void GeneratedChanged()
+    {
+        _typeLevel = true;
+        _observable = null;
     }
 
     /// <summary>The edited C# files whose lines can have moved.</summary>

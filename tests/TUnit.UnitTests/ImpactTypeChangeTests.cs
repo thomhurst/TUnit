@@ -796,6 +796,7 @@ public class ImpactTypeChangeTests
     [Arguments("spaces in an argument that CallerArgumentExpression passes on", "Lib.cs", "Text(1+2)", "Text(1 + 2)", "CallsQ")]
     [Arguments("a comment above an attribute of a type that takes the line", "Marked.cs", "// top\n", "// top\n// more\n", "all")]
     [Arguments("code that #if leaves out", "Other.cs", "=> 1;\n#endif", "=> 2;\n#endif", "all")]
+    [Arguments("line breaks that a checkout turned into CRLF", "Lib.cs", "\n", "\r\n", "")]
     public async Task An_Edit_Of_Only_Comments_And_Blank_Lines_Selects_Only_What_Passes_A_Moved_Line(string scenario, string file, string old, string text,
         string expected)
     {
@@ -834,6 +835,24 @@ public class ImpactTypeChangeTests
         source.Read("Code.cs", before, after, true);
         await Assert.That(source.CanNarrow).IsEqualTo(narrows).Because(scenario);
         await Assert.That(source.Changed).IsEmpty().Because(scenario);
+        // A generator can write a comment or a line of the sources, so its output is compared with that of the merge base.
+        await Assert.That(source.ComparesGenerated).IsEqualTo(narrows).Because(scenario);
+    }
+
+    [Test]
+    public async Task Generated_Output_That_A_Comment_Changed_Counts_At_The_Level_Of_Types()
+    {
+        var source = new SourceImpact();
+        source.Read("Code.cs", "class A { int X() => 1; }", "class A {\n    // note\n    int X() => 1; }", true);
+        var generated = Path.GetFullPath("obj/Generator/Lines.g.cs");
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText("class A { int X() => 1; }", path: Path.GetFullPath("Code.cs")),
+            CSharpSyntaxTree.ParseText("public static class Lines { public const int Of = 2; }", path: generated)], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        // The generator wrote another line than on the merge base.
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string> { generated }, default);
+        await Assert.That(source.Touched.Types).Contains("Lines");
+        await Assert.That(source.Precise).IsFalse();
+        await Assert.That(source.CanNarrow).IsTrue();
     }
 
     [Test]

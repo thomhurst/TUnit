@@ -223,13 +223,15 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
         }
 
-        if (source.Touched.Types.Count == 0)
+        if (!source.ComparesGenerated)
         {
             return;
         }
 
         foreach (var tree in compilation.SyntaxTrees.Where(tree => generated.Contains(tree.FilePath) && !Reachability.NamesItsInputs(tree.FilePath)))
         {
+            // Without a changed type, nothing else made the change type-level, and the members below count only at that level.
+            source.GeneratedChanged();
             source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
             source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
         }
@@ -813,7 +815,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 // Only compare the output of generators that can depend on what they do not name, for projects that can see a change.
                 // Such a generator can also have stopped writing a file, so compare when it has no output too.
                 var unnamed = generated.Where(path => !Reachability.NamesItsInputs(path)).ToHashSet(StringComparer.Ordinal);
-                if (source.Touched.Types.Count > 0 && (unnamed.Count > 0 || project.AnalyzerReferences.Any(CollectsTypes)))
+                if (source.ComparesGenerated && (unnamed.Count > 0 || project.AnalyzerReferences.Any(CollectsTypes)))
                 {
                     if (visible is { Count: 0 })
                     {
