@@ -485,6 +485,9 @@ public class ImpactReachabilityTests
     [Arguments("test that runs a test of its class with an extension method of a library", """
         class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.InvokeStatic(); [Test] public static void Another() => App.Changed(); }
         """)]
+    [Arguments("test that gives a library an invoker of a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(System.Reflection.MethodInvoker.Create(GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
+        """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
         """)]

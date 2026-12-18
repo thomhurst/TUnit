@@ -1587,9 +1587,11 @@ internal sealed class Reachability
         }
 
         // Reflection that only reads metadata, such as MemberInfo.IsDefined or Type.GetMethod. Running a member is recognized
-        // apart from this.
+        // apart from this. MethodInvoker.Create makes something that runs the member, which can be handed on.
         private static bool ReadsMetadata(IMethodSymbol method) => method.ContainingType is { } type &&
-            (IsNamed(type, "System.Type") || IsNamed(type, "System.Attribute") || type.ContainingNamespace?.ToDisplayString() == "System.Reflection");
+            (IsNamed(type, "System.Type") || IsNamed(type, "System.Attribute") ||
+                type.ContainingNamespace?.ToDisplayString() == "System.Reflection" && !IsNamed(type, "System.Reflection.MethodInvoker") &&
+                !IsNamed(type, "System.Reflection.ConstructorInvoker"));
 
         private static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
         {
