@@ -435,7 +435,8 @@ internal sealed class SourceImpact
                 _ => []
             };
             // Each Add call of a collection initializer captures from its own arguments: compare the element it adds.
-            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation))
+            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation) ||
+                node is QueryExpressionSyntax && Passes(node, expression))
             {
                 result.Add(("node", node.ToString()));
                 return result;
@@ -454,8 +455,10 @@ internal sealed class SourceImpact
                             continue;
                         }
 
-                        result.Add(captured.AncestorsAndSelf().OfType<InterpolationSyntax>().FirstOrDefault() is { } hole && holes.IndexOf(hole) is var at and >= 0
-                            ? ("hole:" + at.ToString(System.Globalization.CultureInfo.InvariantCulture), hole.Expression.ToString())
+                        // The part of the hole that it captures: the value, the alignment or the format.
+                        result.Add(captured.AncestorsAndSelf().OfType<InterpolationSyntax>().FirstOrDefault() is { } hole && holes.IndexOf(hole) is var at and >= 0 &&
+                            Part(hole, captured) is { } part
+                            ? ("hole:" + at.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + part, Piece(hole, part))
                             : ("node", node.ToString()));
                     }
                 }
@@ -515,6 +518,18 @@ internal sealed class SourceImpact
             _ => null
         };
 
+        static string? Part(InterpolationSyntax hole, SyntaxNode captured) =>
+            hole.Expression.Span.Contains(captured.Span) ? "value" :
+            hole.AlignmentClause?.Span.Contains(captured.Span) == true ? "alignment" :
+            hole.FormatClause?.Span.Contains(captured.Span) == true ? "format" : null;
+
+        static string Piece(InterpolationSyntax hole, string part) => part switch
+        {
+            "value" => hole.Expression.ToString(),
+            "alignment" => hole.AlignmentClause?.Value.ToString() ?? "",
+            _ => hole.FormatClause?.FormatStringToken.Text ?? ""
+        };
+
         // The holes of an interpolated string, in order.
         static List<InterpolationSyntax> Holes(SyntaxNode node) =>
             node is InterpolatedStringExpressionSyntax text ? text.Contents.OfType<InterpolationSyntax>().ToList() : [];
@@ -563,8 +578,9 @@ internal sealed class SourceImpact
             if (place.StartsWith("hole:", StringComparison.Ordinal))
             {
                 var holes = Holes(node);
-                var at = int.Parse(place[5..], System.Globalization.CultureInfo.InvariantCulture);
-                return at >= 0 && at < holes.Count ? holes[at].Expression.ToString() : null;
+                var parts = place.Split(':');
+                var at = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+                return at >= 0 && at < holes.Count ? Piece(holes[at], parts[2]) : null;
             }
 
             var arguments = node switch
@@ -633,10 +649,17 @@ internal sealed class SourceImpact
 
         static bool IsCall(SyntaxNode node) => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or
             PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax or ImplicitElementAccessSyntax or
-            InterpolatedStringExpressionSyntax;
+            InterpolatedStringExpressionSyntax or QueryExpressionSyntax;
 
         // TUnit's own attributes take the line only to report where a test is.
-        bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied
+        // foreach and await call methods by a pattern too, but C# rejects optional parameters on those.
+        bool Passes(SyntaxNode node, string attribute) => node is QueryExpressionSyntax
+            // A query calls Select, Where and the like without naming them.
+            ? model.GetOperation(node, token)?.DescendantsAndSelf().OfType<IInvocationOperation>()
+                .Any(call => call.IsImplicit && LeavesOut(call.Arguments, attribute)) == true
+            : PassesCall(node, attribute);
+
+        bool PassesCall(SyntaxNode node, string attribute) => node is AttributeSyntax applied
             ? model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor &&
                 !(attribute == line && ReportsTest(constructor.ContainingType)) &&
                 constructor.Parameters.Any(parameter => Takes(parameter, attribute) &&

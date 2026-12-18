@@ -819,6 +819,8 @@ public class ImpactTypeChangeTests
     [Arguments("spaces in a hole of an interpolated string handler that passes its text on", "Handler.cs", "{a+b}", "{a + b}", "Writes")]
     [Arguments("spaces in a hole of a plain interpolated string", "Handler.cs", "{a*b}", "{a * b}", "")]
     [Arguments("spaces in a hole whose Append does not pass its text on", "Handler.cs", "{a-b}", "{a - b}", "")]
+    [Arguments("spaces in the alignment of a hole whose Append passes it on", "Handler.cs", "{v,1+2}", "{v,1 + 2}", "Aligns")]
+    [Arguments("a comment above a query whose implicit Select takes the line", "Query.cs", "// q\n", "// q\n// more\n", "Queries")]
     [Arguments("spaces in a collection expression whose Add does not pass its text on", "Bag.cs", "=> [5];", "=> [ 5 ];", "")]
     [Arguments("spaces in an element whose Add passes its text on", "Bag.cs", "{ 1+2, \"x\" }", "{ 1 + 2, \"x\" }", "CallsH")]
     [Arguments("a comment in an element when only the constructor leaves out the text", "Bag.cs", "new Box { 3 }", "new Box { 3 /* note */ }", "")]
@@ -850,8 +852,15 @@ public class ImpactTypeChangeTests
                 "[System.Runtime.CompilerServices.InterpolatedStringHandler]\npublic ref struct Mixer\n{\n    public Mixer(int literalLength, int formattedCount) { }\n" +
                 "    public void AppendLiteral(string s) { }\n    public void AppendFormatted(int value) { }\n" +
                 "    public void AppendFormatted(string value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n}\n" +
-                "public static class Log { public static int Write(Recorder recorder) => 0; public static int Plain(string text) => 0; public static int Mix(Mixer mixer) => 0; }\n" +
-                "public class Writer\n{\n    public int Run(int a, int b) => Log.Write($\"x{a+b}\");\n    public int Other(int a, int b) => Log.Plain($\"x{a*b}\");\n    public int Mixed(int a, int b, string name) => Log.Mix($\"{a-b}{name}\");\n}\n",
+                "[System.Runtime.CompilerServices.InterpolatedStringHandler]\npublic ref struct Aligner\n{\n    public Aligner(int literalLength, int formattedCount) { }\n" +
+                "    public void AppendLiteral(string s) { }\n" +
+                "    public void AppendFormatted(int value, int alignment, [System.Runtime.CompilerServices.CallerArgumentExpression(\"alignment\")] string text = \"\") { }\n}\n" +
+                "public static class Log { public static int Write(Recorder recorder) => 0; public static int Plain(string text) => 0; public static int Mix(Mixer mixer) => 0; " +
+                "public static int Align(Aligner aligner) => 0; }\n" +
+                "public class Writer\n{\n    public int Run(int a, int b) => Log.Write($\"x{a+b}\");\n    public int Other(int a, int b) => Log.Plain($\"x{a*b}\");\n    public int Mixed(int a, int b, string name) => Log.Mix($\"{a-b}{name}\");\n    public int Align(int v) => Log.Align($\"{v,1+2}\");\n}\n",
+            ["Query.cs"] = "namespace Lib;\n// q\n" +
+                "public class Source { public Source Select(System.Func<int, int> f, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => this; }\n" +
+                "public class Asks { public Source Run(Source s) => from x in s select x + 1; }\n",
             ["Indexed.cs"] = "namespace Lib;\n// idx\n" +
                 "public class Grid { public int this[int i, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] { get => line; set { } } }\n" +
                 "public class Fill { public Grid Make() => new Grid { [1] = 2 }; }\n" +
@@ -878,7 +887,8 @@ public class ImpactTypeChangeTests
             ["Audit.cs"] = "namespace TUnit.Example;\n// top\n[Audit] public class D { }\n" +
                 "public sealed class AuditAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { }\n",
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
-                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); [Test] public void Mixes() => new Ints().Make(); [Test] public void Names() => new Strings().Make(); [Test] public void Fills() => new Fill().Make(); [Test] public void Gens() => new MakesGen().Make(); [Test] public void Writes() => new Writer().Run(1, 2); [Test] public void Plain() => new Writer().Other(1, 2); [Test] public void Mixes2() => new Writer().Mixed(1, 2, \"n\"); }"
+                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); [Test] public void Mixes() => new Ints().Make(); [Test] public void Names() => new Strings().Make(); [Test] public void Fills() => new Fill().Make(); [Test] public void Gens() => new MakesGen().Make(); [Test] public void Writes() => new Writer().Run(1, 2); [Test] public void Plain() => new Writer().Other(1, 2); [Test] public void Mixes2() => new Writer().Mixed(1, 2, \"n\"); [Test] public void Aligns() => new Writer().Align(1); " +
+                "[Test] public void Queries() => new Asks().Run(new Source()); }"
         };
         await Assert.That(Select(files, Edit(files, (file, old, text)))).IsEqualTo(expected).Because(scenario);
     }
