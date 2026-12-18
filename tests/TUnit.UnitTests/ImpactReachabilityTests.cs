@@ -469,6 +469,13 @@ public class ImpactReachabilityTests
     [Arguments("test that runs a static test of its class with a method invoker", """
         class Tests { [Test] public void Check() => System.Reflection.MethodInvoker.Create(GetType().GetMethod("Another")!).Invoke(null); [Test] public static void Another() => App.Changed(); }
         """)]
+    [Arguments("test that runs a static test of its class with an expression tree", """
+        class Tests
+        {
+            [Test] public void Check() => System.Linq.Expressions.Expression.Lambda<System.Action>(System.Linq.Expressions.Expression.Call(GetType().GetMethod("Another")!)).Compile()();
+            [Test] public static void Another() => App.Changed();
+        }
+        """)]
     [Arguments("test that runs a test of its class that it finds by reflection", """
         class Tests { [Test] public void Check() => GetType().GetMethods()[1].Invoke(this, null); [Test] public void Another() => App.Changed(); }
         """)]

@@ -1475,7 +1475,9 @@ internal sealed class Reachability
                     member.FindsMembers = true;
                 }
 
-                if (symbol.Symbol != null && InvokesMembers(symbol.Symbol))
+                // Code that receives a member that reflection found can run it, as Expression.Call or MethodInvoker.Create can.
+                if (symbol.Symbol != null && InvokesMembers(symbol.Symbol) || expression is InvocationExpressionSyntax { ArgumentList.Arguments: var arguments } &&
+                        arguments.Any(argument => CarriesMember(model.GetTypeInfo(argument.Expression, token).Type)))
                 {
                     member.InvokesMembers = true;
                 }
@@ -1554,6 +1556,22 @@ internal sealed class Reachability
         private static bool ComparesIdentity(ISymbol? comparison) => comparison is IMethodSymbol { MethodKind: MethodKind.BuiltinOperator } ||
             comparison is IMethodSymbol { ContainingType: { } declaring } &&
             (IsNamed(declaring, "System.Type") || IsNamed(declaring, "System.Reflection.MemberInfo") || declaring.SpecialType == SpecialType.System_Object);
+
+        // A member that reflection found, or a collection of them.
+        private static bool CarriesMember(ITypeSymbol? type) => type switch
+        {
+            IArrayTypeSymbol array => CarriesMember(array.ElementType),
+            INamedTypeSymbol named => Bases(named).Any(current => IsNamed(current, "System.Reflection.MemberInfo")) || named.TypeArguments.Any(CarriesMember),
+            _ => false
+        };
+
+        private static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                yield return current;
+            }
+        }
 
         // Runs a member that reflection found.
         private static bool InvokesMembers(ISymbol symbol) => symbol is IMethodSymbol { ContainingType: { } type } method &&
