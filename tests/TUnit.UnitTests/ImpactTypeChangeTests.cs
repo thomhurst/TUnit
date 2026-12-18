@@ -789,6 +789,46 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("a comment above a call that leaves out its line", "    // first\n", "    // first\n    // more\n", "CallsX")]
+    [Arguments("a blank line below every call", "    public int Log(", "\n    public int Log(", "")]
+    [Arguments("a comment that keeps its line", "// first", "// second", "")]
+    [Arguments("a line removed above a call that leaves out its line", "    // first\n", "", "CallsX")]
+    [Arguments("code that #if leaves out", "=> 1;\n#endif", "=> 2;\n#endif", "all")]
+    public async Task An_Edit_Of_Only_Comments_And_Blank_Lines_Selects_Only_What_Passes_A_Moved_Line(string scenario, string old, string text, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public class A
+                {
+                    // first
+                    public int X() => Log();
+                    public int Y() => 1;
+                    public int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Other.cs"] = "namespace Lib;\npublic class B\n{\n#if NEVER\n    public int Z() => 1;\n#endif\n}\n",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); }"
+        };
+        await Assert.That(Select(files, Edit(files, (old.Contains("#endif", StringComparison.Ordinal) ? "Other.cs" : "Lib.cs", old, text))))
+            .IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a comment", "class A { int X() => 1; }", "class A {\n    // note\n    int X() => 1; }", true)]
+    [Arguments("a generic type", "class A<T> { int X() => 1; }", "class A<T>\n{ int X() => 1; }", true)]
+    [Arguments("code that #if leaves out", "class A {\n#if NEVER\n int X() => 1;\n#endif\n}", "class A {\n#if NEVER\n int X() => 2;\n#endif\n}", false)]
+    public async Task An_Edit_Of_Only_Comments_And_Whitespace_Can_Narrow(string scenario, string before, string after, bool narrows)
+    {
+        // Without this, the command line loads no project, so nothing can tell which calls pass a moved line.
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        await Assert.That(source.CanNarrow).IsEqualTo(narrows).Because(scenario);
+        await Assert.That(source.Changed).IsEmpty().Because(scenario);
+    }
+
+    [Test]
     [Arguments("library interface", "IDisposable", "", false, "")]
     [Arguments("qualified library type", "System.Collections.Generic.List<T>", "", false, "")]
     [Arguments("type nested beside it", "Helper", "", false, "")]

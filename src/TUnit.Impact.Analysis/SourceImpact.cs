@@ -57,6 +57,8 @@ internal sealed class SourceImpact
         // What a global using alias in another file could stand for: attributes of removed members and names of removed bases.
         internal HashSet<string> Attributes { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
+        // Whether the two versions differ only in comments, blank lines and other whitespace. Lines can still have moved.
+        internal bool OnlyTrivia { get; set; }
         // The lines of the current version that the edit can have moved or changed: from First, up to End or to the end of the file
         // when the edit added or removed lines. Comparisons ignore those moves, but CallerLineNumber passes them on.
         internal (int First, int End, bool Moves)? Lines { get; set; }
@@ -181,7 +183,8 @@ internal sealed class SourceImpact
         return Reach?.IsTouched(type, Touched) ?? true;
     }
 
-    public bool Precise => Changed.Count > 0 && !_typeLevel && !MayRebind;
+    // An edit of only comments and whitespace changes no member, unless it moves a line that CallerLineNumber passes on.
+    public bool Precise => (Changed.Count > 0 || _files.Values.Any(change => change.OnlyTrivia)) && !_typeLevel && !MayRebind;
 
     internal bool MayRebind => _mayRebind ??=
         _removedNames.Overlaps(_extensionNames) || _changedNames.Overlaps(_referencedNames);
@@ -889,9 +892,20 @@ internal sealed class SourceImpact
     {
         var oldRoot = CSharpSyntaxTree.ParseText(before ?? "").GetRoot();
         var root = CSharpSyntaxTree.ParseText(after ?? "").GetRoot();
+        if (root.ContainsDiagnostics || oldRoot.ContainsDiagnostics || UnsupportedDirectives(root) || UnsupportedDirectives(oldRoot))
+        {
+            return false;
+        }
+
+        // Only comments and whitespace changed. Code that #if leaves out is trivia too, so this comes after the directives.
+        if (before != null && after != null && SyntaxFactory.AreEquivalent(oldRoot, root))
+        {
+            _file.OnlyTrivia = true;
+            return true;
+        }
+
         if (root.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type => type.TypeParameterList != null) ||
-            oldRoot.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type => type.TypeParameterList != null) ||
-            root.ContainsDiagnostics || oldRoot.ContainsDiagnostics || UnsupportedDirectives(root) || UnsupportedDirectives(oldRoot))
+            oldRoot.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type => type.TypeParameterList != null))
         {
             return false;
         }
@@ -1804,6 +1818,12 @@ internal sealed class SourceImpact
         if (_calls.Count == 0)
         {
             return null;
+        }
+
+        // Nothing to reach: the edit only moved lines that no call passes on.
+        if (Changed.Count == 0 && !_typeLevel)
+        {
+            return false;
         }
 
         var seen = new HashSet<string>();
