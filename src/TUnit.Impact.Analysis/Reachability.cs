@@ -1460,9 +1460,11 @@ internal sealed class Reachability
             }
         }
 
-        // List<string?> and List<string> are the same type to a library.
-        private static readonly SymbolDisplayFormat LibraryFormat =
-            SourceImpact.KeyFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+        // List<string?> and List<string> are the same type to a library, and so are (int X, int Y) and (int, int), also inside
+        // other types: write tuples as ValueTuple, without element names.
+        private static readonly SymbolDisplayFormat LibraryFormat = SourceImpact.KeyFormat
+            .RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier)
+            .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
 
         // Types of libraries that code asks a library for. Code that asks for a type of the repository uses it already.
         private void AddAsks(Member member, IEnumerable<ITypeSymbol> types)

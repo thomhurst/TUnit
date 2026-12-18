@@ -1332,6 +1332,8 @@ public class ImpactReachabilityTests
     [Arguments("AsksThroughAHelper", "App")]
     [Arguments("AsksThroughAGenericHelperType", "App")]
     [Arguments("AsksForStringByAnnotatedName", "App")]
+    [Arguments("AsksForATupleWithoutNames", "App")]
+    [Arguments("AsksForANestedTupleWithOtherNames", "App")]
     public async Task A_Registration_Of_Only_Library_Types_Runs_For_Code_That_Asks_For_Them(string test, string? hit)
     {
         // The factory runs for whoever asks the library for string, which need not use Widget.
@@ -1345,6 +1347,8 @@ public class ImpactReachabilityTests
                     Registry.RegisterWith<Widget>(Factory.Instance);
                     Registry.RegisterWith<string>(Factory.Instance);
                     Registry.RegisterWith<List<string>>(Factory.Instance);
+                    Registry.RegisterWith<(int X, int Y)>(Factory.Instance);
+                    Registry.RegisterWith<List<(string Name, int Count)>>(Factory.Instance);
                 }
             }
             static class Helper<T> { public static T Get() => Registry<T>.Resolve(); }
@@ -1360,6 +1364,8 @@ public class ImpactReachabilityTests
                 [Test] public void AsksThroughAHelper() => Get<string>();
                 [Test] public void AsksThroughAGenericHelperType() => Helper<string>.Get();
                 [Test] public void AsksForStringByAnnotatedName() => Registry.Resolve<List<string?>>();
+                [Test] public void AsksForATupleWithoutNames() => Registry.Resolve<(int, int)>();
+                [Test] public void AsksForANestedTupleWithOtherNames() => Registry.Resolve<List<(string A, int B)>>();
                 static T Get<T>() => Registry.Resolve<T>();
             }
             """;
