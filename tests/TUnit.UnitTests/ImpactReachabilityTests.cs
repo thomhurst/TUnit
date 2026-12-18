@@ -87,6 +87,7 @@ public class ImpactReachabilityTests
                 public static void RegisterWhen<T>(object signal, Func<T> factory) { }
                 public static void RegisterValues<T>(System.Collections.Generic.HashSet<T> values) { }
                 public static void RegisterWith<T>(object factory) { }
+                public static void RegisterAt<T>(object factory, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }
                 public static T Resolve<T>() => default!;
             }
             public sealed class Registrations
@@ -1116,6 +1117,7 @@ public class ImpactReachabilityTests
     [Arguments("reordered registrations", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Gadget>(F);\n Registry.Register<Widget>(F); }", false)]
     [Arguments("an expression body that became a block", "=> Registry.Register<Widget>(F);", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", false)]
     [Arguments("a block that dropped what became an expression body", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "=> Registry.Register<Widget>(F);", true)]
+    [Arguments("tokens that only join to the same text", "{ Registry.Register<Widget>(x => x is int); }", "{ Registry.Register<Widget>(x => xisint); }", true)]
     public async Task An_Edit_That_Drops_A_Statement_Is_Recorded(string scenario, string before, string after, bool dropped)
     {
         const string code = "static class Startup { internal static void Register() BODY static object F() => null!; }";
@@ -1309,6 +1311,88 @@ public class ImpactReachabilityTests
         touched.Types.Add("Lib.Summary");
         await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string>(), touched).Hit).IsNull();
         await Assert.That(reach.Follow("Tests", "Writes", ["Fixture"], new HashSet<string>(), touched).Hit).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("Check", null)]
+    [Arguments("UsesWidget", "App")]
+    [Arguments("AsksForString", "App")]
+    [Arguments("AsksForStringByType", "App")]
+    public async Task A_Registration_Of_Only_Library_Types_Runs_For_Code_That_Asks_For_Them(string test, string? hit)
+    {
+        // The factory runs for whoever asks the library for string, which need not use Widget.
+        var code = Usings + App + """
+            class Widget { }
+            sealed class Factory : IHandler { public static readonly Factory Instance = new Factory(); Factory() { } public void Handle() => App.Changed(); }
+            static class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                {
+                    Registry.RegisterWith<Widget>(Factory.Instance);
+                    Registry.RegisterWith<string>(Factory.Instance);
+                }
+            }
+            class Tests
+            {
+                [Test] public void Check() { }
+                [Test] public void UsesWidget() => Registry.Resolve<Widget>();
+                [Test] public void AsksForString() => Registry.Resolve<string>();
+                [Test] public void AsksForStringByType() => Library.RunAll(typeof(string));
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        touched.Types.Add("App");
+        var hitKey = reach.Follow("Tests", test, ["Fixture"], new HashSet<string> { "App::Changed" }, touched).Hit;
+        await Assert.That(hitKey is null ? null : hitKey.StartsWith("App", StringComparison.Ordinal) ? "App" : hitKey).IsEqualTo(hit);
+    }
+
+    [Test]
+    public async Task A_Registration_That_Takes_The_Caller_Line_Counts_As_Changed_When_Statements_Are_Added()
+    {
+        // Adding a registration above it moves its line, which the comparison of the text cannot see.
+        var code = Usings + App + """
+            class Widget { } class Gadget { }
+            static class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                {
+                    Registry.RegisterAt<Gadget>(new object[0]);
+                    Registry.RegisterAt<Widget>(new object[0]);
+                }
+            }
+            class Tests { [Test] public void UsesWidget() => Registry.Resolve<Widget>(); }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        var widget = "Startup::Register#" + code.IndexOf("Registry.RegisterAt<Widget>", StringComparison.Ordinal);
+        await Assert.That(part.Members[widget].Positional).IsTrue();
+        var reach = new Reachability();
+        reach.Merge("Fixture", part);
+        var touched = new Reachability.Touched();
+        touched.Members.Add("Startup::Register");
+        touched.Kept.Add("Startup::Register", [widget]);
+        await Assert.That(reach.Follow("Tests", "UsesWidget", ["Fixture"], new HashSet<string>(), touched).Hit).IsEqualTo("Startup::Register");
+    }
+
+    [Test]
+    public async Task Declarations_With_One_Key_Keep_Only_What_Each_Keeps()
+    {
+        // Two projects can declare Startup.Register, and their registrations can start at the same place.
+        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; }";
+        var source = new SourceImpact();
+        var first = CSharpSyntaxTree.ParseText(code.Replace("BODY", "{ Registry.Register<A>(F); Registry.Register<B>(F); }")).GetRoot();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", "{ Registry.Register<A>(F); }")).GetRoot(), first);
+        await Assert.That(source.Touched.Kept["Startup::Register"]).Count().IsEqualTo(1);
+        source.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", "{ Registry.Register<B>(F); }")).GetRoot(), first);
+        await Assert.That(source.Touched.Kept["Startup::Register"]).IsEmpty();
+        // Output that the merge base did not have keeps nothing.
+        var added = new SourceImpact();
+        added.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", "{ Registry.Register<A>(F); }")).GetRoot(), first);
+        added.RecordDropped(CSharpSyntaxTree.ParseText("").GetRoot(), first);
+        await Assert.That(added.Touched.Kept["Startup::Register"]).IsEmpty();
     }
 
     [Test]

@@ -1332,21 +1332,21 @@ internal sealed class SourceImpact
             }
         }
 
-        if (next == before.Length)
+        // Another declaration with the key, such as in another project, keeps only what both keep.
+        if (Touched.Kept.TryGetValue(key, out var all))
         {
-            if (!Touched.Kept.TryGetValue(key, out var all))
-            {
-                Touched.Kept.Add(key, all = new(StringComparer.Ordinal));
-            }
-
-            all.UnionWith(matched);
+            all.IntersectWith(next == before.Length ? matched : []);
+        }
+        else
+        {
+            Touched.Kept.Add(key, next == before.Length ? new(matched, StringComparer.Ordinal) : new(StringComparer.Ordinal));
         }
 
         // A call that an expression body makes is the same as that of a statement, which only adds a semicolon.
         static IEnumerable<(SyntaxNode Node, string Text)> Statements(BaseMethodDeclarationSyntax method) =>
             (method.ExpressionBody is { } arrow ? [arrow.Expression] : method.Body?.Statements ?? (IEnumerable<SyntaxNode>)[])
             .Select(statement => statement is ExpressionStatementSyntax { Expression: var expression } ? expression : statement)
-            .Select(statement => (statement, string.Concat(statement.DescendantTokens().Select(token => token.Text))));
+            .Select(statement => (statement, string.Join(" ", statement.DescendantTokens().Select(token => token.Text))));
     }
 
     /// <summary>
@@ -1385,24 +1385,39 @@ internal sealed class SourceImpact
                 .Select(node => string.Concat(node.DescendantTokens().Select(token => token.Text)))), StringComparer.Ordinal);
     }
 
-    /// <summary>Records the methods of a generated file whose new output dropped a statement of the old one.</summary>
+    /// <summary>
+    /// Records the methods of a generated file whose new output dropped a statement of the old one, and the registrations that it
+    /// kept. Give an empty root for a file that only the new output has.
+    /// </summary>
     internal void RecordDropped(SyntaxNode old, SyntaxNode current)
     {
         var methods = current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
             .GroupBy(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        var counterparts = new HashSet<MethodDeclarationSyntax>();
         foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
             // An overload counts with the others under one key: compare it with the one that has the same parameters.
             if (methods.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList)) is { } counterpart)
             {
+                counterparts.Add(counterpart);
                 RecordDropped(key, method, counterpart);
             }
             else
             {
                 // Renamed or gone, so what it registered cannot be told apart from what another initializer registers now.
                 Touched.MayHaveDropped = true;
+            }
+        }
+
+        // A method that only the new output has, such as in a file that it added, registers nothing that the merge base did. Another
+        // declaration with its key, as in another project, can then keep nothing either.
+        foreach (var (key, declarations) in methods)
+        {
+            if (declarations.Any(method => !counterparts.Contains(method)))
+            {
+                Touched.Kept[key] = new(StringComparer.Ordinal);
             }
         }
     }

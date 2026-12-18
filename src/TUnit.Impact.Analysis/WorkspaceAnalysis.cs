@@ -323,10 +323,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                         !earlier.GetText(token).ContentEquals(tree.GetText(token))))
                 {
                     changed.Add(tree.FilePath);
-                    if (earlier != null)
-                    {
-                        source.RecordDropped(earlier.GetRoot(token), tree.GetRoot(token));
-                    }
+                    source.RecordDropped(earlier?.GetRoot(token) ?? CSharpSyntaxTree.ParseText("").GetRoot(token), tree.GetRoot(token));
 
                     // New output can declare a constructor of a partial type that existed already.
                     source.RecordInitialization(earlier?.GetRoot(token) ?? CSharpSyntaxTree.ParseText("").GetRoot(token), tree.GetRoot(token));

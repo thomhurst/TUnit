@@ -52,6 +52,14 @@ internal sealed class Reachability
         // the other members: SourceImpact counts them all as rebound.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public HashSet<string>? Mentions { get; set; }
+        // Types of libraries that the code asks a library for, as a type argument of a library method or with typeof. A registration
+        // of only types of libraries runs for that code.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Asks { get; set; }
+        // A registration that leaves out a [CallerLineNumber] or [CallerArgumentExpression] argument: the compiler passes a value that
+        // the comparison of its text with the merge base cannot see.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Positional { get; set; }
     }
 
     internal sealed class Type
@@ -140,6 +148,12 @@ internal sealed class Reachability
             }
 
             member.Mentions = added ? source.Mentions : member.Mentions == null || source.Mentions == null ? null : [.. member.Mentions, .. source.Mentions];
+            if (source.Asks != null)
+            {
+                (member.Asks ??= new(StringComparer.Ordinal)).UnionWith(source.Asks);
+            }
+
+            member.Positional |= source.Positional;
 
             member.Calls.UnionWith(source.Calls);
             member.Dispatches.UnionWith(source.Dispatches);
@@ -246,7 +260,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
-            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager);
+            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager, int[] Asks, bool Positional);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -296,7 +310,7 @@ internal sealed class Reachability
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
                     Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers, Types(member.Attributes),
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
-                    member.Eager?.ToArray() ?? []);
+                    member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -549,7 +563,7 @@ internal sealed class Reachability
                     {
                         foreach (var member in members)
                         {
-                            if (kept == null || _nodes[member] is not { } registration || !kept.Contains(registration.Key))
+                            if (kept == null || _nodes[member] is not { Positional: false } registration || !kept.Contains(registration.Key))
                             {
                                 _changedRegistrations.TryAdd(member, node.Key);
                             }
@@ -591,6 +605,11 @@ internal sealed class Reachability
                 foreach (var call in node.Calls)
                 {
                     Push(call);
+                }
+
+                foreach (var type in node.Asks)
+                {
+                    Use(type);
                 }
 
                 foreach (var type in node.Creates)
@@ -814,6 +833,7 @@ internal sealed class Reachability
             new(SourceImpact.PatternMembers, StringComparer.Ordinal) { "Length", "Count", "this[]", "PrintMembers", "EqualityContract" };
 
         private readonly Dictionary<INamedTypeSymbol, string?> _keys = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, string?> _libraryKeys = new(SymbolEqualityComparer.Default);
         // While a module initializer is read: the types of the repository whose creation its registrations take to run no code.
         private HashSet<string>? _eager;
 
@@ -1217,7 +1237,7 @@ internal sealed class Reachability
             var named = method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
                 .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type))
                 .OfType<ITypeSymbol>().Where(type => type is not ITypeParameterSymbol).ToArray();
-            // Empty for only types of libraries: see AddCode.
+            // Empty for only types of libraries: see Registrations.
             return named.Length > 0 ? named.SelectMany(OwnTypes).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray() : null;
 
             // A type of the library closed over types of the repository, such as ILogger<Widget>, is only asked for by code that
@@ -1417,6 +1437,10 @@ internal sealed class Reachability
         {
             var registration = key + "#" + call.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var member = part.Member(registration);
+            member.Positional |= model.GetOperation(call, token) is IInvocationOperation invocation && invocation.Arguments.Any(argument =>
+                argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")) == true);
             AddExpression(member, call);
             AddCode(member, call);
             foreach (var type in types)
@@ -1429,6 +1453,43 @@ internal sealed class Reachability
                 members.Add(registration);
             }
         }
+
+        // Types of libraries that code asks a library for. Code that asks for a type of the repository uses it already.
+        private void AddAsks(Member member, IEnumerable<ITypeSymbol> types)
+        {
+            foreach (var type in types)
+            {
+                if (LibraryKey(type) is { } key)
+                {
+                    (member.Asks ??= new(StringComparer.Ordinal)).Add(key);
+                }
+            }
+        }
+
+        // The key of a closed type of libraries, such as List<Guid>, or null when it holds a type of the repository or a type parameter.
+        private string? LibraryKey(ITypeSymbol type)
+        {
+            if (!_libraryKeys.TryGetValue(type, out var key))
+            {
+                _libraryKeys.Add(type, key = Library(type) ? type.ToDisplayString(SourceImpact.KeyFormat) : null);
+            }
+
+            return key;
+
+            bool Library(ITypeSymbol candidate) => candidate switch
+            {
+                IArrayTypeSymbol array => Library(array.ElementType),
+                INamedTypeSymbol named => !InSource(named) && AllTypeArguments(named).All(Library),
+                _ => false
+            };
+        }
+
+        private IEnumerable<string> LibraryTypes(InvocationExpressionSyntax call) =>
+            model.GetSymbolInfo(call, token).Symbol is IMethodSymbol method
+                ? method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
+                    .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type).OfType<ITypeSymbol>())
+                    .Select(LibraryKey).OfType<string>()
+                : [];
 
         // The compiler calls the builder that a task-like return type declares, with no call in the source.
         private void AddBuilder(Member member, IMethodSymbol? method)
@@ -1546,10 +1607,11 @@ internal sealed class Reachability
         }
 
         /// <summary>
-        /// The registrations of a module initializer, with the types of the repository that each one counts for. A registration for
-        /// only types of libraries, such as the List&lt;Guid&gt; of a property that MessagePack 4 registers with RegisterHarvested,
-        /// counts for the types of the registrations that hand the library the same arguments, such as the generated factory: the
-        /// code that it can run is theirs. Without one, nothing tells when the library asks for the type, so it is ordinary code.
+        /// The registrations of a module initializer, with the types that each one counts for. A registration for only types of
+        /// libraries, such as the List&lt;Guid&gt; of a property that MessagePack 4 registers with RegisterHarvested, counts for those
+        /// types, which code asks the library for (see Member.Asks), and for the types of the registrations that hand the library
+        /// the same arguments, such as the generated factory. Without such a registration it is ordinary code: the library can ask
+        /// for a type of its own where the code of the repository does not.
         /// </summary>
         private Dictionary<SyntaxNode, string[]> Registrations(SyntaxNode code)
         {
@@ -1567,7 +1629,7 @@ internal sealed class Reachability
             {
                 if (byArguments.TryGetValue(Arguments(call), out var types))
                 {
-                    registrations.Add(call, types);
+                    registrations.Add(call, [.. types, .. LibraryTypes(call)]);
                 }
             }
 
@@ -1624,6 +1686,11 @@ internal sealed class Reachability
                         break;
                     case TypeOfExpressionSyntax typeOf when model.GetTypeInfo(typeOf.Type, token).Type is { } type:
                         AddNames(member.Names, [type]);
+                        AddAsks(member, [type]);
+                        break;
+                    case InvocationExpressionSyntax invocation when model.GetSymbolInfo(invocation, token).Symbol is IMethodSymbol { IsGenericMethod: true } called &&
+                        !InSource(called):
+                        AddAsks(member, called.TypeArguments);
                         break;
                     case CommonForEachStatementSyntax loop:
                         var loopInfo = model.GetForEachStatementInfo(loop);
