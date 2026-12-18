@@ -61,6 +61,8 @@ internal sealed class SourceImpact
         internal bool OnlyTrivia { get; set; }
         // The text of the merge base, to tell which arguments have new text. Null for an added file.
         internal string? Before { get; set; }
+        // Whether both versions exist and their text differs, even only in line breaks.
+        internal bool Edited { get; set; }
         // The lines of the current version that the edit can have moved or changed: from First, up to End or to the end of the file
         // when the edit added or removed lines. Comparisons ignore those moves, but CallerLineNumber passes them on.
         internal (int First, int End, bool Moves)? Lines { get; set; }
@@ -263,7 +265,7 @@ internal sealed class SourceImpact
     /// <summary>Records the difference between two versions of a file, or that they cannot be compared.</summary>
     internal void Read(string file, string? before, string? after, bool types)
     {
-        _files[file] = _file = new FileChange { Before = before };
+        _files[file] = _file = new FileChange { Before = before, Edited = before != null && after != null && before != after };
         if (before != null && after != null)
         {
             _file.Lines = ChangedLines(before, after);
@@ -329,7 +331,7 @@ internal sealed class SourceImpact
     }
 
     /// <summary>The edited C# files whose lines can have moved.</summary>
-    internal IEnumerable<string> MovedFiles => _files.Where(pair => pair.Value.Lines != null).Select(pair => pair.Key);
+    internal IEnumerable<string> MovedFiles => _files.Where(pair => pair.Value.Edited).Select(pair => pair.Key);
 
     /// <summary>
     /// Marks the code that passes a line that the edit changed to a <c>[CallerLineNumber]</c> parameter, by leaving out the argument.
@@ -337,30 +339,31 @@ internal sealed class SourceImpact
     /// </summary>
     internal void ResolveCallerLines(string file, SemanticModel model, CancellationToken token = default)
     {
-        if (!_files.TryGetValue(file, out var change) || change.Lines is not var (first, end, moves) || IsOpaque(file))
+        if (!_files.TryGetValue(file, out var change) || !change.Edited || IsOpaque(file))
         {
             return;
         }
 
+        // Without lines that differ apart from line breaks, no line moved.
+        var (first, end, moves) = change.Lines ?? (int.MaxValue, 0, false);
         const string line = "System.Runtime.CompilerServices.CallerLineNumberAttribute";
         const string expression = "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute";
         var tree = model.SyntaxTree;
-        // The text of each argument of the merge base. An argument whose text it has passes the same text to CallerArgumentExpression.
-        HashSet<string>? arguments = null;
+        // The calls of the merge base, by the member that makes them, what they call and their place among those calls.
+        Dictionary<string, SyntaxNode>? earlier = null;
+        Dictionary<SyntaxNode, string>? current = null;
         foreach (var node in tree.GetRoot(token).DescendantNodes())
         {
-            if (node is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax or
-                ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax))
+            if (!IsCall(node))
             {
                 continue;
             }
 
-            // A moved call passes another line. One on an edited line can pass other text: the comparison ignores whitespace and
-            // comments, but CallerArgumentExpression passes them on.
+            // A moved call passes another line. The text that CallerArgumentExpression passes on keeps spaces, comments and line
+            // breaks, which the comparison of the code ignores: compare it with that of the same call of the merge base.
             var lines = tree.GetLineSpan(node.Span, token);
-            var edited = lines.EndLinePosition.Line >= first && lines.StartLinePosition.Line < end;
-            var moved = lines.EndLinePosition.Line >= first && (moves || edited);
-            if (!moved || !Passes(node, line) && !(edited && Passes(node, expression) && NewText(node)))
+            var moved = lines.EndLinePosition.Line >= first && (moves || lines.StartLinePosition.Line < end);
+            if (!(moved && Passes(node, line)) && !PassesNewText(node))
             {
                 continue;
             }
@@ -377,22 +380,166 @@ internal sealed class SourceImpact
             _observable = null;
         }
 
-        // An argument whose text the merge base does not have. Without a merge base version, any.
-        bool NewText(SyntaxNode node)
+        // Whether the call leaves out a CallerArgumentExpression argument whose expression has other text than in the same call before.
+        bool PassesNewText(SyntaxNode node)
         {
-            arguments ??= change.Before is { } original
-                ? CSharpSyntaxTree.ParseText(original).GetRoot(token).DescendantNodes().Select(Text).OfType<string>().ToHashSet(StringComparer.Ordinal)
-                : [];
-            return node.DescendantNodes(child => child == node || child is ArgumentListSyntax or BracketedArgumentListSyntax or AttributeArgumentListSyntax)
-                .Select(Text).OfType<string>().Any(text => !arguments.Contains(text));
-
-            static string? Text(SyntaxNode node) => node switch
+            var captured = Captured(node);
+            if (captured.Count == 0)
             {
-                ArgumentSyntax argument => argument.Expression.ToString(),
-                AttributeArgumentSyntax argument => argument.Expression.ToString(),
+                return false;
+            }
+
+            if (change.Before == null)
+            {
+                return true;
+            }
+
+            earlier ??= Calls(CSharpSyntaxTree.ParseText(change.Before).GetRoot(token)).GroupBy(pair => pair.Value, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.Ordinal);
+            current ??= Calls(tree.GetRoot(token));
+            return !earlier.TryGetValue(current[node], out var old) || captured.Any(pair => Text(old, pair.Place) != pair.Text);
+        }
+
+        // Where each captured expression is, as in "receiver", "name:value" or "index:0", and its text.
+        List<(string Place, string Text)> Captured(SyntaxNode node)
+        {
+            var result = new List<(string, string)>();
+            if (node is AttributeSyntax applied)
+            {
+                if (model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor)
+                {
+                    var positional = (applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null).ToArray();
+                    foreach (var parameter in constructor.Parameters.Where(parameter => Takes(parameter, expression) && !Supplied(parameter)))
+                    {
+                        if (Target(parameter) is { } name && constructor.Parameters.FirstOrDefault(candidate => candidate.Name == name) is { } target &&
+                            (positional.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == name) is { } named
+                                ? ("name:" + name, named.Expression.ToString())
+                                : target.Ordinal < positional.Length && positional[target.Ordinal].NameColon == null
+                                    ? ("index:" + target.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture), positional[target.Ordinal].Expression.ToString())
+                                    : default((string, string)?)) is { } place)
+                        {
+                            result.Add(place);
+                        }
+                    }
+
+                    bool Supplied(IParameterSymbol parameter) => positional.Select((argument, index) =>
+                        argument.NameColon?.Name.Identifier.ValueText ?? constructor.Parameters.ElementAtOrDefault(index)?.Name).Contains(parameter.Name);
+                }
+
+                return result;
+            }
+
+            var arguments = (model.GetOperation(node, token) is var operation && operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
+            {
+                IInvocationOperation call => call.Arguments,
+                IObjectCreationOperation creation => creation.Arguments,
+                IPropertyReferenceOperation indexer => indexer.Arguments,
+                _ => []
+            };
+            foreach (var omitted in arguments.Where(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && Takes(parameter, expression)))
+            {
+                var name = Target(omitted.Parameter!);
+                if (arguments.FirstOrDefault(argument => argument.Parameter?.Name == name && argument.ArgumentKind != ArgumentKind.DefaultValue) is not { Syntax: var syntax })
+                {
+                    continue;
+                }
+
+                result.Add(syntax switch
+                {
+                    ArgumentSyntax { NameColon: { } colon } argument => ("name:" + colon.Name.Identifier.ValueText, argument.Expression.ToString()),
+                    ArgumentSyntax { Parent: BaseArgumentListSyntax list } argument =>
+                        ("index:" + list.Arguments.IndexOf(argument).ToString(System.Globalization.CultureInfo.InvariantCulture), argument.Expression.ToString()),
+                    // The receiver of an extension method, as in (a + b).Capture().
+                    _ when node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } && access.Expression == syntax => ("receiver", syntax.ToString()),
+                    // Such as the elements of a params array: compare the whole call.
+                    _ => ("node", node.ToString())
+                });
+            }
+
+            return result;
+        }
+
+        static string? Target(IParameterSymbol parameter) => parameter.GetAttributes()
+            .FirstOrDefault(applied => applied.AttributeClass?.ToDisplayString() == expression)?.ConstructorArguments.FirstOrDefault().Value as string;
+
+        // The text at the same place of a call of the merge base.
+        static string? Text(SyntaxNode node, string place)
+        {
+            if (place == "node")
+            {
+                return node.ToString();
+            }
+
+            if (place == "receiver")
+            {
+                return node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } ? access.Expression.ToString() : null;
+            }
+
+            var arguments = node switch
+            {
+                AttributeSyntax applied => (applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null)
+                    .Select(argument => (Name: argument.NameColon?.Name.Identifier.ValueText, Text: argument.Expression.ToString())).ToArray(),
+                _ => (node switch
+                {
+                    InvocationExpressionSyntax call => call.ArgumentList,
+                    BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
+                    ConstructorInitializerSyntax initializer => initializer.ArgumentList,
+                    PrimaryConstructorBaseTypeSyntax primary => primary.ArgumentList,
+                    ElementAccessExpressionSyntax access => access.ArgumentList,
+                    ElementBindingExpressionSyntax binding => (BaseArgumentListSyntax)binding.ArgumentList,
+                    _ => null
+                })?.Arguments.Select(argument => (Name: argument.NameColon?.Name.Identifier.ValueText, Text: argument.Expression.ToString())).ToArray() ?? []
+            };
+            return place.StartsWith("name:", StringComparison.Ordinal)
+                ? arguments.FirstOrDefault(argument => argument.Name == place[5..]).Text
+                : int.Parse(place[6..], System.Globalization.CultureInfo.InvariantCulture) is var index && index < arguments.Length ? arguments[index].Text : null;
+        }
+
+        // Each call with the declarations around it, what it calls and how many such calls come before it there.
+        static Dictionary<SyntaxNode, string> Calls(SyntaxNode root)
+        {
+            var result = new Dictionary<SyntaxNode, string>();
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var node in root.DescendantNodes().Where(IsCall))
+            {
+                var scope = string.Join("/", node.Ancestors().Reverse().Select(Label).OfType<string>()) + "|" + Callee(node);
+                counts[scope] = counts.GetValueOrDefault(scope) + 1;
+                result[node] = scope + "#" + counts[scope].ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return result;
+
+            static string? Label(SyntaxNode node) => node switch
+            {
+                BaseNamespaceDeclarationSyntax space => space.Name.ToString(),
+                TypeDeclarationSyntax type => type.Identifier.ValueText + "`" + (type.TypeParameterList?.Parameters.Count ?? 0),
+                MethodDeclarationSyntax method => method.Identifier.ValueText + Tokens(method.ParameterList),
+                ConstructorDeclarationSyntax constructor => (constructor.Modifiers.Any(SyntaxKind.StaticKeyword) ? ".cctor" : ".ctor") + Tokens(constructor.ParameterList),
+                BaseMethodDeclarationSyntax other => other.Kind() + Tokens(other.ParameterList),
+                PropertyDeclarationSyntax property => property.Identifier.ValueText,
+                IndexerDeclarationSyntax indexer => "this" + Tokens(indexer.ParameterList),
+                EventDeclarationSyntax declared => declared.Identifier.ValueText,
+                AccessorDeclarationSyntax accessor => accessor.Keyword.ValueText,
+                VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } field => field.Identifier.ValueText,
+                GlobalStatementSyntax => "<top>",
                 _ => null
             };
+
+            static string Callee(SyntaxNode node) => node switch
+            {
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Name.Identifier.ValueText,
+                InvocationExpressionSyntax { Expression: SimpleNameSyntax name } => name.Identifier.ValueText,
+                InvocationExpressionSyntax call => Tokens(call.Expression),
+                ObjectCreationExpressionSyntax creation => "new " + Tokens(creation.Type),
+                AttributeSyntax applied => "[" + Tokens(applied.Name),
+                _ => node.Kind().ToString()
+            };
+
+            static string Tokens(SyntaxNode node) => string.Concat(node.DescendantTokens().Select(token => token.Text));
         }
+
+        static bool IsCall(SyntaxNode node) => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or
+            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax;
 
         // TUnit's own attributes take the line only to report where a test is.
         bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied

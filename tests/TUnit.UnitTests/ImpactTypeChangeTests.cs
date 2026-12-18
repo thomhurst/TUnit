@@ -827,14 +827,17 @@ public class ImpactTypeChangeTests
     [Test]
     [Arguments("a body and a new test", "Lib.cs", "a + b", "b + a", "Suite.cs", "    [Test] public void Title", "    [Test] public void Added() { }\n    [Test] public void Title", "Added,Adds")]
     [Arguments("edits around a call whose text stays", "Suite.cs", "Sum(1, 2)", "Sum(2, 1)", "Suite.cs", "Check.That(3)", "Check.That(4)", "Adds,Unrelated")]
-    [Arguments("spaces in an argument whose text is passed on", "Suite.cs", "1 + 2", "1+2", "Suite.cs", "1+2", "1+2", "Title")]
+    [Arguments("spaces in an argument whose new text another call has", "Suite.cs", "Check.That(1 + 2)", "Check.That(1+2)", "Suite.cs", "1+2", "1+2", "Title")]
+    [Arguments("spaces in the receiver of an extension method", "Suite.cs", "(1 + 2).Capture()", "(1+2).Capture()", "Suite.cs", "1+2", "1+2", "Receiver")]
+    [Arguments("CRLF in an argument over two lines", "Suite.cs", "Check.That(4 +\n", "Check.That(4 +\r\n", "Suite.cs", "4 +", "4 +", "Lines")]
     public async Task Moving_Tests_Or_Calls_Whose_Text_Stays_Selects_Only_The_Edits(string scenario, string firstFile, string first, string firstText,
         string secondFile, string second, string secondText, string expected)
     {
         var files = new Dictionary<string, string>
         {
             ["Lib.cs"] = "namespace Lib; public static class Adder { public static int Sum(int a, int b) => a + b; } " +
-                "public static class Check { public static string That(int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") => text; }",
+                "public static class Check { public static string That(int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") => text; " +
+                "public static string Capture(this int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") => text; }",
             ["Suite.cs"] = """
                 using Lib;
                 using TUnit.Core;
@@ -843,6 +846,10 @@ public class ImpactTypeChangeTests
                     [Test] public void Adds() => Adder.Sum(1, 2);
                     [Test] public void Title() => Check.That(1 + 2);
                     [Test] public void Unrelated() => Check.That(3);
+                    [Test] public void Same() => Check.That(1+2);
+                    [Test] public void Receiver() => (1 + 2).Capture();
+                    [Test] public void Lines() => Check.That(4 +
+                        5);
                 }
                 """.ReplaceLineEndings("\n")
         };
