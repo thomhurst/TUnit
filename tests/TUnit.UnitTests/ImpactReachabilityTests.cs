@@ -55,7 +55,12 @@ public class ImpactReachabilityTests
                 public static void RunAll(Type type) { }
                 public static void InvokeStatic(this MethodInfo method) { }
             }
-            public sealed class Runner { public Runner(MethodInfo method) { } public Runner() { } public MethodInfo? Method { get; set; } }
+            public sealed class Runner : System.Collections.IEnumerable
+            {
+                public Runner(MethodInfo method) { } public Runner() { } public MethodInfo? Method { get; set; }
+                public void Add(MethodInfo method) { }
+                public System.Collections.IEnumerator GetEnumerator() => throw null!;
+            }
             public static class Scanner<T> { public static void Scan(T value) { } }
             public static class Registry
             {
@@ -500,6 +505,12 @@ public class ImpactReachabilityTests
     [Arguments("test that runs a test of its class with a conditional extension call of a library", """
         class Tests { [Test] public void Check() => GetType().GetMethod("Another")?.InvokeStatic(); [Test] public static void Another() => App.Changed(); }
         """)]
+    [Arguments("test that adds a test of its class to a collection of a library", """
+        class Tests { [Test] public void Check() => Library.Use(new Runner { GetType().GetMethod("Another")! }); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that returns a test of its class to a library callback", """
+        class Tests { [Test] public void Check() => Library.Use(new System.Func<object>(() => GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
+        """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
         """)]
@@ -649,6 +660,20 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("session hook that checks an attribute of the test class", """
         class Hooks { [Before(HookType.TestSession)] public static void Log(object context) => Library.Use(context.GetType().IsDefined(typeof(System.ObsoleteAttribute), false)); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("session hook that writes the methods of the test class into its log", """
+        class Hooks
+        {
+            [Before(HookType.TestSession)] public static void Log(object context)
+            {
+                foreach (var method in context.GetType().GetMethods())
+                {
+                    var name = method.Name;
+                    if (method != null && method.IsDefined(typeof(System.ObsoleteAttribute), false)) Library.Use($"{method} {name}");
+                }
+            }
+        }
         class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
         """)]
     public async Task Drops_Tests_That_Cannot_Run_The_Change(string scenario, string code)

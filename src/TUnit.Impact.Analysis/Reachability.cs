@@ -1395,11 +1395,11 @@ internal sealed class Reachability
             AddUses(member.Uses, info.Type);
             AddUses(member.Uses, info.ConvertedType);
             AddStruct(member, info.Type);
-            // A member that reflection found, typed as something else, can be cast back and run wherever it goes.
-            if (CarriesMember(info.Type) && !CarriesMember(info.ConvertedType ?? info.Type) || expression is CastExpressionSyntax cast &&
-                    CarriesMember(model.GetTypeInfo(cast.Expression, token).Type) && !CarriesMember(info.Type) ||
-                expression is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } hiding &&
-                    CarriesMember(model.GetTypeInfo(hiding.Left, token).Type) && !CarriesMember(info.Type))
+            // A member that reflection found, handed on anywhere, as an argument, an element or a stored value, can be run
+            // there. So can one cast to another type, which can be cast back wherever it goes.
+            if ((CarriesMember(info.Type) || expression is CastExpressionSyntax cast && CarriesMember(model.GetTypeInfo(cast.Expression, token).Type) ||
+                    expression is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } hiding && CarriesMember(model.GetTypeInfo(hiding.Left, token).Type)) &&
+                Escapes(expression))
             {
                 member.InvokesMembers = true;
             }
@@ -1484,13 +1484,7 @@ internal sealed class Reachability
                     member.FindsMembers = true;
                 }
 
-                // Code that receives a member that reflection found can run it, as Expression.Call or MethodInvoker.Create can, or a
-                // library that is given a type can run its methods. Reading metadata, such as checking an attribute, runs none.
-                // Storing it anywhere but in a local, such as through a property setter or an indexer, hands it on too.
-                if (symbol.Symbol != null && InvokesMembers(symbol.Symbol) || symbol.Symbol is IMethodSymbol callee && !ReadsMetadata(callee) &&
-                        Received(expression, callee).Any(value => CarriesMember(model.GetTypeInfo(value, token).Type)) ||
-                    expression is AssignmentExpressionSyntax stored && CarriesMember(model.GetTypeInfo(stored.Right, token).Type) &&
-                        model.GetSymbolInfo(stored.Left, token).Symbol is not (ILocalSymbol or IDiscardSymbol))
+                if (symbol.Symbol != null && InvokesMembers(symbol.Symbol))
                 {
                     member.InvokesMembers = true;
                 }
@@ -1578,32 +1572,47 @@ internal sealed class Reachability
             _ => false
         };
 
-        // The values a call or a creation is given: its arguments and, for an extension method called on a value, that value.
-        private static IEnumerable<ExpressionSyntax> Received(ExpressionSyntax expression, IMethodSymbol callee)
+        // Whether the value of an expression leaves the code that has it. Kept in a local, read for metadata, compared or written
+        // into text, it runs nothing. A local that is handed on later is an expression of its own.
+        private bool Escapes(ExpressionSyntax expression)
         {
-            var arguments = expression switch
+            var value = (SyntaxNode)expression;
+            while (value.Parent is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } ||
+                   value.Parent is ConditionalExpressionSyntax conditional && conditional.Condition != value ||
+                   value.Parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression })
             {
-                InvocationExpressionSyntax invocation => invocation.ArgumentList.Arguments,
-                BaseObjectCreationExpressionSyntax creation => creation.ArgumentList?.Arguments ?? default,
-                _ => default
+                value = value.Parent;
+            }
+
+            return value.Parent switch
+            {
+                MemberAccessExpressionSyntax access when access.Expression == value => ReceivedBy(access.Parent as InvocationExpressionSyntax),
+                ConditionalAccessExpressionSyntax conditional when conditional.Expression == value =>
+                    ReceivedBy(conditional.WhenNotNull as InvocationExpressionSyntax ?? conditional.WhenNotNull.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault()),
+                ArgumentSyntax { Parent.Parent: ExpressionSyntax call } => model.GetSymbolInfo(call, token).Symbol is not IMethodSymbol callee || !ReadsMetadata(callee),
+                // A local keeps it unless the local's type hides it, as object does.
+                EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent.Parent: LocalDeclarationStatementSyntax or ForStatementSyntax or UsingStatementSyntax } } =>
+                    Hidden(),
+                AssignmentExpressionSyntax assignment when assignment.Right == value => model.GetSymbolInfo(assignment.Left, token).Symbol switch
+                {
+                    IDiscardSymbol => false,
+                    ILocalSymbol => Hidden(),
+                    _ => true
+                },
+                AssignmentExpressionSyntax => false,
+                IsPatternExpressionSyntax or SwitchStatementSyntax or SwitchExpressionSyntax or InterpolationSyntax or ExpressionStatementSyntax => false,
+                BinaryExpressionSyntax binary => !binary.IsKind(SyntaxKind.EqualsExpression) && !binary.IsKind(SyntaxKind.NotEqualsExpression) &&
+                    !binary.IsKind(SyntaxKind.IsExpression) && !binary.IsKind(SyntaxKind.AsExpression),
+                PrefixUnaryExpressionSyntax or CastExpressionSyntax => false,
+                ForEachStatementSyntax or ElementAccessExpressionSyntax or TypeOfExpressionSyntax => false,
+                _ => true
             };
-            foreach (var argument in arguments)
-            {
-                yield return argument.Expression;
-            }
 
-            if (callee.ReducedFrom != null && expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access })
-            {
-                yield return access.Expression;
-            }
+            bool Hidden() => value is ExpressionSyntax stored && !CarriesMember(model.GetTypeInfo(stored, token).ConvertedType);
 
-            // value?.Extension(): the value is the receiver of the conditional access that binds the call.
-            if (callee.ReducedFrom != null && expression is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } &&
-                expression.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(expression.Span)) is
-                    { } receiver)
-            {
-                yield return receiver.Expression;
-            }
+            // A call on the value: only an extension method that is not reflection receives it.
+            bool ReceivedBy(InvocationExpressionSyntax? call) => call != null && model.GetSymbolInfo(call, token).Symbol is IMethodSymbol { ReducedFrom: not null } callee &&
+                !ReadsMetadata(callee);
         }
 
         // Reflection that only reads metadata, such as MemberInfo.IsDefined or Type.GetMethod. Running a member is recognized
