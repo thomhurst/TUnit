@@ -1,5 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TUnit">
-  <rect width="64" height="64" rx="9" fill="#101419"/>
-  <path fill="#8adffe" d="M10 11h44v12H10z"/>
-  <path fill="#f6faff" d="M26 27h12v26H26z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 84" fill="#8adffe">
+  <path d="M0 0h29v10H0zM33 0h67v10H33zM0 14h65v10H0zM69 14h31v10H69z"/>
+  <path d="M38 28h24v11H38zM38 43h24v11H38zM38 58h24v11H38zM38 73h24v11H38z"/>
 </svg>

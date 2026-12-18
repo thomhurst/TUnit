@@ -36,9 +36,8 @@
   --tunit-stage-line: #2a2a33;
   --tunit-stage-ink: #f0eff4;
   --tunit-stage-muted: #9d9cab;
-  --tunit-note-1: #8adffe;
-  --tunit-note-2: #b2adfc;
-  --tunit-note-4: #79bacf;
+  --tunit-lilac: #b2adfc;
+  --tunit-sky: #79bacf;
 
   --ifm-color-primary: #006789;
   --ifm-color-primary-dark: #005d7c;
@@ -177,7 +176,14 @@ a { text-underline-offset: 3px; }
   border-bottom: 1px solid var(--tunit-border);
   box-shadow: none;
 }
-.navbar__brand { gap: 0.25rem; }
+.navbar__brand { gap: 0; }
+.navbar__logo { margin-right: 0.5rem; }
+html[data-theme='light'] .navbar__logo { filter: brightness(0.52) saturate(1.7); }
+@media (min-width: 997px) {
+  .navbar { padding-inline: 1.5rem; }
+  .navbar__brand { margin-right: 1.8rem; }
+  .navbar__link--active { box-shadow: 0 2px var(--tunit-accent); }
+}
 .navbar__title { color: var(--tunit-ink); font: 800 1.45rem var(--tunit-display); letter-spacing: -0.04em; }
 .navbar__link { font-size: 0.95rem; font-weight: 600; }
 .navbar__link--active { color: var(--tunit-accent); }
@@ -241,8 +247,47 @@ html[data-theme] {
 .DocSearch-Hit[aria-selected='true'] a { background: var(--tunit-accent-surface); }
 .DocSearch-Hit[aria-selected='true'] :is(.DocSearch-Hit-title, .DocSearch-Hit-path, .DocSearch-Hit-icon, mark) { color: var(--tunit-ink) !important; }
 
-.theme-doc-sidebar-container { background: var(--tunit-paper); border-color: var(--tunit-border) !important; }
-.theme-doc-sidebar-menu { font-size: 0.95rem; }
+.theme-doc-sidebar-container { background: var(--tunit-code); border-color: var(--tunit-border) !important; }
+.theme-doc-sidebar-menu {
+  font-size: 0.92rem;
+  padding: 0 0.55rem 2rem;
+}
+.topic-filter { padding: 0.85rem 0.6rem 0.95rem; }
+.topic-filter label span, .table-of-contents::before {
+  display: block;
+  color: var(--tunit-muted);
+  font: 550 0.68rem/1.6 var(--tunit-mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.topic-filter input {
+  margin-top: 0.75rem;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  width: 100%;
+  border: 1px solid var(--tunit-border);
+  border-radius: 5px;
+  color: var(--tunit-ink);
+  background: var(--tunit-paper);
+}
+.topic-filter input::placeholder { color: var(--tunit-muted); }
+.topic-filter [role='status'] { margin-block: 1rem; }
+.theme-doc-sidebar-menu .menu__link { padding-block: 0.52rem; line-height: 1.35; }
+.theme-doc-sidebar-menu .menu__link--sublist-caret::after { background-size: 1.4rem; }
+.theme-doc-sidebar-menu .menu__link--sublist[aria-expanded='true'] { color: var(--tunit-accent); }
+@media (min-width: 997px) {
+  .theme-doc-sidebar-menu .topic-filter {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--tunit-code);
+  }
+  .theme-doc-markdown, .theme-doc-breadcrumbs, .theme-doc-footer, .pagination-nav {
+    margin-inline: clamp(0.5rem, 2vw, 2.5rem);
+  }
+  .theme-doc-breadcrumbs { padding-top: 0.5rem; }
+  .table-of-contents::before { content: 'On this page'; margin: 0 0 0.9rem 1rem; }
+}
 .menu { padding-top: 1.25rem; }
 .menu__link { border-radius: 3px; }
 .menu__link:hover { color: var(--tunit-ink); }
@@ -274,16 +319,15 @@ html[data-theme] {
 }
 
 .table-of-contents { font-size: 0.85rem; }
-.table-of-contents__link--active { color: var(--tunit-accent); font-weight: 600; }
+.table-of-contents__link--active { color: var(--tunit-accent); font-weight: 650; }
 .table-of-contents__link:hover { color: var(--tunit-accent); }
 .theme-doc-markdown { --ifm-h1-font-size: 2.4rem; --ifm-h2-font-size: 1.55rem; --ifm-h3-font-size: 1.2rem; }
 .theme-doc-markdown h1 {
   font: 750 clamp(2.1rem, 4vw, 3.5rem)/1.1 var(--tunit-display);
-  letter-spacing: -0.05em;
-  padding-block: 0.2em 0.4em;
-  border-bottom: 1px solid var(--tunit-ink);
+  letter-spacing: -0.035em;
+  margin-block: 0.55em 0.45em;
 }
-.theme-doc-markdown h2 { font-weight: 700; letter-spacing: -0.025em; margin-top: 3rem; }
+.theme-doc-markdown h2 { font-size: clamp(1.5rem, 2.2vw, 2rem); font-weight: 700; letter-spacing: -0.025em; margin-top: 3rem; }
 .theme-doc-markdown h3 { font-weight: 700; letter-spacing: -0.015em; margin-top: 2rem; }
 .theme-doc-markdown :is(h2, h3) { scroll-margin-top: calc(var(--ifm-navbar-height) + 1rem); }
 .theme-doc-markdown > p, .theme-doc-markdown > ul, .theme-doc-markdown > ol { max-width: 72ch; }
@@ -295,9 +339,22 @@ html[data-theme] {
 .pagination-nav__sublabel { color: var(--tunit-muted); }
 
 :not(pre) > code { color: var(--tunit-ink); background: var(--tunit-code); border: 0; padding: 0.12em 0.4em; border-radius: 3px; }
-.theme-code-block { --prism-background-color: var(--tunit-code); background: var(--tunit-code); border: 1px solid var(--tunit-border); border-radius: 2px; box-shadow: none; }
+.theme-code-block { --prism-background-color: var(--tunit-code); background: var(--tunit-code); border: 1px solid var(--tunit-border); border-radius: 8px; box-shadow: none; }
 .theme-code-block pre { background: var(--tunit-code) !important; color: var(--tunit-ink) !important; font-size: 0.8rem; line-height: 1.75; }
 .theme-code-block pre code { background: transparent; color: inherit; border: 0; padding-block: 1rem; }
+/* Give command and C# snippets the same editor header as the interactive demo. */
+.theme-code-block.language-csharp, .theme-code-block.language-cs { --snippet-label: 'C#'; }
+.theme-code-block.language-powershell { --snippet-label: 'PowerShell'; }
+.theme-code-block.language-sh, .theme-code-block.language-bash { --snippet-label: 'Shell'; }
+.theme-code-block:not(:has([class*='codeBlockTitle']))::before {
+  content: var(--snippet-label, none);
+  display: block;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--tunit-border);
+  background: var(--tunit-surface);
+  color: var(--tunit-accent);
+  font: 500 0.72rem var(--tunit-mono);
+}
 /* Titled code blocks look like an editor tab, since the title is almost always a file name. */
 .theme-code-block [class*='codeBlockTitle'] {
   display: inline-block;

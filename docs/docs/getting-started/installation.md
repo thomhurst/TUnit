@@ -2,13 +2,15 @@
 
 ## Quick Start
 
-Assuming you have the .NET SDK installed, run:
+With the .NET SDK installed, run these commands to create a project and run its sample tests.
 
-`dotnet new install TUnit.Templates`
+```sh
+dotnet new install TUnit.Templates
+dotnet new TUnit -n MyTests
+dotnet run --project MyTests
+```
 
-`dotnet new TUnit -n "YourProjectName"`
-
-A new test project will be created for you with some samples of different test types and tips. When you're ready to get going, delete them and create your own!
+Open the new `MyTests` folder to explore the examples or [write your first test](writing-your-first-test.md).
 
 Optional: add `--enable-dotcover` to include the `JetBrains.dotCover.Framework` package for per-test coverage in dotCover, Rider and ReSharper.
 

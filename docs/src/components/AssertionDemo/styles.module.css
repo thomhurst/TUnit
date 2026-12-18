@@ -1,0 +1,74 @@
+.code :global(.token.keyword) { color: var(--syntax-keyword); }
+.code :global(.token.string) { color: var(--syntax-string); }
+.code :global(.token:is(.function, .method)) { color: var(--syntax-function); }
+.code :global(.token:is(.class-name, .builtin)) { color: var(--syntax-class); }
+.code :global(.token:is(.number, .boolean)) { color: var(--syntax-number); }
+.code :global(.token.comment) { color: var(--syntax-comment); }
+
+.editor {
+  margin: 0 0 1.25rem;
+  border: 1px solid var(--tunit-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--tunit-code);
+}
+.filename {
+  padding: 0.85rem 1.2rem;
+  font: 500 0.75rem var(--tunit-mono);
+  color: var(--tunit-ink);
+  border-bottom: 1px solid var(--tunit-border);
+  background: var(--tunit-surface);
+}
+.filename::before { content: 'C#'; margin-right: 1rem; color: var(--tunit-accent); }
+.editor .code {
+  margin: 0;
+  padding: 1.25rem;
+  background: var(--tunit-paper);
+  color: var(--tunit-ink);
+  border-radius: 0;
+  font-size: clamp(0.7rem, 1vw, 0.81rem);
+  line-height: 1.95;
+  overflow-x: auto;
+}
+.editor .code code { display: block; padding: 0; border: 0; background: transparent; color: inherit; font-size: inherit; }
+.code [data-line]::before {
+  content: attr(data-line);
+  display: inline-block;
+  color: var(--tunit-muted);
+  margin-right: 1.6rem;
+  user-select: none;
+}
+.squiggle {
+  text-decoration: underline wavy var(--tunit-fail) 1px;
+  text-underline-offset: 5px;
+  text-decoration-skip-ink: none;
+}
+.editor figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.2rem;
+  background: var(--tunit-danger-surface);
+  color: var(--tunit-danger);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.editor strong { display: block; font: 600 0.72rem/1.7 var(--tunit-mono); }
+.editor .clean { background: var(--tunit-pass-light); color: var(--tunit-ink); }
+.editor figcaption button {
+  padding: 0.55rem 1rem;
+  border: 0;
+  border-radius: 5px;
+  background: var(--tunit-ink);
+  color: var(--tunit-paper);
+  cursor: pointer;
+  font: 650 0.9rem var(--tunit-display);
+}
+.editor button:hover { background: var(--tunit-accent); }
+
+@media (max-width: 480px) {
+  .editor .code { padding: 0.85rem 0.6rem; }
+  .code [data-line]::before { margin-right: 0.7rem; }
+}
