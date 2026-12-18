@@ -124,20 +124,20 @@ const config: Config = {
           label: 'Docs',
         },
         {
-          href: 'https://github.com/thomhurst/TUnit/issues',
-          label: 'Issues',
-          left: 'left',
+          to: '/docs/benchmarks',
+          label: 'Benchmarks',
+          position: 'left',
         },
         {
-          href: 'https://github.com/thomhurst/TUnit/discussions',
-          label: 'Discussions',
-          left: 'left',
-        },
-        // {to: '/blog', label: 'Blog', position: 'left'},
-        {
-          href: 'https://tomlonghurst.dev/',
-          label: 'More libraries',
-          position: 'right',
+          type: 'dropdown',
+          label: 'Community',
+          position: 'left',
+          items: [
+            {href: 'https://github.com/thomhurst/TUnit/issues', label: 'Issues'},
+            {href: 'https://github.com/thomhurst/TUnit/discussions', label: 'Discussions'},
+            {href: 'https://github.com/sponsors/thomhurst', label: 'Sponsor'},
+            {href: 'https://tomlonghurst.dev/', label: 'More libraries'},
+          ],
         },
         {
           href: 'https://www.nuget.org/packages/TUnit',
@@ -147,11 +147,6 @@ const config: Config = {
         {
           href: 'https://github.com/thomhurst/TUnit',
           label: 'GitHub',
-          position: 'right',
-        },
-        {
-          href: 'https://github.com/sponsors/thomhurst',
-          label: '❤️ Sponsor',
           position: 'right',
         },
       ],
