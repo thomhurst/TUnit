@@ -1596,6 +1596,14 @@ internal sealed class Reachability
             {
                 yield return access.Expression;
             }
+
+            // value?.Extension(): the value is the receiver of the conditional access that binds the call.
+            if (callee.ReducedFrom != null && expression is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } &&
+                expression.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(expression.Span)) is
+                    { } receiver)
+            {
+                yield return receiver.Expression;
+            }
         }
 
         // Reflection that only reads metadata, such as MemberInfo.IsDefined or Type.GetMethod. Running a member is recognized

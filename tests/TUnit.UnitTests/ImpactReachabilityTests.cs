@@ -497,6 +497,9 @@ public class ImpactReachabilityTests
     [Arguments("test that sets a property of a library to a test of its class", """
         class Tests { [Test] public void Check() => Library.Use(new Runner { Method = GetType().GetMethod("Another")! }); [Test] public static void Another() => App.Changed(); }
         """)]
+    [Arguments("test that runs a test of its class with a conditional extension call of a library", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")?.InvokeStatic(); [Test] public static void Another() => App.Changed(); }
+        """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
         """)]
