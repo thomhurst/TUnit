@@ -1122,6 +1122,28 @@ internal static class MockMembersBuilder
         return true;
     }
 
+    /// <summary>
+    /// Whether <paramref name="member"/>'s return type or a parameter type names the type
+    /// parameter <paramref name="typeParameterName"/>.
+    /// </summary>
+    internal static bool SignatureUses(MockMemberModel member, string typeParameterName)
+    {
+        if (ContainsIdentifier(member.ReturnType, typeParameterName, requireNullableSuffix: false))
+        {
+            return true;
+        }
+
+        foreach (var parameter in member.Parameters)
+        {
+            if (ContainsIdentifier(parameter.FullyQualifiedType, typeParameterName, requireNullableSuffix: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool ContainsIdentifier(string text, string identifier, bool requireNullableSuffix)
     {
         if (string.IsNullOrEmpty(text))

@@ -36,18 +36,22 @@ internal static class MethodSymbolExtensions
         };
     }
 
-    private static bool IsUnconstrained(this ITypeParameterSymbol typeParam) =>
+    private static bool IsUnconstrained(this ITypeParameterSymbol typeParam, bool includeAllowsRefStruct) =>
         !typeParam.HasReferenceTypeConstraint &&
         !typeParam.HasValueTypeConstraint &&
         !typeParam.HasUnmanagedTypeConstraint &&
         !typeParam.HasNotNullConstraint &&
         typeParam.ConstraintTypes.Length == 0 &&
         !typeParam.HasConstructorConstraint &&
-        !typeParam.AllowsRefStruct();
+        !(includeAllowsRefStruct && typeParam.AllowsRefStruct());
 
-    public static string GetGenericConstraints(this ITypeParameterSymbol typeParam)
+    /// <param name="includeAllowsRefStruct">
+    /// False to leave out the <c>allows ref struct</c> anti-constraint. Dropping it only narrows
+    /// the generated type parameter, which still satisfies every place the original is used.
+    /// </param>
+    public static string GetGenericConstraints(this ITypeParameterSymbol typeParam, bool includeAllowsRefStruct = true)
     {
-        if (typeParam.IsUnconstrained())
+        if (typeParam.IsUnconstrained(includeAllowsRefStruct))
             return "";
 
         var constraints = new List<string>();
@@ -74,7 +78,7 @@ internal static class MethodSymbolExtensions
         if (typeParam.HasConstructorConstraint)
             constraints.Add("new()");
 
-        if (typeParam.AllowsRefStruct())
+        if (includeAllowsRefStruct && typeParam.AllowsRefStruct())
             constraints.Add("allows ref struct");
 
         return string.Join(", ", constraints);

@@ -486,7 +486,7 @@ internal static class MockTypeDiscovery
             IsAbstract = false,
             IsPartialMock = false,
             IsDelegateType = true,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType)),
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType, [methodModel], [])),
             Methods = new EquatableArray<MockMemberModel>(ImmutableArray.Create(methodModel)),
             Properties = EquatableArray<MockMemberModel>.Empty,
             Events = EquatableArray<MockEventModel>.Empty,
@@ -600,7 +600,7 @@ internal static class MockTypeDiscovery
             IsAbstract = namedType.IsAbstract,
             IsPartialMock = isPartialMock,
             IsWrapMock = isWrapMock,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType)),
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType, methods, properties)),
             Methods = methods,
             Properties = properties,
             Events = events,
@@ -687,7 +687,8 @@ internal static class MockTypeDiscovery
             : namedType;
     }
 
-    private static ImmutableArray<MockTypeParameterModel> GetTypeParameterModels(INamedTypeSymbol namedType)
+    private static ImmutableArray<MockTypeParameterModel> GetTypeParameterModels(INamedTypeSymbol namedType,
+        IEnumerable<MockMemberModel> methods, IEnumerable<MockMemberModel> properties)
     {
         if (!ContainsTypeParameters(namedType))
             return ImmutableArray<MockTypeParameterModel>.Empty;
@@ -696,7 +697,13 @@ internal static class MockTypeDiscovery
             .Select(tp => new MockTypeParameterModel
             {
                 Name = tp.Name,
-                Constraints = tp.GetGenericConstraints(),
+                // The implementation boxes arguments and return values, and the setup surface wraps
+                // them in Arg<T> and call types, none of which can hold a ref struct. Keep
+                // 'allows ref struct' only when no method, property or indexer signature uses the
+                // type parameter, so a mock whose events alone use it can still be closed over a
+                // ref struct (#6808), while one like IComparer<T> compiles (#8166).
+                Constraints = tp.GetGenericConstraints(
+                    includeAllowsRefStruct: !IsUsedBySignature(tp.Name, methods, properties)),
                 HasReferenceTypeConstraint = tp.HasReferenceTypeConstraint,
                 IsReferenceType = tp.IsReferenceType,
                 HasValueTypeConstraint = tp.HasValueTypeConstraint,
@@ -704,6 +711,10 @@ internal static class MockTypeDiscovery
             })
             .ToImmutableArray();
     }
+
+    private static bool IsUsedBySignature(string typeParameterName, IEnumerable<MockMemberModel> methods, IEnumerable<MockMemberModel> properties)
+        => methods.Any(member => Builders.MockMembersBuilder.SignatureUses(member, typeParameterName))
+            || properties.Any(member => Builders.MockMembersBuilder.SignatureUses(member, typeParameterName));
 
     private static IEnumerable<ITypeParameterSymbol> GetAllTypeParameters(INamedTypeSymbol namedType)
     {
