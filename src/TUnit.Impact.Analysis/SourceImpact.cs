@@ -1626,7 +1626,8 @@ internal sealed class SourceImpact
 
         static string Declaration(MemberDeclarationSyntax member) => member.Kind() + ":" + member switch
         {
-            BaseTypeDeclarationSyntax type => type.Identifier.ValueText,
+            // C and C<T> are other types.
+            BaseTypeDeclarationSyntax type => type.Identifier.ValueText + "`" + ((type as TypeDeclarationSyntax)?.TypeParameterList?.Parameters.Count ?? 0),
             MethodDeclarationSyntax method => method.Identifier.ValueText + method.TypeParameterList + method.ParameterList,
             BaseMethodDeclarationSyntax other => other.ParameterList.ToString(),
             PropertyDeclarationSyntax property => property.Identifier.ValueText,

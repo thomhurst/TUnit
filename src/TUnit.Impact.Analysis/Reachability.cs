@@ -1279,7 +1279,19 @@ internal sealed class Reachability
                 adds.AddRange(type.GetMembers("Add").OfType<IMethodSymbol>().Where(add => !add.IsStatic));
             }
 
-            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo));
+            // An instance Add that cannot take an element leaves it to an extension Add.
+            var compilation = collection.SemanticModel?.Compilation;
+            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo)) || compilation == null ||
+                collection.Elements.Any(element => ElementType(element) is not { } type ||
+                    !adds.Any(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional) &&
+                        compilation.HasImplicitConversion(type, add.Parameters[0].Type)));
+
+            static ITypeSymbol? ElementType(IOperation element) => element switch
+            {
+                ISpreadOperation spread => spread.ElementType,
+                IConversionOperation conversion => conversion.Operand.Type,
+                _ => element.Type
+            };
         }
 
         private static bool TakesCallerInfo(IParameterSymbol parameter) => parameter.GetAttributes().Any(attribute =>
@@ -1579,15 +1591,18 @@ internal sealed class Reachability
             };
         }
 
-        // return null; or return default;, which runs no code.
-        private static bool ReturnsNothing(SyntaxNode statement) =>
-            statement is ReturnStatementSyntax { Expression: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression or (int)SyntaxKind.DefaultLiteralExpression } };
+        // return null; or return default;, which runs no code: unless a user-defined conversion turns the value into the return type.
+        private bool ReturnsNothing(SyntaxNode statement) => statement is ReturnStatementSyntax { Expression: { } value } && IsNothing(value);
+
+        private bool IsNothing(ExpressionSyntax value) =>
+            value is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression or (int)SyntaxKind.DefaultLiteralExpression } &&
+            model.GetConversion(value, token).MethodSymbol == null;
 
         // A declaration whose only code returns null, such as an overload that leaves every type to another one, has no code of its own.
-        private static bool RunsNothing(SyntaxNode code) => code switch
+        private bool RunsNothing(SyntaxNode code) => code switch
         {
             BaseMethodDeclarationSyntax { Body.Statements: [var only] } => ReturnsNothing(only),
-            BaseMethodDeclarationSyntax { ExpressionBody.Expression: LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression or (int)SyntaxKind.DefaultLiteralExpression } } => true,
+            BaseMethodDeclarationSyntax { ExpressionBody.Expression: var value } => IsNothing(value),
             _ => false
         };
 

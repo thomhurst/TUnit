@@ -1458,6 +1458,9 @@ public class ImpactReachabilityTests
         "class C {\npublic static string A() => \"\";\n#nullable enable\npublic static string B() => \"\"; }", false)]
     [Arguments("a #nullable directive moved between equal tokens", "class C { public static (\n#nullable disable\nstring, string) M() => default; }",
         "class C { public static (string,\n#nullable disable\nstring) M() => default; }", false)]
+    [Arguments("a #nullable directive moved to a generic type of the same name",
+        "class C {\n#nullable disable\npublic static string M() => \"\"; }\nclass C<T> {\npublic static string M() => \"\"; }",
+        "class C {\npublic static string M() => \"\"; }\nclass C<T> {\n#nullable disable\npublic static string M() => \"\"; }", false)]
     [Arguments("a changed body under a stable directive", "#nullable enable\nclass C { public static string M() => \"a\"; }",
         "#nullable enable\nclass C { public static string M() => \"b\"; }", true)]
     public async Task Generated_Output_Is_Compared_By_Declaration_Only_When_They_Tell_What_Changed(string scenario, string before, string after, bool precise)
@@ -1479,6 +1482,8 @@ public class ImpactReachabilityTests
     [Arguments("a collection expression", "static Bag M() => [1];", true)]
     [Arguments("a collection expression with an inherited Add", "static DerivedBag M() => [1];", true)]
     [Arguments("a collection expression with an extension Add", "static ExtensionBag M() => [1];", true)]
+    [Arguments("a collection expression whose instance Add cannot take the element", "static TextBag M() => [1];", true)]
+    [Arguments("a collection expression whose instance Add takes the element", "static TextBag M() => [\"a\"];", false)]
     [Arguments("a collection expression of a list", "static List<int> M() => [1];", false)]
     [Arguments("a collection expression of a span", "static int M() { System.ReadOnlySpan<int> span = [1]; return span.Length; }", false)]
     [Arguments("an indexer given the line", "static int M(Grid grid) => grid[0, 7];", false)]
@@ -1502,11 +1507,46 @@ public class ImpactReachabilityTests
                 public IEnumerator<int> GetEnumerator() => null!;
                 IEnumerator IEnumerable.GetEnumerator() => null!;
             }
-            static class Extensions { public static void Add(this ExtensionBag bag, int item, [CallerLineNumber] int line = 0) { } }
+            class TextBag : IEnumerable<object>
+            {
+                public void Add(string item) { }
+                public IEnumerator<object> GetEnumerator() => null!;
+                IEnumerator IEnumerable.GetEnumerator() => null!;
+            }
+            static class Extensions
+            {
+                public static void Add(this ExtensionBag bag, int item, [CallerLineNumber] int line = 0) { }
+                public static void Add(this TextBag bag, int item, [CallerLineNumber] int line = 0) { }
+            }
             static class C { CODE }
             """.Replace("CODE", code))], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
         await Assert.That(Reachability.PassesCallerInfo(compilation.GetSemanticModel(compilation.SyntaxTrees[0]), default)).IsEqualTo(passes).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("object?", true)]
+    [Arguments("Result", false)]
+    public async Task A_Method_That_Dispatches_On_A_Type_Only_Registers_When_Its_Null_Runs_No_Conversion(string returns, bool onlyRegisters)
+    {
+        // return null; into Result calls the implicit operator, which is code of the repository that runs for every type.
+        var code = Usings + App + """
+            class Widget { }
+            struct Result { public static implicit operator Result(string? text) { App.Changed(); return default; } }
+            #nullable enable
+            class Factory
+            {
+                public RETURNS Pick(Type type)
+                {
+                    if (type == typeof(Widget)) return "widget";
+                    return null;
+                }
+            }
+            """.Replace("RETURNS", returns);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var member = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])).Members["Factory::Pick"];
+        await Assert.That(member.OnlyRegisters && !member.Ordinary).IsEqualTo(onlyRegisters);
     }
 
     [Test]
