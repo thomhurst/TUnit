@@ -91,6 +91,7 @@ public class ImpactReachabilityTests
                 public static int Line([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
                 public static T Resolve<T>() => default!;
             }
+            public sealed class Grid { public int this[int index, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] => line; }
             public static class Registry<T>
             {
                 public static T Resolve() => default!;
@@ -1334,6 +1335,7 @@ public class ImpactReachabilityTests
     [Arguments("AsksForStringByAnnotatedName", "App")]
     [Arguments("AsksForATupleWithoutNames", "App")]
     [Arguments("AsksForANestedTupleWithOtherNames", "App")]
+    [Arguments("AsksThroughAHelperThatBuildsTheType", "App")]
     public async Task A_Registration_Of_Only_Library_Types_Runs_For_Code_That_Asks_For_Them(string test, string? hit)
     {
         // The factory runs for whoever asks the library for string, which need not use Widget.
@@ -1347,6 +1349,7 @@ public class ImpactReachabilityTests
                     Registry.RegisterWith<Widget>(Factory.Instance);
                     Registry.RegisterWith<string>(Factory.Instance);
                     Registry.RegisterWith<List<string>>(Factory.Instance);
+                    Registry.RegisterWith<HashSet<long>>(Factory.Instance);
                     Registry.RegisterWith<(int X, int Y)>(Factory.Instance);
                     Registry.RegisterWith<List<(string Name, int Count)>>(Factory.Instance);
                 }
@@ -1366,6 +1369,8 @@ public class ImpactReachabilityTests
                 [Test] public void AsksForStringByAnnotatedName() => Registry.Resolve<List<string?>>();
                 [Test] public void AsksForATupleWithoutNames() => Registry.Resolve<(int, int)>();
                 [Test] public void AsksForANestedTupleWithOtherNames() => Registry.Resolve<List<(string A, int B)>>();
+                [Test] public void AsksThroughAHelperThatBuildsTheType() => GetSet<long>();
+                static HashSet<T> GetSet<T>() => Registry.Resolve<HashSet<T>>();
                 static T Get<T>() => Registry.Resolve<T>();
             }
             """;
@@ -1403,6 +1408,7 @@ public class ImpactReachabilityTests
     [Test]
     [Arguments("Registry.RegisterAt<Widget>(new object[0]);")]
     [Arguments("Registry.Register<Widget>(() => { Registry.Line(); return new Widget(); });")]
+    [Arguments("Registry.Register<Widget>(() => { _ = new Grid()[0]; return new Widget(); });")]
     public async Task A_Registration_That_Takes_The_Caller_Line_Counts_As_Changed_When_Statements_Are_Added(string registration)
     {
         // Adding a registration above it moves its line, which the comparison of the text cannot see.

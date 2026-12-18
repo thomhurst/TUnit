@@ -125,6 +125,9 @@ internal sealed class Reachability
         }
     }
 
+    /// <summary>The ask of code that can ask a library for any of its types, such as for List&lt;T&gt; in a generic helper.</summary>
+    internal const string AnyLibraryType = "*";
+
     /// <summary>The prefix of the member that holds the assembly attributes of an assembly, followed by its name.</summary>
     internal const string AssemblyAttributes = "assembly:";
 
@@ -277,6 +280,9 @@ internal sealed class Reachability
         private readonly int[] _named;
         private readonly int[] _namedTests;
         private readonly int[] _used;
+        // The types of libraries that a registration counts for, which code that asks for AnyLibraryType can ask for.
+        private readonly int[] _libraryTypes;
+        private readonly int _anyLibraryType;
         // Registrations for types that nothing used yet in this run.
         private readonly Dictionary<int, List<int[]>> _waiting = [];
         // Registrations of a changed module initializer that only registers, with its key. Each one counts as changed.
@@ -330,6 +336,9 @@ internal sealed class Reachability
                 }
             }
 
+            _anyLibraryType = Id(_types, AnyLibraryType);
+            _libraryTypes = source.Members.Values.SelectMany(member => member.Registers.Keys).Where(key => !source.Types.ContainsKey(key))
+                .Distinct(StringComparer.Ordinal).Select(key => _types[key]).ToArray();
             Set(nodes, _members.Count, null);
             Set(typeNodes, _types.Count, null);
             _nodes = nodes.ToArray();
@@ -609,7 +618,17 @@ internal sealed class Reachability
 
                 foreach (var type in node.Asks)
                 {
-                    Use(type);
+                    if (type == _anyLibraryType)
+                    {
+                        foreach (var library in _libraryTypes)
+                        {
+                            Use(library);
+                        }
+                    }
+                    else
+                    {
+                        Use(type);
+                    }
                 }
 
                 foreach (var type in node.Creates)
@@ -1437,12 +1456,13 @@ internal sealed class Reachability
         {
             var registration = key + "#" + call.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var member = part.Member(registration);
-            // Also a call or creation in a callback that the registration hands over, which runs later with the value of now.
+            // Also a call, creation or indexer in a callback that the registration hands over, which runs later with the value of now.
             member.Positional |= model.GetOperation(call, token) is { } operation && operation.DescendantsAndSelf().Any(nested =>
                 (nested switch
                 {
                     IInvocationOperation invocation => invocation.Arguments,
                     IObjectCreationOperation creation => creation.Arguments,
+                    IPropertyReferenceOperation indexer => indexer.Arguments,
                     _ => []
                 }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
                     IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
@@ -1479,20 +1499,26 @@ internal sealed class Reachability
         }
 
         // The key of a closed type of libraries, such as List<Guid>, or null when it holds a type of the repository or a type parameter.
+        // A type of libraries that holds a type parameter, such as List<T> in a generic helper, is AnyLibraryType: what it stands
+        // for depends on the caller. A bare type parameter is asked for at the call site that closes it.
         private string? LibraryKey(ITypeSymbol type)
         {
             if (!_libraryKeys.TryGetValue(type, out var key))
             {
-                _libraryKeys.Add(type, key = Library(type) ? type.ToDisplayString(LibraryFormat) : null);
+                _libraryKeys.Add(type, key = type is ITypeParameterSymbol || Library(type) is not { } open ? null
+                    : open ? AnyLibraryType : type.ToDisplayString(LibraryFormat));
             }
 
             return key;
 
-            bool Library(ITypeSymbol candidate) => candidate switch
+            // Null when it holds a type of the repository, else whether it holds a type parameter.
+            bool? Library(ITypeSymbol candidate) => candidate switch
             {
+                ITypeParameterSymbol => true,
                 IArrayTypeSymbol array => Library(array.ElementType),
-                INamedTypeSymbol named => !InSource(named) && AllTypeArguments(named).All(Library),
-                _ => false
+                INamedTypeSymbol named when !InSource(named) => AllTypeArguments(named).Select(Library).Aggregate((bool?)false,
+                    (all, next) => all == null || next == null ? null : all.Value || next.Value),
+                _ => null
             };
         }
 
@@ -1500,7 +1526,7 @@ internal sealed class Reachability
             model.GetSymbolInfo(call, token).Symbol is IMethodSymbol method
                 ? method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
                     .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type).OfType<ITypeSymbol>())
-                    .Select(LibraryKey).OfType<string>()
+                    .Select(LibraryKey).OfType<string>().Where(key => key != AnyLibraryType)
                 : [];
 
         // The compiler calls the builder that a task-like return type declares, with no call in the source.
