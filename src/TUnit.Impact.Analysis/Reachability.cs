@@ -835,9 +835,12 @@ internal sealed class Reachability
         .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
 
     /// <summary>Whether code of the file leaves out an argument that the compiler fills in from where the call is, such as a line number.</summary>
+    /// The code that can make a call, as SourceImpact.ResolveCallerLines finds it in source files, including the calls that C# makes without
+    /// naming them: the Add of a collection, the appends of an interpolated string handler and the methods of a query.
     internal static bool PassesCallerInfo(SemanticModel model, CancellationToken token) => model.SyntaxTree.GetRoot(token).DescendantNodes()
-        .Where(node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ElementAccessExpressionSyntax or ConstructorInitializerSyntax
-            or PrimaryConstructorBaseTypeSyntax or AttributeSyntax)
+        .Where(node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax
+            or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax or ImplicitElementAccessSyntax
+            or InterpolatedStringExpressionSyntax or QueryExpressionSyntax)
         .Any(node => model.GetOperation(node, token) is { } operation && Walker.PassesCallerInfo(operation));
 
     /// <summary>
@@ -1252,11 +1255,16 @@ internal sealed class Reachability
                 IObjectCreationOperation creation => creation.Arguments,
                 IPropertyReferenceOperation indexer => indexer.Arguments,
                 _ => []
-            }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
-                IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
-                IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute") ||
-                // A #line directive around it can change the file, which the comparison of statements does not see.
-                IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerFilePathAttribute")) == true));
+            }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && TakesCallerInfo(parameter)) ||
+            // A collection expression calls its builder or Add without arguments of its own, so any such parameter is left out.
+            nested is ICollectionExpressionOperation collection && (collection.ConstructMethod is IMethodSymbol construct && construct.Parameters.Any(TakesCallerInfo) ||
+                collection.Type?.GetMembers("Add").OfType<IMethodSymbol>().Any(add => add.Parameters.Any(TakesCallerInfo)) == true));
+
+        private static bool TakesCallerInfo(IParameterSymbol parameter) => parameter.GetAttributes().Any(attribute =>
+            IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
+            IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute") ||
+            // A #line directive around it can change the file, which the comparison of statements does not see.
+            IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerFilePathAttribute"));
 
         /// <summary>
         /// The types that a call registers code for, when it only hands a library that code to keep for later: a library method named

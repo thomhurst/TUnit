@@ -1450,6 +1450,67 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("a changed alias", "namespace G { using V = System.Int32; class C { public static bool M() => typeof(V) == typeof(int); } }",
+        "namespace G { using V = System.Int64; class C { public static bool M() => typeof(V) == typeof(int); } }", false)]
+    [Arguments("a changed #nullable directive", "#nullable enable\nclass C { public static string M() => \"\"; }",
+        "#nullable disable\nclass C { public static string M() => \"\"; }", false)]
+    [Arguments("a moved #nullable directive", "class C {\n#nullable enable\npublic static string A() => \"\";\npublic static string B() => \"\"; }",
+        "class C {\npublic static string A() => \"\";\n#nullable enable\npublic static string B() => \"\"; }", false)]
+    [Arguments("a changed body under a stable directive", "#nullable enable\nclass C { public static string M() => \"a\"; }",
+        "#nullable enable\nclass C { public static string M() => \"b\"; }", true)]
+    public async Task Generated_Output_Is_Compared_By_Declaration_Only_When_They_Tell_What_Changed(string scenario, string before, string after, bool precise)
+    {
+        const string path = "obj/Gen/Gen.Generator/C.g.cs";
+        var source = new SourceImpact();
+        source.CompareGenerated(path, CSharpSyntaxTree.ParseText(before, path: path), CSharpSyntaxTree.ParseText(after, path: path));
+        var changes = source.TakeGeneratedChanges(path);
+        await Assert.That(changes is not null).IsEqualTo(precise).Because(scenario);
+        if (precise)
+        {
+            await Assert.That(changes!.Value.Members).IsEquivalentTo(["C::M"]).Because(scenario);
+            await Assert.That(changes.Value.Types).IsEmpty().Because(scenario);
+        }
+    }
+
+    [Test]
+    [Arguments("a conditional indexer", "static int M(Grid? grid) => grid?[0] ?? 0;", true)]
+    [Arguments("a collection expression", "static Bag M() => [1];", true)]
+    [Arguments("an indexer given the line", "static int M(Grid grid) => grid[0, 7];", false)]
+    [Arguments("no call", "static int M() => 1;", false)]
+    public async Task Generated_Output_That_Passes_Its_Line_Counts_Whole(string scenario, string code, bool passes)
+    {
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText("""
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
+            class Grid { public int this[int index, [CallerLineNumber] int line = 0] => line; }
+            class Bag : IEnumerable<int>
+            {
+                public void Add(int item, [CallerLineNumber] int line = 0) { }
+                public IEnumerator<int> GetEnumerator() => null!;
+                IEnumerator IEnumerable.GetEnumerator() => null!;
+            }
+            static class C { CODE }
+            """.Replace("CODE", code))], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
+        await Assert.That(Reachability.PassesCallerInfo(compilation.GetSemanticModel(compilation.SyntaxTrees[0]), default)).IsEqualTo(passes).Because(scenario);
+    }
+
+    [Test]
+    public async Task An_Overload_Only_Keeps_The_Branches_That_Its_Own_Merge_Base_Had()
+    {
+        // Pick(Type) gains the branch for int that Pick<T>(Type) had already. The parameter lists alone do not tell them apart.
+        const string generic = "public object? Pick<T>(System.Type type) { if (type == typeof(int)) return 1; return null; }";
+        var before = CSharpSyntaxTree.ParseText("class F { public object? Pick(System.Type type) { return null; } " + generic + " }").GetRoot();
+        var after = CSharpSyntaxTree.ParseText("class F { public object? Pick(System.Type type) { if (type == typeof(int)) return 1; return null; } " + generic + " }").GetRoot();
+        var source = new SourceImpact();
+        source.RecordDropped(before, after);
+        var added = after.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax>().First();
+        await Assert.That(source.Touched.Kept["F::Pick"]).DoesNotContain("F::Pick#" + added.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await Assert.That(source.Touched.Kept["F::Pick"]).Contains("F::Pick#" + after.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax>().Last().SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Test]
     public async Task A_Type_Nested_In_A_Generic_Library_Type_Is_Asked_For_Without_Failing()
     {
         // Dictionary<string, List<int>>.Enumerator, KeyCollection and ValueCollection have no type arguments of their own (#8184).

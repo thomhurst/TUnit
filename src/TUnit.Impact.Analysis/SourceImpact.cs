@@ -1528,18 +1528,28 @@ internal sealed class SourceImpact
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
         // Overloads count under one key, and each keeps its own registrations, which sit at other positions of the file.
         var matched = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        var paired = new HashSet<MethodDeclarationSyntax>();
         foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
-            // Compare an overload with the one that has the same parameters.
-            if (methods.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList)) is { } counterpart)
+            // Compare an overload with the one that has the same parameters and type parameters. When that is not one declaration,
+            // such as with two declarations in partial types, what one kept can be what the other added.
+            var counterparts = methods.GetValueOrDefault(key)?.Where(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList) &&
+                (candidate.TypeParameterList?.Parameters.Count ?? 0) == (method.TypeParameterList?.Parameters.Count ?? 0)).ToArray() ?? [];
+            if (counterparts.Length > 0)
             {
                 if (!matched.TryGetValue(key, out var all))
                 {
                     matched.Add(key, all = new(StringComparer.Ordinal));
                 }
 
-                all.UnionWith(Matched(key, method, counterpart));
+                if (counterparts.Length > 1 || !paired.Add(counterparts[0]))
+                {
+                    ambiguous.Add(key);
+                }
+
+                all.UnionWith(Matched(key, method, counterparts[0]));
             }
             else
             {
@@ -1550,7 +1560,7 @@ internal sealed class SourceImpact
 
         foreach (var (key, kept) in matched)
         {
-            Keep(key, kept);
+            Keep(key, ambiguous.Contains(key) ? new(StringComparer.Ordinal) : kept);
         }
 
         RecordAdded(old, current);
@@ -1579,9 +1589,30 @@ internal sealed class SourceImpact
     internal void CompareGenerated(string path, SyntaxTree? old, SyntaxTree current, CancellationToken token = default)
     {
         _generatedChanges[path] = old?.Options is CSharpParseOptions before && current.Options is CSharpParseOptions after &&
-            before.LanguageVersion == after.LanguageVersion && before.PreprocessorSymbolNames.SequenceEqual(after.PreprocessorSymbolNames, StringComparer.Ordinal)
-                ? TypeChanges.Compare(old.GetCompilationUnitRoot(token), current.GetCompilationUnitRoot(token))
+            before.LanguageVersion == after.LanguageVersion && before.PreprocessorSymbolNames.SequenceEqual(after.PreprocessorSymbolNames, StringComparer.Ordinal) &&
+            Directives(old.GetCompilationUnitRoot(token)).SequenceEqual(Directives(current.GetCompilationUnitRoot(token)), StringComparer.Ordinal) &&
+            TypeChanges.Compare(old.GetCompilationUnitRoot(token), current.GetCompilationUnitRoot(token)) is { } changes &&
+            // A changed using directive, such as an alias for another type, binds unchanged code to other code.
+            changes.AddedImports.Count + changes.RemovedImports.Count == 0
+                ? changes
                 : null;
+
+        // A directive that the comparison of tokens does not see, such as #nullable disable, and the declaration it is in front of: its
+        // text or its place can change what the declarations mean, such as the nullability that reflection reports.
+        static IEnumerable<string> Directives(CompilationUnitSyntax root) => root.DescendantTrivia().Where(trivia => trivia.IsDirective)
+            .Select(trivia => string.Join(" ", trivia.GetStructure()!.DescendantTokens().Select(token => token.Text)) + " @ " +
+                string.Join("/", trivia.Token.Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().Reverse().Select(Declaration) ?? []) + " " + trivia.Token.Text);
+
+        static string Declaration(MemberDeclarationSyntax member) => member.Kind() + ":" + member switch
+        {
+            BaseTypeDeclarationSyntax type => type.Identifier.ValueText,
+            MethodDeclarationSyntax method => method.Identifier.ValueText + method.TypeParameterList + method.ParameterList,
+            BaseMethodDeclarationSyntax other => other.ParameterList.ToString(),
+            PropertyDeclarationSyntax property => property.Identifier.ValueText,
+            BaseFieldDeclarationSyntax field => string.Join(",", field.Declaration.Variables.Select(variable => variable.Identifier.ValueText)),
+            BaseNamespaceDeclarationSyntax space => space.Name.ToString(),
+            _ => ""
+        };
     }
 
     /// <summary>
