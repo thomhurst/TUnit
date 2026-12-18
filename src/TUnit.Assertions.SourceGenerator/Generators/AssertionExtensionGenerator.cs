@@ -100,15 +100,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
             return null;
         }
 
-        // Check for RequiresUnreferencedCode attribute
-        var RequiresUnreferencedCodeAttr = classSymbol.GetAttributes()
-            .FirstOrDefault(attr => attr.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
-        string? RequiresUnreferencedCodeMessage = null;
-        if (RequiresUnreferencedCodeAttr != null && RequiresUnreferencedCodeAttr.ConstructorArguments.Length > 0)
-        {
-            RequiresUnreferencedCodeMessage = RequiresUnreferencedCodeAttr.ConstructorArguments[0].Value.ToInvariantString();
-        }
-
         // Everything below is flattened to strings so the pipeline model compares by value and
         // doesn't keep symbols (and their compilation) alive between runs.
         var typeParam = assertionBaseType.TypeArguments[0];
@@ -186,7 +177,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
                     p.Name,
                     p.Type.ToDisplayString(),
                     p.HasExplicitDefaultValue ? DefaultValueFormatter.FormatDefaultValue(p.ExplicitDefaultValue, p.Type) : null)).ToImmutableEquatableArray(),
-                GetRequiresUnreferencedCodeMessage(constructor, RequiresUnreferencedCodeMessage),
                 GetForwardedAttributes(constructor, classSymbol),
                 emitPinned,
                 classDocumentationId is null ? null : GetDocumentationId(constructor, cancellationToken),
@@ -265,14 +255,20 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
 
     /// <summary>
     /// The attributes that tell a caller something, so the generated method carries them as the source does: the same
-    /// ones that the [GenerateAssertion] generator passes on. One on the constructor wins over one on the class.
-    /// RequiresUnreferencedCode has its own field.
+    /// ones that the [GenerateAssertion] generator passes on. One on the constructor wins over one on the class, except
+    /// that an [Obsolete] error on the class wins over a warning on the constructor, as for a caller of the constructor.
     /// </summary>
     private static ImmutableEquatableArray<string> GetForwardedAttributes(IMethodSymbol constructor, INamedTypeSymbol classSymbol)
     {
+        const string CodeAnalysis = "System.Diagnostics.CodeAnalysis";
         var forwarded = new List<string>();
 
-        if (Find("System", "ObsoleteAttribute") is { } obsolete)
+        AddRequires("RequiresUnreferencedCodeAttribute", "RequiresUnreferencedCode");
+        AddRequires("RequiresDynamicCodeAttribute", "RequiresDynamicCode");
+
+        var onConstructor = FindIn(constructor.GetAttributes(), "System", "ObsoleteAttribute");
+        var onClass = FindIn(classSymbol.GetAttributes(), "System", "ObsoleteAttribute");
+        if ((onClass is not null && IsError(onClass) && (onConstructor is null || !IsError(onConstructor)) ? onClass : onConstructor ?? onClass) is { } obsolete)
         {
             forwarded.Add(AttributeForwardingFormatters.FormatObsolete(obsolete, "global::"));
         }
@@ -282,45 +278,31 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
             forwarded.Add(AttributeForwardingFormatters.FormatEditorBrowsable(editorBrowsable, "global::"));
         }
 
-        if (Find("System.Diagnostics.CodeAnalysis", "RequiresDynamicCodeAttribute") is { ConstructorArguments.Length: > 0 } dynamicCode
-            && dynamicCode.ConstructorArguments[0].Value is string message)
-        {
-            var url = dynamicCode.NamedArguments.FirstOrDefault(argument => argument.Key == "Url").Value.Value is string link
-                ? $", Url = {SymbolDisplay.FormatLiteral(link, quote: true)}"
-                : "";
-            forwarded.Add($"[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode({SymbolDisplay.FormatLiteral(message, quote: true)}{url})]");
-        }
-
         return forwarded.ToImmutableEquatableArray();
+
+        void AddRequires(string attributeName, string emittedName)
+        {
+            if (Find(CodeAnalysis, attributeName) is { ConstructorArguments.Length: > 0 } requires
+                && requires.ConstructorArguments[0].Value is string message
+                && message.Length > 0)
+            {
+                var url = requires.NamedArguments.FirstOrDefault(argument => argument.Key == "Url").Value.Value is string link
+                    ? $", Url = {SymbolDisplay.FormatLiteral(link, quote: true)}"
+                    : "";
+                forwarded.Add($"[global::{CodeAnalysis}.{emittedName}({SymbolDisplay.FormatLiteral(message, quote: true)}{url})]");
+            }
+        }
 
         AttributeData? Find(string attributeNamespace, string name)
             => FindIn(constructor.GetAttributes(), attributeNamespace, name) ?? FindIn(classSymbol.GetAttributes(), attributeNamespace, name);
+
+        static bool IsError(AttributeData obsolete)
+            => obsolete.ConstructorArguments.Length > 1 && obsolete.ConstructorArguments[1].Value is true;
 
         static AttributeData? FindIn(ImmutableArray<AttributeData> attributes, string attributeNamespace, string name)
             => attributes.FirstOrDefault(attr => attr.AttributeClass is { } attributeClass
                 && attributeClass.Name == name
                 && attributeClass.ContainingNamespace?.ToDisplayString() == attributeNamespace);
-    }
-
-    private static string? GetRequiresUnreferencedCodeMessage(IMethodSymbol constructor, string? classLevelMessage)
-    {
-        // Check for RequiresUnreferencedCode attribute on the constructor first, then fall back to class-level
-        var constructorRequiresUnreferencedCodeAttr = constructor.GetAttributes()
-            .FirstOrDefault(attr => attr.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
-
-        if (constructorRequiresUnreferencedCodeAttr != null && constructorRequiresUnreferencedCodeAttr.ConstructorArguments.Length > 0)
-        {
-            // Constructor-level attribute takes precedence
-            return constructorRequiresUnreferencedCodeAttr.ConstructorArguments[0].Value.ToInvariantString();
-        }
-
-        if (!string.IsNullOrEmpty(classLevelMessage))
-        {
-            // Fall back to class-level attribute
-            return classLevelMessage;
-        }
-
-        return null;
     }
 
     private static INamedTypeSymbol? GetAssertionBaseType(INamedTypeSymbol classSymbol)
@@ -447,7 +429,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
 
         // The first parameter (AssertionContext<T>) is already skipped by the transform
         var additionalParams = constructor.Parameters;
-        var requiresUnreferencedCodeMessage = constructor.RequiresUnreferencedCodeMessage;
         var genericParams = data.GenericParams;
         var typeConstraints = data.TypeConstraints;
 
@@ -474,13 +455,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
             sourceBuilder.AppendLine("    /// </summary>");
         }
 
-        // Add RequiresUnreferencedCode attribute if present (from constructor or class level)
-        if (!string.IsNullOrEmpty(requiresUnreferencedCodeMessage))
-        {
-            sourceBuilder.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(requiresUnreferencedCodeMessage!, quote: true)})]");
-        }
-
-        // [Obsolete], [EditorBrowsable] and [RequiresDynamicCode], so that a caller sees them as on the source.
+        // [RequiresUnreferencedCode], [RequiresDynamicCode], [Obsolete] and [EditorBrowsable], as on the source.
         foreach (var attribute in constructor.ForwardedAttributes)
         {
             sourceBuilder.AppendLine($"    {attribute}");
@@ -697,7 +672,6 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
     /// </summary>
     private sealed record ConstructorData(
         ImmutableEquatableArray<ParameterData> Parameters,
-        string? RequiresUnreferencedCodeMessage,
         ImmutableEquatableArray<string> ForwardedAttributes,
         bool EmitPinned,
         string? DocumentationId,

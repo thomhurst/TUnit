@@ -177,7 +177,13 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             var classLevel = generatedFiles.Single(f => f.Contains("IsLegacyReproValueAssertionExtensions"));
 
             await Assert.That(constructorLevel).Contains("[global::System.Obsolete(\"Use the parameterless overload.\")]");
-            await Assert.That(System.Text.RegularExpressions.Regex.Matches(constructorLevel, "Obsolete").Count).IsEqualTo(1);
+            // The obsolete constructor and its negated form, not the other constructor.
+            await Assert.That(System.Text.RegularExpressions.Regex.Matches(constructorLevel, "Obsolete").Count).IsEqualTo(2);
+            await Assert.That(constructorLevel).Contains("IsNotReproValue(this IAssertionSource<int> source, int legacy");
+
+            var mixed = generatedFiles.Single(f => f.Contains("IsMixedReproValueAssertionExtensions"));
+            await Assert.That(mixed).Contains("[global::System.Obsolete(\"Retired.\", true)]");
+            await Assert.That(mixed).DoesNotContain("Use the other constructor.");
             await Assert.That(classLevel).Contains("[global::System.Obsolete(\"Use IsReproValue instead.\", true)]");
 
             var both = generatedFiles.Single(f => f.Contains("IsReflectedReproValueAssertionExtensions"));
@@ -185,7 +191,7 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             await Assert.That(both).Contains("[global::System.ComponentModel.EditorBrowsable((global::System.ComponentModel.EditorBrowsableState)1)]");
 #if NET
             // .NET Framework has no RequiresUnreferencedCode and RequiresDynamicCode to read.
-            await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"Reads members by reflection.\")]");
+            await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"Reads members by reflection.\", Url = \"https://example.com/trim\")]");
             await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"Builds a type at run time.\", Url = \"https://example.com/aot\")]");
 #endif
 
@@ -201,7 +207,9 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
                     {
                         _ = source.IsReproValue();
                         _ = source.IsReproValue(1);
+                        _ = source.IsNotReproValue(1);
                         _ = source.IsLegacyReproValue();
+                        _ = source.IsMixedReproValue(1);
                     }
                 }
                 """;
@@ -212,9 +220,9 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
                 .Select(d => $"{d.Id} at line {d.Location.GetLineSpan().StartLinePosition.Line + 1} of {(d.Location.SourceTree?.ToString().Contains("class Callers") == true ? "the caller" : "other code")}")
                 .ToArray();
 
-            // The obsolete constructor warns its caller only, the class marked as an error fails its caller, and the
-            // generated code itself compiles, also for the class marked as an error.
-            await Assert.That(obsolete).IsEquivalentTo(["CS0618 at line 11 of the caller", "CS0619 at line 12 of the caller"]);
+            // The obsolete constructor warns its caller (also of the negated form), a class marked as an error fails its
+            // caller, also where a constructor only warns, and the generated code itself compiles.
+            await Assert.That(obsolete).IsEquivalentTo(["CS0618 at line 11 of the caller", "CS0618 at line 12 of the caller", "CS0619 at line 13 of the caller", "CS0619 at line 14 of the caller"]);
         });
 
     [Test]

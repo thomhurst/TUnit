@@ -6,7 +6,7 @@ using TUnit.Assertions.Core;
 namespace TUnit.Assertions.Tests.TestData;
 
 /// <summary>An assertion with an obsolete constructor: only its own generated method is obsolete.</summary>
-[AssertionExtension("IsReproValue")]
+[AssertionExtension("IsReproValue", NegatedMethodName = "IsNotReproValue")]
 public sealed class IsReproValueAssertion : Assertion<int>
 {
     public IsReproValueAssertion(AssertionContext<int> context) : base(context) { }
@@ -32,7 +32,7 @@ public sealed class IsLegacyReproValueAssertion : Assertion<int>
 }
 
 /// <summary>Several attributes: the generated method keeps RequiresUnreferencedCode and gets the others.</summary>
-[System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Reads members by reflection.")]
+[System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Reads members by reflection.", Url = "https://example.com/trim")]
 [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Builds a type at run time.", Url = "https://example.com/aot")]
 [AssertionExtension("IsReflectedReproValue")]
 public sealed class IsReflectedReproValueAssertion : Assertion<int>
@@ -44,4 +44,17 @@ public sealed class IsReflectedReproValueAssertion : Assertion<int>
     protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata) => Task.FromResult(AssertionResult.Passed);
 
     protected override string GetExpectation() => "a reflected repro value";
+}
+
+/// <summary>An error on the class wins over a warning on a constructor, as for a caller of that constructor.</summary>
+[Obsolete("Retired.", true)]
+[AssertionExtension("IsMixedReproValue")]
+public sealed class IsMixedReproValueAssertion : Assertion<int>
+{
+    [Obsolete("Use the other constructor.")]
+    public IsMixedReproValueAssertion(AssertionContext<int> context, int legacy) : base(context) { _ = legacy; }
+
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata) => Task.FromResult(AssertionResult.Passed);
+
+    protected override string GetExpectation() => "a mixed repro value";
 }
