@@ -321,20 +321,32 @@ internal sealed class SourceImpact
             return;
         }
 
+        const string line = "System.Runtime.CompilerServices.CallerLineNumberAttribute";
+        const string expression = "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute";
         var tree = model.SyntaxTree;
-        foreach (var node in tree.GetRoot(token).DescendantNodes(node => node is not AttributeListSyntax))
+        foreach (var node in tree.GetRoot(token).DescendantNodes())
         {
             if (node is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax or
-                ElementAccessExpressionSyntax or ElementBindingExpressionSyntax))
+                ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax))
             {
                 continue;
             }
 
+            // A moved call passes another line. One on an edited line can pass other text: the comparison ignores whitespace and
+            // comments, but CallerArgumentExpression passes them on.
             var lines = tree.GetLineSpan(node.Span, token);
-            if (lines.EndLinePosition.Line < first || lines.StartLinePosition.Line >= end && !moves || !PassesCallerLine(model.GetOperation(node, token)) ||
-                Owner(node) is not { } key)
+            var edited = lines.EndLinePosition.Line >= first && lines.StartLinePosition.Line < end;
+            var moved = lines.EndLinePosition.Line >= first && (moves || edited);
+            if (!moved || !Passes(node, line) && !(edited && Passes(node, expression)))
             {
                 continue;
+            }
+
+            if (Owner(node) is not { } key)
+            {
+                // An attribute of a type, a parameter of one or the assembly: the type stores the value, so anything can read it.
+                Opaque(file, "an attribute that takes [CallerLineNumber] or [CallerArgumentExpression] moved or changed");
+                return;
             }
 
             Changed.Add(key);
@@ -342,17 +354,24 @@ internal sealed class SourceImpact
             _observable = null;
         }
 
-        static bool PassesCallerLine(IOperation? operation) => (operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
-        {
-            IInvocationOperation call => LeavesOut(call.Arguments),
-            IObjectCreationOperation creation => LeavesOut(creation.Arguments),
-            IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments),
-            _ => false
-        };
+        bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied
+            ? model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor && constructor.Parameters.Any(parameter => Takes(parameter, attribute) &&
+                !(applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null)
+                    .Select((argument, index) => argument.NameColon?.Name.Identifier.ValueText ?? constructor.Parameters.ElementAtOrDefault(index)?.Name)
+                    .Contains(parameter.Name))
+            : (model.GetOperation(node, token) is var operation && operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
+            {
+                IInvocationOperation call => LeavesOut(call.Arguments, attribute),
+                IObjectCreationOperation creation => LeavesOut(creation.Arguments, attribute),
+                IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments, attribute),
+                _ => false
+            };
 
-        static bool LeavesOut(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments) => arguments.Any(argument =>
-            argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes()
-                .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.CallerLineNumberAttribute") == true);
+        static bool LeavesOut(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, string attribute) => arguments.Any(argument =>
+            argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && Takes(parameter, attribute));
+
+        static bool Takes(IParameterSymbol parameter, string attribute) =>
+            parameter.GetAttributes().Any(applied => applied.AttributeClass?.ToDisplayString() == attribute);
 
         // The member whose code makes the call, as the index names it.
         string? Owner(SyntaxNode node)

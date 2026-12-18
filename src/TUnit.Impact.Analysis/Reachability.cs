@@ -1354,7 +1354,8 @@ internal sealed class Reachability
                 bool Empty(IMethodSymbol constructor) => constructor.IsImplicitlyDeclared ||
                     constructor.DeclaringSyntaxReferences.All(reference => reference.GetSyntax(token) is ConstructorDeclarationSyntax
                     {
-                        Body.Statements.Count: 0, ExpressionBody: null, Initializer: null or { ArgumentList.Arguments.Count: 0 }
+                        // this() runs another constructor of the type, which can have code.
+                        Body.Statements.Count: 0, ExpressionBody: null, Initializer: null or { ThisOrBaseKeyword.ValueText: "base", ArgumentList.Arguments.Count: 0 }
                     });
             }
 

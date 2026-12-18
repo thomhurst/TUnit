@@ -681,6 +681,13 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("static field created by a constructor that runs another one with code", """
+        class Widget { }
+        sealed class Factory { public Factory(int unused = 0) : this() { } private Factory() => App.Changed(); }
+        static class Holder { public static readonly Factory Instance = new Factory(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Holder.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("static field of an object with an initializer that runs code", """
         class Widget { }
         sealed class Factory { public static readonly Factory Instance = new Factory(); public readonly int Count = Compute(); static int Compute() { App.Changed(); return 1; } }
