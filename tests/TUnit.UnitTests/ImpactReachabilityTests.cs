@@ -1336,6 +1336,8 @@ public class ImpactReachabilityTests
     [Arguments("AsksForATupleWithoutNames", "App")]
     [Arguments("AsksForANestedTupleWithOtherNames", "App")]
     [Arguments("AsksThroughAHelperThatBuildsTheType", "App")]
+    [Arguments("AsksForObject", "App")]
+    [Arguments("AsksForAListOfObjects", "App")]
     public async Task A_Registration_Of_Only_Library_Types_Runs_For_Code_That_Asks_For_Them(string test, string? hit)
     {
         // The factory runs for whoever asks the library for string, which need not use Widget.
@@ -1350,6 +1352,8 @@ public class ImpactReachabilityTests
                     Registry.RegisterWith<string>(Factory.Instance);
                     Registry.RegisterWith<List<string>>(Factory.Instance);
                     Registry.RegisterWith<HashSet<long>>(Factory.Instance);
+                    Registry.RegisterWith<dynamic>(Factory.Instance);
+                    Registry.RegisterWith<Dictionary<int, dynamic[]>>(Factory.Instance);
                     Registry.RegisterWith<(int X, int Y)>(Factory.Instance);
                     Registry.RegisterWith<List<(string Name, int Count)>>(Factory.Instance);
                 }
@@ -1370,6 +1374,8 @@ public class ImpactReachabilityTests
                 [Test] public void AsksForATupleWithoutNames() => Registry.Resolve<(int, int)>();
                 [Test] public void AsksForANestedTupleWithOtherNames() => Registry.Resolve<List<(string A, int B)>>();
                 [Test] public void AsksThroughAHelperThatBuildsTheType() => GetSet<long>();
+                [Test] public void AsksForObject() => Registry.Resolve<object>();
+                [Test] public void AsksForAListOfObjects() => Registry.Resolve<Dictionary<int, object[]>>();
                 static HashSet<T> GetSet<T>() => Registry.Resolve<HashSet<T>>();
                 static T Get<T>() => Registry.Resolve<T>();
             }

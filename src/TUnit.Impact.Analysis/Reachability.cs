@@ -1506,7 +1506,7 @@ internal sealed class Reachability
             if (!_libraryKeys.TryGetValue(type, out var key))
             {
                 _libraryKeys.Add(type, key = type is ITypeParameterSymbol || Library(type) is not { } open ? null
-                    : open ? AnyLibraryType : type.ToDisplayString(LibraryFormat));
+                    : open ? AnyLibraryType : WithoutDynamic(type).ToDisplayString(LibraryFormat));
             }
 
             return key;
@@ -1515,12 +1515,25 @@ internal sealed class Reachability
             bool? Library(ITypeSymbol candidate) => candidate switch
             {
                 ITypeParameterSymbol => true,
+                IDynamicTypeSymbol => false,
                 IArrayTypeSymbol array => Library(array.ElementType),
                 INamedTypeSymbol named when !InSource(named) => AllTypeArguments(named).Select(Library).Aggregate((bool?)false,
                     (all, next) => all == null || next == null ? null : all.Value || next.Value),
                 _ => null
             };
         }
+
+        // dynamic is object to a library, also inside other types.
+        private ITypeSymbol WithoutDynamic(ITypeSymbol type) => type switch
+        {
+            IDynamicTypeSymbol => model.Compilation.GetSpecialType(SpecialType.System_Object),
+            IArrayTypeSymbol array => model.Compilation.CreateArrayTypeSymbol(WithoutDynamic(array.ElementType), array.Rank),
+            INamedTypeSymbol { IsGenericType: true } named when AllTypeArguments(named).Any(argument => argument is IDynamicTypeSymbol or IArrayTypeSymbol or INamedTypeSymbol { IsGenericType: true }) =>
+                named.ContainingType is { } outer && AllTypeArguments(outer).Any()
+                    ? ((INamedTypeSymbol)WithoutDynamic(outer)).GetTypeMembers(named.Name, named.Arity).First().Construct([.. named.TypeArguments.Select(WithoutDynamic)])
+                    : named.ConstructedFrom.Construct([.. named.TypeArguments.Select(WithoutDynamic)]),
+            _ => type
+        };
 
         private IEnumerable<string> LibraryTypes(InvocationExpressionSyntax call) =>
             model.GetSymbolInfo(call, token).Symbol is IMethodSymbol method
