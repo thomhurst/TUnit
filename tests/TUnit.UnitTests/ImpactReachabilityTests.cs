@@ -705,6 +705,13 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("factory whose own constructor takes an omitted params collection of the repository", """
+        class Widget { }
+        class Options : System.Collections.Generic.List<int> { }
+        sealed class Factory : IHandler { public static readonly Factory Instance = new Factory(); public Factory(params Options options) { } public void Handle() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("factory whose base constructor takes an omitted params collection of the repository", """
         class Widget { }
         class Options : System.Collections.Generic.List<int> { }

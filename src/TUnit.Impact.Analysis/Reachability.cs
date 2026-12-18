@@ -1329,7 +1329,7 @@ internal sealed class Reachability
                 }
 
                 // The constructor that each type of the chain runs, as C# chose it.
-                IMethodSymbol? called = constructor;
+                IMethodSymbol? called = Plain(constructor);
                 for (var current = created; current != null; current = current.BaseType)
                 {
                     // A library type: its constructor can call code of the repository through a type argument, or through an override

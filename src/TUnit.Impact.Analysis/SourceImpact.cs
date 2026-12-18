@@ -429,7 +429,7 @@ internal sealed class SourceImpact
             var arguments = (model.GetOperation(node, token) is var operation && operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
             {
                 IInvocationOperation call => call.Arguments,
-                IObjectCreationOperation creation => creation.Arguments,
+                IObjectCreationOperation creation => [.. creation.Arguments, .. Added(creation).SelectMany(add => add.Arguments)],
                 IPropertyReferenceOperation indexer => indexer.Arguments,
                 _ => []
             };
@@ -563,10 +563,15 @@ internal sealed class SourceImpact
             : (model.GetOperation(node, token) is var operation && operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
             {
                 IInvocationOperation call => LeavesOut(call.Arguments, attribute),
-                IObjectCreationOperation creation => LeavesOut(creation.Arguments, attribute),
+                IObjectCreationOperation creation => LeavesOut(creation.Arguments, attribute) ||
+                    Added(creation).Any(add => LeavesOut(add.Arguments, attribute)),
                 IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments, attribute),
                 _ => false
             };
+
+        // The Add calls that a collection initializer makes, also of a collection that a member initializer fills.
+        static IEnumerable<IInvocationOperation> Added(IObjectCreationOperation creation) =>
+            creation.Initializer?.DescendantsAndSelf().OfType<IInvocationOperation>().Where(call => call.IsImplicit) ?? [];
 
         static bool LeavesOut(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, string attribute) => arguments.Any(argument =>
             argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && Takes(parameter, attribute));
