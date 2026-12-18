@@ -1,4 +1,5 @@
 import Link from '@docusaurus/Link';
+import TestRunner from '../components/TestRunner';
 import Layout from '@theme/Layout';
 import {Highlight, themes} from 'prism-react-renderer';
 import {useCallback, useEffect, useRef, useState, type CSSProperties, type JSX, type PointerEvent, type ReactNode} from 'react';
@@ -24,23 +25,29 @@ function Hero(): JSX.Element {
   return (
     <header className={styles.hero}>
       <div className={`${styles.container} ${styles.heroTop}`}>
-        <h1 className={styles.heroTitle}>Know sooner.</h1>
         <div className={styles.heroAside}>
+          <div className={styles.eyebrow}><span aria-hidden="true">&gt;_</span> .NET testing framework</div>
+          <h1 className={styles.heroTitle}>TUnit</h1>
           <p>
-            TUnit is a testing framework for modern .NET. It checks your tests as you type, finds them
-            as you build, and runs them the way you describe.
+            Catch mistakes as you type, discover tests at compile time, and run them in parallel by default.
           </p>
           <div className={styles.actions}>
-            <Link className={styles.primaryButton} to="/docs/getting-started/installation">Get started</Link>
+            <Link className={styles.primaryButton} to="/docs/getting-started/installation">
+              Get started <span aria-hidden="true">→</span>
+            </Link>
             <Link className={styles.textLink} to="/docs/guides/philosophy">Why TUnit?</Link>
           </div>
         </div>
+        <div className={styles.workstation}><TestRunner /></div>
       </div>
       <nav className={`${styles.container} ${styles.timeline}`} aria-label="On this page">
         {chapters.map((chapter, index) => (
           <a key={chapter.id} href={`#${chapter.id}`} style={noteColour(index)}>
-            <span aria-hidden="true" />
+            <span aria-hidden="true">0{index + 1}</span>
             {chapter.label}
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="M8 2v12m-5-5 5 5 5-5" />
+            </svg>
           </a>
         ))}
       </nav>
@@ -52,7 +59,7 @@ function ChapterHead({index, title, children}: {index: number; title: string; ch
   const chapter = chapters[index];
   return (
     <div className={styles.chapterHead}>
-      <p className={styles.chapterLabel} style={noteColour(index)}><span aria-hidden="true" />{chapter.label}</p>
+      <p className={styles.chapterLabel} style={noteColour(index)}><span aria-hidden="true">0{index + 1}</span>{chapter.label}</p>
       <h2 id={`${chapter.id}-title`} className={styles.sectionTitle}>{title}</h2>
       {children}
     </div>
@@ -127,6 +134,7 @@ function TypeChapter(): JSX.Element {
           <Link to="/docs/assertions/awaiting">Awaiting assertions</Link>
         </ChapterHead>
         <figure className={styles.editor}>
+          <div className={styles.filename}>GreetingTests.cs</div>
           <Code flaggedLine={awaited ? undefined : 4} code={greetingTest(awaited)} />
           <figcaption className={awaited ? styles.editorClean : undefined} role="status">
             {awaited ? (
@@ -604,7 +612,7 @@ function Start(): JSX.Element {
 
 export default function Home(): JSX.Element {
   return (
-    <Layout title="Know sooner" description="TUnit is a source-generated testing framework for modern .NET. Tests are checked as you type, discovered at compile time, and run in parallel the way you describe.">
+    <Layout title="Parallel testing for .NET" description="TUnit is a source-generated testing framework for modern .NET. Tests are checked as you type, discovered at compile time, and run in parallel the way you describe.">
       <main className={styles.page}><Hero /><TypeChapter /><BuildChapter /><RunChapter /><Race /><GrowChapter /><Start /></main>
     </Layout>
   );
