@@ -29,7 +29,8 @@ internal sealed class Reachability
         public bool FindsMembers { get; set; }
         // Runs members it found by reflection, such as with MethodBase.Invoke. Those can be tests too.
         public bool InvokesMembers { get; set; }
-        // The attributes on the member, its parameters and its return value, which reflection can construct without running it.
+        // The attributes on the member, its parameters and its return value, which reflection can construct without running it, and
+        // the types that those attributes are given.
         public HashSet<string> Attributes { get; set; } = [];
         // Code that a module initializer hands to a library for a type, such as a factory. It runs only when code asks the
         // library for that type, so it counts once something uses the type. By the type, the members that hold that code.
@@ -1255,7 +1256,9 @@ internal sealed class Reachability
                 }
                 else if (constant.Kind == TypedConstantKind.Type && constant.Value is ITypeSymbol type)
                 {
+                    // Constructing the attribute can create the type it is given.
                     AddNames(member.Names, [type]);
+                    AddNames(member.Attributes, [type]);
                 }
                 else if (constant.Value is string name)
                 {

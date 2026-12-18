@@ -461,6 +461,11 @@ public class ImpactReachabilityTests
         class AuditAttribute : System.Attribute { public AuditAttribute() => App.Changed(); }
         class Tests { [Test] public void Check() => Library.Use(GetType().GetMethod("Another")!.GetCustomAttributes(true)); [Test, Audit] public void Another() { } }
         """)]
+    [Arguments("type given to an attribute of another test that a member lookup reads", """
+        class Helper { public Helper() => App.Changed(); }
+        class AuditAttribute : System.Attribute { public AuditAttribute(System.Type type) => System.Activator.CreateInstance(type); }
+        class Tests { [Test] public void Check() => Library.Use(GetType().GetMethod("Another")!.GetCustomAttributes(true)); [Test, Audit(typeof(Helper))] public void Another() { } }
+        """)]
     [Arguments("test that runs a test of its class that it finds by reflection", """
         class Tests { [Test] public void Check() => GetType().GetMethods()[1].Invoke(this, null); [Test] public void Another() => App.Changed(); }
         """)]
