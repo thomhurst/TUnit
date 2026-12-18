@@ -9,6 +9,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using TUnit.Assertions.SourceGenerator.Models;
 
+using TUnit.SourceGen.Shared;
+
 namespace TUnit.Assertions.SourceGenerator.Generators;
 
 /// <summary>
@@ -185,6 +187,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
                     p.Type.ToDisplayString(),
                     p.HasExplicitDefaultValue ? DefaultValueFormatter.FormatDefaultValue(p.ExplicitDefaultValue, p.Type) : null)).ToImmutableEquatableArray(),
                 GetRequiresUnreferencedCodeMessage(constructor, RequiresUnreferencedCodeMessage),
+                GetForwardedAttributes(constructor, classSymbol),
                 emitPinned,
                 classDocumentationId is null ? null : GetDocumentationId(constructor, cancellationToken),
                 constructor.Parameters[0].Name));
@@ -258,6 +261,45 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         {
             typeConstraints.Add($"where {typeParameter.Name} : {string.Join(", ", constraints)}");
         }
+    }
+
+    /// <summary>
+    /// The attributes that tell a caller something, so the generated method carries them as the source does: the same
+    /// ones that the [GenerateAssertion] generator passes on. One on the constructor wins over one on the class.
+    /// RequiresUnreferencedCode has its own field.
+    /// </summary>
+    private static ImmutableEquatableArray<string> GetForwardedAttributes(IMethodSymbol constructor, INamedTypeSymbol classSymbol)
+    {
+        var forwarded = new List<string>();
+
+        if (Find("System", "ObsoleteAttribute") is { } obsolete)
+        {
+            forwarded.Add(AttributeForwardingFormatters.FormatObsolete(obsolete, "global::"));
+        }
+
+        if (Find("System.ComponentModel", "EditorBrowsableAttribute") is { } editorBrowsable)
+        {
+            forwarded.Add(AttributeForwardingFormatters.FormatEditorBrowsable(editorBrowsable, "global::"));
+        }
+
+        if (Find("System.Diagnostics.CodeAnalysis", "RequiresDynamicCodeAttribute") is { ConstructorArguments.Length: > 0 } dynamicCode
+            && dynamicCode.ConstructorArguments[0].Value is string message)
+        {
+            var url = dynamicCode.NamedArguments.FirstOrDefault(argument => argument.Key == "Url").Value.Value is string link
+                ? $", Url = {SymbolDisplay.FormatLiteral(link, quote: true)}"
+                : "";
+            forwarded.Add($"[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode({SymbolDisplay.FormatLiteral(message, quote: true)}{url})]");
+        }
+
+        return forwarded.ToImmutableEquatableArray();
+
+        AttributeData? Find(string attributeNamespace, string name)
+            => FindIn(constructor.GetAttributes(), attributeNamespace, name) ?? FindIn(classSymbol.GetAttributes(), attributeNamespace, name);
+
+        static AttributeData? FindIn(ImmutableArray<AttributeData> attributes, string attributeNamespace, string name)
+            => attributes.FirstOrDefault(attr => attr.AttributeClass is { } attributeClass
+                && attributeClass.Name == name
+                && attributeClass.ContainingNamespace?.ToDisplayString() == attributeNamespace);
     }
 
     private static string? GetRequiresUnreferencedCodeMessage(IMethodSymbol constructor, string? classLevelMessage)
@@ -436,6 +478,12 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
         if (!string.IsNullOrEmpty(requiresUnreferencedCodeMessage))
         {
             sourceBuilder.AppendLine($"    [global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode({SymbolDisplay.FormatLiteral(requiresUnreferencedCodeMessage!, quote: true)})]");
+        }
+
+        // [Obsolete], [EditorBrowsable] and [RequiresDynamicCode], so that a caller sees them as on the source.
+        foreach (var attribute in constructor.ForwardedAttributes)
+        {
+            sourceBuilder.AppendLine($"    {attribute}");
         }
 
         // Add OverloadResolutionPriority attribute if specified
@@ -650,6 +698,7 @@ public sealed class AssertionExtensionGenerator : IIncrementalGenerator
     private sealed record ConstructorData(
         ImmutableEquatableArray<ParameterData> Parameters,
         string? RequiresUnreferencedCodeMessage,
+        ImmutableEquatableArray<string> ForwardedAttributes,
         bool EmitPinned,
         string? DocumentationId,
         string ContextParameterName

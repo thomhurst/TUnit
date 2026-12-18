@@ -1,0 +1,47 @@
+using System;
+using System.Threading.Tasks;
+using TUnit.Assertions.Attributes;
+using TUnit.Assertions.Core;
+
+namespace TUnit.Assertions.Tests.TestData;
+
+/// <summary>An assertion with an obsolete constructor: only its own generated method is obsolete.</summary>
+[AssertionExtension("IsReproValue")]
+public sealed class IsReproValueAssertion : Assertion<int>
+{
+    public IsReproValueAssertion(AssertionContext<int> context) : base(context) { }
+
+    [Obsolete("Use the parameterless overload.")]
+    public IsReproValueAssertion(AssertionContext<int> context, int legacy) : base(context) { _ = legacy; }
+
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata) => Task.FromResult(AssertionResult.Passed);
+
+    protected override string GetExpectation() => "a repro value";
+}
+
+/// <summary>An obsolete assertion class: every generated method is obsolete, an error where the class says so.</summary>
+[Obsolete("Use IsReproValue instead.", true)]
+[AssertionExtension("IsLegacyReproValue")]
+public sealed class IsLegacyReproValueAssertion : Assertion<int>
+{
+    public IsLegacyReproValueAssertion(AssertionContext<int> context) : base(context) { }
+
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata) => Task.FromResult(AssertionResult.Passed);
+
+    protected override string GetExpectation() => "a legacy repro value";
+}
+
+/// <summary>Several attributes: the generated method keeps RequiresUnreferencedCode and gets the others.</summary>
+[System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Reads members by reflection.")]
+[System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Builds a type at run time.", Url = "https://example.com/aot")]
+[AssertionExtension("IsReflectedReproValue")]
+public sealed class IsReflectedReproValueAssertion : Assertion<int>
+{
+    [Obsolete("Use IsReproValue instead.")]
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public IsReflectedReproValueAssertion(AssertionContext<int> context) : base(context) { }
+
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata) => Task.FromResult(AssertionResult.Passed);
+
+    protected override string GetExpectation() => "a reflected repro value";
+}

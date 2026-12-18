@@ -164,6 +164,31 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
         });
 
     [Test]
+    public Task AssertionWithObsolete() => RunTest(
+        Path.Combine(Git.TestsDirectory.FullName,
+            "TUnit.Assertions.SourceGenerator.Tests",
+            "TestData",
+            "ObsoleteAssertionExtension.cs"),
+        async generatedFiles =>
+        {
+            var constructorLevel = generatedFiles.Single(f => f.Contains("IsReproValueAssertionExtensions"));
+            var classLevel = generatedFiles.Single(f => f.Contains("IsLegacyReproValueAssertionExtensions"));
+
+            await Assert.That(constructorLevel).Contains("[global::System.Obsolete(\"Use the parameterless overload.\")]");
+            await Assert.That(System.Text.RegularExpressions.Regex.Matches(constructorLevel, "Obsolete").Count).IsEqualTo(1);
+            await Assert.That(classLevel).Contains("[global::System.Obsolete(\"Use IsReproValue instead.\", true)]");
+
+            var both = generatedFiles.Single(f => f.Contains("IsReflectedReproValueAssertionExtensions"));
+            await Assert.That(both).Contains("[global::System.Obsolete(\"Use IsReproValue instead.\")]");
+            await Assert.That(both).Contains("[global::System.ComponentModel.EditorBrowsable((global::System.ComponentModel.EditorBrowsableState)1)]");
+#if NET
+            // .NET Framework has no RequiresUnreferencedCode and RequiresDynamicCode to read.
+            await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"Reads members by reflection.\")]");
+            await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"Builds a type at run time.\", Url = \"https://example.com/aot\")]");
+#endif
+        });
+
+    [Test]
     public Task AssertionWithMultipleConstructors() => RunTest(
         Path.Combine(Git.TestsDirectory.FullName,
             "TUnit.Assertions.SourceGenerator.Tests",
