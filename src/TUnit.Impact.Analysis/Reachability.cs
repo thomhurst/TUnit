@@ -1486,8 +1486,11 @@ internal sealed class Reachability
 
                 // Code that receives a member that reflection found can run it, as Expression.Call or MethodInvoker.Create can, or a
                 // library that is given a type can run its methods. Reading metadata, such as checking an attribute, runs none.
+                // Storing it anywhere but in a local, such as through a property setter or an indexer, hands it on too.
                 if (symbol.Symbol != null && InvokesMembers(symbol.Symbol) || symbol.Symbol is IMethodSymbol callee && !ReadsMetadata(callee) &&
-                        Received(expression, callee).Any(value => CarriesMember(model.GetTypeInfo(value, token).Type)))
+                        Received(expression, callee).Any(value => CarriesMember(model.GetTypeInfo(value, token).Type)) ||
+                    expression is AssignmentExpressionSyntax stored && CarriesMember(model.GetTypeInfo(stored.Right, token).Type) &&
+                        model.GetSymbolInfo(stored.Left, token).Symbol is not (ILocalSymbol or IDiscardSymbol))
                 {
                     member.InvokesMembers = true;
                 }

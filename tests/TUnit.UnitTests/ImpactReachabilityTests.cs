@@ -55,7 +55,7 @@ public class ImpactReachabilityTests
                 public static void RunAll(Type type) { }
                 public static void InvokeStatic(this MethodInfo method) { }
             }
-            public sealed class Runner { public Runner(MethodInfo method) { } }
+            public sealed class Runner { public Runner(MethodInfo method) { } public Runner() { } public MethodInfo? Method { get; set; } }
             public static class Scanner<T> { public static void Scan(T value) { } }
             public static class Registry
             {
@@ -493,6 +493,9 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("test that keeps a test of its class in an object variable", """
         class Tests { [Test] public void Check() { object found = GetType().GetMethod("Another")!; Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that sets a property of a library to a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(new Runner { Method = GetType().GetMethod("Another")! }); [Test] public static void Another() => App.Changed(); }
         """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
