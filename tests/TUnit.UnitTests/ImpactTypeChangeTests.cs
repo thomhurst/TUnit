@@ -500,6 +500,32 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Changed_Alias_Keeps_No_Registration_Of_An_Initializer_That_Also_Changed()
+    {
+        // The Widget registration reads the same, but its callback calls FactoryB.Create now.
+        const string before = "namespace Lib { using Factory = Lib.FactoryA; static class Startup { internal static void Register() { Registry.Register<Widget>(Factory.Create); } } " +
+            "class Widget { } static class FactoryA { public static Widget Create() => new Widget(); } static class FactoryB { public static Widget Create() => new Widget(); } " +
+            "static class Registry { public static void Register<T>(System.Func<T> factory) { } } }";
+        var after = before.Replace("using Factory = Lib.FactoryA;", "using Factory = Lib.FactoryB;")
+            .Replace("Registry.Register<Widget>(Factory.Create); }", "Registry.Register<Widget>(Factory.Create); Registry.Register<Widget>(Factory.Create); }");
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        await Assert.That(source.Touched.Kept["Lib.Startup::Register"]).IsNotEmpty();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after, path: Path.GetFullPath("Code.cs"))], ImpactReachabilityTests.References);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);
+        await Assert.That(source.Touched.Kept["Lib.Startup::Register"]).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Method_That_Only_The_Edit_Adds_Keeps_No_Registration()
+    {
+        // Another project can declare Startup.Register with registrations at the same places.
+        var source = new SourceImpact();
+        source.Read("Code.cs", "static class Other { }", "static class Startup { internal static void Register() { Registry.Register<Widget>(F); } }", true);
+        await Assert.That(source.Touched.Kept["Startup::Register"]).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Changed_Alias_Changes_How_The_Types_That_Use_It_Are_Created()
     {
         // The base list reads the same, but Base names a type whose constructor does nothing now.
@@ -758,6 +784,39 @@ public class ImpactTypeChangeTests
         }
 
         await Assert.That(source.Touched.Types).Contains("Lib.Gadget");
+    }
+
+    [Test]
+    [Arguments("the merge base output did not mention the name", "", false)]
+    [Arguments("the merge base did not generate the file", null, false)]
+    [Arguments("the merge base output mentioned the name", "Unused", true)]
+    [Arguments("the merge base output is not known", "unknown", true)]
+    public async Task A_Generated_File_Only_Rebinds_Names_That_Its_Merge_Base_Output_Mentioned(string scenario, string? before, bool rebound)
+    {
+        // A generator writes the added type into its factory because the edit added it. That mention was not bound to anything before.
+        const string library = "namespace Lib; public sealed class Summary { }";
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Lib/Lib.cs", library, library + " public sealed class Unused { }", true);
+        var generated = Path.GetFullPath("Generated/Factory.g.cs");
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText(library + " public sealed class Unused { }", path: Path.GetFullPath("Lib/Lib.cs")),
+                CSharpSyntaxTree.ParseText("namespace Gen; internal sealed class Factory { public object Create(System.Type type) => type == typeof(global::Lib.Unused) ? new global::Lib.Unused() : new global::Lib.Summary(); }", path: generated)],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var (path, part) in index.Files)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], null, path == generated ? path : null);
+        }
+
+        // The rebinding waits for the merge base output.
+        await Assert.That(source.Touched.Types).DoesNotContain("Gen.Factory").Because(scenario);
+        await Assert.That(source.PendingRebinds).IsEquivalentTo([generated]).Because(scenario);
+        source.ResolveRebinds(before == "unknown" ? null
+            : before == null ? new Dictionary<string, HashSet<string>> { [generated] = [] }
+            : new Dictionary<string, HashSet<string>> { [generated] = before.Length > 0 ? ["Lib", before] : ["Lib", "Summary"] });
+        await Assert.That(source.Touched.Types.Contains("Gen.Factory")).IsEqualTo(rebound).Because(scenario);
+        await Assert.That(source.Touched.Initialized.Contains("Gen.Factory")).IsEqualTo(rebound).Because(scenario);
+        await Assert.That(source.PendingRebinds).IsEmpty().Because(scenario);
     }
 
     [Test]

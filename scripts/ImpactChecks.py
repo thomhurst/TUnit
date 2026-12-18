@@ -1014,6 +1014,71 @@ public class SuiteTests
     print("Narrowed mixed edits, edits outside method bodies and recorded suites with a session hook.", flush=True)
 
 
+def messagepack_registrations(temp):
+    # MessagePack 4 generates a module initializer that only registers code, which must not keep every test.
+    repo = temp / "messagepack"
+    for directory in ("Lib", "Other", "Suite"):
+        (repo / directory).mkdir(parents=True)
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    (repo / "Lib/Lib.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>'
+        '</PropertyGroup><ItemGroup><PackageReference Include="MessagePack"/></ItemGroup></Project>')
+    code = repo / "Lib/Lib.cs"
+    # The List<Guid> makes the initializer also call RegisterHarvested for a type of the library.
+    code.write_text("""using MessagePack;
+namespace Lib;
+public static class Adder { public static int Add(int a, int b) => a + b; }
+[MessagePackObject]
+public sealed class Summary
+{
+    [Key("total")] public int Total { get; set; }
+    [Key("ids")] public List<Guid> Ids { get; set; } = [];
+}
+public static class Wire { public static byte[] Write(Summary summary) => MessagePackSerializer.Serialize(summary); }
+public sealed class Plain { public int X { get; set; } }
+""")
+    # A project that the suite does not load.
+    (repo / "Other/Other.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>')
+    other = repo / "Other/Other.cs"
+    other.write_text('namespace Other; public static class Greeter { public static string Greet() => "hi"; }')
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    (repo / "Suite/Suite.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+        '<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
+        f'<ItemGroup><ProjectReference Include="../Lib/Lib.csproj"/></ItemGroup>{imports}</Project>')
+    (repo / "Suite/Tests.cs").write_text("""using Lib;
+public class AdderTests { [Test] public async Task Adds() => await Assert.That(Adder.Add(1, 2)).IsEqualTo(3); }
+public class WireTests { [Test] public async Task Writes() => await Assert.That(Wire.Write(new Summary { Total = 2 }).Length).IsGreaterThan(0); }
+""")
+    commit(repo)
+    message = '[MessagePackObject]\npublic sealed class Plain { [Key("x")] public int X'
+    cases = [
+        ("a renamed key", [(code, '"total"', '"count"')]),
+        # The factory that the initializer creates still changes, so a test that serializes keeps it.
+        ("an added message type", [(code, "public static class Wire", '[MessagePackObject]\npublic sealed class Unused { [Key("x")] public int X { get; set; } }\npublic static class Wire')]),
+        ("a type that became a message type", [(code, "public sealed class Plain { public int X", message)]),
+        ("the same and a file of a project the suite does not load", [(code, "public sealed class Plain { public int X", message), (other, '"hi"', '"hello"')]),
+    ]
+    for name, edits in cases:
+        for file, old, new in edits:
+            text = file.read_text()
+            if old not in text:
+                raise RuntimeError(f"Nothing to edit for {name}")
+            file.write_text(text.replace(old, new))
+        impact(repo, "index", "--semantic", "--project", "Suite/Suite.csproj")
+        plan = json.loads(impact(repo, "list", "--semantic", "--reachable", "--project", "Suite/Suite.csproj", "--json"))
+        kept = next((p["tests"] for p in plan if p["project"] == "Suite/Suite.csproj"), [])
+        selected = {test for test in ("Adds", "Writes") if any(f".{test}." in item for item in kept)}
+        if selected != {"Writes"}:
+            raise RuntimeError(f"Editing {name} selected {selected}, expected only Writes: {plan}")
+        run(repo, "git", "checkout", "-q", ".")
+    print("Narrowed MessagePack registrations past harvested types, added types and projects outside the suite.", flush=True)
+
+
 def parallel_suites(temp):
     repo = temp / "parallel"
     repo.mkdir()
@@ -1276,3 +1341,4 @@ if __name__ == "__main__":
             test_edits(Path(directory))
             application_edits(Path(directory))
             mixed_edits(Path(directory))
+            messagepack_registrations(Path(directory))
