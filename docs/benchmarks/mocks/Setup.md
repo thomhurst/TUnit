@@ -4,7 +4,7 @@
 
 Last Updated
 
-This benchmark was automatically generated on **2026-12-17** from the latest CI run.
+This benchmark was automatically generated on **2026-12-18** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 
@@ -12,14 +12,14 @@ This benchmark was automatically generated on **2026-12-17** from the latest CI 
 
 Mock behavior configuration (returns, matchers):
 
-| Library         | Mean         | Error       | StdDev      | Allocated |
-| --------------- | ------------ | ----------- | ----------- | --------- |
-| **TUnit.Mocks** | 275.0 ns     | 4.85 ns     | 4.53 ns     | 1264 B    |
-| Imposter        | 342.6 ns     | 2.49 ns     | 2.33 ns     | 1360 B    |
-| Mockolate       | 185.0 ns     | 2.95 ns     | 2.76 ns     | 608 B     |
-| Moq             | 268,127.1 ns | 2,317.24 ns | 2,167.55 ns | 29328 B   |
-| NSubstitute     | 6,272.9 ns   | 56.38 ns    | 52.74 ns    | 9184 B    |
-| FakeItEasy      | 7,873.7 ns   | 99.84 ns    | 93.39 ns    | 10386 B   |
+| Library         | Mean        | Error     | StdDev    | Allocated |
+| --------------- | ----------- | --------- | --------- | --------- |
+| **TUnit.Mocks** | 258.8 ns    | 5.17 ns   | 8.64 ns   | 1264 B    |
+| Imposter        | 327.7 ns    | 4.22 ns   | 3.95 ns   | 1360 B    |
+| Mockolate       | 161.9 ns    | 1.53 ns   | 1.43 ns   | 608 B     |
+| Moq             | 77,654.0 ns | 633.96 ns | 561.99 ns | 29333 B   |
+| NSubstitute     | 4,887.4 ns  | 21.56 ns  | 20.17 ns  | 9240 B    |
+| FakeItEasy      | 4,456.7 ns  | 87.44 ns  | 97.19 ns  | 10381 B   |
 
 <!-- -->
 
@@ -29,12 +29,12 @@ Mock behavior configuration (returns, matchers):
 
 | Library         | Mean        | Error     | StdDev    | Allocated |
 | --------------- | ----------- | --------- | --------- | --------- |
-| **TUnit.Mocks** | 443.7 ns    | 8.42 ns   | 9.36 ns   | 2032 B    |
-| Imposter        | 615.1 ns    | 12.24 ns  | 11.45 ns  | 2536 B    |
-| Mockolate       | 304.6 ns    | 4.31 ns   | 3.82 ns   | 1032 B    |
-| Moq             | 74,074.3 ns | 476.10 ns | 445.34 ns | 16271 B   |
-| NSubstitute     | 13,009.5 ns | 51.37 ns  | 48.06 ns  | 20652 B   |
-| FakeItEasy      | 7,839.0 ns  | 71.47 ns  | 63.35 ns  | 11637 B   |
+| **TUnit.Mocks** | 392.8 ns    | 7.84 ns   | 10.99 ns  | 2032 B    |
+| Imposter        | 510.4 ns    | 4.19 ns   | 3.71 ns   | 2536 B    |
+| Mockolate       | 265.7 ns    | 5.19 ns   | 7.28 ns   | 1032 B    |
+| Moq             | 25,434.5 ns | 194.07 ns | 181.53 ns | 16271 B   |
+| NSubstitute     | 8,178.4 ns  | 115.51 ns | 108.05 ns | 20649 B   |
+| FakeItEasy      | 4,875.3 ns  | 26.83 ns  | 23.78 ns  | 11632 B   |
 
 <!-- -->
 
@@ -48,4 +48,4 @@ Methodology
 
 View the [mock benchmarks overview](/docs/benchmarks/mocks/.md) for methodology details and environment information.
 
-*Last generated: 2026-12-17T02:19:17.479Z*
+*Last generated: 2026-12-18T02:21:10.858Z*
