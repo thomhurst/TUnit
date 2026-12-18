@@ -51,6 +51,22 @@ internal static class CompileChecker
                 public string MessageId { get; set; }
                 public string Justification { get; set; }
             }
+
+            [System.AttributeUsage(System.AttributeTargets.All, Inherited = false, AllowMultiple = true)]
+            internal sealed class RequiresUnreferencedCodeAttribute : System.Attribute
+            {
+                public RequiresUnreferencedCodeAttribute(string message) => Message = message;
+                public string Message { get; }
+                public string? Url { get; set; }
+            }
+
+            [System.AttributeUsage(System.AttributeTargets.All, Inherited = false, AllowMultiple = true)]
+            internal sealed class RequiresDynamicCodeAttribute : System.Attribute
+            {
+                public RequiresDynamicCodeAttribute(string message) => Message = message;
+                public string Message { get; }
+                public string? Url { get; set; }
+            }
         }
         """;
 #endif
@@ -99,4 +115,15 @@ internal static class CompileChecker
 
         await Assert.That(errors).IsEmpty();
     }
+
+    /// <summary>
+    /// Error diagnostics from a compile check, excluding errors the test expects on purpose
+    /// (such as obsolete-as-error on specific caller lines).
+    /// </summary>
+    public static string[] UnexpectedErrors(Diagnostic[] diagnostics, Func<Diagnostic, bool> isExpected)
+        => diagnostics
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Where(d => !isExpected(d))
+            .Select(d => $"{d.Id}: {d.GetMessage()} at line {d.Location.GetLineSpan().StartLinePosition.Line + 1}")
+            .ToArray();
 }

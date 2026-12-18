@@ -198,6 +198,8 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             var messageless = generatedFiles.Single(f => f.Contains("IsMessagelessObsoleteReproValueAssertionExtensions"));
             await Assert.That(messageless).Contains("[global::System.Obsolete(null, true)]");
 
+            await CompileChecker.AssertNoErrors(generatedFiles);
+
             const string caller = """
                 using TUnit.Assertions.Core;
                 using TUnit.Assertions.Extensions;
@@ -227,21 +229,14 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             // caller, also where a constructor only warns, and the generated code itself compiles.
             await Assert.That(obsolete).IsEquivalentTo(["CS0618 at line 11 of the caller", "CS0618 at line 12 of the caller", "CS0619 at line 13 of the caller", "CS0619 at line 14 of the caller"]);
 
-#if NET
-            // On .NET Framework the fixture still declares Requires* attributes the CompileChecker reference set cannot resolve.
-            var unexpectedErrors = diagnostics
-                .Where(d => d.Severity == DiagnosticSeverity.Error)
-                .Where(d =>
-                {
-                    var line = d.Location.GetLineSpan().StartLinePosition.Line + 1;
-                    var inCaller = d.Location.SourceTree?.ToString().Contains("class Callers", StringComparison.Ordinal) == true;
-                    return !(inCaller && d.Id == "CS0619" && line is 13 or 14);
-                })
-                .Select(d => $"{d.Id}: {d.GetMessage()} at line {d.Location.GetLineSpan().StartLinePosition.Line + 1}")
-                .ToArray();
+            var unexpectedErrors = CompileChecker.UnexpectedErrors(diagnostics, static d =>
+            {
+                var line = d.Location.GetLineSpan().StartLinePosition.Line + 1;
+                var inCaller = d.Location.SourceTree?.ToString().Contains("class Callers", StringComparison.Ordinal) == true;
+                return inCaller && d.Id == "CS0619" && line is 13 or 14;
+            });
 
             await Assert.That(unexpectedErrors).IsEmpty();
-#endif
         });
 
 #if NET
@@ -254,7 +249,10 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
         new RunTestOptions { PreprocessorSymbols = ["NET"] },
         async generatedFiles =>
         {
-            await Assert.That(generatedFiles.Single()).Contains("[global::System.Obsolete(DiagnosticId = \"ASSERT001\")]");
+            await Assert.That(generatedFiles.Single(f => f.Contains("IsDiagnosticIdObsoleteReproValueAssertionExtensions")))
+                .Contains("[global::System.Obsolete(DiagnosticId = \"ASSERT001\")]");
+            await Assert.That(generatedFiles.Single(f => f.Contains("IsUrlFormatObsoleteReproValueAssertionExtensions")))
+                .Contains("[global::System.Obsolete(UrlFormat = \"https://example.com/{0}\")]");
             await CompileChecker.AssertNoErrors(generatedFiles);
         });
 #endif
