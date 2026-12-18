@@ -59,6 +59,8 @@ internal sealed class SourceImpact
         internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
         // Whether the two versions differ only in comments, blank lines and other whitespace. Lines can still have moved.
         internal bool OnlyTrivia { get; set; }
+        // The text of the merge base, to tell which arguments have new text. Null for an added file.
+        internal string? Before { get; set; }
         // The lines of the current version that the edit can have moved or changed: from First, up to End or to the end of the file
         // when the edit added or removed lines. Comparisons ignore those moves, but CallerLineNumber passes them on.
         internal (int First, int End, bool Moves)? Lines { get; set; }
@@ -261,11 +263,16 @@ internal sealed class SourceImpact
     /// <summary>Records the difference between two versions of a file, or that they cannot be compared.</summary>
     internal void Read(string file, string? before, string? after, bool types)
     {
-        _files[file] = _file = new FileChange();
+        _files[file] = _file = new FileChange { Before = before };
         if (before != null && after != null)
         {
             _file.Lines = ChangedLines(before, after);
-            RecordInitialization(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+        }
+
+        // A deleted file can hold the constructor of a partial type that lives on in another file.
+        if (before != null)
+        {
+            RecordInitialization(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
         }
 
         if (before == null && after == null)
@@ -338,6 +345,8 @@ internal sealed class SourceImpact
         const string line = "System.Runtime.CompilerServices.CallerLineNumberAttribute";
         const string expression = "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute";
         var tree = model.SyntaxTree;
+        // The text of each argument of the merge base. An argument whose text it has passes the same text to CallerArgumentExpression.
+        HashSet<string>? arguments = null;
         foreach (var node in tree.GetRoot(token).DescendantNodes())
         {
             if (node is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax or
@@ -351,7 +360,7 @@ internal sealed class SourceImpact
             var lines = tree.GetLineSpan(node.Span, token);
             var edited = lines.EndLinePosition.Line >= first && lines.StartLinePosition.Line < end;
             var moved = lines.EndLinePosition.Line >= first && (moves || edited);
-            if (!moved || !Passes(node, line) && !(edited && Passes(node, expression)))
+            if (!moved || !Passes(node, line) && !(edited && Passes(node, expression) && NewText(node)))
             {
                 continue;
             }
@@ -368,8 +377,28 @@ internal sealed class SourceImpact
             _observable = null;
         }
 
+        // An argument whose text the merge base does not have. Without a merge base version, any.
+        bool NewText(SyntaxNode node)
+        {
+            arguments ??= change.Before is { } original
+                ? CSharpSyntaxTree.ParseText(original).GetRoot(token).DescendantNodes().Select(Text).OfType<string>().ToHashSet(StringComparer.Ordinal)
+                : [];
+            return node.DescendantNodes(child => child == node || child is ArgumentListSyntax or BracketedArgumentListSyntax or AttributeArgumentListSyntax)
+                .Select(Text).OfType<string>().Any(text => !arguments.Contains(text));
+
+            static string? Text(SyntaxNode node) => node switch
+            {
+                ArgumentSyntax argument => argument.Expression.ToString(),
+                AttributeArgumentSyntax argument => argument.Expression.ToString(),
+                _ => null
+            };
+        }
+
+        // TUnit's own attributes take the line only to report where a test is.
         bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied
-            ? model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor && constructor.Parameters.Any(parameter => Takes(parameter, attribute) &&
+            ? model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor &&
+                !(attribute == line && constructor.ContainingNamespace?.ToDisplayString() is { } space && (space == "TUnit" || space.StartsWith("TUnit.", StringComparison.Ordinal))) &&
+                constructor.Parameters.Any(parameter => Takes(parameter, attribute) &&
                 !(applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null)
                     .Select((argument, index) => argument.NameColon?.Name.Identifier.ValueText ?? constructor.Parameters.ElementAtOrDefault(index)?.Name)
                     .Contains(parameter.Name))
@@ -896,14 +925,25 @@ internal sealed class SourceImpact
 
     /// <summary>
     /// Records the types whose constructors, static constructor, field and property initializers, parameters or bases the edit
-    /// changed: what creating one, or first using its type, runs. A type that only one version declares is not recorded.
+    /// changed: what creating one, or first using its type, runs. A type that only the new version declares is not recorded.
     /// </summary>
     internal void RecordInitialization(SyntaxNode old, SyntaxNode current)
     {
         var before = Initialization(old);
-        foreach (var (key, text) in Initialization(current))
+        var after = Initialization(current);
+        foreach (var (key, text) in after)
         {
             if (before.TryGetValue(key, out var earlier) && earlier != text)
+            {
+                Touched.Initialized.Add(key);
+            }
+        }
+
+        // A declaration that only the old version has, such as a part of a partial type that lives on in another file, took its
+        // constructors and initializers along.
+        foreach (var (key, text) in before)
+        {
+            if (!after.ContainsKey(key) && text.Length > 0)
             {
                 Touched.Initialized.Add(key);
             }
@@ -948,6 +988,9 @@ internal sealed class SourceImpact
 
     private static bool UnsupportedDirectives(SyntaxNode node) => UnsupportedDirective(node) != null;
 
+    private static IEnumerable<string> NullableDirectives(SyntaxNode node) => node.DescendantTrivia()
+        .Where(trivia => trivia.IsKind(SyntaxKind.NullableDirectiveTrivia)).Select(trivia => trivia.ToString().Trim());
+
     /// <summary>
     /// Records edited, added and removed methods between two versions of a file. A missing version
     /// is an added or deleted file. Returns false when the difference reaches outside those members.
@@ -962,7 +1005,8 @@ internal sealed class SourceImpact
         }
 
         // Only comments and whitespace changed. Code that #if leaves out is trivia too, so this comes after the directives.
-        if (before != null && after != null && SyntaxFactory.AreEquivalent(oldRoot, root))
+        // #nullable changes the nullability that metadata and reflection report.
+        if (before != null && after != null && SyntaxFactory.AreEquivalent(oldRoot, root) && NullableDirectives(oldRoot).SequenceEqual(NullableDirectives(root)))
         {
             _file.OnlyTrivia = true;
             return true;

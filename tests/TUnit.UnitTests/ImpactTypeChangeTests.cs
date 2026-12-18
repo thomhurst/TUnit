@@ -825,18 +825,50 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("a body and a new test", "Lib.cs", "a + b", "b + a", "Suite.cs", "    [Test] public void Title", "    [Test] public void Added() { }\n    [Test] public void Title", "Added,Adds")]
+    [Arguments("edits around a call whose text stays", "Suite.cs", "Sum(1, 2)", "Sum(2, 1)", "Suite.cs", "Check.That(3)", "Check.That(4)", "Adds,Unrelated")]
+    [Arguments("spaces in an argument whose text is passed on", "Suite.cs", "1 + 2", "1+2", "Suite.cs", "1+2", "1+2", "Title")]
+    public async Task Moving_Tests_Or_Calls_Whose_Text_Stays_Selects_Only_The_Edits(string scenario, string firstFile, string first, string firstText,
+        string secondFile, string second, string secondText, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public static class Adder { public static int Sum(int a, int b) => a + b; } " +
+                "public static class Check { public static string That(int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") => text; }",
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Adds() => Adder.Sum(1, 2);
+                    [Test] public void Title() => Check.That(1 + 2);
+                    [Test] public void Unrelated() => Check.That(3);
+                }
+                """.ReplaceLineEndings("\n")
+        };
+        // TUnit's [Test] takes the line of the test, but only to report where it is.
+        await Assert.That(Select(files, Edit(Edit(files, (firstFile, first, firstText)), (secondFile, second, secondText)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
     [Arguments("a comment", "class A { int X() => 1; }", "class A {\n    // note\n    int X() => 1; }", true)]
     [Arguments("a generic type", "class A<T> { int X() => 1; }", "class A<T>\n{ int X() => 1; }", true)]
     [Arguments("code that #if leaves out", "class A {\n#if NEVER\n int X() => 1;\n#endif\n}", "class A {\n#if NEVER\n int X() => 2;\n#endif\n}", false)]
+    [Arguments("a #nullable directive", "#nullable enable\nclass A { string X() => \"\"; }", "#nullable disable\nclass A { string X() => \"\"; }", false)]
     public async Task An_Edit_Of_Only_Comments_And_Whitespace_Can_Narrow(string scenario, string before, string after, bool narrows)
     {
         // Without this, the command line loads no project, so nothing can tell which calls pass a moved line.
         var source = new SourceImpact();
         source.Read("Code.cs", before, after, true);
-        await Assert.That(source.CanNarrow).IsEqualTo(narrows).Because(scenario);
+        // Precise lets --semantic drop every test that reaches no changed member.
+        await Assert.That(source.Precise).IsEqualTo(narrows).Because(scenario);
         await Assert.That(source.Changed).IsEmpty().Because(scenario);
-        // A generator can write a comment or a line of the sources, so its output is compared with that of the merge base.
-        await Assert.That(source.ComparesGenerated).IsEqualTo(narrows).Because(scenario);
+        if (narrows)
+        {
+            await Assert.That(source.CanNarrow).IsTrue().Because(scenario);
+            // A generator can write a comment or a line of the sources, so its output is compared with that of the merge base.
+            await Assert.That(source.ComparesGenerated).IsTrue().Because(scenario);
+        }
     }
 
     [Test]

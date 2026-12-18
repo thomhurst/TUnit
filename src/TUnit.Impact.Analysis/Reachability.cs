@@ -1325,30 +1325,50 @@ internal sealed class Reachability
                     return false;
                 }
 
+                // The constructor that each type of the chain runs, as C# chose it.
+                IMethodSymbol? called = constructor;
                 for (var current = created; current != null; current = current.BaseType)
                 {
                     // A library type: its constructor can call code of the repository through a type argument, or through an override
                     // that it calls. One whose constructor only calls the constructor of its base calls neither.
                     if (!InSource(current))
                     {
-                        if (OfRepository(current) || !LibraryConstructors.CallsOnlyBase(model.Compilation, current))
+                        if (OfRepository(current) || called is not { Parameters.Length: 0 } || !LibraryConstructors.CallsOnlyBase(model.Compilation, current))
                         {
                             return false;
                         }
 
+                        called = current.BaseType?.InstanceConstructors.FirstOrDefault(candidate => candidate.Parameters.Length == 0);
                         continue;
                     }
 
-                    var called = SymbolEqualityComparer.Default.Equals(current, created) ? constructor : current.InstanceConstructors.FirstOrDefault(candidate => candidate.Parameters.Length == 0);
                     if (called == null || !CreatesOnly(current, seen) || !Empty(called) ||
                         current.GetMembers().Any(member => !member.IsStatic && member.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) is
                             VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null })))
                     {
                         return false;
                     }
+
+                    called = current.BaseType is { } next ? BaseConstructor(called, current, next) : null;
                 }
 
                 return true;
+
+                // The base constructor that this one runs: the one that base() binds to, or that C# picks without arguments, such as
+                // one whose parameters are all optional when a private parameterless one is out of reach. Null when that is unclear.
+                IMethodSymbol? BaseConstructor(IMethodSymbol constructor, INamedTypeSymbol type, INamedTypeSymbol next)
+                {
+                    if (constructor.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(token)).OfType<ConstructorDeclarationSyntax>()
+                            .FirstOrDefault(declaration => declaration.Initializer != null) is { Initializer: { } initializer })
+                    {
+                        return model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetSymbolInfo(initializer, token).Symbol as IMethodSymbol;
+                    }
+
+                    var candidates = next.InstanceConstructors.Where(candidate => model.Compilation.IsSymbolAccessibleWithin(candidate, type) &&
+                        candidate.Parameters.All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
+                    var plain = candidates.Where(candidate => candidate.Parameters.Length == 0).ToArray();
+                    return plain.Length == 1 ? plain[0] : plain.Length == 0 && candidates.Length == 1 ? candidates[0] : null;
+                }
 
                 // A constructor without code, and without arguments for the base constructor.
                 bool Empty(IMethodSymbol constructor) => constructor.IsImplicitlyDeclared ||

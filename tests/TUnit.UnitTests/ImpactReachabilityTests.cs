@@ -17,7 +17,8 @@ public class ImpactReachabilityTests
         namespace TUnit.Core
         {
             public enum HookType { Test, Class, Assembly, TestSession }
-            public class TestAttribute : Attribute { }
+            // As in TUnit, it takes the place of the test, to report it.
+            public class TestAttribute([System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : Attribute { }
             public class BeforeAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
             public class BeforeEveryAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
             public class MethodDataSourceAttribute(string name) : Attribute { public string Name => name; }
@@ -688,6 +689,20 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Holder.Instance); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("static field created by a base constructor that base() binds to with an optional argument", """
+        class Widget { }
+        class Base { private Base() { } public Base(int value = 0) => App.Changed(); }
+        sealed class Factory : Base { public static readonly Factory Instance = new Factory(); public Factory() : base() { } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field created by an implicit constructor whose base takes an optional argument", """
+        class Widget { }
+        class Base { private Base() { } public Base(int value = 0) => App.Changed(); }
+        sealed class Factory : Base { public static readonly Factory Instance = new Factory(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("static field of an object with an initializer that runs code", """
         class Widget { }
         sealed class Factory { public static readonly Factory Instance = new Factory(); public readonly int Count = Compute(); static int Compute() { App.Changed(); return 1; } }
@@ -1116,6 +1131,17 @@ public class ImpactReachabilityTests
         var source = new SourceImpact();
         source.Read("Factory.cs", code.Replace("MEMBER", before), code.Replace("MEMBER", after), true);
         await Assert.That(source.Touched.Initialized.Contains("Lib.Factory")).IsEqualTo(initialized).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a deleted file with a part of the type", "partial class Factory { public Factory() { System.Console.WriteLine(); } }", null)]
+    [Arguments("a part of the type removed from a file", "partial class Factory { public Factory() { System.Console.WriteLine(); } } class Other { }", "class Other { }")]
+    public async Task Initialization_That_Only_The_Merge_Base_Has_Is_Recorded(string scenario, string before, string? after)
+    {
+        // The rest of Factory lives on in another file, so creating it no longer runs that constructor.
+        var source = new SourceImpact();
+        source.Read("Part.cs", before, after, true);
+        await Assert.That(source.Touched.Initialized).Contains("Factory").Because(scenario);
     }
 
     [Test]
