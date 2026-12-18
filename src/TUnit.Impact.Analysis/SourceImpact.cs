@@ -1440,14 +1440,20 @@ internal sealed class SourceImpact
     {
         var before = old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
             .ToLookup(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal);
+        var bases = old.DescendantNodes().OfType<TypeDeclarationSyntax>().ToLookup(TypeChanges.Key, BaseList, StringComparer.Ordinal);
         foreach (var method in current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
-            if (!before[key].Any(earlier => earlier.ParameterList.IsEquivalentTo(method.ParameterList)))
+            // Or one whose type, or a type around it, has another base list now: a name such as Create can bind to an inherited
+            // member of another type while the statements read the same.
+            if (!before[key].Any(earlier => earlier.ParameterList.IsEquivalentTo(method.ParameterList)) ||
+                method.Ancestors().OfType<TypeDeclarationSyntax>().Any(type => !bases[TypeChanges.Key(type)].Contains(BaseList(type), StringComparer.Ordinal)))
             {
                 Touched.Kept[key] = new(StringComparer.Ordinal);
             }
         }
+
+        static string BaseList(TypeDeclarationSyntax type) => type.BaseList is { } list ? string.Join(" ", list.DescendantTokens().Select(token => token.Text)) : "";
     }
 
     // #region only names a part of the file for an editor.

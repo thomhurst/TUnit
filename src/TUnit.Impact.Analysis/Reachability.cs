@@ -1489,11 +1489,11 @@ internal sealed class Reachability
             .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
 
         // Types of libraries that code asks a library for. Code that asks for a type of the repository uses it already.
-        private void AddAsks(Member member, IEnumerable<ITypeSymbol> types)
+        private void AddAsks(Member member, IEnumerable<ITypeSymbol> types, bool open = true)
         {
             foreach (var type in types)
             {
-                if (LibraryKey(type) is { } key)
+                if (LibraryKey(type) is { } key && (open || key != AnyLibraryType))
                 {
                     (member.Asks ??= new(StringComparer.Ordinal)).Add(key);
                 }
@@ -2141,6 +2141,13 @@ internal sealed class Reachability
             if (symbol?.ContainingType is { } declaring && (declaring.IsGenericType || declaring.ContainingType != null))
             {
                 AddAsks(member, AllTypeArguments(declaring));
+            }
+
+            // What a library member gives back, as in string Registry.ResolveString(), which can come from a registration for it.
+            // Not an open type of libraries, such as the List<T> of ToList() in a generic helper: most of those ask for nothing.
+            if (symbol is IMethodSymbol { ReturnsVoid: false } or IPropertySymbol or IFieldSymbol && !InSource(symbol))
+            {
+                AddAsks(member, [symbol switch { IMethodSymbol called => called.ReturnType, IPropertySymbol property => property.Type, _ => ((IFieldSymbol)symbol).Type }], open: false);
             }
 
             if (symbol is IMethodSymbol method)

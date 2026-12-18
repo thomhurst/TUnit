@@ -90,6 +90,7 @@ public class ImpactReachabilityTests
                 public static void RegisterAt<T>(object factory, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }
                 public static int Line([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
                 public static string File([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
+                public static decimal ResolveDecimal() => 0;
                 public static T Resolve<T>() => default!;
             }
             public sealed class Grid { public int this[int index, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] => line; }
@@ -1212,6 +1213,20 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("class Startup : FactoryA", "class Startup : FactoryB", false)]
+    [Arguments("class Outer : FactoryA { static class Startup", "class Outer : FactoryB { static class Startup", false)]
+    [Arguments("class Startup : FactoryA", "class Startup : FactoryA", true)]
+    public async Task An_Initializer_Whose_Type_Has_Another_Base_Keeps_No_Registration(string before, string after, bool kept)
+    {
+        // Create reads the same, but binds to the method that the new base declares.
+        string Version(string head, string body) => head + " { internal static void Register() { Registry.Register<Widget>(Create); " + body + " } }" + (head.StartsWith("class Outer") ? " }" : "");
+        var source = new SourceImpact();
+        source.Read("Code.cs", Version(before, ""), Version(after, "Registry.Register<Gadget>(Create);"), true);
+        var key = before.StartsWith("class Outer") ? "Outer.Startup::Register" : "Startup::Register";
+        await Assert.That(source.Touched.Kept[key].Count != 0).IsEqualTo(kept);
+    }
+
+    [Test]
     public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything()
     {
         // What the old Initialize registered cannot be matched with what Register registers now.
@@ -1355,6 +1370,7 @@ public class ImpactReachabilityTests
     [Arguments("AsksThroughAHelperThatBuildsTheType", "App")]
     [Arguments("AsksForObject", "App")]
     [Arguments("AsksForAListOfObjects", "App")]
+    [Arguments("AsksThroughWhatItReturns", "App")]
     public async Task A_Registration_Of_Only_Library_Types_Runs_For_Code_That_Asks_For_Them(string test, string? hit)
     {
         // The factory runs for whoever asks the library for string, which need not use Widget.
@@ -1370,6 +1386,7 @@ public class ImpactReachabilityTests
                     Registry.RegisterWith<List<string>>(Factory.Instance);
                     Registry.RegisterWith<HashSet<long>>(Factory.Instance);
                     Registry.RegisterWith<dynamic>(Factory.Instance);
+                    Registry.RegisterWith<decimal>(Factory.Instance);
                     Registry.RegisterWith<Dictionary<int, dynamic[]>>(Factory.Instance);
                     Registry.RegisterWith<(int X, int Y)>(Factory.Instance);
                     Registry.RegisterWith<List<(string Name, int Count)>>(Factory.Instance);
@@ -1392,6 +1409,7 @@ public class ImpactReachabilityTests
                 [Test] public void AsksForANestedTupleWithOtherNames() => Registry.Resolve<List<(string A, int B)>>();
                 [Test] public void AsksThroughAHelperThatBuildsTheType() => GetSet<long>();
                 [Test] public void AsksForObject() => Registry.Resolve<object>();
+                [Test] public void AsksThroughWhatItReturns() => Registry.ResolveDecimal();
                 [Test] public void AsksForAListOfObjects() => Registry.Resolve<Dictionary<int, object[]>>();
                 static HashSet<T> GetSet<T>() => Registry.Resolve<HashSet<T>>();
                 static T Get<T>() => Registry.Resolve<T>();
