@@ -27,6 +27,8 @@ internal sealed class Reachability
         public bool ConfiguresModel { get; set; }
         // Looks up members of a type it got at run time. The type belongs to some instance the test can create.
         public bool FindsMembers { get; set; }
+        // Runs members it found by reflection, such as with MethodBase.Invoke. Those can be tests too.
+        public bool InvokesMembers { get; set; }
         // Code that a module initializer hands to a library for a type, such as a factory. It runs only when code asks the
         // library for that type, so it counts once something uses the type. By the type, the members that hold that code.
         public Dictionary<string, HashSet<string>> Registers { get; set; } = [];
@@ -101,6 +103,7 @@ internal sealed class Reachability
             member.Unknown ??= source.Unknown;
             member.ConfiguresModel |= source.ConfiguresModel;
             member.FindsMembers |= source.FindsMembers;
+            member.InvokesMembers |= source.InvokesMembers;
             foreach (var (type, members) in source.Registers)
             {
                 if (!member.Registers.TryGetValue(type, out var all))
@@ -196,7 +199,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
-            (int Type, int[] Members)[] Registers);
+            bool InvokesMembers, (int Type, int[] Members)[] Registers);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -218,6 +221,8 @@ internal sealed class Reachability
         private readonly Stack<int> _pending = new();
         private readonly List<int> _liveTypes = [];
         private bool _findsMembers;
+        // Whether code that the test reaches runs members that it finds, so a lookup can reach tests too.
+        private bool _invokesMembers;
         // Changed members that the current sources no longer declare, by the type that declared them.
         private readonly Dictionary<int, string> _removed = [];
         private string? _typeHit;
@@ -240,7 +245,7 @@ internal sealed class Reachability
             {
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
-                    Types(member.Uses), member.Unknown, member.FindsMembers,
+                    Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers,
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray());
                 Set(nodes, Id(_members, key), node);
             }
@@ -375,6 +380,7 @@ internal sealed class Reachability
             _pending.Clear();
             _liveTypes.Clear();
             _findsMembers = false;
+            _invokesMembers = false;
             _waiting.Clear();
             _removed.Clear();
             _typeHit = null;
@@ -480,14 +486,18 @@ internal sealed class Reachability
                     unknown ??= $"{node.Key}, which uses {node.Unknown}";
                 }
 
-                if (node.FindsMembers && !_findsMembers)
+                var finds = _findsMembers || node.FindsMembers;
+                var invokes = _invokesMembers || node.InvokesMembers;
+                if (finds && (finds != _findsMembers || invokes != _invokesMembers))
                 {
-                    _findsMembers = true;
                     for (var i = 0; i < _liveTypes.Count; i++)
                     {
-                        Name(_liveTypes[i], true);
+                        Name(_liveTypes[i], !invokes);
                     }
                 }
+
+                _findsMembers = finds;
+                _invokesMembers = invokes;
 
                 foreach (var call in node.Calls)
                 {
@@ -578,7 +588,7 @@ internal sealed class Reachability
             _liveTypes.Add(type);
             if (_findsMembers)
             {
-                Name(type, true);
+                Name(type, !_invokesMembers);
             }
 
             if (_typeNodes[type] is not { } node)
@@ -1447,6 +1457,11 @@ internal sealed class Reachability
                     member.FindsMembers = true;
                 }
 
+                if (symbol.Symbol != null && InvokesMembers(symbol.Symbol))
+                {
+                    member.InvokesMembers = true;
+                }
+
                 if (symbol.Symbol != null && FindsMembers(symbol.Symbol))
                 {
                     // typeof names the type, and that already follows every member.
@@ -1521,6 +1536,13 @@ internal sealed class Reachability
         private static bool ComparesIdentity(ISymbol? comparison) => comparison is IMethodSymbol { MethodKind: MethodKind.BuiltinOperator } ||
             comparison is IMethodSymbol { ContainingType: { } declaring } &&
             (IsNamed(declaring, "System.Type") || IsNamed(declaring, "System.Reflection.MemberInfo") || declaring.SpecialType == SpecialType.System_Object);
+
+        // Runs a member that reflection found.
+        private static bool InvokesMembers(ISymbol symbol) => symbol is IMethodSymbol { ContainingType: { } type } method &&
+            (method.Name == "Invoke" && (IsNamed(type, "System.Reflection.MethodBase") || IsNamed(type, "System.Reflection.MethodInfo") ||
+                    IsNamed(type, "System.Reflection.ConstructorInfo")) ||
+                method.Name == "InvokeMember" && IsNamed(type, "System.Type") ||
+                method.Name == "CreateDelegate" && (IsNamed(type, "System.Delegate") || IsNamed(type, "System.Reflection.MethodInfo")));
 
         private static bool FindsMembers(ISymbol symbol) =>
             IsNamed(symbol.ContainingType, "System.Type") && !symbol.IsStatic && symbol.Name is "GetMethod" or "GetMethods" or "GetProperty" or "GetProperties" or

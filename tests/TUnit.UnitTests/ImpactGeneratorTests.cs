@@ -68,8 +68,12 @@ public class ImpactGeneratorTests
         {
             var shifted = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Shifted" },
                 (_, _) => true).Collect();
-            context.RegisterSourceOutput(shifted, (output, found) => output.AddSource("Lines.g.cs", (found.Length > 0 ? "\n" : "") +
-                "public static class Lines { public static int Line([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line; public static int Here() => Line(); }"));
+            var spaced = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Spaced" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(shifted.Combine(spaced), (output, found) => output.AddSource("Lines.g.cs", (found.Left.Length > 0 ? "\n" : "") +
+                "public static class Lines { public static int Line([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line; public static int Here() => Line(); " +
+                "public static string Echo(int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") => text; " +
+                "public static string Sum() => Echo(" + (found.Right.Length > 0 ? "1 + 2" : "1+2") + "); }"));
         }
     }
 
@@ -124,8 +128,9 @@ public class ImpactGeneratorTests
         await Assert.That(await Changed(Code, Code + " public class Added { }")).IsEquivalentTo(["Classes.g.cs"]);
         // A new version of the assembly is a change of the output too.
         await Assert.That(await Changed(Code, Code + " public class Released { }")).IsEquivalentTo(["Classes.g.cs", "Version.g.cs"]);
-        // So is a call that moved to another line, whose CallerLineNumber changes.
+        // So is a call that moved to another line, whose CallerLineNumber changes, or text that only CallerArgumentExpression sees.
         await Assert.That(await Changed(Code, Code + " public class Shifted { }")).IsEquivalentTo(["Classes.g.cs", "Lines.g.cs"]);
+        await Assert.That(await Changed(Code, Code + " public class Spaced { }")).IsEquivalentTo(["Classes.g.cs", "Lines.g.cs"]);
     }
 
     [Test]
@@ -175,7 +180,7 @@ public class ImpactGeneratorTests
             Directory.CreateDirectory(Path.Combine(root, "tools/Shared"));
             Directory.CreateDirectory(Path.Combine(root, "lib"));
             await File.WriteAllTextAsync(Path.Combine(root, "lib/Vendor.dll"), "vendor 1");
-            const string Assets = """{ "project": { "version": "1.0.0" }, "libraries": { "Floating/1.0.0": { } } }""";
+            const string Assets = """{ "project": { "version": "1.0.0" }, "libraries": { "Floating/1.0.0": { "type": "package" }, "Shared/1.0.0": { "type": "project" } } }""";
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets);
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/Rules.csproj"), "<Project />");
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/Rule.cs"), "class Rule { }");
@@ -215,8 +220,8 @@ public class ImpactGeneratorTests
             await File.WriteAllTextAsync(Path.Combine(root, "lib/Vendor.dll"), "vendor 2");
             var rebuilt = WorkspaceAnalysis.SourceStamp(rules, projects, root);
             await Assert.That(rebuilt).IsNotEqualTo(changed);
-            // A new version of the project leaves the packages it restored as they were.
-            await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets.Replace("\"1.0.0\" }", "\"2.0.0\" }"));
+            // A new version of the project, or of a project it references, leaves the packages it restored as they were.
+            await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets.Replace("\"1.0.0\" }", "\"2.0.0\" }").Replace("Shared/1.0.0", "Shared/2.0.0"));
             await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsEqualTo(rebuilt);
             // A floating version that restore resolves anew changes the stamp.
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets.Replace("Floating/1.0.0", "Floating/1.1.0"));

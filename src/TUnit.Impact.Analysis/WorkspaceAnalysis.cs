@@ -83,25 +83,17 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
     // Hashes the tokens and directives of a file. Some generators, such as LoggerMessage, emit the same
     // top-level declarations in a different order on each run. That order cannot change how code binds.
-    /// <param name="exact">
-    /// Whether to keep assembly version attributes, which a build writes on every commit, and the line of each token, which
-    /// CallerLineNumber passes on. Comparing generated output keeps both.
-    /// </param>
-    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token, bool exact = false)
+    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
         void AddTokens(SyntaxNode parent)
         {
-            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => !(!exact && IsVersion(node)) && (bodies || !IsBody(node))))
+            foreach (var item in parent.DescendantNodesAndTokensAndSelf(node => !IsVersion(node) && (bodies || !IsBody(node))))
             {
                 if (item.IsToken)
                 {
                     Add(item.AsToken().Text);
-                    if (exact)
-                    {
-                        Add(item.AsToken().GetLocation().GetLineSpan().StartLinePosition.Line.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    }
                 }
                 else if (!bodies && IsBody(item.AsNode()!))
                 {
@@ -313,8 +305,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 }
 
                 current.Add(tree.FilePath);
+                // The whole text: version attributes, the line that CallerLineNumber passes on and the text that
+                // CallerArgumentExpression passes on all count.
                 if (candidates.Contains(tree.FilePath) && (!previous.TryGetValue(tree.FilePath, out var earlier) ||
-                        !Digest(earlier, true, token, exact: true).AsSpan().SequenceEqual(Digest(tree, true, token, exact: true))))
+                        !earlier.GetText(token).ContentEquals(tree.GetText(token))))
                 {
                     changed.Add(tree.FilePath);
                 }
@@ -413,7 +407,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 using var document = JsonDocument.Parse(File.ReadAllBytes(path));
                 if (document.RootElement.TryGetProperty("libraries", out var libraries))
                 {
-                    foreach (var library in libraries.EnumerateObject().Select(library => library.Name).Order(StringComparer.Ordinal))
+                    // Projects of the repository are hashed by their inputs, and their version can change on every commit.
+                    foreach (var library in libraries.EnumerateObject()
+                                 .Where(library => library.Value.ValueKind != JsonValueKind.Object ||
+                                     !library.Value.TryGetProperty("type", out var type) || type.GetString() != "project")
+                                 .Select(library => library.Name).Order(StringComparer.Ordinal))
                     {
                         hash.AppendData(Encoding.UTF8.GetBytes(library + "\0"));
                     }

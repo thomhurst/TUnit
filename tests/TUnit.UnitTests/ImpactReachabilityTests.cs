@@ -454,6 +454,9 @@ public class ImpactReachabilityTests
     [Arguments("test that runs another test of its class by name", """
         class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(this, null); [Test] public void Another() => App.Changed(); }
         """)]
+    [Arguments("test that runs a static test of its class by name", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(null, null); [Test] public static void Another() => App.Changed(); }
+        """)]
     [Arguments("test that runs a test of its class that it finds by reflection", """
         class Tests { [Test] public void Check() => GetType().GetMethods()[1].Invoke(this, null); [Test] public void Another() => App.Changed(); }
         """)]
