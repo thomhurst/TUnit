@@ -340,9 +340,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     /// <summary>
     /// A key for what a project of the repository builds: the content of the inputs of the project, the assemblies it references by
     /// path, and its references inside the repository. Unlike the built file, it stays the same when a commit only changes the version
-    /// that the build writes into it.
+    /// that the build writes into it. Null when the build also uses a project that the repository does not evaluate, such as one
+    /// outside it: what that one is built from is not known.
     /// </summary>
-    internal static string SourceStamp(ProjectInfo project, IReadOnlyDictionary<string, ProjectInfo> projects, string root)
+    internal static string? SourceStamp(ProjectInfo project, IReadOnlyDictionary<string, ProjectInfo> projects, string root)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var seen = new HashSet<string>(Repository.PathsComparer);
@@ -364,14 +365,12 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             packages.UnionWith(current.RestoreAssets);
             foreach (var reference in current.References)
             {
-                if (projects.TryGetValue(reference, out var dependency))
+                if (!projects.TryGetValue(reference, out var dependency))
                 {
-                    pending.Push(dependency);
+                    return null;
                 }
-                else
-                {
-                    inputs.Add(reference);
-                }
+
+                pending.Push(dependency);
             }
         }
 
@@ -643,7 +642,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             var byPath = repository.ToDictionary(p => p.Path, Repository.PathsComparer);
             var byFullPath = repository.GroupBy(p => Path.GetFullPath(p.Path, root), Repository.PathsComparer).ToDictionary(g => g.Key, g => g.First(), Repository.PathsComparer);
             var changes = new ChangeScope(repository, source.Files.ToArray(), source);
-            var sourceStamps = new Dictionary<string, string>(Repository.PathsComparer);
+            var sourceStamps = new Dictionary<string, string?>(Repository.PathsComparer);
             Solution? before = null;
             var beforeLoaded = false;
             foreach (var id in graph.GetTopologicallySortedProjects(token))
@@ -732,7 +731,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                                 sourceStamps[builder.Path] = stamp = SourceStamp(builder, byPath, root);
                             }
 
-                            Add(stamp);
+                            Add(stamp ?? File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
                         }
                         else
                         {

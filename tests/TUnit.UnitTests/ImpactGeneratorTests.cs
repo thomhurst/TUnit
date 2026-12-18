@@ -226,6 +226,9 @@ public class ImpactGeneratorTests
             // A floating version that restore resolves anew changes the stamp.
             await File.WriteAllTextAsync(Path.Combine(root, "tools/Rules/obj/project.assets.json"), Assets.Replace("Floating/1.0.0", "Floating/1.1.0"));
             await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsNotEqualTo(rebuilt);
+            // A project outside the repository, whose inputs are not known, leaves the analyzer to be keyed by its file.
+            rules.References.Add("../External/External.csproj");
+            await Assert.That(WorkspaceAnalysis.SourceStamp(rules, projects, root)).IsNull();
         }
         finally
         {

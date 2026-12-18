@@ -29,6 +29,8 @@ internal sealed class Reachability
         public bool FindsMembers { get; set; }
         // Runs members it found by reflection, such as with MethodBase.Invoke. Those can be tests too.
         public bool InvokesMembers { get; set; }
+        // The attributes on the member, its parameters and its return value, which reflection can construct without running it.
+        public HashSet<string> Attributes { get; set; } = [];
         // Code that a module initializer hands to a library for a type, such as a factory. It runs only when code asks the
         // library for that type, so it counts once something uses the type. By the type, the members that hold that code.
         public Dictionary<string, HashSet<string>> Registers { get; set; } = [];
@@ -104,6 +106,7 @@ internal sealed class Reachability
             member.ConfiguresModel |= source.ConfiguresModel;
             member.FindsMembers |= source.FindsMembers;
             member.InvokesMembers |= source.InvokesMembers;
+            member.Attributes.UnionWith(source.Attributes);
             foreach (var (type, members) in source.Registers)
             {
                 if (!member.Registers.TryGetValue(type, out var all))
@@ -199,7 +202,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
-            bool InvokesMembers, (int Type, int[] Members)[] Registers);
+            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -245,7 +248,7 @@ internal sealed class Reachability
             {
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
-                    Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers,
+                    Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers, Types(member.Attributes),
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray());
                 Set(nodes, Id(_members, key), node);
             }
@@ -655,6 +658,17 @@ internal sealed class Reachability
             if (first)
             {
                 PushAll(node.Members);
+                if (!tests)
+                {
+                    // A lookup that leaves the tests out can still read their attributes, which constructs them.
+                    foreach (var test in node.Tests)
+                    {
+                        foreach (var attribute in _nodes[test]?.Attributes ?? [])
+                        {
+                            Name(attribute);
+                        }
+                    }
+                }
             }
 
             if (tests)
@@ -1223,6 +1237,7 @@ internal sealed class Reachability
                 }
 
                 AddNames(member.Names, [type]);
+                AddNames(member.Attributes, [type]);
                 foreach (var argument in attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(pair => pair.Value)))
                 {
                     AddConstant(argument);
