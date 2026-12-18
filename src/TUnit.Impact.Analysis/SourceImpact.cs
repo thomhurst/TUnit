@@ -435,6 +435,12 @@ internal sealed class SourceImpact
                 _ => []
             };
             // Each Add call of a collection initializer captures from its own arguments: compare the element it adds.
+            if (Collected(operation) is { } collection && Implicit(collection, expression))
+            {
+                result.Add(("node", node.ToString()));
+                return result;
+            }
+
             if (operation is IObjectCreationOperation created)
             {
                 var elements = Elements(node);
@@ -581,7 +587,7 @@ internal sealed class SourceImpact
         }
 
         static bool IsCall(SyntaxNode node) => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or
-            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax;
+            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax;
 
         // TUnit's own attributes take the line only to report where a test is.
         bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied
@@ -597,8 +603,32 @@ internal sealed class SourceImpact
                 IObjectCreationOperation creation => LeavesOut(creation.Arguments, attribute) ||
                     Added(creation).Any(add => LeavesOut(add.Arguments, attribute)),
                 IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments, attribute),
-                _ => false
+                var other => Collected(other) is { } collection && Implicit(collection, attribute)
             };
+
+        // A collection expression creates its type and calls Add, or a builder method, without naming either.
+        static ICollectionExpressionOperation? Collected(IOperation? operation) => operation switch
+        {
+            ICollectionExpressionOperation collection => collection,
+            IConversionOperation { Operand: ICollectionExpressionOperation collection } => collection,
+            _ => null
+        };
+
+        // Whether a method that the collection expression calls can take the line or the text: the operations do not show the
+        // Add calls, so any Add of the type counts.
+        static bool Implicit(ICollectionExpressionOperation collection, string attribute) =>
+            collection.ConstructMethod?.Parameters.Any(parameter => Takes(parameter, attribute)) == true ||
+            collection.Elements.Length > 0 && collection.Type is { } type && Hierarchy(type).SelectMany(current => current.GetMembers("Add")).OfType<IMethodSymbol>()
+                .Concat(type.AllInterfaces.SelectMany(face => face.GetMembers("Add")).OfType<IMethodSymbol>())
+                .Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)));
+
+        static IEnumerable<ITypeSymbol> Hierarchy(ITypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                yield return current;
+            }
+        }
 
         // The Add calls that a collection initializer makes, also of a collection that a member initializer fills.
         static IEnumerable<IInvocationOperation> Added(IObjectCreationOperation creation) =>
