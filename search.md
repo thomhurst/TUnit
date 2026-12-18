@@ -8,10 +8,10 @@
 
 * [Issues](https://github.com/thomhurst/TUnit/issues)
 * [Discussions](https://github.com/thomhurst/TUnit/discussions)
-* [Sponsor](https://github.com/sponsors/thomhurst)
-* [More libraries](https://tomlonghurst.dev/)
 
-[NuGet](https://www.nuget.org/packages/TUnit)[GitHub](https://github.com/thomhurst/TUnit)
+[More by Tom](https://tomlonghurst.dev/)
+
+[Sponsor](https://github.com/sponsors/thomhurst)[NuGet](https://www.nuget.org/packages/TUnit)[GitHub](https://github.com/thomhurst/TUnit)
 
 Search
 
