@@ -163,12 +163,14 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             await Assert.That(extensionFile!).Contains("where TValue : System.IComparable<TValue>");
         });
 
+    private static string ObsoleteTestData => Path.Combine(Git.TestsDirectory.FullName,
+        "TUnit.Assertions.SourceGenerator.Tests",
+        "TestData",
+        "ObsoleteAssertionExtension.cs");
+
     [Test]
     public Task AssertionWithObsolete() => RunTest(
-        Path.Combine(Git.TestsDirectory.FullName,
-            "TUnit.Assertions.SourceGenerator.Tests",
-            "TestData",
-            "ObsoleteAssertionExtension.cs"),
+        ObsoleteTestData,
         async generatedFiles =>
         {
             var constructorLevel = generatedFiles.Single(f => f.Contains("IsReproValueAssertionExtensions"));
@@ -186,6 +188,33 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(\"Reads members by reflection.\")]");
             await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"Builds a type at run time.\", Url = \"https://example.com/aot\")]");
 #endif
+
+            const string caller = """
+                using TUnit.Assertions.Core;
+                using TUnit.Assertions.Extensions;
+
+                namespace TUnit.Assertions.Tests.TestData;
+
+                public static class Callers
+                {
+                    public static void Call(IAssertionSource<int> source)
+                    {
+                        _ = source.IsReproValue();
+                        _ = source.IsReproValue(1);
+                        _ = source.IsLegacyReproValue();
+                    }
+                }
+                """;
+
+            var diagnostics = CompileChecker.Diagnostics([File.ReadAllText(ObsoleteTestData), .. generatedFiles, caller]);
+            var obsolete = diagnostics
+                .Where(d => d.Id is "CS0612" or "CS0618" or "CS0619")
+                .Select(d => $"{d.Id} at line {d.Location.GetLineSpan().StartLinePosition.Line + 1} of {(d.Location.SourceTree?.ToString().Contains("class Callers") == true ? "the caller" : "other code")}")
+                .ToArray();
+
+            // The obsolete constructor warns its caller only, the class marked as an error fails its caller, and the
+            // generated code itself compiles, also for the class marked as an error.
+            await Assert.That(obsolete).IsEquivalentTo(["CS0618 at line 11 of the caller", "CS0619 at line 12 of the caller"]);
         });
 
     [Test]

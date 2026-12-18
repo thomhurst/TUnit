@@ -55,6 +55,28 @@ internal static class CompileChecker
         """;
 #endif
 
+    /// <summary>
+    /// Compiles the sources together and returns every diagnostic, for tests that check what a caller of the
+    /// generated code sees, such as an obsolete warning.
+    /// </summary>
+    public static Diagnostic[] Diagnostics(IEnumerable<string> sources)
+    {
+        var trees = sources
+#if NETFRAMEWORK
+            .Append(NetFrameworkPolyfills)
+#endif
+            .Select(source => GeneratorTestInput.Parse(source))
+            .ToArray();
+
+        return CSharpCompilation.Create(
+                "DiagnosticsCheck",
+                trees,
+                ReferencesHelper.References,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
+            .GetDiagnostics()
+            .ToArray();
+    }
+
     public static async Task AssertNoErrors(IEnumerable<string> generatedFiles)
     {
         var trees = generatedFiles
