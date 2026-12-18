@@ -2,9 +2,16 @@
 
 [![TUnit Logo](/img/tunit-favicon.svg)![TUnit Logo](/img/tunit-favicon.svg)](/)
 
-[**TUnit**](/)[Docs](/docs/intro.md)[Issues](https://github.com/thomhurst/TUnit/issues)[Discussions](https://github.com/thomhurst/TUnit/discussions)
+[**TUnit**](/)[Docs](/docs/intro.md)[Benchmarks](/docs/benchmarks/.md)
 
-[More libraries](https://tomlonghurst.dev/)[NuGet](https://www.nuget.org/packages/TUnit)[GitHub](https://github.com/thomhurst/TUnit)[❤️ Sponsor](https://github.com/sponsors/thomhurst)
+[Community](#)
+
+* [Issues](https://github.com/thomhurst/TUnit/issues)
+* [Discussions](https://github.com/thomhurst/TUnit/discussions)
+* [Sponsor](https://github.com/sponsors/thomhurst)
+* [More libraries](https://tomlonghurst.dev/)
+
+[NuGet](https://www.nuget.org/packages/TUnit)[GitHub](https://github.com/thomhurst/TUnit)
 
 Search
 

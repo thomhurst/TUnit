@@ -1,14 +1,45 @@
-# Intro
+# TUnit for .NET
 
-**TUnit** is another testing framework for C# / .NET. Use it for unit testing, integration testing, acceptance testing, or anything else.
+TUnit is a testing framework for C# built on Microsoft.Testing.Platform. It discovers tests at compile time and runs them in parallel by default. Use it for individual methods, HTTP endpoints, or entire distributed applications.
 
-TUnit provides flexible ways to inject test data (new or shared instances) and hooks to run before and after tests, with minimal opinions on test style.
+[Install TUnit](/docs/getting-started/installation.md) or [compare test frameworks](/docs/comparison/framework-differences.md).
 
-Built on Microsoft.Testing.Platform for simpler, more extensible .NET testing.
+## Try an assertion[​](#try-an-assertion "Direct link to Try an assertion")
+
+A TUnit assertion runs when you await it. This example shows the diagnostic you get if you forget. Select **Add await** to see the fix.
+
+GreetingTests.cs
+
+```
+[Test]
+public async Task Greets_Ada()
+{
+    var text = "Hello, Ada!";
+    Assert.That(text)
+        .Contains("Ada");
+}
+```
+
+**TUnitAssertions0002**Assert statements must be awaited.
+
+Add await
+
+Learn more about [awaiting assertions](/docs/assertions/awaiting.md) and [writing your first test](/docs/getting-started/writing-your-first-test.md).
 
 Performance
 
 TUnit is designed for speed. Through source generation and compile-time optimizations, TUnit significantly outperforms traditional testing frameworks. See the [performance benchmarks](/docs/benchmarks/.md) for real-world speed comparisons.
+
+## Explore the docs[​](#whats-in-these-docs "Direct link to Explore the docs")
+
+* **[Getting Started](/docs/getting-started/installation.md)** — Install TUnit, write your first test, and run it
+* **[Writing Tests](/docs/writing-tests/things-to-know.md)** — Test data, lifecycle hooks, dependency injection, parallelism, and mocking
+* **[Assertions](/docs/assertions/getting-started.md)** — Fluent assertion syntax for values, collections, strings, exceptions, and more
+* **[Running Tests](/docs/execution/test-filters.md)** — Filters, timeouts, retries, CI/CD reporting, and AOT
+* **[Integrations](/docs/examples/aspnet.md)** — ASP.NET Core, Aspire, Playwright, and other integration examples
+* **[Extending TUnit](/docs/extending/extension-points.md)** — Custom data sources, formatters, and event subscribers
+* **[Comparing Frameworks](/docs/comparison/framework-differences.md)** — Feature comparisons with xUnit, NUnit, and MSTest
+* **[Migration](/docs/migration/xunit.md)** — Step-by-step guides for switching from xUnit, NUnit, or MSTest
 
 ## Install the agent skill[​](#install-the-agent-skill "Direct link to Install the agent skill")
 
@@ -23,14 +54,3 @@ gh skill install thomhurst/TUnit tunit
 ```
 
 Use `--agent` and `--scope` to choose the installation target. Installation defaults to the latest release; until a release includes the skill, append `@main` to `tunit` in both commands to use the default branch. See the [installation options](https://cli.github.com/manual/gh_skill_install).
-
-## What's in These Docs[​](#whats-in-these-docs "Direct link to What's in These Docs")
-
-* **[Getting Started](/docs/getting-started/installation.md)** — Install TUnit, write your first test, and run it
-* **[Writing Tests](/docs/writing-tests/things-to-know.md)** — Test data, lifecycle hooks, dependency injection, parallelism, and mocking
-* **[Assertions](/docs/assertions/getting-started.md)** — Fluent assertion syntax for values, collections, strings, exceptions, and more
-* **[Running Tests](/docs/execution/test-filters.md)** — Filters, timeouts, retries, CI/CD reporting, and AOT
-* **[Integrations](/docs/examples/aspnet.md)** — ASP.NET Core, Aspire, Playwright, and other integration examples
-* **[Extending TUnit](/docs/extending/extension-points.md)** — Custom data sources, formatters, and event subscribers
-* **[Comparing Frameworks](/docs/comparison/framework-differences.md)** — Feature comparisons with xUnit, NUnit, and MSTest
-* **[Migration](/docs/migration/xunit.md)** — Step-by-step guides for switching from xUnit, NUnit, or MSTest
