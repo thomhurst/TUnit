@@ -435,7 +435,8 @@ internal sealed class SourceImpact
                 _ => []
             };
             // Each Add call of a collection initializer captures from its own arguments: compare the element it adds.
-            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation))
+            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation) ||
+                Handler(operation) is { } handler && Handled(handler).Any(calls => LeavesOut(calls, expression)))
             {
                 result.Add(("node", node.ToString()));
                 return result;
@@ -588,7 +589,8 @@ internal sealed class SourceImpact
         }
 
         static bool IsCall(SyntaxNode node) => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or
-            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax or ImplicitElementAccessSyntax;
+            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax or ImplicitElementAccessSyntax or
+            InterpolatedStringExpressionSyntax;
 
         // TUnit's own attributes take the line only to report where a test is.
         bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied
@@ -604,8 +606,37 @@ internal sealed class SourceImpact
                 IObjectCreationOperation creation => LeavesOut(creation.Arguments, attribute) ||
                     Added(creation).Any(add => LeavesOut(add.Arguments, attribute)),
                 IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments, attribute),
-                var other => Collected(other) is { } collection && Implicit(collection, attribute, model.Compilation)
+                var other => Collected(other) is { } collection ? Implicit(collection, attribute, model.Compilation) :
+                    Handler(other) is { } handler && Handled(handler).Any(arguments => LeavesOut(arguments, attribute))
             };
+
+        // The handler that an interpolated string, or the sum of such strings, is converted to.
+        static IInterpolatedStringHandlerCreationOperation? Handler(IOperation? operation)
+        {
+            for (var current = operation; current != null; current = current.Parent)
+            {
+                switch (current)
+                {
+                    case IInterpolatedStringHandlerCreationOperation handler:
+                        return handler;
+                    case IInterpolatedStringOperation or IInterpolatedStringAdditionOperation:
+                        continue;
+                    default:
+                        return null;
+                }
+            }
+
+            return null;
+        }
+
+        // The calls that an interpolated string handler makes without naming them: its constructor and each Append call.
+        static IEnumerable<System.Collections.Immutable.ImmutableArray<IArgumentOperation>> Handled(IInterpolatedStringHandlerCreationOperation handler) =>
+            handler.DescendantsAndSelf().Where(operation => operation.IsImplicit).Select(operation => operation switch
+            {
+                IInvocationOperation call => call.Arguments,
+                IObjectCreationOperation creation => creation.Arguments,
+                _ => []
+            });
 
         // A collection expression creates its type and calls Add, or a builder method, without naming either.
         static ICollectionExpressionOperation? Collected(IOperation? operation) => operation switch
