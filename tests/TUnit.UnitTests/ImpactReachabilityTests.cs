@@ -52,6 +52,7 @@ public class ImpactReachabilityTests
             {
                 public static SourceGeneratedFormatterFactory Instance { get; } = new();
                 public void Register<T>(MessagePackFormatterFactory factory) { }
+                public void RegisterHarvested<T>(MessagePackFormatterFactory factory) { }
             }
             public static class MessagePackSerializer { public static byte[] Serialize<T>(T value) => []; }
         }
@@ -1129,6 +1130,59 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("an added registration", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Gadget>(F); Registry.Register<Widget>(F); }", "Registry.Register<Widget>")]
+    [Arguments("an expression body that became a block", "=> Registry.Register<Widget>(F);", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "Registry.Register<Widget>")]
+    [Arguments("a duplicate that was added", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); Registry.Register<Widget>(F); }", "Registry.Register<Widget>")]
+    [Arguments("reordered registrations", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Gadget>(F); Registry.Register<Widget>(F); }", null)]
+    [Arguments("a dropped registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); }", null)]
+    public async Task An_Edit_That_Only_Adds_Statements_Keeps_The_Others(string scenario, string before, string after, string? kept)
+    {
+        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; }";
+        var current = code.Replace("BODY", after);
+        // The key that Reachability gives the registration: the initializer and where the call starts.
+        string[] expected = kept == null ? [] : ["Startup::Register#" + current.IndexOf(kept, StringComparison.Ordinal)];
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code.Replace("BODY", before), current)).IsTrue();
+        await Assert.That(source.Touched.Kept.GetValueOrDefault("Startup::Register") ?? []).IsEquivalentTo(expected).Because(scenario);
+        // The output of a generator is compared the same way.
+        var generated = new SourceImpact();
+        generated.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", before)).GetRoot(), CSharpSyntaxTree.ParseText(current).GetRoot());
+        await Assert.That(generated.Touched.Kept.GetValueOrDefault("Startup::Register") ?? []).IsEquivalentTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task Only_The_Registrations_That_An_Edit_Added_Count_As_Changed()
+    {
+        // MessagePack 4 adds a registration for each new message type. A test that uses another registered type is unaffected.
+        var code = Usings + App + """
+            class Widget { } class Gadget { }
+            static class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                {
+                    Registry.Register<Widget>(() => new Widget());
+                    Registry.Register<Gadget>(() => new Gadget());
+                }
+            }
+            class Tests { [Test] public void Check() { } [Test] public void UsesWidget() => Registry.Resolve<Widget>(); [Test] public void UsesGadget() => Registry.Resolve<Gadget>(); }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        // As a changed generated file does, the edit touches the type that declares the initializer.
+        var touched = new Reachability.Touched();
+        touched.Types.Add("Startup");
+        touched.Members.Add("Startup::Register");
+        touched.Kept.Add("Startup::Register", ["Startup::Register#" + code.IndexOf("Registry.Register<Widget>", StringComparison.Ordinal)]);
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string>(), touched).Hit).IsNull();
+        await Assert.That(reach.Follow("Tests", "UsesWidget", ["Fixture"], new HashSet<string>(), touched).Hit).IsNull();
+        await Assert.That(reach.Follow("Tests", "UsesGadget", ["Fixture"], new HashSet<string>(), touched).Hit).IsEqualTo("Startup::Register");
+        // Without a comparison, every registration counts as changed.
+        touched.Kept.Clear();
+        await Assert.That(reach.Follow("Tests", "UsesWidget", ["Fixture"], new HashSet<string>(), touched).Hit).IsEqualTo("Startup::Register");
+    }
+
+    [Test]
     public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything()
     {
         // What the old Initialize registered cannot be matched with what Register registers now.
@@ -1210,6 +1264,51 @@ public class ImpactReachabilityTests
         }
 
         await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string>(), touched).Hit).IsEqualTo(hit);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Registration_Of_Only_Library_Types_Leaves_The_Initializer_Registration_Only(bool harvested)
+    {
+        // MessagePack 4 also registers the collections that a message type uses, which hold no type of the repository.
+        var code = Usings + App + """
+            namespace Lib { public sealed class Summary { public List<Guid> Ids { get; set; } = []; } }
+            namespace MessagePack.Generated
+            {
+                internal sealed class GeneratedMessagePackFormatterFactory : MessagePack.MessagePackFormatterFactory
+                {
+                    public static readonly GeneratedMessagePackFormatterFactory Instance = new GeneratedMessagePackFormatterFactory();
+                    GeneratedMessagePackFormatterFactory() { }
+                }
+                internal static class GeneratedMessagePackRegistration
+                {
+                    [System.Runtime.CompilerServices.ModuleInitializer]
+                    internal static void Register()
+                    {
+                        MessagePack.SourceGeneratedFormatterFactory.Instance.Register<global::Lib.Summary>(GeneratedMessagePackFormatterFactory.Instance);
+                        HARVESTED
+                    }
+                }
+            }
+            class Tests { [Test] public void Check() { } [Test] public void Writes() => MessagePack.MessagePackSerializer.Serialize(new Lib.Summary()); }
+            """.Replace("HARVESTED", harvested
+                ? "MessagePack.SourceGeneratedFormatterFactory.Instance.RegisterHarvested<global::System.Collections.Generic.List<global::System.Guid>>(GeneratedMessagePackFormatterFactory.Instance);"
+                : "");
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        var initializer = part.Members["MessagePack.Generated.GeneratedMessagePackRegistration::Register"];
+        await Assert.That(initializer.OnlyRegisters).IsTrue();
+        await Assert.That(initializer.Ordinary).IsFalse();
+        // It hands the library the factory that the registration of Summary hands it too, so it counts for Summary.
+        await Assert.That(initializer.Registers["Lib.Summary"]).Count().IsEqualTo(harvested ? 2 : 1);
+        var reach = new Reachability();
+        reach.Merge("Fixture", part);
+        // A changed message type, such as a renamed key, only matters to the tests that use it.
+        var touched = new Reachability.Touched();
+        touched.Types.Add("Lib.Summary");
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string>(), touched).Hit).IsNull();
+        await Assert.That(reach.Follow("Tests", "Writes", ["Fixture"], new HashSet<string>(), touched).Hit).IsNotNull();
     }
 
     [Test]

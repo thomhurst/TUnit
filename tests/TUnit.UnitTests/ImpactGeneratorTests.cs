@@ -189,6 +189,24 @@ public class ImpactGeneratorTests
     }
 
     [Test]
+    public async Task A_File_Of_A_Project_Outside_The_Solution_Keeps_The_Merge_Base()
+    {
+        // Another test project that the analysed one does not load: its file cannot change what the loaded projects generate.
+        using var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject("Fixture", LanguageNames.CSharp);
+        var code = Path.GetFullPath("Code.cs");
+        workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From("class Code { int Value => 2; }"), VersionStamp.Default)), filePath: code));
+        var other = new ImpactProject(Path.GetFullPath("Other/Other.csproj"));
+        other.Inputs.Add("Other/Other.cs");
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution,
+            new Dictionary<string, string?> { ["Code.cs"] = "class Code { int Value => 1; }", ["Other/Other.cs"] = "class Other { }" }, [other]);
+        await Assert.That(before).IsNotNull();
+        await Assert.That((await before!.GetDocument(before.GetDocumentIdsWithFilePath(code)[0])!.GetTextAsync()).ToString()).IsEqualTo("class Code { int Value => 1; }");
+        await Assert.That(before.GetDocumentIdsWithFilePath(Path.GetFullPath("Other/Other.cs"))).IsEmpty();
+    }
+
+    [Test]
     public async Task An_Analyzer_Of_The_Repository_Is_Keyed_By_What_It_Is_Built_From()
     {
         var root = Directory.CreateTempSubdirectory("impact-analyzer-").FullName;

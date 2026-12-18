@@ -239,6 +239,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
     /// <summary>
     /// The solution with the changed files of the merge base. Null when a deleted file has no project to go back to.
+    /// A file of a project outside the solution, such as another test project, is left out: it is not an input of
+    /// any project the solution loads, so it cannot change what they compile or generate.
     /// </summary>
     /// <param name="originals">The merge base version of each changed file, or null for an added file.</param>
     internal static Solution? Before(Solution solution, IReadOnlyDictionary<string, string?> originals, IReadOnlyCollection<ProjectInfo> repository)
@@ -262,15 +264,15 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 continue;
             }
 
-            // A deleted file. Projects list the files of the merge base among their inputs.
+            // A deleted file, or one of a project that the solution does not load. Projects list the files of the merge base among
+            // their inputs.
             var owners = repository.Where(project => project.Inputs.Contains(file)).Select(project => Path.GetFullPath(project.Path)).ToHashSet(Repository.PathsComparer);
-            var projects = solution.Projects.Where(project => project.FilePath != null && owners.Contains(project.FilePath)).ToArray();
-            if (projects.Length == 0)
+            if (owners.Count == 0)
             {
                 return null;
             }
 
-            foreach (var project in projects)
+            foreach (var project in solution.Projects.Where(project => project.FilePath != null && owners.Contains(project.FilePath)))
             {
                 solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
             }
@@ -362,6 +364,55 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             Console.Error.WriteLine($"Cannot run the source generators of {project.Name} on the merge base. Counting their output as changed. {error.Message}");
             source.Touched.MayHaveDropped |= candidates.Count > 0;
             return candidates;
+        }
+    }
+
+    /// <summary>
+    /// The names that the merge base output of the project's generators referenced, for each of the given generated files: empty
+    /// for a file that the merge base did not generate, and left out when they cannot be read. Null when that output cannot be
+    /// produced.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, HashSet<string>>?> GeneratedReferencesAsync(Project project, Solution? before,
+        IReadOnlyCollection<string> paths, CancellationToken token)
+    {
+        if (before?.GetProject(project.Id) is not { } old)
+        {
+            return null;
+        }
+
+        try
+        {
+            var generated = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var document in await old.GetSourceGeneratedDocumentsAsync(token))
+            {
+                if (await document.GetSyntaxTreeAsync(token) is { } tree)
+                {
+                    generated.Add(tree.FilePath);
+                }
+            }
+
+            var compilation = paths.Any(generated.Contains) ? await old.GetCompilationAsync(token) : null;
+            var references = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            foreach (var path in paths)
+            {
+                if (!generated.Contains(path))
+                {
+                    references[path] = [];
+                }
+                else if (compilation?.SyntaxTrees.FirstOrDefault(tree => tree.FilePath == path) is { } tree)
+                {
+                    var index = new SourceImpact();
+                    index.Index(compilation.GetSemanticModel(tree), token);
+                    references[path] = index.Snapshot().ReferencedNames;
+                }
+            }
+
+            return references;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Console.Error.WriteLine($"Cannot run the source generators of {project.Name} on the merge base. Rebinding the names of their output. {error.Message}");
+            return null;
         }
     }
 
@@ -824,9 +875,20 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 // A changed name only binds differently in projects that can use the file that changed it.
                 IReadOnlySet<string>? visible = byFullPath.TryGetValue(project.FilePath!, out var info) ? changes.Relevant(info) : null;
-                foreach (var part in index.Files.Values)
+                foreach (var (path, part) in index.Files)
                 {
-                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], visible);
+                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], visible, generated.Contains(path) ? path : null);
+                }
+
+                if (source.PendingRebinds is { Count: > 0 } pending)
+                {
+                    if (!beforeLoaded)
+                    {
+                        beforeLoaded = true;
+                        before = Before(solution, source.Originals, repository);
+                    }
+
+                    source.ResolveRebinds(await GeneratedReferencesAsync(project, before, pending, token));
                 }
 
                 // Only compare the output of generators that can depend on what they do not name, for projects that can see a change.

@@ -761,6 +761,39 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("the merge base output did not mention the name", "", false)]
+    [Arguments("the merge base did not generate the file", null, false)]
+    [Arguments("the merge base output mentioned the name", "Unused", true)]
+    [Arguments("the merge base output is not known", "unknown", true)]
+    public async Task A_Generated_File_Only_Rebinds_Names_That_Its_Merge_Base_Output_Mentioned(string scenario, string? before, bool rebound)
+    {
+        // A generator writes the added type into its factory because the edit added it. That mention was not bound to anything before.
+        const string library = "namespace Lib; public sealed class Summary { }";
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Lib/Lib.cs", library, library + " public sealed class Unused { }", true);
+        var generated = Path.GetFullPath("Generated/Factory.g.cs");
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText(library + " public sealed class Unused { }", path: Path.GetFullPath("Lib/Lib.cs")),
+                CSharpSyntaxTree.ParseText("namespace Gen; internal sealed class Factory { public object Create(System.Type type) => type == typeof(global::Lib.Unused) ? new global::Lib.Unused() : new global::Lib.Summary(); }", path: generated)],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var (path, part) in index.Files)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], null, path == generated ? path : null);
+        }
+
+        // The rebinding waits for the merge base output.
+        await Assert.That(source.Touched.Types).DoesNotContain("Gen.Factory").Because(scenario);
+        await Assert.That(source.PendingRebinds).IsEquivalentTo([generated]).Because(scenario);
+        source.ResolveRebinds(before == "unknown" ? null
+            : before == null ? new Dictionary<string, HashSet<string>> { [generated] = [] }
+            : new Dictionary<string, HashSet<string>> { [generated] = before.Length > 0 ? ["Lib", before] : ["Lib", "Summary"] });
+        await Assert.That(source.Touched.Types.Contains("Gen.Factory")).IsEqualTo(rebound).Because(scenario);
+        await Assert.That(source.Touched.Initialized.Contains("Gen.Factory")).IsEqualTo(rebound).Because(scenario);
+        await Assert.That(source.PendingRebinds).IsEmpty().Because(scenario);
+    }
+
+    [Test]
     [Arguments("a comment above the caller", "    public int X()", "    // note\n    public int X()", "CallsX,CallsY")]
     [Arguments("a blank line inside the caller", "=> Log(\n", "=>\n        Log(\n", "CallsX,CallsY")]
     [Arguments("a line removed above every caller", "    // first\n", "", "CallsX,CallsY,Makes")]

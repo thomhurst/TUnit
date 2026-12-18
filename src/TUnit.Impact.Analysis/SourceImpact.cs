@@ -76,6 +76,8 @@ internal sealed class SourceImpact
     private readonly Dictionary<string, TypeChanges> _imports = new(Repository.PathsComparer);
     // Declared in files that can now bind a name differently.
     private readonly FileChange _rebound = new();
+    // Generated files whose index mentions a changed name, with the names, until ResolveRebinds knows what their merge base mentioned.
+    private readonly List<(string Path, FileChange Change, HashSet<string> Names, IReadOnlyCollection<Reachability.Part> Parts)> _pendingRebinds = [];
     private bool _typeLevel;
 
     internal SourceImpact()
@@ -1198,7 +1200,12 @@ internal sealed class SourceImpact
     /// of the current sources no longer shows the old target.
     /// </summary>
     /// <param name="files">The changed files that the project of the index can use, or null for all of them.</param>
-    internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts, IReadOnlySet<string>? files = null)
+    /// <param name="generated">
+    /// The path of the file when a source generator wrote it. Its rebinding waits for <see cref="ResolveRebinds"/>: a generator
+    /// can write a name only because the edit added it, as the factory of MessagePack mentions each new message type.
+    /// </param>
+    internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts, IReadOnlySet<string>? files = null,
+        string? generated = null)
     {
         Merge(index);
         foreach (var part in parts)
@@ -1208,7 +1215,7 @@ internal sealed class SourceImpact
 
         if (_removedNames.Overlaps(index.ExtensionNames))
         {
-            Rebind(_rebound, _changedNames);
+            Rebind(_rebound, _changedNames, parts);
         }
 
         foreach (var (file, change) in _files)
@@ -1216,32 +1223,66 @@ internal sealed class SourceImpact
             // Changes outside a file come from a direct comparison.
             if (change.Names.Count > 0 && (file.Length == 0 || files == null || files.Contains(file)) && change.Names.Overlaps(index.ReferencedNames))
             {
-                Rebind(change, change.Names);
+                if (generated != null)
+                {
+                    _pendingRebinds.Add((generated, change, change.Names.Where(index.ReferencedNames.Contains).ToHashSet(StringComparer.Ordinal), parts));
+                }
+                else
+                {
+                    Rebind(change, change.Names, parts);
+                }
+            }
+        }
+    }
+
+    /// <summary>The generated files whose rebinding waits for the names that their merge base output referenced.</summary>
+    internal IReadOnlyCollection<string> PendingRebinds => _pendingRebinds.Select(pending => pending.Path).Distinct(StringComparer.Ordinal).ToArray();
+
+    /// <summary>
+    /// Rebinds the generated files that <see cref="MergeFile"/> held back. A name can only bind differently in a file whose merge
+    /// base version referenced it too: a mention that only the new output has was not bound to anything before, and the
+    /// comparison of the output with that of the merge base covers it. A file that only the new output has rebinds nothing.
+    /// </summary>
+    /// <param name="before">The names that the merge base version of each file referenced, empty for a file it did not have, or null
+    /// when they are not known, which rebinds every file as before.</param>
+    internal void ResolveRebinds(IReadOnlyDictionary<string, HashSet<string>>? before)
+    {
+        foreach (var (path, change, names, parts) in _pendingRebinds)
+        {
+            if (before == null || !before.TryGetValue(path, out var referenced))
+            {
+                Rebind(change, names, parts);
+            }
+            else if (names.Where(referenced.Contains).ToHashSet(StringComparer.Ordinal) is { Count: > 0 } kept)
+            {
+                Rebind(change, kept, parts);
             }
         }
 
-        void Rebind(FileChange change, HashSet<string> names)
-        {
-            foreach (var part in parts)
-            {
-                // A base that the edit did not add can name an added type now, and nothing tells what it named before.
-                if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents
-                        .Any(name => names.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
-                {
-                    change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
-                }
+        _pendingRebinds.Clear();
+    }
 
-                // Code that lists the names it mentions, such as the assembly attributes that every test host creates, only
-                // binds differently when it mentions one of them.
-                var members = part.Members.Where(pair => pair.Value.Mentions?.Overlaps(names) != false).Select(pair => pair.Key).ToArray();
-                Touched.Types.UnionWith(part.Types.Keys);
-                Touched.Members.UnionWith(members);
-                // A registration among them can name another type now, and so can what creating them runs.
-                Touched.Dropped.UnionWith(members);
-                Touched.Initialized.UnionWith(part.Types.Keys);
-                change.Types.UnionWith(part.Types.Keys);
-                change.TypeMembers.UnionWith(members);
+    private void Rebind(FileChange change, HashSet<string> names, IReadOnlyCollection<Reachability.Part> parts)
+    {
+        foreach (var part in parts)
+        {
+            // A base that the edit did not add can name an added type now, and nothing tells what it named before.
+            if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents
+                    .Any(name => names.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
+            {
+                change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
             }
+
+            // Code that lists the names it mentions, such as the assembly attributes that every test host creates, only
+            // binds differently when it mentions one of them.
+            var members = part.Members.Where(pair => pair.Value.Mentions?.Overlaps(names) != false).Select(pair => pair.Key).ToArray();
+            Touched.Types.UnionWith(part.Types.Keys);
+            Touched.Members.UnionWith(members);
+            // A registration among them can name another type now, and so can what creating them runs.
+            Touched.Dropped.UnionWith(members);
+            Touched.Initialized.UnionWith(part.Types.Keys);
+            change.Types.UnionWith(part.Types.Keys);
+            change.TypeMembers.UnionWith(members);
         }
     }
 
@@ -1257,11 +1298,17 @@ internal sealed class SourceImpact
                     name.Identifier.ValueText));
     }
 
-    /// <summary>Records a method whose edit dropped a statement, such as a registration of a module initializer.</summary>
+    /// <summary>
+    /// Records a method whose edit dropped a statement, such as a registration of a module initializer. When the edit only added
+    /// statements, records the others as kept: a registration that the merge base made the same way, in the same order, did not
+    /// change.
+    /// </summary>
     internal void RecordDropped(string key, BaseMethodDeclarationSyntax old, BaseMethodDeclarationSyntax current)
     {
-        var kept = Statements(current).GroupBy(text => text, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
-        foreach (var statement in Statements(old))
+        var statements = Statements(current).ToArray();
+        var before = Statements(old).Select(statement => statement.Text).ToArray();
+        var kept = statements.GroupBy(statement => statement.Text, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        foreach (var statement in before)
         {
             if (!kept.TryGetValue(statement, out var count) || count == 0)
             {
@@ -1272,11 +1319,34 @@ internal sealed class SourceImpact
             kept[statement] = count - 1;
         }
 
+        // The statements of the merge base, in their order, with others added between them. Reordered registrations can register
+        // something else for a type that two of them register, so they leave every registration changed.
+        var matched = new List<string>();
+        var next = 0;
+        foreach (var (node, text) in statements)
+        {
+            if (next < before.Length && before[next] == text)
+            {
+                next++;
+                matched.Add(key + "#" + node.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        if (next == before.Length)
+        {
+            if (!Touched.Kept.TryGetValue(key, out var all))
+            {
+                Touched.Kept.Add(key, all = new(StringComparer.Ordinal));
+            }
+
+            all.UnionWith(matched);
+        }
+
         // A call that an expression body makes is the same as that of a statement, which only adds a semicolon.
-        static IEnumerable<string> Statements(BaseMethodDeclarationSyntax method) =>
+        static IEnumerable<(SyntaxNode Node, string Text)> Statements(BaseMethodDeclarationSyntax method) =>
             (method.ExpressionBody is { } arrow ? [arrow.Expression] : method.Body?.Statements ?? (IEnumerable<SyntaxNode>)[])
             .Select(statement => statement is ExpressionStatementSyntax { Expression: var expression } ? expression : statement)
-            .Select(statement => string.Concat(statement.DescendantTokens().Select(token => token.Text)));
+            .Select(statement => (statement, string.Concat(statement.DescendantTokens().Select(token => token.Text))));
     }
 
     /// <summary>

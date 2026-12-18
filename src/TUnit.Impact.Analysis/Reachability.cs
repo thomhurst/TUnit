@@ -81,6 +81,9 @@ internal sealed class Reachability
         internal HashSet<string> Dropped { get; } = new(StringComparer.Ordinal);
         // Whether generated code could not be compared with that of the merge base, so any initializer may have dropped one.
         internal bool MayHaveDropped { get; set; }
+        // Changed methods whose edit only added statements, with the registrations (Type::Method#position) that the merge base made
+        // in the same way. A changed module initializer that only registers code changes only what the others register.
+        internal Dictionary<string, HashSet<string>> Kept { get; } = new(StringComparer.Ordinal);
         // Types whose constructors, static constructor or field and property initializers the edit changed.
         internal HashSet<string> Initialized { get; } = new(StringComparer.Ordinal);
         // Touched types whose code can bind its names to other types now, such as after a changed using directive.
@@ -516,6 +519,8 @@ internal sealed class Reachability
                     return (node.Key, null);
                 }
 
+                // Of an edit that only added registrations, those that the merge base made too did not change.
+                var kept = changes ? touched.Kept.GetValueOrDefault(node.Key) : null;
                 foreach (var type in node.Uses)
                 {
                     if (_touchedTypes[type])
@@ -527,6 +532,12 @@ internal sealed class Reachability
                         }
 
                         changes = true;
+                        // The type that declares the initializer is touched by the edit of the initializer itself, such as in generated
+                        // output, which counts every type it declares as changed. What it registers depends on its statements only.
+                        if (kept != null && !node.Key.StartsWith(TypeName(type) + "::", StringComparison.Ordinal))
+                        {
+                            kept = null;
+                        }
                     }
 
                     Use(type);
@@ -538,7 +549,10 @@ internal sealed class Reachability
                     {
                         foreach (var member in members)
                         {
-                            _changedRegistrations.TryAdd(member, node.Key);
+                            if (kept == null || _nodes[member] is not { } registration || !kept.Contains(registration.Key))
+                            {
+                                _changedRegistrations.TryAdd(member, node.Key);
+                            }
                         }
                     }
 
@@ -1187,8 +1201,9 @@ internal sealed class Reachability
         /// <summary>
         /// The types that a call registers code for, when it only hands a library that code to keep for later: a library method named
         /// Register, as those of TUnit.Mocks are, given method groups, lambdas, types and constants. The library keeps them for code
-        /// that asks for those types. Null when the call can run code of the repository now: a framework method, such as
-        /// Array.ForEach or Activator.CreateInstance, another library method, or a receiver, argument or array size that is computed.
+        /// that asks for those types. Empty when it names only types of libraries. Null when the call can run code of the repository
+        /// now: a framework method, such as Array.ForEach or Activator.CreateInstance, another library method, or a receiver,
+        /// argument or array size that is computed.
         /// </summary>
         private string[]? Registered(InvocationExpressionSyntax call)
         {
@@ -1199,10 +1214,11 @@ internal sealed class Reachability
                 return null;
             }
 
-            var types = method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
+            var named = method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
                 .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type))
-                .SelectMany(OwnTypes).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray();
-            return types.Length > 0 ? types : null;
+                .OfType<ITypeSymbol>().Where(type => type is not ITypeParameterSymbol).ToArray();
+            // Empty for only types of libraries: see AddCode.
+            return named.Length > 0 ? named.SelectMany(OwnTypes).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray() : null;
 
             // A type of the library closed over types of the repository, such as ILogger<Widget>, is only asked for by code that
             // names those types.
@@ -1529,12 +1545,42 @@ internal sealed class Reachability
             }
         }
 
+        /// <summary>
+        /// The registrations of a module initializer, with the types of the repository that each one counts for. A registration for
+        /// only types of libraries, such as the List&lt;Guid&gt; of a property that MessagePack 4 registers with RegisterHarvested,
+        /// counts for the types of the registrations that hand the library the same arguments, such as the generated factory: the
+        /// code that it can run is theirs. Without one, nothing tells when the library asks for the type, so it is ordinary code.
+        /// </summary>
+        private Dictionary<SyntaxNode, string[]> Registrations(SyntaxNode code)
+        {
+            var calls = code.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Select(call => (Call: call, Types: Registered(call))).Where(pair => pair.Types != null).ToArray();
+            var registrations = calls.Where(pair => pair.Types!.Length > 0).ToDictionary(pair => (SyntaxNode)pair.Call, pair => pair.Types!);
+            if (registrations.Count == calls.Length)
+            {
+                return registrations;
+            }
+
+            var byArguments = registrations.GroupBy(pair => Arguments((InvocationExpressionSyntax)pair.Key), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.SelectMany(pair => pair.Value).Distinct(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
+            foreach (var (call, _) in calls.Where(pair => pair.Types!.Length == 0))
+            {
+                if (byArguments.TryGetValue(Arguments(call), out var types))
+                {
+                    registrations.Add(call, types);
+                }
+            }
+
+            return registrations;
+
+            static string Arguments(InvocationExpressionSyntax call) => string.Concat(call.ArgumentList.DescendantTokens().Select(token => token.Text));
+        }
+
         /// <param name="initializer">The key of the member when it is a module initializer, whose registrations count only for their types.</param>
         private void AddCode(Member member, SyntaxNode code, string? initializer = null)
         {
             _eager = initializer == null ? null : new(StringComparer.Ordinal);
-            var registrations = initializer == null ? null : code.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Select(call => (call, Types: Registered(call))).Where(pair => pair.Types != null).ToDictionary(pair => (SyntaxNode)pair.call, pair => pair.Types!);
+            var registrations = initializer == null ? null : Registrations(code);
             if (_eager is { Count: > 0 } && registrations is { Count: > 0 })
             {
                 (member.Eager ??= new(StringComparer.Ordinal)).UnionWith(_eager);
