@@ -43,6 +43,8 @@ public class ImpactReachabilityTests
         namespace MessagePack
         {
             public abstract class MessagePackFormatterFactory { public virtual object CreateFormatter(Type type) => null!; }
+            // A base whose constructor calls a member that a derived type can override.
+            public abstract class StartingFactory { protected StartingFactory() => Start(); protected virtual void Start() { } }
             public sealed class SourceGeneratedFormatterFactory
             {
                 public static SourceGeneratedFormatterFactory Instance { get; } = new();
@@ -113,7 +115,10 @@ public class ImpactReachabilityTests
             throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
         }
 
-        return [.. platform, MetadataReference.CreateFromImage(stream.ToArray())];
+        // From a file: the analysis reads the code of constructors of a library from it.
+        var path = Path.Combine(Path.GetTempPath(), $"TUnit.Impact.Framework.{Guid.NewGuid():N}.dll");
+        File.WriteAllBytes(path, stream.ToArray());
+        return [.. platform, MetadataReference.CreateFromFile(path)];
     }
 
     internal const string Usings = """
@@ -663,6 +668,19 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("static field created by a library constructor that calls an override", """
+        class Widget { }
+        sealed class Factory : MessagePack.StartingFactory { public static readonly Factory Instance = new Factory(); protected override void Start() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field of a type whose other initializer converts a constant with code", """
+        class Widget { }
+        sealed class Options { public static implicit operator Options(int value) { App.Changed(); return new Options(); } }
+        sealed class Factory { public static readonly Factory Instance = new Factory(); static readonly Options Default = 1; }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("static field of an object with an initializer that runs code", """
         class Widget { }
         sealed class Factory { public static readonly Factory Instance = new Factory(); public readonly int Count = Compute(); static int Compute() { App.Changed(); return 1; } }
@@ -1002,14 +1020,17 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    [Arguments("only registrations", "", "", "Startup::Register")]
-    [Arguments("a registration among other code", "App.Other();", "Startup::Register", "Startup::Register")]
-    public async Task A_Changed_Module_Initializer_Counts_Where_Its_Code_Can_Run(string scenario, string more, string unused, string used)
+    [Arguments("only registrations", "", "", false, "", "Startup::Register")]
+    [Arguments("a registration among other code", "App.Other();", "", false, "Startup::Register", "Startup::Register")]
+    [Arguments("an overload with other code", "", "internal static int Register(int value) => value + 1;", false, "Startup::Register", "Startup::Register")]
+    [Arguments("a dropped registration", "", "", true, "Startup::Register", "Startup::Register")]
+    public async Task A_Changed_Module_Initializer_Counts_Where_Its_Code_Can_Run(string scenario, string more, string overload, bool dropped, string unused, string used)
     {
         var code = Usings + App + """
             class Widget { } class Gadget { }
             static class Startup
             {
+                OVERLOAD
                 [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
                 {
                     Registry.Register<Widget>(() => new Widget());
@@ -1018,19 +1039,57 @@ public class ImpactReachabilityTests
                 }
             }
             class Tests { [Test] public void Check() { } [Test] public void UsesWidget() => Registry.Resolve<Widget>(); }
-            """.Replace("MORE", more);
+            """.Replace("MORE", more).Replace("OVERLOAD", overload);
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var reach = new Reachability();
         reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
         // A changed body, or a file that a generator wrote differently, which touches the type and every member it declares.
+        var edited = new Reachability.Touched();
         var generated = new Reachability.Touched();
         generated.Types.Add("Startup");
         generated.Members.Add("Startup::Register");
-        foreach (var (changed, touched) in new[] { (new HashSet<string> { "Startup::Register" }, new Reachability.Touched()), (new HashSet<string>(), generated) })
+        if (dropped)
+        {
+            // Code that resolves a type whose registration the edit dropped finds none now, but the initializer no longer names it.
+            edited.Dropped.Add("Startup::Register");
+            generated.Dropped.Add("Startup::Register");
+        }
+
+        foreach (var (changed, touched) in new[] { (new HashSet<string> { "Startup::Register" }, edited), (new HashSet<string>(), generated) })
         {
             await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], changed, touched).Hit ?? "").IsEqualTo(unused).Because(scenario);
             await Assert.That(reach.Follow("Tests", "UsesWidget", ["Fixture"], changed, touched).Hit).IsEqualTo(used).Because(scenario);
         }
+    }
+
+    [Test]
+    [Arguments("a dropped registration", "Registry.Register<Widget>(F); Registry.Register<Gadget>(F);", "Registry.Register<Widget>(F);", true)]
+    [Arguments("a dropped duplicate", "Registry.Register<Widget>(F); Registry.Register<Widget>(F);", "Registry.Register<Widget>(F);", true)]
+    [Arguments("an added registration", "Registry.Register<Widget>(F);", "Registry.Register<Widget>(F); Registry.Register<Gadget>(F);", false)]
+    [Arguments("reordered registrations", "Registry.Register<Widget>(F); Registry.Register<Gadget>(F);", "Registry.Register<Gadget>(F);\n Registry.Register<Widget>(F);", false)]
+    public async Task An_Edit_That_Drops_A_Statement_Is_Recorded(string scenario, string before, string after, bool dropped)
+    {
+        const string code = "static class Startup { internal static void Register() { BODY } static object F() => null!; }";
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code.Replace("BODY", before), code.Replace("BODY", after))).IsTrue();
+        await Assert.That(source.Touched.Dropped.Contains("Startup::Register")).IsEqualTo(dropped).Because(scenario);
+        // The output of a generator is compared the same way.
+        var generated = new SourceImpact();
+        generated.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", before)).GetRoot(), CSharpSyntaxTree.ParseText(code.Replace("BODY", after)).GetRoot());
+        await Assert.That(generated.Touched.Dropped.Contains("Startup::Register")).IsEqualTo(dropped).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("an alias in the same file", "using A = Host.MarkAttribute; [assembly: A]", "")]
+    [Arguments("a global alias in another file", "[assembly: A]", "global using A = Host.MarkAttribute;")]
+    public async Task Assembly_Attributes_Mention_The_Names_Of_What_An_Alias_Stands_For(string scenario, string attributes, string other)
+    {
+        // Removing Host.MarkAttribute can bind the alias to a MarkAttribute that Host inherits.
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(attributes + " class HostBase { public class MarkAttribute : System.Attribute { } } " +
+            "class Host : HostBase { public new class MarkAttribute : System.Attribute { } }"), CSharpSyntaxTree.ParseText(other)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        await Assert.That(part.Members[Reachability.AssemblyAttributes + "Fixture"].Mentions).IsNotNull().And.Contains("MarkAttribute").Because(scenario);
     }
 
     [Test]

@@ -321,7 +321,7 @@ internal sealed class SourceImpact
         foreach (var node in tree.GetRoot(token).DescendantNodes(node => node is not AttributeListSyntax))
         {
             if (node is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax or
-                ElementAccessExpressionSyntax))
+                ElementAccessExpressionSyntax or ElementBindingExpressionSyntax))
             {
                 continue;
             }
@@ -407,6 +407,7 @@ internal sealed class SourceImpact
             Changed.Add(key);
             _file.Changed.Add(key);
             RecordRemoved(old, [method]);
+            RecordDropped(key, old, method);
         }
 
         foreach (var (old, current) in changes.Edits)
@@ -570,6 +571,8 @@ internal sealed class SourceImpact
     internal void ResolveBases(Compilation compilation, ProjectInfo? project = null, CancellationToken token = default)
     {
         string[]? globals = null;
+        // The syntax trees name files by their full paths.
+        HashSet<string>? changed = null;
         foreach (var (file, change) in _files)
         {
             if (file.Length == 0 || project?.Inputs.Contains(file) == false || change.RemovedBases.All(removed => removed.Scopes.Count == 0) ||
@@ -585,7 +588,7 @@ internal sealed class SourceImpact
                 .Select(directive => TypeChanges.Dotted((NameSyntax)directive.NamespaceOrType!).Replace("global::", ""))];
             foreach (var removed in change.RemovedBases.Where(removed => removed.Scopes.Count > 0))
             {
-                if (Resolve(removed) is { } result)
+                if (Resolve(removed, file) is { } result)
                 {
                     change.ResolvedBases.Add(result);
                 }
@@ -595,7 +598,7 @@ internal sealed class SourceImpact
         }
 
         // Null when a library type that is no model configuration was found.
-        TypeChanges.RemovedBase? Resolve(TypeChanges.RemovedBase removed)
+        TypeChanges.RemovedBase? Resolve(TypeChanges.RemovedBase removed, string file)
         {
             var parts = removed.Name.Split('.');
             // A nested type finds its base first in the types around it, with what they inherit.
@@ -606,8 +609,20 @@ internal sealed class SourceImpact
                     return removed.AsUnknown();
                 }
 
+                // The current compilation only tells what the removed type found when the edit changed none of the types it looked in,
+                // other than removing it from the container: no base or nested type of theirs, also in a partial declaration elsewhere.
+                changed ??= _files.Keys.Where(path => path.Length > 0).Select(Path.GetFullPath).ToHashSet(Repository.PathsComparer);
+                var path = Path.GetFullPath(file);
+                if (Owners(outer).Any(owner => owner.DeclaringSyntaxReferences.Any(reference => changed.Contains(reference.SyntaxTree.FilePath) &&
+                        (!SymbolEqualityComparer.Default.Equals(owner, outer) || !Repository.PathsComparer.Equals(reference.SyntaxTree.FilePath, path)))))
+                {
+                    return removed.AsUnknown();
+                }
+
                 var (inner, ambiguous) = Inner(outer, parts[0]);
-                if (ambiguous)
+                // A type that the edit added to the container, whose name the removed type found elsewhere before.
+                if (ambiguous || inner != null && SymbolEqualityComparer.Default.Equals(inner.ContainingType, outer) && !container.Nested.Contains(parts[0]) &&
+                    inner.DeclaringSyntaxReferences.Any(reference => Repository.PathsComparer.Equals(reference.SyntaxTree.FilePath, path)))
                 {
                     return removed.AsUnknown();
                 }
@@ -697,8 +712,7 @@ internal sealed class SourceImpact
             var tick = part.IndexOf('`');
             var name = tick < 0 ? part : part[..tick];
             var arity = tick < 0 ? 0 : int.Parse(part[(tick + 1)..], System.Globalization.CultureInfo.InvariantCulture);
-            IEnumerable<INamedTypeSymbol> owners = container.TypeKind == TypeKind.Interface ? container.AllInterfaces.Prepend(container) : Bases(container);
-            foreach (var owner in owners)
+            foreach (var owner in Owners(container))
             {
                 var types = owner.GetTypeMembers(name, arity).Where(type => compilation.IsSymbolAccessibleWithin(type, container)).ToArray();
                 if (types.Length > 0)
@@ -708,13 +722,17 @@ internal sealed class SourceImpact
             }
 
             return (null, false);
+        }
 
-            static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
+        // The types that code inside the container finds nested types in, in order.
+        static IEnumerable<INamedTypeSymbol> Owners(INamedTypeSymbol container) =>
+            container.TypeKind == TypeKind.Interface ? container.AllInterfaces.Prepend(container) : Bases(container);
+
+        static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
             {
-                for (var current = type; current != null; current = current.BaseType)
-                {
-                    yield return current;
-                }
+                yield return current;
             }
         }
 
@@ -817,6 +835,43 @@ internal sealed class SourceImpact
                     name.Identifier.ValueText));
     }
 
+    /// <summary>Records a method whose edit dropped a statement, such as a registration of a module initializer.</summary>
+    internal void RecordDropped(string key, BaseMethodDeclarationSyntax old, BaseMethodDeclarationSyntax current)
+    {
+        var kept = Statements(current).GroupBy(text => text, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        foreach (var statement in Statements(old))
+        {
+            if (!kept.TryGetValue(statement, out var count) || count == 0)
+            {
+                Touched.Dropped.Add(key);
+                return;
+            }
+
+            kept[statement] = count - 1;
+        }
+
+        static IEnumerable<string> Statements(BaseMethodDeclarationSyntax method) =>
+            (method.ExpressionBody is { } arrow ? [arrow.Expression] : method.Body?.Statements ?? (IEnumerable<SyntaxNode>)[])
+            .Select(statement => string.Concat(statement.DescendantTokens().Select(token => token.Text)));
+    }
+
+    /// <summary>Records the methods of a generated file whose new output dropped a statement of the old one.</summary>
+    internal void RecordDropped(SyntaxNode old, SyntaxNode current)
+    {
+        var methods = current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
+            .GroupBy(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
+        {
+            var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
+            // An overload counts with the others under one key: compare it with the one that has the same parameters.
+            if (methods.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList)) is { } counterpart)
+            {
+                RecordDropped(key, method, counterpart);
+            }
+        }
+    }
+
     // #region only names a part of the file for an editor.
     private static SyntaxTrivia? UnsupportedDirective(SyntaxNode node) => node.ContainsDirectives
         ? node.DescendantTrivia().Where(trivia => trivia.IsDirective && !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia) &&
@@ -896,6 +951,7 @@ internal sealed class SourceImpact
             {
                 Record(method);
                 RecordRemoved(oldMethods[identity], [method]);
+                RecordDropped(Containers(method) + "::" + method.Identifier.ValueText, oldMethods[identity], method);
             }
         }
 

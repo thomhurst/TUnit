@@ -66,6 +66,9 @@ internal sealed class Reachability
     {
         internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> Members { get; } = new(StringComparer.Ordinal);
+        // Changed methods whose edit dropped a statement. A module initializer that only registers code then no longer registers
+        // what it dropped, which matters to code that uses a type it no longer registers, so it counts like other changed code.
+        internal HashSet<string> Dropped { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
@@ -479,7 +482,7 @@ internal sealed class Reachability
 
                 // A changed module initializer that only registers code changes nothing until a registration runs.
                 var changes = changed.Contains(node.Key) || touched.Members.Contains(node.Key);
-                if (changes && !node.OnlyRegisters)
+                if (changes && (!node.OnlyRegisters || touched.Dropped.Contains(node.Key)))
                 {
                     return (node.Key, null);
                 }
@@ -767,6 +770,8 @@ internal sealed class Reachability
             new(SourceImpact.PatternMembers, StringComparer.Ordinal) { "Length", "Count", "this[]", "PrintMembers", "EqualityContract" };
 
         private readonly Dictionary<INamedTypeSymbol, string?> _keys = new(SymbolEqualityComparer.Default);
+        // Members with code other than registrations. Overloads share a key, so one of them is enough to clear OnlyRegisters.
+        private readonly HashSet<Member> _ordinary = [];
 
         private static string TypeKey(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
         private static string Key(ISymbol symbol) => SourceImpact.Key(symbol);
@@ -832,13 +837,27 @@ internal sealed class Reachability
                 var assembly = part.Member(key);
                 AddAttributes(assembly, model.Compilation.Assembly.GetAttributes(), null);
                 // Only a name that the attributes mention can bind them differently. An attribute can leave out its suffix.
-                assembly.Mentions ??= [];
+                var mentions = assembly.Mentions ??= [];
                 foreach (var name in unit.AttributeLists.SelectMany(list => list.DescendantNodes()).OfType<SimpleNameSyntax>())
                 {
-                    assembly.Mentions.Add(name.Identifier.ValueText);
+                    mentions.Add(name.Identifier.ValueText);
                     if (name.FirstAncestorOrSelf<AttributeSyntax>() is { } attribute && attribute.Name.DescendantNodesAndSelf().Contains(name))
                     {
-                        assembly.Mentions.Add(name.Identifier.ValueText + "Attribute");
+                        mentions.Add(name.Identifier.ValueText + "Attribute");
+                    }
+
+                    // An alias, also a global one in another file, binds through the names of its target.
+                    if (model.GetAliasInfo(name, token) is { } alias)
+                    {
+                        var targets = alias.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(token)).OfType<UsingDirectiveSyntax>().ToArray();
+                        if (targets.Length == 0)
+                        {
+                            assembly.Mentions = null;
+                            break;
+                        }
+
+                        mentions.UnionWith(targets.SelectMany(target => target.NamespaceOrType?.DescendantNodesAndSelf().OfType<SimpleNameSyntax>() ?? [])
+                            .Select(target => target.Identifier.ValueText));
                     }
                 }
             }
@@ -1225,7 +1244,7 @@ internal sealed class Reachability
                 // runs only the initializers of its type, which must create objects and nothing else.
                 IdentifierNameSyntax or MemberAccessExpressionSyntax when callbacks && model.GetSymbolInfo(expression, token).Symbol is IFieldSymbol field && InSource(field) =>
                     (expression is not MemberAccessExpressionSyntax access || Inert(access.Expression)) && field is { IsStatic: true, IsReadOnly: true } &&
-                    CreatesOnly(field.ContainingType, []),
+                    !model.GetConversion(expression, token).IsUserDefined && CreatesOnly(field.ContainingType, []),
                 // A method group, which the library can call later. Its receiver, as in new Factory().Create, runs now.
                 IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax => callbacks && Inert(expression) && model.GetSymbolInfo(expression, token) is var info &&
                     (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { MethodKind: MethodKind.Ordinary },
@@ -1254,23 +1273,41 @@ internal sealed class Reachability
             // A constant, or an object created without arguments whose type and constructors run no code of the repository.
             bool Constructs(ExpressionSyntax? value, HashSet<INamedTypeSymbol> seen)
             {
-                if (value == null || value is LiteralExpressionSyntax or DefaultExpressionSyntax)
+                if (value == null)
+                {
+                    return true;
+                }
+
+                // An implicit conversion of the repository runs its code, as in static readonly Options Default = 1.
+                var semantic = model.Compilation.GetSemanticModel(value.SyntaxTree);
+                if (semantic.GetConversion(value, token).IsUserDefined)
+                {
+                    return false;
+                }
+
+                if (value is LiteralExpressionSyntax or DefaultExpressionSyntax)
                 {
                     return true;
                 }
 
                 if (value is not BaseObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: 0, Initializer: null } creation ||
-                    model.Compilation.GetSemanticModel(value.SyntaxTree).GetSymbolInfo(creation, token).Symbol is not IMethodSymbol { ContainingType: { } created } constructor)
+                    semantic.GetSymbolInfo(creation, token).Symbol is not IMethodSymbol { ContainingType: { } created } constructor)
                 {
                     return false;
                 }
 
                 for (var current = created; current != null; current = current.BaseType)
                 {
-                    // A library type: its constructor can only call code of the repository through a type argument or an override.
+                    // A library type: its constructor can call code of the repository through a type argument, or through an override
+                    // that it calls. One whose constructor only calls the constructor of its base calls neither.
                     if (!InSource(current))
                     {
-                        return !OfRepository(current);
+                        if (OfRepository(current) || !LibraryConstructors.CallsOnlyBase(model.Compilation, current))
+                        {
+                            return false;
+                        }
+
+                        continue;
                     }
 
                     var called = SymbolEqualityComparer.Default.Equals(current, created) ? constructor : current.InstanceConstructors.FirstOrDefault(candidate => candidate.Parameters.Length == 0);
@@ -1440,13 +1477,21 @@ internal sealed class Reachability
         {
             var registrations = initializer == null ? null : code.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Select(call => (call, Types: Registered(call))).Where(pair => pair.Types != null).ToDictionary(pair => (SyntaxNode)pair.call, pair => pair.Types!);
+            var onlyRegisters = false;
             if (registrations is { Count: > 0 } && code is BaseMethodDeclarationSyntax method)
             {
                 IEnumerable<ExpressionSyntax?> statements = method.ExpressionBody is { } arrow
                     ? [arrow.Expression]
                     : method.Body?.Statements.Select(statement => (statement as ExpressionStatementSyntax)?.Expression) ?? [];
-                member.OnlyRegisters = statements.All(expression => expression != null && registrations.ContainsKey(expression));
+                onlyRegisters = statements.All(expression => expression != null && registrations.ContainsKey(expression));
             }
+
+            if (!onlyRegisters)
+            {
+                _ordinary.Add(member);
+            }
+
+            member.OnlyRegisters = onlyRegisters && !_ordinary.Contains(member);
             foreach (var node in code.DescendantNodes(node => node is not AttributeListSyntax && registrations?.ContainsKey(node) != true))
             {
                 if (registrations != null && registrations.TryGetValue(node, out var types))

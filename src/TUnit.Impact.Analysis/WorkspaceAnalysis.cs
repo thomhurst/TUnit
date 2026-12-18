@@ -317,6 +317,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                         !earlier.GetText(token).ContentEquals(tree.GetText(token))))
                 {
                     changed.Add(tree.FilePath);
+                    if (earlier != null)
+                    {
+                        source.RecordDropped(earlier.GetRoot(token), tree.GetRoot(token));
+                    }
                 }
             }
 

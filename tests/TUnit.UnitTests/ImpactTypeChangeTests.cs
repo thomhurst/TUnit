@@ -753,6 +753,7 @@ public class ImpactTypeChangeTests
     [Arguments("a comment below the callers", "    public int Log(", "    // note\n    public int Log(", "CallsY")]
     [Arguments("the same number of lines", "", "", "CallsY")]
     [Arguments("a comment above a call that passes the line", "    public int Z()", "    // note\n    public int Z()", "CallsY")]
+    [Arguments("a comment above a conditional indexer", "    public int W()", "    // note\n    public int W()", "CallsW,CallsX,CallsY,Makes")]
     public async Task A_Moved_Line_Changes_What_CallerLineNumber_Passes(string scenario, string old, string text, string expected)
     {
         var files = new Dictionary<string, string>
@@ -761,6 +762,9 @@ public class ImpactTypeChangeTests
                 namespace Lib;
                 public class A
                 {
+                    public A? Other;
+                    public int this[int index, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] => line;
+                    public int W() => Other?[0] ?? 0;
                     // first
                     public A(int value = 0, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }
                     public A Make() => new A(1);
@@ -773,7 +777,7 @@ public class ImpactTypeChangeTests
                 }
                 """.ReplaceLineEndings("\n"),
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
-                "[Test] public void CallsZ() => new A().Z(); [Test] public void Makes() => new A().Make(); }"
+                "[Test] public void CallsW() => new A().W(); [Test] public void CallsZ() => new A().Z(); [Test] public void Makes() => new A().Make(); }"
         };
         var edited = Edit(files, ("Lib.cs", "M(1)", "M(2)"));
         if (old.Length > 0)
@@ -785,19 +789,24 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
-    [Arguments("library interface", "IDisposable", "", "")]
-    [Arguments("qualified library type", "System.Collections.Generic.List<T>", "", "")]
-    [Arguments("type nested beside it", "Helper", "", "")]
-    [Arguments("type nested beside it that the edit removed too", "Helper", "Helper", "all")]
-    [Arguments("configuration that the type around it inherits", "Handle", "", "all")]
-    [Arguments("configuration of the repository", "ConfigurationBase<Order>", "", "all")]
-    public async Task A_Removed_Nested_Type_Is_Judged_By_The_Base_That_The_Types_Around_It_Find(string scenario, string type, string alsoRemoved, string expected)
+    [Arguments("library interface", "IDisposable", "", false, "")]
+    [Arguments("qualified library type", "System.Collections.Generic.List<T>", "", false, "")]
+    [Arguments("type nested beside it", "Helper", "", false, "")]
+    [Arguments("type nested beside it that the edit removed too", "Helper", "Helper", false, "all")]
+    [Arguments("configuration that the type around it inherits", "Handle", "", false, "all")]
+    [Arguments("configuration that a base of the type around it inherits", "Base", "", false, "all")]
+    [Arguments("type that a base of the type around it inherits", "Plain", "", false, "")]
+    [Arguments("configuration that a base of the type around it inherited before the edit changed that base", "Base", "", true, "all")]
+    [Arguments("configuration of the repository", "ConfigurationBase<Order>", "", false, "all")]
+    public async Task A_Removed_Nested_Type_Is_Judged_By_The_Base_That_The_Types_Around_It_Find(string scenario, string type, string alsoRemoved, bool rebase,
+        string expected)
     {
         var files = new Dictionary<string, string>
         {
             ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } public class Order { } public class Helper { } " +
                 "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } " +
-                "public class PoolBase { protected class Handle : ConfigurationBase<Order> { } } }",
+                "public class EfHost { protected class Base : ConfigurationBase<Order> { } protected class Plain { } } public class PlainHost { protected class Base { } } " +
+                "public class PoolBase : EfHost { protected class Handle : ConfigurationBase<Order> { } } }",
             ["Pool.cs"] = "using System;\nnamespace Lib; public sealed class Pool<T> : PoolBase { public int Size() => 1; private sealed class Helper : Order { } " +
                 "private sealed class Lease : " + type + " { public void Dispose() { } } }",
             ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Size() => new Lib.Pool<int>().Size(); " +
@@ -807,6 +816,12 @@ public class ImpactTypeChangeTests
         if (alsoRemoved.Length > 0)
         {
             edited = Edit(edited, ("Pool.cs", "private sealed class " + alsoRemoved + " : Order { } ", ""));
+        }
+
+        if (rebase)
+        {
+            // Now Base names a type that is no configuration, but Lease inherited the one of EfHost.
+            edited = Edit(edited, ("Lib.cs", "PoolBase : EfHost", "PoolBase : PlainHost"));
         }
 
         var reasons = new Dictionary<string, string>();
