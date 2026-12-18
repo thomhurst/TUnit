@@ -11,6 +11,8 @@
     <ItemGroup>
         <ProjectReference Include="../../src/TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" Aliases="analysis" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
+        <!-- Runs source generators in an in-memory workspace, as the Impact semantic analysis does. -->
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" VersionOverride="5.12.0" />
         <!-- Microsoft.Diagnostics.NETCore.Client (via HangDump) pulls Logging.Abstractions 6.0.4,
              while the TUnit.Impact.Analysis output (via Microsoft.CodeAnalysis.Workspaces.MSBuild)
              carries Logging.Abstractions 9.0.0.0. A direct reference lets the central version win

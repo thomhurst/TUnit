@@ -43,12 +43,26 @@ internal sealed class SourceImpact
         internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
         // Changed members of those types. "Type::*" means every member.
         internal HashSet<string> TypeMembers { get; } = new(StringComparer.Ordinal);
-        internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
+        internal List<TypeChanges.RemovedBase> RemovedBases { get; } = [];
+        // What the compilation of each project that owns the file resolved those to, which of them one resolved, and by whom. A
+        // file that several projects compile can mean other types in each.
+        internal List<TypeChanges.RemovedBase> ResolvedBases { get; } = [];
+        internal HashSet<TypeChanges.RemovedBase> Settled { get; } = new(ReferenceEqualityComparer.Instance);
+        // By compilation: a project that targets several frameworks has one for each, which can reference other assemblies.
+        internal HashSet<object> ResolvedBy { get; } = new(ReferenceEqualityComparer.Instance);
+        internal IEnumerable<TypeChanges.RemovedBase> Bases => ResolvedBases.Concat(RemovedBases.Where(removed => !Settled.Contains(removed)));
+        // Types and static members that the edit added or removed. Unchanged code that mentions one can bind differently now,
+        // but only in projects that can use this file.
+        internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+        // What a global using alias in another file could stand for: attributes of removed members and names of removed bases.
+        internal HashSet<string> Attributes { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
     }
 
     private readonly Dictionary<string, FileChange> _files = new(Repository.PathsComparer);
     private FileChange _file;
-    private readonly HashSet<string> _opaque = new(Repository.PathsComparer);
+    // Files that cannot be compared, with the reason.
+    private readonly Dictionary<string, string> _opaque = new(Repository.PathsComparer);
     // Files whose using directives changed. The workspace decides what those directives affect.
     private readonly Dictionary<string, TypeChanges> _imports = new(Repository.PathsComparer);
     // Declared in files that can now bind a name differently.
@@ -64,10 +78,37 @@ internal sealed class SourceImpact
     internal Reachability.Touched Touched { get; } = new();
 
     /// <summary>Whether a changed file could not be compared, so every project that uses it keeps project-level selection.</summary>
-    internal bool IsOpaque(string file) => _opaque.Contains(file) || _imports.ContainsKey(file);
+    internal bool IsOpaque(string file) => _opaque.ContainsKey(file) || _imports.ContainsKey(file);
 
     /// <summary>Whether the file stays opaque even with a workspace.</summary>
-    internal bool IsUnsupported(string file) => _opaque.Contains(file);
+    internal bool IsUnsupported(string file) => _opaque.ContainsKey(file);
+
+    /// <summary>Why a changed file cannot be compared, or null when it can.</summary>
+    internal string? OpaqueReason(string file) => _opaque.GetValueOrDefault(file) ??
+        (_imports.ContainsKey(file) ? "a changed using directive needs the compilation, which was not loaded" : null) ?? _reasons?.GetValueOrDefault(file);
+
+    // The reasons of the analysis that a fallback replaces. They only explain the selection.
+    private Dictionary<string, string>? _reasons;
+
+    /// <summary>
+    /// An empty analysis, which keeps project-level selection, for when the workspace cannot be loaded. It still says why each
+    /// file could not be compared.
+    /// </summary>
+    internal SourceImpact Fallback()
+    {
+        var reasons = new Dictionary<string, string>(Repository.PathsComparer);
+        foreach (var file in _opaque.Keys.Concat(_imports.Keys))
+        {
+            reasons.TryAdd(file, OpaqueReason(file)!);
+        }
+
+        return new SourceImpact { _reasons = reasons };
+    }
+
+    /// <summary>The changed C# files that were compared, and those that could not be.</summary>
+    internal IEnumerable<string> Files => _files.Keys.Where(file => file.Length > 0).Concat(_opaque.Keys).Distinct(Repository.PathsComparer);
+
+    private void Opaque(string file, string reason) => _opaque.TryAdd(file, reason);
 
     /// <summary>Whether indexing the sources could narrow the selection of some project.</summary>
     internal bool CanNarrow => Precise || _typeLevel;
@@ -91,7 +132,7 @@ internal sealed class SourceImpact
         // Members outside a file come from a direct comparison.
         var changes = _files.Where(pair => files == null || pair.Key.Length == 0 || files.Contains(pair.Key)).Select(pair => pair.Value).Append(_rebound).ToArray();
         return changes.SelectMany(change => change.Changed).All(key => (Reach.Contains(key) || _removedNames.Contains(MemberOf(key))) && !UsesStaticState(key)) &&
-            !changes.SelectMany(change => change.RemovedBases).Any(type => Reach.MayBeModelConfiguration(type, Touched.Types)) &&
+            !changes.SelectMany(change => change.Bases).Any(type => Reach.MayBeModelConfiguration(type, Touched.Types)) &&
             !changes.SelectMany(change => change.Types).Any(type => _static.Contains("type:" + type)) &&
             !changes.SelectMany(change => change.TypeMembers).Any(key => MemberOf(key) == "*" ? UsersOfStaticState.Contains(TypeOf(key)) : UsesStaticState(key));
 
@@ -162,7 +203,11 @@ internal sealed class SourceImpact
         var impact = new SourceImpact();
         changes ??= repository.Changes;
         var sources = changes.Where(file => file.EndsWith(".cs", StringComparison.Ordinal)).ToArray();
-        impact._opaque.UnionWith(changes.Except(sources, StringComparer.Ordinal));
+        foreach (var file in changes.Except(sources, StringComparer.Ordinal))
+        {
+            impact.Opaque(file, "it is not a C# file");
+        }
+
         if (sources.Length == 0)
         {
             return impact;
@@ -174,9 +219,13 @@ internal sealed class SourceImpact
             existing = (await Repository.GitAsync(repository.Root, ["ls-tree", "-z", "--name-only", repository.MergeBase, "--", .. sources]))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException error)
         {
-            impact._opaque.UnionWith(sources);
+            foreach (var file in sources)
+            {
+                impact.Opaque(file, "git cannot list the files of the merge base: " + error.Message);
+            }
+
             return impact;
         }
 
@@ -189,13 +238,14 @@ internal sealed class SourceImpact
                 {
                     original = await Repository.GitAsync(repository.Root, "show", $"{repository.MergeBase}:{file}");
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException error)
                 {
-                    impact._opaque.Add(file);
+                    impact.Opaque(file, "git cannot read the version of the merge base: " + error.Message);
                     continue;
                 }
             }
 
+            impact.Originals[file] = original;
             impact.Read(file, original, File.Exists(file) ? await File.ReadAllTextAsync(file) : null, types);
         }
 
@@ -206,22 +256,41 @@ internal sealed class SourceImpact
     internal void Read(string file, string? before, string? after, bool types)
     {
         _files[file] = _file = new FileChange();
-        if (before == null && after == null || !Compare(before, after, types) && !(types && CompareTypes(before, after, file)))
+        if (before == null && after == null)
         {
-            _opaque.Add(file);
+            Opaque(file, "neither version can be read");
+        }
+        else if (!Compare(before, after, types))
+        {
+            string? reason = "an edit outside a method body needs --reachable";
+            if (!types || !CompareTypes(before, after, file, out reason))
+            {
+                Opaque(file, reason ?? "it cannot be compared");
+            }
         }
     }
+
+    /// <summary>The merge base version of each changed C# file, or null for an added file.</summary>
+    internal Dictionary<string, string?> Originals { get; } = new(Repository.PathsComparer);
 
     /// <summary>
     /// Records every type that differs between two versions of a file. Returns false when the difference reaches
     /// code that names none of them.
     /// </summary>
-    private bool CompareTypes(string? before, string? after, string file)
+    private bool CompareTypes(string? before, string? after, string file, out string? reason)
     {
         var oldRoot = CSharpSyntaxTree.ParseText(before ?? "").GetCompilationUnitRoot();
         var root = CSharpSyntaxTree.ParseText(after ?? "").GetCompilationUnitRoot();
-        if (root.ContainsDiagnostics || oldRoot.ContainsDiagnostics || UnsupportedDirectives(root) || UnsupportedDirectives(oldRoot) ||
-            TypeChanges.Compare(oldRoot, root) is not { } changes)
+        reason = root.ContainsDiagnostics || oldRoot.ContainsDiagnostics ? "a version does not parse"
+            : (UnsupportedDirective(root) ?? UnsupportedDirective(oldRoot)) is { } directive
+                ? $"it has a preprocessor directive that can hide code ({directive.ToString().Trim()})"
+                : null;
+        if (reason != null)
+        {
+            return false;
+        }
+
+        if (TypeChanges.Compare(oldRoot, root, out reason) is not { } changes)
         {
             return false;
         }
@@ -242,9 +311,15 @@ internal sealed class SourceImpact
         }
 
         Touched.Types.UnionWith(changes.Types);
+        Touched.Types.UnionWith(changes.NestedTypes);
         _file.Types.UnionWith(changes.Types);
+        _file.Types.UnionWith(changes.NestedTypes);
         _file.TypeMembers.UnionWith(changes.Members);
-        _file.RemovedBases.UnionWith(changes.RemovedBases);
+        _file.TypeMembers.UnionWith(changes.NestedTypes.Select(type => type + "::*"));
+        _file.RemovedBases.AddRange(changes.RemovedBases);
+        _file.Names.UnionWith(changes.Names);
+        _file.Attributes.UnionWith(changes.Attributes);
+        _file.BaseNames.UnionWith(changes.BaseNames);
         _changedNames.UnionWith(changes.Names);
         _addedTypes.UnionWith(changes.AddedTypes);
         _addedBases.UnionWith(changes.AddedBases);
@@ -268,7 +343,7 @@ internal sealed class SourceImpact
         var change = _files[file];
         if (TypeChanges.FindRebound(model, changes.AddedImports, changes.RemovedImports, token) is not { } nodes)
         {
-            _opaque.Add(file);
+            Opaque(file, "a changed using directive can change calls that the analysis cannot find, such as an extern alias, an added import or an operator");
             return;
         }
 
@@ -276,14 +351,14 @@ internal sealed class SourceImpact
         {
             if (node.Ancestors().FirstOrDefault(TypeChanges.IsType) is not { } type)
             {
-                _opaque.Add(file);
+                Opaque(file, "a changed using directive changes code outside a type");
                 return;
             }
 
             if (node.FirstAncestorOrSelf<BaseListSyntax>() != null)
             {
                 // The base list reads the same, but nothing here tells what it named before.
-                change.RemovedBases.Add("");
+                change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
             }
 
             var key = TypeChanges.Key(type);
@@ -306,10 +381,198 @@ internal sealed class SourceImpact
     internal IEnumerable<string> ImportFiles => _imports.Keys.Concat(_resolvedImports.Keys);
 
     /// <summary>
+    /// Checks the global using aliases of a compilation. One can give an attribute of a removed member the meaning of a
+    /// hook, or stand for a removed base type. Other files cannot see the aliases of a file.
+    /// </summary>
+    /// <param name="project">
+    /// The project of the compilation, whose inputs name the changed files that it can see, deleted ones included. Null for all of them.
+    /// </param>
+    internal void ResolveAliases(Compilation compilation, ProjectInfo? project = null, CancellationToken token = default)
+    {
+        var files = _files.Where(pair => pair.Key.Length > 0 && (pair.Value.Attributes.Count > 0 || pair.Value.BaseNames.Count > 0) &&
+            project?.Inputs.Contains(pair.Key) != false).ToArray();
+        if (files.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            if (tree.GetRoot(token) is not CompilationUnitSyntax root || !root.Usings.Any(directive => directive.GlobalKeyword.RawKind != 0 && directive.Alias != null))
+            {
+                continue;
+            }
+
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var directive in root.Usings.Where(directive => directive.GlobalKeyword.RawKind != 0 && directive.Alias != null))
+            {
+                var alias = directive.Alias!.Name.Identifier.ValueText;
+                var target = (model.GetDeclaredSymbol(directive, token) as IAliasSymbol)?.Target as INamedTypeSymbol;
+                foreach (var (file, change) in files)
+                {
+                    // An attribute can leave out the suffix of an alias.
+                    var attribute = change.Attributes.FirstOrDefault(name => name == alias || name + "Attribute" == alias);
+                    if (attribute != null && (target == null || Hook(target) ||
+                            target.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute"))
+                    {
+                        Opaque(file, $"a removed or changed member has the attribute {attribute}, which a global using alias makes {target?.ToDisplayString() ?? "unknown"}");
+                    }
+
+                    if (change.BaseNames.Contains(alias))
+                    {
+                        change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>The bases that removed or changed types no longer list. For tests.</summary>
+    internal IEnumerable<TypeChanges.RemovedBase> RemovedBases => _files.Values.SelectMany(change => change.Bases);
+
+    /// <summary>
+    /// Resolves the bases that removed or changed types no longer list, as the compiler would have found their names: in the
+    /// compilation of the project of the file, which sees the assemblies that the project references and nothing else. A base of
+    /// a library that is no model configuration is dropped. One of the repository is resolved to its name, so the index can tell
+    /// whether it is one, now or before the change. Anything else stays unknown. Each project that owns the file adds what it finds.
+    /// </summary>
+    /// <param name="project">The project of the compilation, whose inputs name its changed files. Null for all of them.</param>
+    internal void ResolveBases(Compilation compilation, ProjectInfo? project = null, CancellationToken token = default)
+    {
+        string[]? globals = null;
+        foreach (var (file, change) in _files)
+        {
+            if (file.Length == 0 || project?.Inputs.Contains(file) == false || change.RemovedBases.All(removed => removed.Scopes.Count == 0) ||
+                !change.ResolvedBy.Add(compilation))
+            {
+                continue;
+            }
+
+            // Global using directives of other files import into every file.
+            globals ??= [.. compilation.SyntaxTrees.Select(tree => tree.GetRoot(token)).OfType<CompilationUnitSyntax>()
+                .SelectMany(root => root.Usings).Where(directive => directive.GlobalKeyword.RawKind != 0 && directive.Alias == null &&
+                    directive.StaticKeyword.RawKind == 0 && directive.NamespaceOrType is NameSyntax)
+                .Select(directive => TypeChanges.Dotted((NameSyntax)directive.NamespaceOrType!).Replace("global::", ""))];
+            foreach (var removed in change.RemovedBases.Where(removed => removed.Scopes.Count > 0))
+            {
+                if (Resolve(removed) is { } result)
+                {
+                    change.ResolvedBases.Add(result);
+                }
+
+                change.Settled.Add(removed);
+            }
+        }
+
+        // Null when a library type that is no model configuration was found.
+        TypeChanges.RemovedBase? Resolve(TypeChanges.RemovedBase removed)
+        {
+            var parts = removed.Name.Split('.');
+            for (var i = 0; i < removed.Scopes.Count; i++)
+            {
+                var (namespaces, imported) = removed.Scopes[i];
+                if (ReferenceEquals(namespaces, TypeChanges.RemovedBase.Unresolvable))
+                {
+                    return TypeChanges.RemovedBase.Unknown;
+                }
+
+                IEnumerable<string[]> spaces = namespaces;
+                if (imported && i == removed.Scopes.Count - 1)
+                {
+                    spaces = spaces.Concat(globals!.Select(name => new[] { name }));
+                }
+
+                var found = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+                foreach (var candidates in spaces)
+                {
+                    // A using directive means the most specific of its namespaces that exists.
+                    var space = candidates.Select(Namespace).FirstOrDefault(symbol => symbol != null);
+                    if (space == null)
+                    {
+                        continue;
+                    }
+
+                    // An imported namespace only gives its types.
+                    INamespaceOrTypeSymbol? current = Member(space, parts[0], typesOnly: imported);
+                    foreach (var part in parts.Skip(1))
+                    {
+                        current = current == null ? null : Member(current, part, typesOnly: false);
+                    }
+
+                    if (current is INamedTypeSymbol type)
+                    {
+                        found.Add(type);
+                    }
+                    else if (current != null || Member(space, parts[0], typesOnly: imported) != null)
+                    {
+                        // The name leads somewhere that is not a type, which the compiler would not accept.
+                        return TypeChanges.RemovedBase.Unknown;
+                    }
+                }
+
+                if (found.Count == 1 && found.First() is var symbol)
+                {
+                    if (Configures(symbol))
+                    {
+                        return TypeChanges.RemovedBase.Unknown;
+                    }
+
+                    return symbol.DeclaringSyntaxReferences.Length == 0 ? null : removed with { Resolved = MetadataName(symbol) };
+                }
+
+                if (found.Count > 1)
+                {
+                    return TypeChanges.RemovedBase.Unknown;
+                }
+            }
+
+            return TypeChanges.RemovedBase.Unknown;
+        }
+
+        INamespaceSymbol? Namespace(string name)
+        {
+            var current = compilation.GlobalNamespace;
+            foreach (var part in name.Split('.', StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = current.GetNamespaceMembers().FirstOrDefault(member => member.Name == part);
+                if (current == null)
+                {
+                    return null;
+                }
+            }
+
+            return current;
+        }
+
+        INamespaceOrTypeSymbol? Member(INamespaceOrTypeSymbol container, string part, bool typesOnly)
+        {
+            var tick = part.IndexOf('`');
+            var name = tick < 0 ? part : part[..tick];
+            var arity = tick < 0 ? 0 : int.Parse(part[(tick + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+            var types = container.GetTypeMembers(name, arity).Where(type => compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)).ToArray();
+            if (types.Length > 0)
+            {
+                return types.Length == 1 ? types[0] : null;
+            }
+
+            return !typesOnly && arity == 0 && container is INamespaceSymbol space ? space.GetNamespaceMembers().FirstOrDefault(member => member.Name == name) : null;
+        }
+
+        static bool Configures(INamedTypeSymbol type) => type.AllInterfaces.Prepend(type).Any(candidate =>
+            candidate.MetadataName == "IEntityTypeConfiguration`1" && candidate.ContainingNamespace.ToDisplayString() == "Microsoft.EntityFrameworkCore");
+
+        // The name that the index gives a type, with the number of type arguments of each part.
+        static string MetadataName(INamedTypeSymbol type) => type.ContainingType is { } outer
+            ? MetadataName(outer) + "." + type.MetadataName
+            : (type.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() + "." : "") + type.MetadataName;
+    }
+
+    /// <summary>
     /// Adds the index of one file. A changed name can bind differently in every file that mentions it, and the index
     /// of the current sources no longer shows the old target.
     /// </summary>
-    internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts)
+    /// <param name="files">The changed files that the project of the index can use, or null for all of them.</param>
+    internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts, IReadOnlySet<string>? files = null)
     {
         Merge(index);
         foreach (var part in parts)
@@ -317,21 +580,35 @@ internal sealed class SourceImpact
             (Reach ??= new()).Merge(assembly, part);
         }
 
-        if (_changedNames.Overlaps(index.ReferencedNames) || _removedNames.Overlaps(index.ExtensionNames))
+        if (_removedNames.Overlaps(index.ExtensionNames))
+        {
+            Rebind(_rebound, _changedNames);
+        }
+
+        foreach (var (file, change) in _files)
+        {
+            // Changes outside a file come from a direct comparison.
+            if (change.Names.Count > 0 && (file.Length == 0 || files == null || files.Contains(file)) && change.Names.Overlaps(index.ReferencedNames))
+            {
+                Rebind(change, change.Names);
+            }
+        }
+
+        void Rebind(FileChange change, HashSet<string> names)
         {
             foreach (var part in parts)
             {
                 // A base that the edit did not add can name an added type now, and nothing tells what it named before.
                 if (part.Types.Any(type => !_addedTypes.Contains(type.Key) && type.Value.Parents
-                        .Any(name => _changedNames.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
+                        .Any(name => names.Contains(name.Split('`')[0]) && !_addedBases.Contains((type.Key, name)))))
                 {
-                    _rebound.RemovedBases.Add("");
+                    change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
                 }
 
                 Touched.Types.UnionWith(part.Types.Keys);
                 Touched.Members.UnionWith(part.Members.Keys);
-                _rebound.Types.UnionWith(part.Types.Keys);
-                _rebound.TypeMembers.UnionWith(part.Members.Keys);
+                change.Types.UnionWith(part.Types.Keys);
+                change.TypeMembers.UnionWith(part.Members.Keys);
             }
         }
     }
@@ -348,9 +625,14 @@ internal sealed class SourceImpact
                     name.Identifier.ValueText));
     }
 
-    private static bool UnsupportedDirectives(SyntaxNode node) => node.ContainsDirectives &&
-        node.DescendantTrivia().Any(trivia => trivia.IsDirective &&
-            !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia) && !trivia.IsKind(SyntaxKind.NullableDirectiveTrivia));
+    // #region only names a part of the file for an editor.
+    private static SyntaxTrivia? UnsupportedDirective(SyntaxNode node) => node.ContainsDirectives
+        ? node.DescendantTrivia().Where(trivia => trivia.IsDirective && !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia) &&
+            !trivia.IsKind(SyntaxKind.NullableDirectiveTrivia) && !trivia.IsKind(SyntaxKind.RegionDirectiveTrivia) &&
+            !trivia.IsKind(SyntaxKind.EndRegionDirectiveTrivia)).Cast<SyntaxTrivia?>().FirstOrDefault()
+        : null;
+
+    private static bool UnsupportedDirectives(SyntaxNode node) => UnsupportedDirective(node) != null;
 
     /// <summary>
     /// Records edited, added and removed methods between two versions of a file. A missing version
@@ -429,6 +711,7 @@ internal sealed class SourceImpact
         foreach (var type in addedTypes.Concat(removedTypes))
         {
             _changedNames.Add(type.Identifier.ValueText);
+            _file.Names.Add(type.Identifier.ValueText);
         }
 
         foreach (var method in removed)
@@ -606,6 +889,8 @@ internal sealed class SourceImpact
 
         return false;
     }
+
+    internal static bool Test(INamedTypeSymbol? attribute) => Is(attribute, "TestAttribute");
 
     internal static bool Hook(INamedTypeSymbol? attribute) =>
         Is(attribute, "BeforeAttribute", "AfterAttribute", "BeforeEveryAttribute", "AfterEveryAttribute");

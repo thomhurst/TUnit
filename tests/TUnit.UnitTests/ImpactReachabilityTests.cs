@@ -3,6 +3,7 @@ extern alias analysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using analysis::TUnit.ImpactAnalysis;
+using ProjectInfo = analysis::TUnit.ImpactAnalysis.ProjectInfo;
 using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
 
 namespace TUnit.UnitTests;
@@ -51,8 +52,30 @@ public class ImpactReachabilityTests
                 public static void ScanAll<T>(T[] values) { }
                 public static void ScanProvider(ICustomAttributeProvider provider) { }
                 public static void Inspect(FormattableString text) { }
+                public static void RunAll(Type type) { }
+                public static void InvokeStatic(this MethodInfo method) { }
+            }
+            public sealed class Runner : System.Collections.IEnumerable
+            {
+                public Runner(MethodInfo method) { } public Runner() { } public MethodInfo? Method { get; set; }
+                public void Add(MethodInfo method) { }
+                public System.Collections.IEnumerator GetEnumerator() => throw null!;
             }
             public static class Scanner<T> { public static void Scan(T value) { } }
+            public static class Registry
+            {
+                public static void Register<T>(Func<T> factory) { }
+                public static void RegisterNamed(string name, Func<object> factory) { }
+                public static void RegisterValue<T>(T value) { }
+                public static void RegisterWhen<T>(object signal, Func<T> factory) { }
+                public static void RegisterValues<T>(System.Collections.Generic.HashSet<T> values) { }
+                public static T Resolve<T>() => default!;
+            }
+            public sealed class Registrations
+            {
+                public static Registrations Shared { get; } = new();
+                public void Register<T>(Func<T> factory) { }
+            }
             public class Matcher
             {
                 public static bool operator ==(Type type, Matcher matcher) => true;
@@ -101,7 +124,7 @@ public class ImpactReachabilityTests
         var compilation = CSharpCompilation.Create("Fixture",
             [CSharpSyntaxTree.ParseText(Usings + code, path: "Fixture.cs"), CSharpSyntaxTree.ParseText(App, path: "App.cs")],
             outside == null ? References : [.. References, outside],
-            new CSharpCompilationOptions(console ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(console ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length > 0)
         {
@@ -401,6 +424,180 @@ public class ImpactReachabilityTests
         class Probe { public static bool operator ==(Type type, Probe probe) => true; public static bool operator !=(Type type, Probe probe) => false; public override bool Equals(object? other) => false; public override int GetHashCode() => 0; }
         class Tests { [Test] public void Check() { var service = new Service(); Library.Use(service.GetType() == new Probe()); } }
         """)]
+    [Arguments("test of a class that a library receives", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log() => Library.Use(typeof(Tests)); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("registration of a value that a conversion of the repository makes", """
+        class Options { public static implicit operator Options(int value) { App.Changed(); return new Options(); } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<Options>(42); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration of a collection of the repository", """
+        class Options : System.Collections.Generic.List<int> { public Options() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<Options>([]); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration of a value that a framework call creates from a type", """
+        class Marker { public Marker() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<object>(System.Activator.CreateInstance(typeof(Marker))); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration of a value in an array that a framework call formats", """
+        struct Widget { public override string ToString() { App.Changed(); return ""; } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Widget>(string.Format("{0}", new object[] { default(Widget) }), () => new Widget()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration of a value that a framework call formats", """
+        struct Widget { public override string ToString() { App.Changed(); return ""; } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Widget>(string.Format("{0}", default(Widget)), () => new Widget()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration of a set that hashes values of the repository", """
+        struct Widget { public override int GetHashCode() { App.Changed(); return 0; } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValues<Widget>([default(Widget)]); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration with a method of the repository in a System namespace", """
+        namespace System.Example { static class Options { public static string Describe(string name) { App.Changed(); return name; } } }
+        class Widget { }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Widget>(System.Example.Options.Describe("x"), () => new Widget()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("test that runs another test of its class by name", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(this, null); [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that runs a static test of its class by name", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.Invoke(null, null); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("attribute of another test that a member lookup reads", """
+        class AuditAttribute : System.Attribute { public AuditAttribute() => App.Changed(); }
+        class Tests { [Test] public void Check() => Library.Use(GetType().GetMethod("Another")!.GetCustomAttributes(true)); [Test, Audit] public void Another() { } }
+        """)]
+    [Arguments("type given to an attribute of another test that a member lookup reads", """
+        class Helper { public Helper() => App.Changed(); }
+        class AuditAttribute : System.Attribute { public AuditAttribute(System.Type type) => System.Activator.CreateInstance(type); }
+        class Tests { [Test] public void Check() => Library.Use(GetType().GetMethod("Another")!.GetCustomAttributes(true)); [Test, Audit(typeof(Helper))] public void Another() { } }
+        """)]
+    [Arguments("test that runs a static test of its class with a method invoker", """
+        class Tests { [Test] public void Check() => System.Reflection.MethodInvoker.Create(GetType().GetMethod("Another")!).Invoke(null); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that runs a static test of its class with an expression tree", """
+        class Tests
+        {
+            [Test] public void Check() => System.Linq.Expressions.Expression.Lambda<System.Action>(System.Linq.Expressions.Expression.Call(GetType().GetMethod("Another")!)).Compile()();
+            [Test] public static void Another() => App.Changed();
+        }
+        """)]
+    [Arguments("test that gives the runner of a library a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(new Runner(GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that runs a test of its class with an extension method of a library", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.InvokeStatic(); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library an invoker of a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(System.Reflection.MethodInvoker.Create(GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library a test of its class as an object", """
+        class Tests { [Test] public void Check() => Library.Use((object)GetType().GetMethod("Another")!); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that keeps a test of its class in an object variable", """
+        class Tests { [Test] public void Check() { object found = GetType().GetMethod("Another")!; Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that sets a property of a library to a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(new Runner { Method = GetType().GetMethod("Another")! }); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that runs a test of its class with a conditional extension call of a library", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")?.InvokeStatic(); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that adds a test of its class to a collection of a library", """
+        class Tests { [Test] public void Check() => Library.Use(new Runner { GetType().GetMethod("Another")! }); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that returns a test of its class to a library callback", """
+        class Tests { [Test] public void Check() => Library.Use(new System.Func<object>(() => GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that hands a library the tests of its class as objects of a loop", """
+        class Tests { [Test] public void Check() { foreach (object method in GetType().GetMethods()) Library.Use(method); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library a formattable text that holds a test of its class", """
+        class Tests { [Test] public void Check() => Library.Inspect($"{(object)GetType().GetMethod("Another")!}"); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that binds a test of its class to an object in a pattern", """
+        class Tests { [Test] public void Check() { if (GetType().GetMethod("Another") is object found) Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that binds a test of its class to an object in a list pattern", """
+        class Tests { [Test] public void Check() { if (GetType().GetMethods() is [object found, ..]) Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that calls a test of its class through a function pointer", """
+        unsafe class Tests { [Test] public void Check() => ((delegate*<void>)GetType().GetMethod("Another")!.MethodHandle.GetFunctionPointer())(); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library the handle of a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(GetType().GetMethod("Another")!.MethodHandle); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library the type of its class", """
+        class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that runs a test of its class that it finds by reflection", """
+        class Tests { [Test] public void Check() => GetType().GetMethods()[1].Invoke(this, null); [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("factory that a module initializer registers for a type the test asks for", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() => Registry.Resolve<IClock>(); }
+        """)]
+    [Arguments("factory registered for a type that the test uses before the initializer is followed", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() { IClock? clock = null; Library.Use(clock!); } }
+        """)]
+    [Arguments("module initializer that runs the factory itself", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterValue<IClock>(Create()); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("module initializer that registers a type of the library", """
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<string>(Create); static string Create() { App.Changed(); return ""; } }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("module initializer that creates a type with a framework call", """
+        class Widget { public Widget() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => System.Activator.CreateInstance<Widget>(); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("module initializer that runs a lambda with a framework call", """
+        class Marker { }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => System.Array.ForEach(new Marker[1], _ => App.Changed()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("method group of an object that the module initializer creates", """
+        interface IClock { int Hour(); }
+        class Factory { public Factory() => App.Changed(); public IClock Create() => null!; }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.Register<IClock>(new Factory().Create); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration on a receiver that the module initializer computes", """
+        interface IClock { int Hour(); }
+        static class Startup
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Make().Register<IClock>(() => null!);
+            static Registrations Make() { App.Changed(); return Registrations.Shared; }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration with an array size that the module initializer computes", """
+        class Marker { }
+        static class Startup
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Marker>(new Marker[Count()], () => new Marker());
+            static int Count() { App.Changed(); return 1; }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("registration with a framework call that runs a lambda now", """
+        class Marker { }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Marker>(System.Threading.Tasks.Task.Run(() => App.Changed()), () => new Marker()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     public async Task Keeps_Tests_That_Can_Run_The_Change(string scenario, string code)
     {
         await Assert.That(Outcome(Edit(code))).IsEqualTo("runs").Because(scenario);
@@ -456,6 +653,60 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("hook of another class", "class Others { [Before(HookType.Test)] public void Setup() => App.Changed(); } class Tests { [Test] public void Check() { } }")]
     [Arguments("other test in the class", "class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }")]
+    [Arguments("other test in the class, with a hook that looks up the members of what it gets", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) => Library.Use(context.GetType().GetMembers().Length); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("factory that a module initializer registers for an unused type", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() => Registry.Resolve<string>(); }
+        """)]
+    [Arguments("lambda that a module initializer registers for an unused type", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<IClock>(() => { App.Changed(); return null!; }); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("factory that a module initializer registers under the names of unused types", """
+        interface IClock { int Hour(); }
+        static class ClockFactory
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterNamed(string.Join("|", new[] { typeof(IClock).FullName }), Create);
+            static object Create() { App.Changed(); return null!; }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("factory registered on a registry that a library holds", """
+        interface IClock { int Hour(); }
+        static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registrations.Shared.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("session hook that checks an attribute of the test class", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) => Library.Use(context.GetType().IsDefined(typeof(System.ObsoleteAttribute), false)); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("session hook that matches the methods of the test class with patterns", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) { if (context.GetType().GetMethod("Check") is { IsStatic: false, Name: var name } method && method is System.Reflection.MethodInfo found) Library.Use(found.Name + name); } }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("session hook that counts the methods of the test class in a local", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) { var methods = context.GetType().GetMethods(); Library.Use(methods.Length); } }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("session hook that writes the methods of the test class into its log", """
+        class Hooks
+        {
+            [Before(HookType.TestSession)] public static void Log(object context)
+            {
+                foreach (var method in context.GetType().GetMethods())
+                {
+                    var name = method.Name;
+                    if (method != null && method.IsDefined(typeof(System.ObsoleteAttribute), false)) Library.Use($"{method} {name}");
+                }
+            }
+        }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
     public async Task Drops_Tests_That_Cannot_Run_The_Change(string scenario, string code)
     {
         await Assert.That(Outcome(Edit(code))).IsEqualTo("unaffected").Because(scenario);

@@ -3,6 +3,7 @@ extern alias analysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using analysis::TUnit.ImpactAnalysis;
+using ProjectInfo = analysis::TUnit.ImpactAnalysis.ProjectInfo;
 using ImpactTest = analysis::TUnit.Engine.ImpactData.ImpactTest;
 
 namespace TUnit.UnitTests;
@@ -43,8 +44,9 @@ public class ImpactTypeChangeTests
         .ToDictionary(file => file.Item1, file => file.Item2.ReplaceLineEndings("\n"));
 
     /// <summary>Returns the methods of the tests that stay selected, or "all" when the analysis gives up.</summary>
+    /// <param name="references">Assemblies that the code references besides the fixture.</param>
     private static string Select(Dictionary<string, string> before, Dictionary<string, string> after, string[]? others = null,
-        ImpactConfig? config = null, bool types = true)
+        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null)
     {
         var changes = before.Keys.Union(after.Keys).Where(file => before.GetValueOrDefault(file) != after.GetValueOrDefault(file)).Concat(others ?? []).ToArray();
         ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" } };
@@ -62,7 +64,7 @@ public class ImpactTypeChangeTests
         }
 
         var compilation = CSharpCompilation.Create("Fixture", after.Select(file => CSharpSyntaxTree.ParseText(file.Value, path: Path.GetFullPath(file.Key))),
-            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+            [.. ImpactReachabilityTests.References, .. references ?? []], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         if (compilation.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { } error)
         {
             throw new InvalidOperationException(error.ToString());
@@ -344,7 +346,7 @@ public class ImpactTypeChangeTests
     [Test]
     [Arguments("configuration through a base class", "ConfigurationBase<Order>", true, "all")]
     [Arguments("base class of the project", "Plain", true, "Uses")]
-    [Arguments("base type of a library", "System.Collections.Generic.List<Order>", true, "all")]
+    [Arguments("base type of a library that configures nothing", "System.Collections.Generic.List<Order>", true, "Uses")]
     [Arguments("library type with the name of a project type", "Vendor.Plain", true, "all")]
     [Arguments("imported type with the name of a type elsewhere", "Elsewhere", true, "all")]
     [Arguments("generic type with the name of another type", "Plain<Order>", true, "all")]
@@ -518,5 +520,263 @@ public class ImpactTypeChangeTests
             ImpactReachabilityTests.References);
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string> { path }, default);
         await Assert.That(source.Touched.Members.Contains("Registry::All")).IsEqualTo(!named);
+    }
+
+    [Test]
+    [Arguments("#region around the edited method", "namespace Lib; public static class Doubler\n{\n    #region Public\n    public static int Twice(int a) => a * 2;\n    #endregion\n}",
+        "a * 2", "2 * a")]
+    [Arguments("#region and a changed field", "namespace Lib; public sealed class Counter\n{\n    #region State\n    private int _count = 1;\n    #endregion\n    public int Count() => _count;\n}",
+        "= 1", "= 2")]
+    [Arguments("attribute that is not a hook", "namespace Lib; public class ProducesAttribute(int code) : System.Attribute { } public class Api { [Produces(200)] public int Get() => 1; }",
+        "(200)", "(201)")]
+    [Arguments("attribute that is not a hook on a removed method", "namespace Lib; public class ProducesAttribute(int code) : System.Attribute { } public class Api { [Produces(200)] public int Get() => 1; public int List() => 1; }",
+        "[Produces(200)] public int Get() => 1; ", "")]
+    [Arguments("hook that only runs for the tests of its class", "namespace Lib; public class Api { [TUnit.Core.Before(TUnit.Core.HookType.Test)] public void Setup() { } }",
+        "public void Setup() { }", "public void Prepare() { }")]
+    public async Task Edits_Of_Unused_Code_Keep_No_Test(string scenario, string code, string old, string text)
+    {
+        var files = new Dictionary<string, string>(Files) { ["Code.cs"] = code.ReplaceLineEndings("\n") };
+        await Assert.That(Select(files, Edit(files, ("Code.cs", old, text)))).IsEqualTo("").Because(scenario);
+    }
+
+    [Test]
+    [Arguments("alias of a hook", "global using Setup = TUnit.Core.BeforeEveryAttribute;", "all")]
+    [Arguments("alias of a hook that leaves out the suffix", "global using SetupAttribute = TUnit.Core.BeforeEveryAttribute;", "all")]
+    [Arguments("alias of another attribute", "global using Setup = System.ObsoleteAttribute;", "")]
+    public async Task A_Global_Alias_In_Another_File_Can_Make_A_Removed_Attribute_A_Hook(string scenario, string alias, string expected)
+    {
+        var files = new Dictionary<string, string>(Files)
+        {
+            ["Usings.cs"] = alias,
+            ["Code.cs"] = "public class Code { [Setup(TUnit.Core.HookType.Test)] public static void Run() { } }"
+        };
+        if (expected.Length == 0)
+        {
+            files["Code.cs"] = files["Code.cs"].Replace("[Setup(TUnit.Core.HookType.Test)]", "[Setup]");
+        }
+
+        var edited = new Dictionary<string, string>(files) { ["Code.cs"] = "public class Code { }" };
+        await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    // An assembly that declares Entity Framework configurations in namespaces that the repository uses too.
+    private const string Configuration = " : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<object> { public void Configure(object builder) { } }";
+
+    private static readonly MetadataReference Vendor = CreateAssembly("Vendor",
+        "namespace Lib.Handlers { public class Base" + Configuration + " } namespace Outer.Inner.Shared { public class Base" + Configuration + " } " +
+        "namespace Common { public class Base" + Configuration + " } namespace Vendor { public static class Container { public class Base" + Configuration + " } }");
+
+    // The same name without a configuration.
+    private static readonly MetadataReference Plain = CreateAssembly("Plain", "namespace Common { public class Base { } }");
+
+    private static MetadataReference CreateAssembly(string name, string code)
+    {
+        var compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(code)],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var image = new MemoryStream();
+        var result = compilation.Emit(image);
+        return result.Success ? MetadataReference.CreateFromImage(image.ToArray()) : throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
+    }
+
+    [Test]
+    [Arguments("configuration of an assembly in the namespace of the type", "namespace Lib.Handlers { public sealed class Far : Base { } }", "all")]
+    [Arguments("configuration of an assembly that a relative import finds first", "namespace Outer.Inner { using Shared; public sealed class Far : Base { } }", "all")]
+    [Arguments("base of the repository that the namespace finds first", "namespace Lib { public sealed class Far : Base { } }", "Uses")]
+    [Arguments("configuration that a relative import of an escaped namespace finds first", "namespace @Outer.@Inner { using Shared; public sealed class Far : Base { } }", "all")]
+    [Arguments("configuration that a static import of a namespace block finds first", "namespace Lib.Other { using static Vendor.Container; public sealed class Far : Base { } }", "all")]
+    public async Task A_Removed_Base_Is_Found_Where_The_Compiler_Finds_It(string scenario, string removed, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } public class Order { } public class Base { } } " +
+                "namespace Shared { public class Base { } }",
+            ["Removed.cs"] = removed,
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var after = Edit(files, ("Lib.cs", "a + b", "b + a"));
+        after.Remove("Removed.cs");
+        await Assert.That(Select(files, after, references: [Vendor])).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Removed_Base_Is_Only_Resolved_By_The_Project_Of_Its_File()
+    {
+        var source = new SourceImpact();
+        source.Read("Far.cs", "namespace App { using Common; public sealed class Far : Base { } }", null, true);
+        // A test project can declare a type that the library cannot see.
+        var tests = CSharpCompilation.Create("Tests", [CSharpSyntaxTree.ParseText("namespace App.Common { public class Base { } }", path: Path.GetFullPath("Suite.cs"))],
+            ImpactReachabilityTests.References);
+        WorkspaceAnalysis.ResolveChanges(source, tests, new HashSet<string>(), default, new ProjectInfo("Suite.csproj") { Inputs = { "Suite.cs" } });
+        await Assert.That(source.RemovedBases.Single().Resolved).IsNull();
+
+        var library = CSharpCompilation.Create("Lib", [CSharpSyntaxTree.ParseText("namespace App { public class Kept { } }", path: Path.GetFullPath("Lib.cs"))],
+            [.. ImpactReachabilityTests.References, Vendor]);
+        WorkspaceAnalysis.ResolveChanges(source, library, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Lib.cs", "Far.cs" } });
+        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+    }
+
+    [Test]
+    public async Task A_Removed_Base_Counts_For_Every_Target_Framework_Of_A_Project()
+    {
+        var source = new SourceImpact();
+        source.Read("Far.cs", "namespace App { using Common; public sealed class Far : Base { } }", null, true);
+        var project = new ProjectInfo("Lib.csproj") { Inputs = { "Far.cs" } };
+        // Each target framework has a compilation of its own, which can reference other assemblies.
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Plain]), new HashSet<string>(), default, project);
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default, project);
+        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+    }
+
+    [Test]
+    public async Task A_Removed_Base_Of_A_Shared_File_Counts_For_Every_Project_That_Compiles_It()
+    {
+        var source = new SourceImpact();
+        source.Read("Far.cs", "namespace App { using Common; public sealed class Far : Base { } }", null, true);
+        var owners = new ProjectInfo("Lib.csproj") { Inputs = { "Far.cs" } };
+        // In the first project the base is a plain type of a library, which the analysis drops.
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("First", [], [.. ImpactReachabilityTests.References, Plain]), new HashSet<string>(), default, owners);
+        await Assert.That(source.RemovedBases).IsEmpty();
+        // The second project references a configuration of that name.
+        WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Second", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default,
+            new ProjectInfo("Other.csproj") { Inputs = { "Far.cs" } });
+        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+    }
+
+    [Test]
+    public async Task A_Global_Alias_Only_Counts_For_Files_Of_Its_Project()
+    {
+        var source = new SourceImpact();
+        source.Read("Code.cs", "public class Code { [Setup] public static void Run() { } }", "public class Code { }", true);
+        var compilation = CSharpCompilation.Create("Other", [CSharpSyntaxTree.ParseText("global using Setup = TUnit.Core.BeforeEveryAttribute;", path: Path.GetFullPath("Usings.cs"))],
+            ImpactReachabilityTests.References);
+
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default, new ProjectInfo("Other.csproj") { Inputs = { "Usings.cs" } });
+        await Assert.That(source.OpaqueReason("Code.cs")).IsNull();
+        // A project that compiled the file, or did before it was deleted, sees the alias.
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Usings.cs", "Code.cs" } });
+        await Assert.That(source.OpaqueReason("Code.cs")).Contains("BeforeEveryAttribute");
+    }
+
+    [Test]
+    [Arguments("interface from an imported namespace", "using Lib.Abstractions;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { public void Handle() { } }", "Uses")]
+    [Arguments("configuration from an imported namespace", "using Lib.Abstractions;\nnamespace Lib.Handlers;\npublic sealed class Far : Configuration<Order> { }", "all")]
+    [Arguments("interface from the namespace around it", "namespace Lib.Abstractions.Inner { public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("qualified interface", "namespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("global qualified interface", "public sealed class Far : global::Lib.Abstractions.IHandler { public void Handle() { } }", "Uses")]
+    [Arguments("name that a namespace block would import before the type that the file imports", "using Lib.Abstractions;\nnamespace Lib.Handlers { using Vendor; public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("qualified name whose first part an import of the block can find", "namespace Lib.Handlers { using Vendor; public sealed class Far : Outer.Base { } }", "all")]
+    [Arguments("qualified name that a namespace finds before the imports of the file", "using Vendor;\nnamespace Lib.Handlers { public sealed class Far : Abstractions.IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("partial declaration whose own block imports the base", "namespace Lib.Handlers { using global::Plain; public partial class Far { } } " +
+        "namespace Lib.Handlers { using global::Vendor; public partial class Far : Base { } }", "all")]
+    [Arguments("partial declaration whose own block imports a base of the repository", "namespace Lib.Handlers { using global::Vendor; public partial class Far { } } " +
+        "namespace Lib.Handlers { using global::Plain; public partial class Far : Base { } }", "Uses")]
+    [Arguments("import inside a namespace block that only the global namespace has", "namespace Lib.Handlers { using Plain; public sealed class Far : Base { } }", "Uses")]
+    [Arguments("import that resolves to a namespace of the repository first", "namespace Lib { using Abstractions; public sealed class Far : IHandler { public void Handle() { } } }", "Uses")]
+    [Arguments("name that an alias of the file gives another meaning", "using IHandler = Lib.Abstractions.Configuration<Lib.Abstractions.Order>;\nnamespace Lib.Handlers;\npublic sealed class Far : IHandler { }", "all")]
+    public async Task A_Removed_Type_Is_Judged_By_The_Base_That_Its_Imports_Find(string scenario, string removed, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } } " +
+                "namespace Lib.Abstractions { public interface IHandler { void Handle(); } public class Order { } " +
+                "public abstract class Configuration<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } } " +
+                "namespace Vendor { public class Unrelated { } } namespace Plain { public class Base { } } namespace Outer { public class Base { } }",
+            ["Removed.cs"] = removed.Replace("Configuration<Order>", "Configuration<Lib.Abstractions.Order>"),
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Builds() => " +
+                "new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Abstractions.Order).Assembly); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        var after = Edit(files, ("Lib.cs", "a + b", "b + a"));
+        after.Remove("Removed.cs");
+        await Assert.That(Select(files, after)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("renamed", "private static int Create(int a) => a;", "private static int Make(int a) => a;", "Size() => Create(1)", "Size() => Make(1)", "WidgetSize")]
+    [Arguments("new signature", "private static int Create(int a) => a;", "private static int Create(long a) => (int)a;", "", "", "WidgetSize")]
+    [Arguments("removed", "private static int Create(int a) => a;", "", "Size() => Create(1)", "Size() => 1", "WidgetSize")]
+    [Arguments("public", "public static int Create(int a) => a;", "public static int Make(int a) => a;", "Size() => Create(1)", "Size() => Make(1)", "GadgetSize,WidgetSize")]
+    [Arguments("removed extension block", "private static int Create(int a) => a; extension(string text) { public static int Create() => 3; }", "private static int Create(int a) => a;", "", "", "GadgetSize,WidgetSize")]
+    [Arguments("used by a nested type", "private static int Create(int a) => a;", "private static int Make(int a) => a; static class Inner { public static int Get() => Make(1); }",
+        "Size() => Create(1)", "Size() => Inner.Get()", "WidgetSize")]
+    public async Task A_Changed_Private_Static_Member_Only_Rebinds_Its_Own_Type(string scenario, string old, string text, string oldCall, string call, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Widget.cs"] = "namespace Lib; public static class Widget { public static int Size() => Create(1); " + old + " }",
+            ["Gadget.cs"] = "namespace Lib; public static class Gadget { public static int Size() => Create(); private static int Create() => 2; }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class WidgetTests { [Test] public void WidgetSize() => Widget.Size(); } " +
+                "public class GadgetTests { [Test] public void GadgetSize() => Gadget.Size(); } public class OtherTests { [Test] public void Other() { } }"
+        };
+        var edited = Edit(files, ("Widget.cs", old, text));
+        if (oldCall.Length > 0)
+        {
+            edited = Edit(edited, ("Widget.cs", oldCall, call));
+        }
+
+        await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Changed_Name_Only_Rebinds_Code_Of_Projects_That_Can_Use_The_File()
+    {
+        const string before = "namespace Other; public static class Helper { public static int Create(int a) => a; }";
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Other/Helper.cs", before, before.Replace("int Create(int a)", "int Create(long a)").Replace("=> a;", "=> (int)a;"), true);
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText("namespace Lib; public static class Gadget { public static int Size() => Create(); private static int Create() => 2; }", path: Path.GetFullPath("Lib/Gadget.cs"))],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], new HashSet<string>());
+        }
+
+        await Assert.That(source.Touched.Types).DoesNotContain("Lib.Gadget");
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], new HashSet<string> { "Other/Helper.cs" });
+        }
+
+        await Assert.That(source.Touched.Types).Contains("Lib.Gadget");
+    }
+
+    [Test]
+    [Arguments("class A { #if DEBUG\n int a;\n#endif\n }", "class A { #if DEBUG\n int b;\n#endif\n }", "#if DEBUG")]
+    [Arguments("class A { [TUnit.Core.BeforeEvery(TUnit.Core.HookType.Test)] public static void Setup() { } }", "class A { }", "A::Setup has an attribute that may be a hook (BeforeEvery)")]
+    [Arguments("global using System.Linq; class A { }", "class A { }", "a global using directive changed")]
+    [Arguments("class A : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<int> { }", "class A { }", "A no longer implements IEntityTypeConfiguration")]
+    public async Task Says_Why_A_File_Cannot_Be_Compared(string before, string after, string reason)
+    {
+        var source = new SourceImpact();
+        source.Read("Code.cs", before.Replace("#if", "\n#if"), after.Replace("#if", "\n#if"), true);
+        await Assert.That(source.IsOpaque("Code.cs")).IsTrue();
+        await Assert.That(source.OpaqueReason("Code.cs")).Contains(reason);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_Reason_For_Keeping_A_Project_Names_The_File(bool workspaceFailed)
+    {
+        var files = new Dictionary<string, string>(Files) { ["Code.cs"] = "namespace Lib; public class Hooks { [TUnit.Core.BeforeEvery(TUnit.Core.HookType.Test)] public static void Setup() { } }" };
+        var edited = new Dictionary<string, string>(files) { ["Code.cs"] = "namespace Lib; public class Hooks { }" };
+        var source = new SourceImpact();
+        source.Read("Code.cs", files["Code.cs"], edited["Code.cs"], true);
+        if (workspaceFailed)
+        {
+            // The fallback keeps no analysis, only the reason.
+            source = source.Fallback();
+            await Assert.That(source.IsOpaque("Code.cs")).IsFalse();
+        }
+
+        ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" }, Inputs = { "Code.cs" } };
+        ProjectInfo suite = new("Suite.csproj") { Assemblies = { "Fixture" }, IsTest = true, References = { "Lib.csproj" }, Inputs = { "Suite.cs" } };
+        var build = Impact.Analyze([library, suite], new(), ["Code.cs"], []);
+        var planner = new TestPlanner([library, suite], new(), build, [], ["Code.cs"], source, false, true);
+        var reason = planner.Reason(suite, new ImpactTest("Adds", "Suite.AdderTests", "Adds", []), []);
+        await Assert.That(reason).Contains("Code.cs cannot be compared: Lib.Hooks::Setup has an attribute that may be a hook (BeforeEvery)");
     }
 }

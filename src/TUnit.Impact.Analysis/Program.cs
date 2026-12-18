@@ -301,6 +301,14 @@ try
         }
 
         source = await workspace.LoadAsync(source, candidates, projects, configuration, runtime, dataRoot, token, progress);
+        if (progress)
+        {
+            // Each of these keeps every test of the projects that use it.
+            foreach (var file in changes.Where(file => source.OpaqueReason(file) != null && projects.Any(p => ChangeScope.Owns(p, file))).Order(StringComparer.Ordinal))
+            {
+                Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} {file} cannot be compared: {source.OpaqueReason(file)}");
+            }
+        }
         // Explain a long wait even when nobody asked for progress.
         if (progress || timer.Elapsed.TotalSeconds >= 30)
         {

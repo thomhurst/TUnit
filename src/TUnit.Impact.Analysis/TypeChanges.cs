@@ -14,6 +14,22 @@ internal sealed class TypeChanges
     /// <summary>A using directive that only one version has. Scope is the namespace that contains it.</summary>
     internal sealed record Import(string Scope, string? Alias, bool IsStatic, string Name);
 
+    /// <summary>
+    /// A base type that a type no longer lists. <see cref="Scopes"/> are the places where the compiler looks for
+    /// <see cref="Name"/>, in its order: the namespaces that each one can find it in, and whether it imports namespaces, which
+    /// code outside the repository can declare types in. Each namespace is a list of the namespaces that its name can mean, most
+    /// specific first: a using directive inside a namespace block means the first of them that exists. Without scopes, the syntax
+    /// cannot tell which type it was. The compilation of the project resolves the name in these scopes into <see cref="Resolved"/>.
+    /// </summary>
+    /// <param name="Resolved">The type of the repository that the compiler finds, by its metadata name. Null until then.</param>
+    internal sealed record RemovedBase(string Name, IReadOnlyList<(string[][] Namespaces, bool Imported)> Scopes, string? Resolved = null)
+    {
+        internal static readonly RemovedBase Unknown = new("", []);
+
+        /// <summary>The namespaces of a scope that this cannot list, such as one with a static import. The base is then unknown.</summary>
+        internal static readonly string[][] Unresolvable = [[]];
+    }
+
     internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
     // Methods whose body is the only change in their type.
     internal List<(MethodDeclarationSyntax Before, MethodDeclarationSyntax After)> Bodies { get; } = [];
@@ -23,9 +39,14 @@ internal sealed class TypeChanges
     internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
     // Each changed or removed member, with the current members of the same signature.
     internal List<(SyntaxNode Before, SyntaxNode[] After)> Edits { get; } = [];
-    // The base types that a type no longer lists, including those of a removed type. Each is the metadata name that it has
-    // if it is in the namespace of that type, or empty when the syntax cannot tell.
-    internal HashSet<string> RemovedBases { get; } = new(StringComparer.Ordinal);
+    // The base types that a type no longer lists, including those of a removed type.
+    internal List<RemovedBase> RemovedBases { get; } = [];
+    // Attributes of changed or removed members, as written. A global using alias in another file can make one of them a hook.
+    internal HashSet<string> Attributes { get; } = new(StringComparer.Ordinal);
+    // The simple names that removed bases start with. A global using alias in another file can stand for one of them.
+    internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
+    // Why the versions cannot be compared, when Compare returns null.
+    private string? _reason;
     // Types that only the new version has, and base types that the edit added, as the type and the name of the base. Another
     // file can declare more of a partial type, so these leave it out.
     internal HashSet<string> AddedTypes { get; } = new(StringComparer.Ordinal);
@@ -33,12 +54,18 @@ internal sealed class TypeChanges
     internal List<Import> AddedImports { get; } = [];
     internal List<Import> RemovedImports { get; } = [];
 
-    /// <summary>Returns null when the difference can reach code that names none of the changed types.</summary>
-    internal static TypeChanges? Compare(CompilationUnitSyntax before, CompilationUnitSyntax after)
+    /// <summary>Returns null, and why, when the difference can reach code that names none of the changed types.</summary>
+    internal static TypeChanges? Compare(CompilationUnitSyntax before, CompilationUnitSyntax after) => Compare(before, after, out _);
+
+    /// <inheritdoc cref="Compare(CompilationUnitSyntax, CompilationUnitSyntax)"/>
+    internal static TypeChanges? Compare(CompilationUnitSyntax before, CompilationUnitSyntax after, out string? reason)
     {
-        if (!Same(before.AttributeLists, after.AttributeLists) || !Same(before.Externs, after.Externs) ||
-            !Same(GlobalUsings(before), GlobalUsings(after)) ||
-            !Same(before.Members.OfType<GlobalStatementSyntax>(), after.Members.OfType<GlobalStatementSyntax>()))
+        reason = !Same(before.AttributeLists, after.AttributeLists) ? "an assembly or module attribute changed"
+            : !Same(before.Externs, after.Externs) ? "an extern alias changed"
+            : !Same(GlobalUsings(before), GlobalUsings(after)) ? "a global using directive changed"
+            : !Same(before.Members.OfType<GlobalStatementSyntax>(), after.Members.OfType<GlobalStatementSyntax>()) ? "a top-level statement changed"
+            : null;
+        if (reason != null)
         {
             return null;
         }
@@ -50,6 +77,7 @@ internal sealed class TypeChanges
         {
             if (!result.Add(key, parts, types.GetValueOrDefault(key) ?? []))
             {
+                reason = result._reason;
                 return null;
             }
         }
@@ -58,6 +86,7 @@ internal sealed class TypeChanges
         {
             if (!result.Add(key, [], parts))
             {
+                reason = result._reason;
                 return null;
             }
         }
@@ -68,6 +97,7 @@ internal sealed class TypeChanges
             // Nothing tells which block of a repeated namespace lost or gained a directive.
             if ((HasRepeatedNamespace(before) || HasRepeatedNamespace(after)) && !Same(Usings(before), Usings(after)))
             {
+                reason = "a using directive changed in a file that declares one namespace more than once";
                 return null;
             }
 
@@ -77,6 +107,7 @@ internal sealed class TypeChanges
             result.RemovedImports.AddRange(oldImports.Except(imports));
             if (result.AddedImports.Count + result.RemovedImports.Count > 0 && after.Members.Any(SyntaxKind.GlobalStatement))
             {
+                reason = "a using directive changed in a file with top-level statements";
                 return null;
             }
         }
@@ -124,6 +155,7 @@ internal sealed class TypeChanges
         if (old.OfType<BaseTypeDeclarationSyntax>().Any(type => type.BaseList != null && Text(type.BaseList) is var list &&
                 list.Contains("IEntityTypeConfiguration", StringComparison.Ordinal) && !bases.Contains(list, StringComparison.Ordinal)))
         {
+            _reason = $"{key} no longer implements IEntityTypeConfiguration, which Entity Framework finds without a call";
             return false;
         }
 
@@ -140,10 +172,16 @@ internal sealed class TypeChanges
             }
         }
 
-        // A namespace member wins over every import. A nested type can also find its base in the types around it.
-        var scope = before.Length > 0 && before[0].Parent is BaseNamespaceDeclarationSyntax or CompilationUnitSyntax ? Scope(before[0]) : null;
-        RemovedBases.UnionWith(Bases(old).Where(type => !currentBases.Contains(Text(type))).Select(type => scope == null || type is not SimpleNameSyntax name ? "" :
-            (scope.Length > 0 ? scope + "." : "") + name.Identifier.ValueText + (name is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "")));
+        // Each partial declaration has the imports of its own block.
+        foreach (var (declaration, type) in before.Zip(old).SelectMany(pair => Bases([pair.Second]).Select(type => (pair.First, type)))
+                     .Where(pair => !currentBases.Contains(Text(pair.type))))
+        {
+            RemovedBases.Add(Removed(declaration, type));
+            if (type.DescendantNodesAndSelf(node => node is not TypeArgumentListSyntax).OfType<SimpleNameSyntax>().FirstOrDefault() is { } first)
+            {
+                BaseNames.Add(first.Identifier.ValueText);
+            }
+        }
 
         if (!old.Select(Header).SequenceEqual(current.Select(Header), StringComparer.Ordinal))
         {
@@ -152,6 +190,8 @@ internal sealed class TypeChanges
 
         var oldMembers = MembersOf(old);
         var members = MembersOf(current);
+        // Members come from copies without nested types, which lose the using directives of the file.
+        HashSet<string>? aliases = null;
         var texts = members.Select(Text).ToHashSet(StringComparer.Ordinal);
         var oldTexts = oldMembers.Select(Text).ToHashSet(StringComparer.Ordinal);
         var signatures = members.Select(member => Signature(member, true)).ToHashSet(StringComparer.Ordinal);
@@ -163,16 +203,33 @@ internal sealed class TypeChanges
             AddKeys(key, member);
             // Nothing that remains leads to a hook that is gone. An implicit conversion can change the overload
             // of a call that never names the type.
-            if (!signatures.Contains(Signature(member, true)) && (MayRunForEveryTest(member) ||
-                    member is ConversionOperatorDeclarationSyntax { ImplicitOrExplicitKeyword.RawKind: (int)SyntaxKind.ImplicitKeyword }))
+            if (!signatures.Contains(Signature(member, true)))
             {
-                return false;
+                if (MayRunForEveryTest(member, aliases ??= Aliases(before[0])) is { } hook)
+                {
+                    _reason = $"{key}::{DeclaredNames(member).FirstOrDefault() ?? "member"} has an attribute that may be a hook ({hook})";
+                    return false;
+                }
+
+                if (member is ConversionOperatorDeclarationSyntax { ImplicitOrExplicitKeyword.RawKind: (int)SyntaxKind.ImplicitKeyword })
+                {
+                    _reason = $"an implicit conversion of {key} changed, which calls that never name the type can use";
+                    return false;
+                }
             }
 
-            // using static and extension lookup reach these without the type.
+            // using static and extension lookup reach these without the type. No other type can bind to a private member,
+            // and the code of this type and of the types nested in it counts as changed.
             if (!names.Contains(Signature(member, false)))
             {
-                Names.UnionWith(UnqualifiedNames(member));
+                if (IsPrivate(member) && after.Concat(before).All(part => !((MemberDeclarationSyntax)part).Modifiers.Any(SyntaxKind.PartialKeyword)))
+                {
+                    NestedTypes.UnionWith(before.Concat(after).SelectMany(part => part.DescendantNodes().Where(IsType)).Select(Key));
+                }
+                else
+                {
+                    Names.UnionWith(UnqualifiedNames(member));
+                }
             }
         }
 
@@ -262,31 +319,158 @@ internal sealed class TypeChanges
         });
     }
 
-    // An alias, possibly from a global using in another file, can give a hook any name. Only known attributes are safe.
-    private static bool MayRunForEveryTest(SyntaxNode member)
+    // Types nested in a type whose private static member changed. They can bind its name too.
+    internal HashSet<string> NestedTypes { get; } = new(StringComparer.Ordinal);
+
+    // Members without an accessibility modifier are private in a class, struct or record, and public in an interface. An
+    // extension block has none, and its members have their own.
+    private static bool IsPrivate(SyntaxNode member) => member is MemberDeclarationSyntax { Parent: ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax } declaration and
+        not ExtensionBlockDeclarationSyntax &&
+        (declaration.Modifiers.Any(SyntaxKind.PrivateKeyword) && !declaration.Modifiers.Any(SyntaxKind.ProtectedKeyword) ||
+            !declaration.Modifiers.Any(modifier => modifier.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.PrivateKeyword));
+
+    /// <summary>
+    /// Returns the attribute that can make the method run for every test: a hook or a module initializer. TUnit's hook
+    /// attributes are sealed and only TUnit can derive from their base, so any other name is safe, unless an alias stands for
+    /// one. An alias in this file is known here. A global alias in another file needs the compilation, so the other names are
+    /// kept in <see cref="Attributes"/>.
+    /// </summary>
+    /// <param name="aliases">The aliases of the file that declared the member.</param>
+    private string? MayRunForEveryTest(SyntaxNode member, IReadOnlySet<string> aliases)
     {
         if (member is not MethodDeclarationSyntax { AttributeLists.Count: > 0 } method)
         {
-            return false;
+            return null;
         }
 
-        var aliases = method.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>()
-            .Select(directive => directive.Alias?.Name.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
-        return method.AttributeLists.SelectMany(list => list.Attributes).Any(attribute =>
+        foreach (var attribute in method.AttributeLists.SelectMany(list => list.Attributes))
         {
             var name = attribute.Name.DescendantTokens().Last(token => token.IsKind(SyntaxKind.IdentifierToken)).ValueText;
-            return aliases.Contains(name) || (name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name) switch
+            var isHook = aliases.Contains(name) || aliases.Contains(name + "Attribute") ||
+                (name.EndsWith("Attribute", StringComparison.Ordinal) ? name[..^"Attribute".Length] : name) switch
+                {
+                    // These hooks run for the tests of their own class, which counts as changed.
+                    "Before" or "After" => attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression.DescendantTokens().Last().ValueText is not ("Test" or "Class"),
+                    "BeforeEvery" or "AfterEvery" or "ModuleInitializer" => true,
+                    _ => false
+                };
+            if (isHook)
             {
-                // These hooks run for the tests of their own class, which counts as changed.
-                "Before" or "After" => attribute.ArgumentList?.Arguments.FirstOrDefault()?.Expression.DescendantTokens().Last().ValueText is not ("Test" or "Class"),
-                "Test" or "Arguments" or "MethodDataSource" or "ClassDataSource" or "MatrixDataSource" or "Category" or "Property" or "Skip" or "Retry" or
-                    "Repeat" or "Timeout" or "NotInParallel" or "DependsOn" or "DisplayName" or "Explicit" or "Obsolete" or "MethodImpl" or "Pure" or
-                    "EditorBrowsable" or "DebuggerStepThrough" or "ExcludeFromCodeCoverage" or "UnconditionalSuppressMessage" or "SuppressMessage" or
-                    "RequiresUnreferencedCode" or "RequiresDynamicCode" or "GenerateAssertion" or "Fact" or "Theory" or "HttpGet" or "HttpPost" or "HttpPut" or
-                    "HttpDelete" or "HttpPatch" or "Route" or "Authorize" or "AllowAnonymous" => false,
-                _ => true
-            };
-        });
+                return name;
+            }
+
+            Attributes.Add(name);
+        }
+
+        return null;
+    }
+
+    /// <summary>A name as the compiler reads it: <c>@App.Data</c> is <c>App.Data</c>.</summary>
+    internal static string Dotted(NameSyntax name) => name switch
+    {
+        QualifiedNameSyntax qualified => Dotted(qualified.Left) + "." + Dotted(qualified.Right),
+        AliasQualifiedNameSyntax alias => alias.Alias.Identifier.ValueText + "::" + Dotted(alias.Name),
+        SimpleNameSyntax simple => simple.Identifier.ValueText,
+        _ => name.ToString()
+    };
+
+    private static HashSet<string> Aliases(SyntaxNode node) => node.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>()
+        .Select(directive => directive.Alias?.Name.Identifier.ValueText).OfType<string>().ToHashSet(StringComparer.Ordinal);
+
+    private static RemovedBase Removed(SyntaxNode type, TypeSyntax name)
+    {
+        // A nested type can also find its base in the types around it and their bases.
+        if (type.Parent is not (BaseNamespaceDeclarationSyntax or CompilationUnitSyntax))
+        {
+            return RemovedBase.Unknown;
+        }
+
+        // The first part of a qualified name can be an alias, or a type that an imported namespace has.
+        var parts = new List<string>();
+        var rooted = false;
+        for (NameSyntax? part = name as NameSyntax; part != null;)
+        {
+            switch (part)
+            {
+                case QualifiedNameSyntax qualified:
+                    parts.Insert(0, MetadataPart(qualified.Right));
+                    part = qualified.Left;
+                    break;
+                case AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } global:
+                    parts.Insert(0, MetadataPart(global.Name));
+                    rooted = true;
+                    part = null;
+                    break;
+                case SimpleNameSyntax simple:
+                    parts.Insert(0, MetadataPart(simple));
+                    part = null;
+                    break;
+                default:
+                    return RemovedBase.Unknown;
+            }
+        }
+
+        if (parts.Count == 0)
+        {
+            return RemovedBase.Unknown;
+        }
+
+        var root = (CompilationUnitSyntax)type.SyntaxTree.GetRoot();
+        if (!rooted && Aliases(root).Contains(parts[0].Split('`')[0]))
+        {
+            return RemovedBase.Unknown;
+        }
+
+        var full = string.Join(".", parts);
+        if (rooted)
+        {
+            return new RemovedBase(full, [([[""]], false)]);
+        }
+
+        // From the innermost namespace outwards: the types of each namespace, then the namespaces that its block imports.
+        var scopes = new List<(string[][], bool)>();
+        var blocks = type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().ToArray();
+        for (var i = 0; i < blocks.Length; i++)
+        {
+            var outer = string.Join(".", blocks.Skip(i + 1).Reverse().Select(block => Dotted(block.Name)));
+            var segments = Dotted(blocks[i].Name).Split('.');
+            for (var length = segments.Length; length > 0; length--)
+            {
+                var space = string.Join(".", (outer.Length > 0 ? [outer] : Array.Empty<string>()).Concat(segments.Take(length)));
+                scopes.Add(([[space]], false));
+                if (length == segments.Length && blocks[i].Usings.Any(directive => directive.Alias == null))
+                {
+                    scopes.Add((Imported(blocks[i].Usings, space), true));
+                }
+            }
+        }
+
+        scopes.Add(([[""]], false));
+        // Global using directives in other files, and those that the SDK adds, belong here too.
+        scopes.Add((Imported(root.Usings, ""), true));
+        // An import only finds types, so the first part of a qualified name that it finds is a type that the repository may not have.
+        // Where an earlier namespace does not decide, the base is unknown.
+        return new RemovedBase(full, parts.Count == 1 ? scopes : scopes.Select(scope => scope.Item2 ? (RemovedBase.Unresolvable, true) : scope).ToArray());
+
+        static string MetadataPart(SimpleNameSyntax part) =>
+            part.Identifier.ValueText + (part is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "");
+
+        // A namespace in a using directive inside a namespace block can also be relative to that block, and then means the most
+        // specific of those namespaces that exists.
+        // A static import gives the nested types of a type, which this does not resolve, so the scope becomes unknown.
+        static string[][] Imported(SyntaxList<UsingDirectiveSyntax> usings, string space) => usings.Any(directive => directive.Alias == null && directive.StaticKeyword.RawKind != 0)
+            ? RemovedBase.Unresolvable : usings.Where(directive => directive.Alias == null)
+            .Select(directive =>
+            {
+                var target = directive.NamespaceOrType is NameSyntax name ? Dotted(name) : Text(directive.NamespaceOrType).Replace(" ", "");
+                if (target.StartsWith("global::", StringComparison.Ordinal))
+                {
+                    return new[] { target["global::".Length..] };
+                }
+
+                var prefixes = space.Split('.', StringSplitOptions.RemoveEmptyEntries);
+                return Enumerable.Range(0, prefixes.Length + 1).Reverse().Select(length => string.Join(".", prefixes.Take(length).Append(target))).ToArray();
+            }).ToArray();
     }
 
     private static IEnumerable<string> UnqualifiedNames(SyntaxNode member) => member switch

@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.MSBuild;
+using Microsoft.CodeAnalysis.Text;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -196,9 +197,17 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
     }
 
-    // Some changes need the compilation: a using directive affects names, and a generator can use a type without naming it.
-    internal static void ResolveChanges(SourceImpact source, Compilation compilation, IReadOnlySet<string> generated, CancellationToken token)
+    /// <summary>
+    /// Some changes need the compilation: a using directive affects names, a global alias can rename an attribute or a base
+    /// type, and a generator can use a type without naming it.
+    /// </summary>
+    /// <param name="generated">The generated files whose output may differ from that of the merge base.</param>
+    /// <param name="project">The project of the compilation, or null to check the aliases against every changed file.</param>
+    internal static void ResolveChanges(SourceImpact source, Compilation compilation, IReadOnlySet<string> generated, CancellationToken token,
+        ProjectInfo? project = null)
     {
+        source.ResolveAliases(compilation, project, token);
+        source.ResolveBases(compilation, project, token);
         var imports = source.ImportFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -218,6 +227,214 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
             source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
         }
+    }
+
+    /// <summary>
+    /// The solution with the changed files of the merge base. Null when a deleted file has no project to go back to.
+    /// </summary>
+    /// <param name="originals">The merge base version of each changed file, or null for an added file.</param>
+    internal static Solution? Before(Solution solution, IReadOnlyDictionary<string, string?> originals, IReadOnlyCollection<ProjectInfo> repository)
+    {
+        foreach (var (file, original) in originals)
+        {
+            var path = Path.GetFullPath(file);
+            var documents = solution.GetDocumentIdsWithFilePath(path);
+            if (documents.Length > 0)
+            {
+                foreach (var document in documents)
+                {
+                    solution = original == null ? solution.RemoveDocument(document) : solution.WithDocumentText(document, SourceText.From(original, Encoding.UTF8));
+                }
+
+                continue;
+            }
+
+            if (original == null)
+            {
+                continue;
+            }
+
+            // A deleted file. Projects list the files of the merge base among their inputs.
+            var owners = repository.Where(project => project.Inputs.Contains(file)).Select(project => Path.GetFullPath(project.Path)).ToHashSet(Repository.PathsComparer);
+            var projects = solution.Projects.Where(project => project.FilePath != null && owners.Contains(project.FilePath)).ToArray();
+            if (projects.Length == 0)
+            {
+                return null;
+            }
+
+            foreach (var project in projects)
+            {
+                solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+            }
+        }
+
+        return solution;
+    }
+
+    /// <summary>
+    /// Runs the generators of the project on the merge base, and returns the generated files that differ, of those it is asked
+    /// about. What only the merge base generated counts as changed at once. Returns all of them when that cannot be run.
+    /// </summary>
+    internal static async Task<IReadOnlySet<string>> ChangedGeneratedAsync(SourceImpact source, Project project, Solution? before,
+        IReadOnlySet<string> candidates, CancellationToken token)
+    {
+        // Run even without candidates: a generator can stop writing a file, which only the merge base then has.
+        if (before?.GetProject(project.Id) is not { } old)
+        {
+            return candidates;
+        }
+
+        try
+        {
+            var previous = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
+            foreach (var document in await old.GetSourceGeneratedDocumentsAsync(token))
+            {
+                if (await document.GetSyntaxTreeAsync(token) is { } tree)
+                {
+                    previous[tree.FilePath] = tree;
+                }
+            }
+
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            var current = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var document in await project.GetSourceGeneratedDocumentsAsync(token))
+            {
+                if (await document.GetSyntaxTreeAsync(token) is not { } tree)
+                {
+                    continue;
+                }
+
+                current.Add(tree.FilePath);
+                // The whole text: version attributes, the line that CallerLineNumber passes on and the text that
+                // CallerArgumentExpression passes on all count.
+                if (candidates.Contains(tree.FilePath) && (!previous.TryGetValue(tree.FilePath, out var earlier) ||
+                        !earlier.GetText(token).ContentEquals(tree.GetText(token))))
+                {
+                    changed.Add(tree.FilePath);
+                }
+            }
+
+            var removed = previous.Where(pair => !current.Contains(pair.Key) && !Reachability.NamesItsInputs(pair.Key)).ToArray();
+            if (removed.Length > 0 && await old.GetCompilationAsync(token) is { } compilation)
+            {
+                foreach (var (_, tree) in removed)
+                {
+                    source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
+                    source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
+                }
+            }
+
+            return changed;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Console.Error.WriteLine($"Cannot run the source generators of {project.Name} on the merge base. Counting their output as changed. {error.Message}");
+            return candidates;
+        }
+    }
+
+    // A source generator that is not known to name what its output depends on.
+    private static bool CollectsTypes(AnalyzerReference reference) => reference.GetGenerators(LanguageNames.CSharp).Length > 0 &&
+        !Reachability.NamesItsInputs(Path.Combine(reference.FullPath is { } path ? Path.GetFileNameWithoutExtension(path) : reference.Display, "Generator", "File.g.cs"));
+
+    /// <summary>
+    /// A key for what a project of the repository builds: the content of the inputs of the project, the assemblies it references by
+    /// path, and its references inside the repository. Unlike the built file, it stays the same when a commit only changes the version
+    /// that the build writes into it. Null when the build also uses a project that the repository does not evaluate, such as one
+    /// outside it: what that one is built from is not known.
+    /// </summary>
+    internal static string? SourceStamp(ProjectInfo project, IReadOnlyDictionary<string, ProjectInfo> projects, string root)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var seen = new HashSet<string>(Repository.PathsComparer);
+        var pending = new Stack<ProjectInfo>([project]);
+        var inputs = new SortedSet<string>(StringComparer.Ordinal);
+        var binaries = new HashSet<string>(Repository.PathsComparer);
+        var packages = new SortedSet<string>(StringComparer.Ordinal);
+        while (pending.TryPop(out var current))
+        {
+            if (!seen.Add(current.Path))
+            {
+                continue;
+            }
+
+            inputs.Add(current.Path);
+            inputs.UnionWith(current.Inputs);
+            inputs.UnionWith(current.BinaryReferences);
+            binaries.UnionWith(current.BinaryReferences);
+            packages.UnionWith(current.RestoreAssets);
+            foreach (var reference in current.References)
+            {
+                if (!projects.TryGetValue(reference, out var dependency))
+                {
+                    return null;
+                }
+
+                pending.Push(dependency);
+            }
+        }
+
+        foreach (var input in inputs)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(input + "\0"));
+            var path = Path.GetFullPath(input, root);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            // Files outside the repository, such as those of the SDK, change with their path, unless the project references them as
+            // assemblies, which a build elsewhere can replace.
+            if (!IsExternalProject(root, path))
+            {
+                hash.AppendData(SHA256.HashData(File.ReadAllBytes(path)));
+            }
+            else if (binaries.Contains(input))
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0"));
+            }
+        }
+
+        // The packages that restore resolved, which a floating version can change without an edit. Not the rest of the file, which
+        // can carry the version of the project.
+        foreach (var assets in packages)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(assets + "\0"));
+            var path = Path.GetFullPath(assets, root);
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+                if (document.RootElement.TryGetProperty("libraries", out var libraries))
+                {
+                    // Projects of the repository are hashed by their inputs, and their version can change on every commit.
+                    foreach (var library in libraries.EnumerateObject()
+                                 .Where(library => library.Value.ValueKind != JsonValueKind.Object ||
+                                     !library.Value.TryGetProperty("type", out var type) || type.GetString() != "project")
+                                 .Select(library => library.Name).Order(StringComparer.Ordinal))
+                    {
+                        hash.AppendData(Encoding.UTF8.GetBytes(library + "\0"));
+                    }
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0"));
+            }
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    /// <summary>The project of the repository whose build writes this file, such as an analyzer.</summary>
+    internal static ProjectInfo? Builder(string file, IEnumerable<ProjectInfo> projects, string root)
+    {
+        var path = Path.GetFullPath(file, root);
+        return projects.FirstOrDefault(project => project.Outputs.Any(output => Repository.PathsComparer.Equals(Path.GetFullPath(output, root), path))) ??
+            // The build can also reference it in the intermediate directory of the project, the innermost one that has such an output. A
+            // file of that name elsewhere, such as a vendored copy, is not known to come from the project.
+            projects.Where(project => project.Outputs.Any(output => string.Equals(Path.GetFileName(output), Path.GetFileName(path), Repository.PathComparison)) &&
+                path.StartsWith(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project.Path, root))!, "obj") + Path.DirectorySeparatorChar, Repository.PathComparison))
+                .MaxBy(project => Path.GetFullPath(project.Path, root).Length);
     }
 
     // Each worker keeps bound code in memory. On 18 cores, more than four were no faster and used more memory.
@@ -406,7 +623,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             if (Failed())
             {
                 Console.Error.WriteLine("Incomplete semantic workspace. Keeping project-level selection.");
-                return new SourceImpact();
+                return source.Fallback();
             }
 
             foreach (var missing in projects.Select(p => Path.GetFullPath(p.Path)).Where(path => !loaded.Contains(path)))
@@ -421,6 +638,13 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             var graph = solution.GetProjectDependencyGraph();
             var stamps = new Dictionary<ProjectId, string>();
+            var root = Environment.CurrentDirectory;
+            var byPath = repository.ToDictionary(p => p.Path, Repository.PathsComparer);
+            var byFullPath = repository.GroupBy(p => Path.GetFullPath(p.Path, root), Repository.PathsComparer).ToDictionary(g => g.Key, g => g.First(), Repository.PathsComparer);
+            var changes = new ChangeScope(repository, source.Files.ToArray(), source);
+            var sourceStamps = new Dictionary<string, string?>(Repository.PathsComparer);
+            Solution? before = null;
+            var beforeLoaded = false;
             foreach (var id in graph.GetTopologicallySortedProjects(token))
             {
                 var project = solution.GetProject(id)!;
@@ -493,13 +717,26 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     }
                 }
 
-                // Suppressors can change whether a compilation is safe to cache.
+                // Suppressors can change whether a compilation is safe to cache. A commit rebuilds an analyzer of the repository with a new
+                // version, so use what it is built from.
                 foreach (var analyzer in project.AnalyzerReferences)
                 {
                     if (analyzer.FullPath is { } path)
                     {
                         Add(path);
-                        Add(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        if (Builder(path, repository, root) is { } builder)
+                        {
+                            if (!sourceStamps.TryGetValue(builder.Path, out var stamp))
+                            {
+                                sourceStamps[builder.Path] = stamp = SourceStamp(builder, byPath, root);
+                            }
+
+                            Add(stamp ?? File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            Add(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        }
                     }
                 }
 
@@ -552,15 +789,38 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     await CacheFile.WriteAsync(file, index, token);
                 }
 
+                // A changed name only binds differently in projects that can use the file that changed it.
+                IReadOnlySet<string>? visible = byFullPath.TryGetValue(project.FilePath!, out var info) ? changes.Relevant(info) : null;
                 foreach (var part in index.Files.Values)
                 {
-                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? []);
+                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], visible);
                 }
 
-                ResolveChanges(source, compilation, generated, token);
+                // Only compare the output of generators that can depend on what they do not name, for projects that can see a change.
+                // Such a generator can also have stopped writing a file, so compare when it has no output too.
+                var unnamed = generated.Where(path => !Reachability.NamesItsInputs(path)).ToHashSet(StringComparer.Ordinal);
+                if (source.Touched.Types.Count > 0 && (unnamed.Count > 0 || project.AnalyzerReferences.Any(CollectsTypes)))
+                {
+                    if (visible is { Count: 0 })
+                    {
+                        unnamed.Clear();
+                    }
+                    else
+                    {
+                        if (!beforeLoaded)
+                        {
+                            beforeLoaded = true;
+                            before = Before(solution, source.Originals, repository);
+                        }
+
+                        unnamed = (await ChangedGeneratedAsync(source, project, before, unnamed, token)).ToHashSet(StringComparer.Ordinal);
+                    }
+                }
+
+                ResolveChanges(source, compilation, unnamed, token, info);
             }
 
-            return Failed() ? new SourceImpact() : source;
+            return Failed() ? source.Fallback() : source;
 
             void Unresolve(string path, string reason)
             {
@@ -600,7 +860,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         catch (Exception error) when (error is not OperationCanceledException)
         {
             Console.Error.WriteLine($"Semantic analysis unavailable. Keeping project-level selection. {error.Message}");
-            return new SourceImpact();
+            return source.Fallback();
         }
     }
 }

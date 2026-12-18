@@ -25,6 +25,8 @@ internal sealed record ProjectInfo
     public HashSet<string> Assemblies { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Outputs { get; } = [];
     public HashSet<string> RestoreAssets { get; } = new(Repository.PathsComparer);
+    // Assemblies that the project references by path, such as a HintPath.
+    public HashSet<string> BinaryReferences { get; } = new(Repository.PathsComparer);
     public Dictionary<string, FrameworkPackageReferences> FrameworkPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Sources { get; } = [];

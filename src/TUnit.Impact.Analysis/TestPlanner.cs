@@ -110,7 +110,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var follow = !_full && !testEdits && CanFollow(project);
         if (_full || !testEdits && !follow && _affected.ContainsKey(project.Path) && changes.Any(project.Inputs.Contains))
         {
-            return "Project input or build graph changed";
+            return "Project input or build graph changed" + (Why(project) is { } changed ? $" ({changed})" : "");
         }
 
         if (changes.Length == 0 && active.Count == 0)
@@ -197,10 +197,22 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         }
 
         return selected.Reason + (!pruneSemantic ? "" :
-            !Precise(project) ? " (semantic analysis cannot narrow this change)" :
+            !Precise(project) ? " (semantic analysis cannot narrow this change" + (Why(project) is { } why ? ": " + why : "") + ")" :
             Unresolved(project) ? " (the project or a dependency could not be analyzed)" :
             sharedSetup ? " (a hook, constructor, data source or dispatched member may reach the change)" :
             unresolved != null ? $" (cannot follow every call in {unresolved})" : "");
+    }
+
+    /// <summary>Which changed file keeps the project from being narrowed, and why. Null when no single file does.</summary>
+    private string? Why(ProjectInfo project)
+    {
+        if (_scope.ChangesBuild(project))
+        {
+            return "a project that takes part in its build changed";
+        }
+
+        var file = _scope.Relevant(project).Where(file => source.OpaqueReason(file) != null).Order(StringComparer.Ordinal).FirstOrDefault();
+        return file == null ? null : $"{file} cannot be compared: {source.OpaqueReason(file)}";
     }
 
     private bool MatchesType(string name) => _typesUnknown || name.Contains('`') || source.TouchesLink(name) ||
