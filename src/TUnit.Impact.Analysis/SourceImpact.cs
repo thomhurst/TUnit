@@ -271,11 +271,8 @@ internal sealed class SourceImpact
             _file.Lines = ChangedLines(before, after);
         }
 
-        // A deleted file can hold the constructor of a partial type that lives on in another file.
-        if (before != null)
-        {
-            RecordInitialization(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
-        }
+        // A deleted or added file can hold a constructor of a partial type that lives on in another file.
+        RecordInitialization(CSharpSyntaxTree.ParseText(before ?? "").GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
 
         if (before == null && after == null)
         {
@@ -294,9 +291,9 @@ internal sealed class SourceImpact
     // Compares lines from both ends. Line breaks stay in the lines, so a file whose line endings change differs on every line.
     private static (int First, int End, bool Moves)? ChangedLines(string before, string after)
     {
-        // A checkout can turn line breaks into CRLF, which the merge base does not have. That moves no line.
-        var old = before.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
-        var current = after.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+        // The lines as Roslyn counts them, without their breaks: a checkout can turn them into CRLF, which moves no line.
+        var old = Microsoft.CodeAnalysis.Text.SourceText.From(before).Lines.Select(line => line.ToString()).ToArray();
+        var current = Microsoft.CodeAnalysis.Text.SourceText.From(after).Lines.Select(line => line.ToString()).ToArray();
         var first = 0;
         while (first < old.Length && first < current.Length && old[first] == current[first])
         {
@@ -459,6 +456,20 @@ internal sealed class SourceImpact
             return result;
         }
 
+        // TUnit's test attributes derive from BaseTestAttribute, which keeps the place of the test only to report it.
+        static bool ReportsTest(INamedTypeSymbol? type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                if (current.ToDisplayString() == "TUnit.Core.BaseTestAttribute")
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         static string? Target(IParameterSymbol parameter) => parameter.GetAttributes()
             .FirstOrDefault(applied => applied.AttributeClass?.ToDisplayString() == expression)?.ConstructorArguments.FirstOrDefault().Value as string;
 
@@ -544,7 +555,7 @@ internal sealed class SourceImpact
         // TUnit's own attributes take the line only to report where a test is.
         bool Passes(SyntaxNode node, string attribute) => node is AttributeSyntax applied
             ? model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor &&
-                !(attribute == line && constructor.ContainingNamespace?.ToDisplayString() is { } space && (space == "TUnit" || space.StartsWith("TUnit.", StringComparison.Ordinal))) &&
+                !(attribute == line && ReportsTest(constructor.ContainingType)) &&
                 constructor.Parameters.Any(parameter => Takes(parameter, attribute) &&
                 !(applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null)
                     .Select((argument, index) => argument.NameColon?.Name.Identifier.ValueText ?? constructor.Parameters.ElementAtOrDefault(index)?.Name)
@@ -684,6 +695,8 @@ internal sealed class SourceImpact
                 !change.Changed.Contains(key + "::" + method.Identifier.ValueText))
             {
                 Touched.Types.Add(key);
+                // A registration in it can name another type now, and nothing tells which one it named before.
+                Touched.Rebound.Add(key);
                 change.Types.Add(key);
                 change.TypeMembers.Add(key + "::*");
             }
@@ -1030,6 +1043,8 @@ internal sealed class SourceImpact
                 var members = part.Members.Where(pair => pair.Value.Mentions?.Overlaps(names) != false).Select(pair => pair.Key).ToArray();
                 Touched.Types.UnionWith(part.Types.Keys);
                 Touched.Members.UnionWith(members);
+                // A registration among them can name another type now.
+                Touched.Dropped.UnionWith(members);
                 change.Types.UnionWith(part.Types.Keys);
                 change.TypeMembers.UnionWith(members);
             }
@@ -1072,7 +1087,7 @@ internal sealed class SourceImpact
 
     /// <summary>
     /// Records the types whose constructors, static constructor, field and property initializers, parameters or bases the edit
-    /// changed: what creating one, or first using its type, runs. A type that only the new version declares is not recorded.
+    /// changed: what creating one, or first using its type, runs. That includes declarations that only one version has.
     /// </summary>
     internal void RecordInitialization(SyntaxNode old, SyntaxNode current)
     {
@@ -1080,7 +1095,9 @@ internal sealed class SourceImpact
         var after = Initialization(current);
         foreach (var (key, text) in after)
         {
-            if (before.TryGetValue(key, out var earlier) && earlier != text)
+            // A declaration that only the new version has can be a part of a partial type that existed elsewhere, such as a
+            // constructor that new Factory() binds to now. For a new type, the entry does no harm.
+            if (before.TryGetValue(key, out var earlier) ? earlier != text : text.Length > 0)
             {
                 Touched.Initialized.Add(key);
             }

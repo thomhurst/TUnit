@@ -83,6 +83,8 @@ internal sealed class Reachability
         internal bool MayHaveDropped { get; set; }
         // Types whose constructors, static constructor or field and property initializers the edit changed.
         internal HashSet<string> Initialized { get; } = new(StringComparer.Ordinal);
+        // Touched types whose code can bind its names to other types now, such as after a changed using directive.
+        internal HashSet<string> Rebound { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
@@ -518,7 +520,8 @@ internal sealed class Reachability
                 {
                     if (_touchedTypes[type])
                     {
-                        if (!node.OnlyRegisters)
+                        // A registration whose type argument binds to another type no longer registers the old one.
+                        if (!node.OnlyRegisters || touched.Rebound.Contains(TypeName(type)))
                         {
                             return (TypeName(type), null);
                         }
@@ -1354,6 +1357,10 @@ internal sealed class Reachability
 
                 return true;
 
+                // Null for a constructor whose omitted params collection is not an array: C# creates it first, which can run code.
+                static IMethodSymbol? Plain(IMethodSymbol? constructor) =>
+                    constructor?.Parameters.Any(parameter => parameter.IsParams && parameter.Type is not IArrayTypeSymbol) == true ? null : constructor;
+
                 // The base constructor that this one runs: the one that base() binds to, or that C# picks without arguments, such as
                 // one whose parameters are all optional when a private parameterless one is out of reach. Null when that is unclear.
                 IMethodSymbol? BaseConstructor(IMethodSymbol constructor, INamedTypeSymbol type, INamedTypeSymbol next)
@@ -1361,13 +1368,13 @@ internal sealed class Reachability
                     if (constructor.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(token)).OfType<ConstructorDeclarationSyntax>()
                             .FirstOrDefault(declaration => declaration.Initializer != null) is { Initializer: { } initializer })
                     {
-                        return model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetSymbolInfo(initializer, token).Symbol as IMethodSymbol;
+                        return Plain(model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetSymbolInfo(initializer, token).Symbol as IMethodSymbol);
                     }
 
                     var candidates = next.InstanceConstructors.Where(candidate => model.Compilation.IsSymbolAccessibleWithin(candidate, type) &&
                         candidate.Parameters.All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
                     var plain = candidates.Where(candidate => candidate.Parameters.Length == 0).ToArray();
-                    return plain.Length == 1 ? plain[0] : plain.Length == 0 && candidates.Length == 1 ? candidates[0] : null;
+                    return plain.Length == 1 ? plain[0] : plain.Length == 0 && candidates.Length == 1 ? Plain(candidates[0]) : null;
                 }
 
                 // A constructor without code, and without arguments for the base constructor.

@@ -795,6 +795,7 @@ public class ImpactTypeChangeTests
     [Arguments("a line removed above a call that leaves out its line", "Lib.cs", "    // first\n", "", "CallsR,CallsX")]
     [Arguments("spaces in an argument that CallerArgumentExpression passes on", "Lib.cs", "Text(1+2)", "Text(1 + 2)", "CallsQ")]
     [Arguments("a comment above an attribute of a type that takes the line", "Marked.cs", "// top\n", "// top\n// more\n", "all")]
+    [Arguments("a comment above an attribute of the repository in a TUnit namespace", "Audit.cs", "// top\n", "// top\n// more\n", "all")]
     [Arguments("code that #if leaves out", "Other.cs", "=> 1;\n#endif", "=> 2;\n#endif", "all")]
     [Arguments("line breaks that a checkout turned into CRLF", "Lib.cs", "\n", "\r\n", "")]
     public async Task An_Edit_Of_Only_Comments_And_Blank_Lines_Selects_Only_What_Passes_A_Moved_Line(string scenario, string file, string old, string text,
@@ -818,6 +819,8 @@ public class ImpactTypeChangeTests
                 """.ReplaceLineEndings("\n"),
             ["Other.cs"] = "namespace Lib;\npublic class B\n{\n#if NEVER\n    public int Z() => 1;\n#endif\n}\n",
             ["Marked.cs"] = "namespace Lib;\n// top\n[Line] public class C { }\n",
+            ["Audit.cs"] = "namespace TUnit.Example;\n// top\n[Audit] public class D { }\n" +
+                "public sealed class AuditAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { }\n",
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
                 "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); }"
         };
@@ -858,10 +861,23 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Line_Moved_In_A_File_With_Only_CR_Line_Breaks_Passes_Another_Line()
+    {
+        // Roslyn counts a lone CR as a line break.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib;\rpublic class A\r{\r    public int X() => Log();\r    public int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;\r}\r",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsLog() => new A().Log(); }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "{\r    public int X", "{\r\r    public int X")))).IsEqualTo("CallsX");
+    }
+
+    [Test]
     [Arguments("a comment", "class A { int X() => 1; }", "class A {\n    // note\n    int X() => 1; }", true)]
     [Arguments("a generic type", "class A<T> { int X() => 1; }", "class A<T>\n{ int X() => 1; }", true)]
     [Arguments("code that #if leaves out", "class A {\n#if NEVER\n int X() => 1;\n#endif\n}", "class A {\n#if NEVER\n int X() => 2;\n#endif\n}", false)]
     [Arguments("a #nullable directive", "#nullable enable\nclass A { string X() => \"\"; }", "#nullable disable\nclass A { string X() => \"\"; }", false)]
+    [Arguments("a #nullable directive moved above a class", "class A { string X() => \"\"; }\n#nullable disable\nclass B { }", "#nullable disable\nclass A { string X() => \"\"; }\nclass B { }", false)]
     public async Task An_Edit_Of_Only_Comments_And_Whitespace_Can_Narrow(string scenario, string before, string after, bool narrows)
     {
         // Without this, the command line loads no project, so nothing can tell which calls pass a moved line.

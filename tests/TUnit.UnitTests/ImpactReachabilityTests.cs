@@ -18,7 +18,9 @@ public class ImpactReachabilityTests
         {
             public enum HookType { Test, Class, Assembly, TestSession }
             // As in TUnit, it takes the place of the test, to report it.
-            public class TestAttribute([System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : Attribute { }
+            public abstract class BaseTestAttribute(string file, int line) : Attribute { }
+            public class TestAttribute([System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+                : BaseTestAttribute(file, line) { }
             public class BeforeAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
             public class BeforeEveryAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
             public class MethodDataSourceAttribute(string name) : Attribute { public string Name => name; }
@@ -703,6 +705,15 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("factory whose base constructor takes an omitted params collection of the repository", """
+        class Widget { }
+        class Options : System.Collections.Generic.List<int> { }
+        class Base { public Base(params Options options) { } }
+        // Creating the factory creates Options first, which is code of the repository, so the registration runs at once.
+        sealed class Factory : Base, IHandler { public static readonly Factory Instance = new Factory(); public Factory() : base() { } public void Handle() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("static field of an object with an initializer that runs code", """
         class Widget { }
         sealed class Factory { public static readonly Factory Instance = new Factory(); public readonly int Count = Compute(); static int Compute() { App.Changed(); return 1; } }
@@ -1136,9 +1147,11 @@ public class ImpactReachabilityTests
     [Test]
     [Arguments("a deleted file with a part of the type", "partial class Factory { public Factory() { System.Console.WriteLine(); } }", null)]
     [Arguments("a part of the type removed from a file", "partial class Factory { public Factory() { System.Console.WriteLine(); } } class Other { }", "class Other { }")]
-    public async Task Initialization_That_Only_The_Merge_Base_Has_Is_Recorded(string scenario, string before, string? after)
+    [Arguments("an added file with a constructor that new Factory() binds to now", null, "partial class Factory { public Factory() { } }")]
+    [Arguments("a part of the type added to a file", "class Other { }", "partial class Factory { public Factory() { } } class Other { }")]
+    public async Task Initialization_That_Only_One_Version_Has_Is_Recorded(string scenario, string? before, string? after)
     {
-        // The rest of Factory lives on in another file, so creating it no longer runs that constructor.
+        // The rest of Factory lives on in another file, so creating it runs another constructor now.
         var source = new SourceImpact();
         source.Read("Part.cs", before, after, true);
         await Assert.That(source.Touched.Initialized).Contains("Factory").Because(scenario);
@@ -1166,6 +1179,30 @@ public class ImpactReachabilityTests
         }
 
         await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string> { "Factory::.ctor" }, touched).Hit ?? "").IsEqualTo(hit);
+    }
+
+    [Test]
+    [Arguments(false, null)]
+    [Arguments(true, "Startup")]
+    public async Task A_Registration_Whose_Names_Can_Bind_Elsewhere_Counts_For_Every_Test(bool rebound, string? hit)
+    {
+        // A changed alias can make Register<Target> name another type, so the type it registered before is gone.
+        var code = Usings + App + """
+            class Widget { } class Gadget { }
+            static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(() => new Widget()); }
+            class Tests { [Test] public void Check() { } }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        touched.Types.Add("Startup");
+        if (rebound)
+        {
+            touched.Rebound.Add("Startup");
+        }
+
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string>(), touched).Hit).IsEqualTo(hit);
     }
 
     [Test]

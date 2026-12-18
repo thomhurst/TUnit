@@ -142,6 +142,9 @@ public class ImpactGeneratorTests
         await Assert.That(changed).IsEmpty();
         await Assert.That(source.Touched.Types).Contains("Catalog");
         await Assert.That(source.Touched.Members.Any(member => member.Contains("ItemCount", StringComparison.Ordinal))).IsTrue();
+        // The removed output may have registered types, or declared a constructor or field of a partial type that lives on.
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+        await Assert.That(source.Touched.Initialized).Contains("Catalog");
     }
 
     [Test]

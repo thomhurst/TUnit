@@ -330,6 +330,14 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
 
             var removed = previous.Where(pair => !current.Contains(pair.Key) && !Reachability.NamesItsInputs(pair.Key)).ToArray();
+            // A removed file may have registered types that no current initializer registers, or have declared a constructor of a
+            // partial type that lives on.
+            source.Touched.MayHaveDropped |= removed.Length > 0;
+            foreach (var (_, tree) in removed)
+            {
+                source.RecordInitialization(tree.GetRoot(token), CSharpSyntaxTree.ParseText("").GetRoot(token));
+            }
+
             if (removed.Length > 0 && await old.GetCompilationAsync(token) is { } compilation)
             {
                 foreach (var (_, tree) in removed)
@@ -781,7 +789,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 stamps[id] = key;
                 var generated = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var document in reachable ? await project.GetSourceGeneratedDocumentsAsync(token) : [])
+                // --semantic alone needs the output too after an edit of only comments, which a generator can write into code.
+                foreach (var document in reachable || source.ComparesGenerated ? await project.GetSourceGeneratedDocumentsAsync(token) : [])
                 {
                     if (await document.GetSyntaxTreeAsync(token) is { } tree)
                     {
