@@ -7,18 +7,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.DecimalArgumentTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.DecimalArgumentTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.DecimalArgumentTests)),
-        Name = "DecimalArgumentTests",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.DecimalArgumentTests);
     private static global::TUnit.TestProject.DecimalArgumentTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.DecimalArgumentTests();
@@ -200,205 +188,163 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.DecimalArgumentTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.DecimalArgumentTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] Entries = __CreateEntries();
-    private static global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] __CreateEntries()
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] Entries;
+    static TUnit_TestProject_DecimalArgumentTests__TestSource()
     {
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.DecimalArgumentTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.DecimalArgumentTests", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.DecimalArgumentTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.DecimalArgumentTests)),
+                Name = "DecimalArgumentTests",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
         var entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[12];
-        __FillEntries0(entries);
-        __FillEntries1(entries);
-        return entries;
+        __FillEntries0(in __builder, entries);
+        __FillEntries1(in __builder, entries);
+        Entries = entries;
     }
-    private static void __FillEntries0(global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] entries)
+    private static void __FillEntries0(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.DecimalArgumentTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] entries)
     {
-        entries[0] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[0] = __builder.Create(
             methodName: "Transfer",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Transfer",
-            filePath: "",
             lineNumber: 9,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(2_000m, 123_999.00000000000000001m),
     new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m, 123_999m),
     new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m, 123_999.00000000000000001m),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Transfer", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "debit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 0,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[1] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[1] = __builder.Create(
             methodName: "SimpleDecimal",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.SimpleDecimal",
-            filePath: "",
             lineNumber: 29,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(123.456m),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SimpleDecimal", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 1,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[2] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[2] = __builder.Create(
             methodName: "SmallDecimal",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.SmallDecimal",
-            filePath: "",
             lineNumber: 36,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(0.00000000000000001m),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "SmallDecimal", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 2,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[3] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[3] = __builder.Create(
             methodName: "MaxDecimal",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.MaxDecimal",
-            filePath: "",
             lineNumber: 43,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("79228162514264337593543950335"),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MaxDecimal", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 3,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[4] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[4] = __builder.Create(
             methodName: "MinDecimal",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.MinDecimal",
-            filePath: "",
             lineNumber: 50,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("-79228162514264337593543950335"),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MinDecimal", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 4,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[5] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[5] = __builder.Create(
             methodName: "ExplicitDecimalValue",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.ExplicitDecimalValue",
-            filePath: "",
             lineNumber: 57,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("123.456"),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "ExplicitDecimalValue", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "value", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 5,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[6] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[6] = __builder.Create(
             methodName: "MultipleDecimals",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.MultipleDecimals",
-            filePath: "",
             lineNumber: 64,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1.1m, 2.2m, 3.3m),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "MultipleDecimals", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "a", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "b", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "c", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 6,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[7] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[7] = __builder.Create(
             methodName: "Test",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Test",
-            filePath: "",
             lineNumber: 73,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(0.5m),
     new global::TUnit.Core.ArgumentsAttribute(0.75m),
     new global::TUnit.Core.ArgumentsAttribute(1m),
 },
+            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Test", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "test", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 7,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[8] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[8] = __builder.Create(
             methodName: "TransactionDiscountCalculations",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.TransactionDiscountCalculations",
-            filePath: "",
             lineNumber: 82,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(50m, 75m, 70m, 5m, 0m, true),
     new global::TUnit.Core.ArgumentsAttribute(70m, 75m, 70m, 5m, 5m, true),
     new global::TUnit.Core.ArgumentsAttribute(70m, 75m, 70m, 5m, 0m, false),
 },
+            returnType: global::TUnit.Core.TestEntryFactory.VoidReturnType,
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "TransactionDiscountCalculations", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "amountPaying", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
@@ -408,77 +354,52 @@ internal static class TUnit_TestProject_DecimalArgumentTests__TestSource
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "appliedDiscountAmount", new global::TUnit.Core.ConcreteType(typeof(decimal)), false),
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(bool), "discountAllowedForUser", new global::TUnit.Core.ConcreteType(typeof(bool)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 8,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[9] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[9] = __builder.Create(
             methodName: "Equality3",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Equality3",
-            filePath: "",
             lineNumber: 91,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(2_000.00000000000000001m),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality3", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 9,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
     }
-    private static void __FillEntries1(global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] entries)
+    private static void __FillEntries1(in global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.DecimalArgumentTests> __builder, global::TUnit.Core.TestEntry<global::TUnit.TestProject.DecimalArgumentTests>[] entries)
     {
-        entries[10] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[10] = __builder.Create(
             methodName: "Equality4",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.Equality4",
-            filePath: "",
             lineNumber: 104,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(123_999.00000000000000001m),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "Equality4", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "credit", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 10,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
-        entries[11] = global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.DecimalArgumentTests>(
+        entries[11] = __builder.Create(
             methodName: "TestMethod",
             fullyQualifiedName: "TUnit.TestProject.DecimalArgumentTests.TestMethod",
-            filePath: "",
             lineNumber: 119,
-            hasDataSource: true,
             testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(42),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
             parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.DecimalArgumentTests), "TestMethod", false, new global::TUnit.Core.ParameterMetadata[]
             {
             global::TUnit.Core.ParameterMetadataFactory.Create(typeof(decimal), "batchingSize", new global::TUnit.Core.ConcreteType(typeof(decimal)), false)
             }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
             methodIndex: 11,
-            createAttributes: __attributes,
             attributeGroupIndex: 0);
     }
 }

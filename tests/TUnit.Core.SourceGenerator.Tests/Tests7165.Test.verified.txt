@@ -11,34 +11,6 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
     [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Property>k__BackingField")]
     private static extern ref object GetPropertyBackingField(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests instance);
     #endif
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7165.DynamicParameterTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests)),
-        Name = "DynamicParameterTests",
-        Namespace = "TUnit.TestProject.Bugs._7165",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), false, new global::TUnit.Core.ParameterMetadata[]
-        {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "constructorValue", new global::TUnit.Core.ConcreteType(typeof(object)), false)
-        }),
-        Properties = new global::TUnit.Core.PropertyMetadata[]
-        {
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests).GetProperty("Property", typeof(object)),
-                Type = typeof(object),
-                Name = "Property",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.Bugs._7165.DynamicParameterTests)o).Property,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            }
-        },
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests);
     private static global::TUnit.TestProject.Bugs._7165.DynamicParameterTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         if (args.Length < 1)
@@ -178,110 +150,103 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.Bugs._7165.DynamicParameterTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>[] Entries;
+    static TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>(
-            methodName: "Dynamic_Parameter_Receives_Argument",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Parameter_Receives_Argument",
-            filePath: "",
-            lineNumber: 23,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._7165.DynamicParameterTests", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests)),
+                Name = "DynamicParameterTests",
+                Namespace = "TUnit.TestProject.Bugs._7165",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "constructorValue", new global::TUnit.Core.ConcreteType(typeof(object)), false)
+                }),
+                Properties = new global::TUnit.Core.PropertyMetadata[]
+                {
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests).GetProperty("Property", typeof(object)),
+                        Type = typeof(object),
+                        Name = "Property",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.Bugs._7165.DynamicParameterTests)o).Property,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    }
+                },
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            {
+                new global::TUnit.Core.ArgumentsAttribute("ctor"),
+            },
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>[]
+        {
+            __builder.Create(
+                methodName: "Dynamic_Parameter_Receives_Argument",
+                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Parameter_Receives_Argument",
+                lineNumber: 23,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("x"),
     new global::TUnit.Core.ArgumentsAttribute(5),
 },
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("ctor"),
-},
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Parameter_Receives_Argument", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.ConcreteType(typeof(object)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>(
-            methodName: "Dynamic_Params_Array_Receives_Arguments",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Params_Array_Receives_Arguments",
-            filePath: "",
-            lineNumber: 32,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Parameter_Receives_Argument", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(object), "value", new global::TUnit.Core.ConcreteType(typeof(object)), false)
+                }),
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "Dynamic_Params_Array_Receives_Arguments",
+                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Params_Array_Receives_Arguments",
+                lineNumber: 32,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1, "a", "b"),
 },
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("ctor"),
-},
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Params_Array_Receives_Arguments", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "first", new global::TUnit.Core.ConcreteType(typeof(int)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "values", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 1,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>(
-            methodName: "Dynamic_Generic_And_Array_Parameters_Receive_Data",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Generic_And_Array_Parameters_Receive_Data",
-            filePath: "",
-            lineNumber: 40,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Params_Array_Receives_Arguments", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "first", new global::TUnit.Core.ConcreteType(typeof(int)), false),
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "values", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
+                }),
+                methodIndex: 1,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "Dynamic_Generic_And_Array_Parameters_Receive_Data",
+                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Generic_And_Array_Parameters_Receive_Data",
+                lineNumber: 40,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.MethodDataSourceAttribute("CollectionData")
     {
         Factory = static dataGeneratorMetadata => global::TUnit.Core.Helpers.DataSourceFactories.FromEnumerable(dataGeneratorMetadata, static () => global::TUnit.TestProject.Bugs._7165.DynamicParameterTests.CollectionData()),
     },
 },
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("ctor"),
-},
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Generic_And_Array_Parameters_Receive_Data", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.List<dynamic>), "list", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<dynamic>)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "array", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 2,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._7165.DynamicParameterTests>(
-            methodName: "Dynamic_Constructor_Parameter_And_Property_Are_Set",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Constructor_Parameter_And_Property_Are_Set",
-            filePath: "",
-            lineNumber: 48,
-            hasDataSource: true,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ArgumentsAttribute("ctor"),
-},
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 3,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._7165.DynamicParameterTests), "Dynamic_Generic_And_Array_Parameters_Receive_Data", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::System.Collections.Generic.List<dynamic>), "list", new global::TUnit.Core.ConcreteType(typeof(global::System.Collections.Generic.List<dynamic>)), false),
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(dynamic[]), "array", new global::TUnit.Core.ConcreteType(typeof(dynamic[])), false)
+                }),
+                methodIndex: 2,
+                attributeGroupIndex: 0),
+            __builder.CreateTask(
+                methodName: "Dynamic_Constructor_Parameter_And_Property_Are_Set",
+                fullyQualifiedName: "TUnit.TestProject.Bugs._7165.DynamicParameterTests.Dynamic_Constructor_Parameter_And_Property_Are_Set",
+                lineNumber: 48,
+                methodIndex: 3,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {

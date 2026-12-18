@@ -11,31 +11,6 @@ internal static class TUnit_TestProject_Bugs__1924_None_BaseClass__TestSource
     [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Data>k__BackingField")]
     private static extern ref global::TUnit.TestProject.Bugs._1924.DataClass GetDataBackingField(global::TUnit.TestProject.Bugs._1924.None.BaseClass instance);
     #endif
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._1924.None.BaseClass", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass)),
-        Name = "BaseClass",
-        Namespace = "TUnit.TestProject.Bugs._1924.None",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = new global::TUnit.Core.PropertyMetadata[]
-        {
-            new global::TUnit.Core.PropertyMetadata
-            {
-                ReflectionInfo = typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass).GetProperty("Data", typeof(global::TUnit.TestProject.Bugs._1924.DataClass)),
-                Type = typeof(global::TUnit.TestProject.Bugs._1924.DataClass),
-                Name = "Data",
-                IsStatic = false,
-                IsNullable = false,
-                Getter = o => ((global::TUnit.TestProject.Bugs._1924.None.BaseClass)o).Data,
-                ClassMetadata = null!,
-                ContainingTypeMetadata = null!
-            }
-        },
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass);
     private static global::TUnit.TestProject.Bugs._1924.None.BaseClass __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.Bugs._1924.None.BaseClass()
@@ -87,36 +62,59 @@ internal static class TUnit_TestProject_Bugs__1924_None_BaseClass__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.Bugs._1924.None.BaseClass> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.Bugs._1924.None.BaseClass, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1924.None.BaseClass>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1924.None.BaseClass>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1924.None.BaseClass>[] Entries;
+    static TUnit_TestProject_Bugs__1924_None_BaseClass__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.Bugs._1924.None.BaseClass>(
-            methodName: "Test",
-            fullyQualifiedName: "TUnit.TestProject.Bugs._1924.None.BaseClass.Test",
-            filePath: "",
-            lineNumber: 11,
-            hasDataSource: true,
-            repeatCount: 10,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.Bugs._1924.None.BaseClass>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.Bugs._1924.None.BaseClass", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass)),
+                Name = "BaseClass",
+                Namespace = "TUnit.TestProject.Bugs._1924.None",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = new global::TUnit.Core.PropertyMetadata[]
+                {
+                    new global::TUnit.Core.PropertyMetadata
+                    {
+                        ReflectionInfo = typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass).GetProperty("Data", typeof(global::TUnit.TestProject.Bugs._1924.DataClass)),
+                        Type = typeof(global::TUnit.TestProject.Bugs._1924.DataClass),
+                        Name = "Data",
+                        IsStatic = false,
+                        IsNullable = false,
+                        Getter = o => ((global::TUnit.TestProject.Bugs._1924.None.BaseClass)o).Data,
+                        ClassMetadata = null!,
+                        ContainingTypeMetadata = null!
+                    }
+                },
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.Bugs._1924.None.BaseClass>[]
+        {
+            __builder.Create(
+                methodName: "Test",
+                fullyQualifiedName: "TUnit.TestProject.Bugs._1924.None.BaseClass.Test",
+                lineNumber: 11,
+                repeatCount: 10,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1),
     new global::TUnit.Core.ArgumentsAttribute(2),
     new global::TUnit.Core.ArgumentsAttribute(3),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass), "Test", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.Bugs._1924.None.BaseClass), "Test", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "value", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+                }),
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {

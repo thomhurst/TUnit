@@ -4,7 +4,7 @@ namespace TUnit.TestProject.EntryChunking;
 
 // Source-generator snapshot fixtures for how a class's Entries array is split into
 // __FillEntriesN methods. Only entries with nested construction (data sources, parameters,
-// dependencies, return types) count toward the 10-per-fill-method budget.
+// dependencies, custom return types) count toward the 10-per-fill-method budget.
 
 // 10 data-driven entries: fits one fill method, so emitted as a single array initializer.
 [EngineTest(ExpectedResult.Pass)]
@@ -1020,4 +1020,91 @@ public class LongPlainRunEntryTests
     public void Data110(int value)
     {
     }
+}
+
+[EngineTest(ExpectedResult.Pass)]
+public class ElevenAsyncTaskEntryTests
+{
+    [Test]
+    public async Task Plain00() => await Task.Yield();
+
+    [Test]
+    public async Task Plain01() => await Task.Yield();
+
+    [Test]
+    public async Task Plain02() => await Task.Yield();
+
+    [Test]
+    public async Task Plain03() => await Task.Yield();
+
+    [Test]
+    public async Task Plain04() => await Task.Yield();
+
+    [Test]
+    public async Task Plain05() => await Task.Yield();
+
+    [Test]
+    public async Task Plain06() => await Task.Yield();
+
+    [Test]
+    public async Task Plain07() => await Task.Yield();
+
+    [Test]
+    public async Task Plain08() => await Task.Yield();
+
+    [Test]
+    public async Task Plain09() => await Task.Yield();
+
+    [Test]
+    public async Task Plain10() => await Task.Yield();
+}
+
+[EngineTest(ExpectedResult.Pass)]
+public class ElevenAsyncValueTaskEntryTests
+{
+    [Test]
+    public async ValueTask Plain00() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain01() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain02() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain03() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain04() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain05() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain06() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain07() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain08() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain09() => await Task.Yield();
+
+    [Test]
+    public async ValueTask Plain10() => await Task.Yield();
+}
+
+[EngineTest(ExpectedResult.Pass)]
+[ClassDataSource<SharedClassEntryTests.Data>]
+public class SharedClassEntryTests(SharedClassEntryTests.Data data)
+{
+    [Test]
+    public void First() => _ = data;
+
+    [Test]
+    public void Second() => _ = data;
+
+    public class Data;
 }
