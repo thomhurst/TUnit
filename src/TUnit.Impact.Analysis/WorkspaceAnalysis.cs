@@ -335,6 +335,12 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             // A removed file may have registered types that no current initializer registers, or have declared a constructor of a
             // partial type that lives on.
             source.Touched.MayHaveDropped |= removed.Length > 0;
+            if (removed.Length > 0)
+            {
+                // Output that is gone differs from the merge base too, which the comparison of the sources did not see.
+                source.GeneratedChanged();
+            }
+
             foreach (var (_, tree) in removed)
             {
                 source.RecordInitialization(tree.GetRoot(token), CSharpSyntaxTree.ParseText("").GetRoot(token));

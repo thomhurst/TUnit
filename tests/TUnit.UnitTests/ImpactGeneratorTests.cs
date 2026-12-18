@@ -145,6 +145,9 @@ public class ImpactGeneratorTests
         // The removed output may have registered types, or declared a constructor or field of a partial type that lives on.
         await Assert.That(source.Touched.MayHaveDropped).IsTrue();
         await Assert.That(source.Touched.Initialized).Contains("Catalog");
+        // The output differs from the merge base, so selection works at the level of types, not of the members that changed.
+        await Assert.That(source.Precise).IsFalse();
+        await Assert.That(source.CanNarrow).IsTrue();
     }
 
     [Test]

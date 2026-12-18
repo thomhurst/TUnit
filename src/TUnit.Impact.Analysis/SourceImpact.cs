@@ -435,7 +435,7 @@ internal sealed class SourceImpact
                 _ => []
             };
             // Each Add call of a collection initializer captures from its own arguments: compare the element it adds.
-            if (Collected(operation) is { } collection && Implicit(collection, expression))
+            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation))
             {
                 result.Add(("node", node.ToString()));
                 return result;
@@ -603,7 +603,7 @@ internal sealed class SourceImpact
                 IObjectCreationOperation creation => LeavesOut(creation.Arguments, attribute) ||
                     Added(creation).Any(add => LeavesOut(add.Arguments, attribute)),
                 IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments, attribute),
-                var other => Collected(other) is { } collection && Implicit(collection, attribute)
+                var other => Collected(other) is { } collection && Implicit(collection, attribute, model.Compilation)
             };
 
         // A collection expression creates its type and calls Add, or a builder method, without naming either.
@@ -616,13 +616,35 @@ internal sealed class SourceImpact
 
         // Whether a method that the collection expression calls can take the line or the text: the operations do not show the
         // Add calls, so any Add of the type that takes one element counts.
-        static bool Implicit(ICollectionExpressionOperation collection, string attribute) =>
-            collection.ConstructMethod?.Parameters.Any(parameter => Takes(parameter, attribute)) == true ||
-            collection.Elements.Length > 0 && collection.Type is { } type && Hierarchy(type).SelectMany(current => current.GetMembers("Add")).OfType<IMethodSymbol>()
+        static bool Implicit(ICollectionExpressionOperation collection, string attribute, Compilation compilation)
+        {
+            if (collection.ConstructMethod?.Parameters.Any(parameter => Takes(parameter, attribute)) == true)
+            {
+                return true;
+            }
+
+            if (collection.Elements.Length == 0 || collection.Type is not { } type)
+            {
+                return false;
+            }
+
+            // Only an Add that takes one element (every other parameter optional) and that an element converts to. An element
+            // whose type is unknown can call any.
+            var adds = Hierarchy(type).SelectMany(current => current.GetMembers("Add")).OfType<IMethodSymbol>()
                 .Concat(type.AllInterfaces.SelectMany(face => face.GetMembers("Add")).OfType<IMethodSymbol>())
-                // Only an Add that takes one element: every other parameter optional.
-                .Where(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional || parameter.IsParams))
-                .Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)));
+                .Where(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
+            return collection.Elements.Any(element => Element(element) is not { } added
+                ? adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)))
+                : adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)) && compilation.ClassifyConversion(added, add.Parameters[0].Type).IsImplicit));
+
+            // The type of what an element adds, before C# converts it. Null for a constant, which converts to more types.
+            static ITypeSymbol? Element(IOperation element) => element switch
+            {
+                ISpreadOperation spread => spread.ElementType,
+                IConversionOperation { IsImplicit: true, Operand: var operand } => operand.ConstantValue.HasValue ? null : operand.Type,
+                _ => element.ConstantValue.HasValue ? null : element.Type
+            };
+        }
 
         static IEnumerable<ITypeSymbol> Hierarchy(ITypeSymbol type)
         {
