@@ -25,46 +25,6 @@ public abstract class NumericStringArgumentsBase
     }
 
     [Test]
-    [Arguments("1.5")]
-    public void DecimalFromString(decimal value)
-    {
-        if (value != 1.5m)
-        {
-            throw new InvalidOperationException($"Expected 1.5 but got {value}");
-        }
-    }
-
-    [Test]
-    [Arguments("1e2")]
-    public void DecimalExponentFromString(decimal value)
-    {
-        if (value != 100m)
-        {
-            throw new InvalidOperationException($"Expected 100 but got {value}");
-        }
-    }
-
-    [Test]
-    [Arguments("1.5")]
-    public void NullableDecimalFromString(decimal? value)
-    {
-        if (value != 1.5m)
-        {
-            throw new InvalidOperationException($"Expected 1.5 but got {value}");
-        }
-    }
-
-    [Test]
-    [Arguments("1e2")]
-    public void NullableDecimalExponentFromString(decimal? value)
-    {
-        if (value != 100m)
-        {
-            throw new InvalidOperationException($"Expected 100 but got {value}");
-        }
-    }
-
-    [Test]
     [Arguments("a")]
     public void CharFromString(char value)
     {
@@ -97,5 +57,30 @@ public abstract class NumericStringArgumentsBase
         }
     }
 #pragma warning restore TUnit0001
+}
+
+// Close the fixture over decimal in the consuming project so this shared library
+// does not register decimal converters in the source generator test host.
+public abstract class DecimalStringArgumentsBase<T>
+{
+    [Test]
+    [Arguments("1.5")]
+    public void DecimalFromString(T value)
+    {
+        if (value is not 1.5m)
+        {
+            throw new InvalidOperationException($"Expected 1.5 but got {value}");
+        }
+    }
+
+    [Test]
+    [Arguments("1e2")]
+    public void DecimalExponentFromString(T value)
+    {
+        if (value is not 100m)
+        {
+            throw new InvalidOperationException($"Expected 100 but got {value}");
+        }
+    }
 }
 #endif
