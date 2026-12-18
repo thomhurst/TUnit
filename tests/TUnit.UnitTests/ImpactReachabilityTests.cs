@@ -443,6 +443,11 @@ public class ImpactReachabilityTests
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterValue<object>(System.Activator.CreateInstance(typeof(Marker))); }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("registration of a value in an array that a framework call formats", """
+        struct Widget { public override string ToString() { App.Changed(); return ""; } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Widget>(string.Format("{0}", new object[] { default(Widget) }), () => new Widget()); }
+        class Tests { [Test] public void Check() { } }
+        """)]
     [Arguments("registration of a value that a framework call formats", """
         struct Widget { public override string ToString() { App.Changed(); return ""; } }
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Widget>(string.Format("{0}", default(Widget)), () => new Widget()); }
@@ -519,6 +524,9 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("test that binds a test of its class to an object in a pattern", """
         class Tests { [Test] public void Check() { if (GetType().GetMethod("Another") is object found) Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that binds a test of its class to an object in a list pattern", """
+        class Tests { [Test] public void Check() { if (GetType().GetMethods() is [object found, ..]) Library.Use(found); } [Test] public static void Another() => App.Changed(); }
         """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }

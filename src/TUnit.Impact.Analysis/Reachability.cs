@@ -1161,10 +1161,19 @@ internal sealed class Reachability
                 // ToString when string.Format formats it.
                 InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) && !InSource(called) &&
                     called.TypeArguments.Length == 0 && Inert(nested.Expression) && nested.ArgumentList.Arguments.All(argument =>
-                        Deferred(argument.Expression, callbacks: false) && !OfRepository(model.GetTypeInfo(argument.Expression, token).Type)),
+                        Deferred(argument.Expression, callbacks: false) && !HoldsRepository(argument.Expression)),
                 // A method group, which the library can call later. Its receiver, as in new Factory().Create, runs now.
                 IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax => callbacks && Inert(expression) && model.GetSymbolInfo(expression, token) is var info &&
                     (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { MethodKind: MethodKind.Ordinary },
+                _ => false
+            };
+
+            // A value of a type of the repository, or a collection that holds one, such as an object[] with a struct of the repository.
+            bool HoldsRepository(ExpressionSyntax expression) => OfRepository(model.GetTypeInfo(expression, token).Type) || expression switch
+            {
+                ArrayCreationExpressionSyntax { Initializer: { } initializer } => initializer.Expressions.Any(HoldsRepository),
+                ImplicitArrayCreationExpressionSyntax { Initializer: var initializer } => initializer.Expressions.Any(HoldsRepository),
+                CollectionExpressionSyntax collection => collection.Elements.Any(element => element is ExpressionElementSyntax { Expression: var item } && HoldsRepository(item)),
                 _ => false
             };
         }
@@ -1630,7 +1639,10 @@ internal sealed class Reachability
                 {
                     switch (node)
                     {
-                        case SubpatternSyntax or ListPatternSyntax or PositionalPatternClauseSyntax or PropertyPatternClauseSyntax:
+                        // An element of a list pattern is a member of the collection too.
+                        case ListPatternSyntax:
+                            continue;
+                        case SubpatternSyntax or PositionalPatternClauseSyntax or PropertyPatternClauseSyntax:
                             return false;
                         case PatternSyntax:
                             continue;
