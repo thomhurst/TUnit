@@ -88,7 +88,12 @@ public class ImpactReachabilityTests
                 public static void RegisterValues<T>(System.Collections.Generic.HashSet<T> values) { }
                 public static void RegisterWith<T>(object factory) { }
                 public static void RegisterAt<T>(object factory, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }
+                public static int Line([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
                 public static T Resolve<T>() => default!;
+            }
+            public static class Registry<T>
+            {
+                public static T Resolve() => default!;
             }
             public sealed class Registrations
             {
@@ -1322,6 +1327,7 @@ public class ImpactReachabilityTests
     [Arguments("UsesWidget", "App")]
     [Arguments("AsksForString", "App")]
     [Arguments("AsksForStringByType", "App")]
+    [Arguments("AsksThroughTheType", "App")]
     public async Task A_Registration_Of_Only_Library_Types_Runs_For_Code_That_Asks_For_Them(string test, string? hit)
     {
         // The factory runs for whoever asks the library for string, which need not use Widget.
@@ -1342,6 +1348,7 @@ public class ImpactReachabilityTests
                 [Test] public void UsesWidget() => Registry.Resolve<Widget>();
                 [Test] public void AsksForString() => Registry.Resolve<string>();
                 [Test] public void AsksForStringByType() => Library.RunAll(typeof(string));
+                [Test] public void AsksThroughTheType() => Registry<string>.Resolve();
             }
             """;
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -1354,7 +1361,9 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    public async Task A_Registration_That_Takes_The_Caller_Line_Counts_As_Changed_When_Statements_Are_Added()
+    [Arguments("Registry.RegisterAt<Widget>(new object[0]);")]
+    [Arguments("Registry.Register<Widget>(() => { Registry.Line(); return new Widget(); });")]
+    public async Task A_Registration_That_Takes_The_Caller_Line_Counts_As_Changed_When_Statements_Are_Added(string registration)
     {
         // Adding a registration above it moves its line, which the comparison of the text cannot see.
         var code = Usings + App + """
@@ -1364,14 +1373,14 @@ public class ImpactReachabilityTests
                 [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
                 {
                     Registry.RegisterAt<Gadget>(new object[0]);
-                    Registry.RegisterAt<Widget>(new object[0]);
+                    REGISTRATION
                 }
             }
             class Tests { [Test] public void UsesWidget() => Registry.Resolve<Widget>(); }
-            """;
+            """.Replace("REGISTRATION", registration);
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
-        var widget = "Startup::Register#" + code.IndexOf("Registry.RegisterAt<Widget>", StringComparison.Ordinal);
+        var widget = "Startup::Register#" + code.IndexOf(registration, StringComparison.Ordinal);
         await Assert.That(part.Members[widget].Positional).IsTrue();
         var reach = new Reachability();
         reach.Merge("Fixture", part);

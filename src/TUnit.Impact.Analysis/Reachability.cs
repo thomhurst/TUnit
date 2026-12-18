@@ -1437,10 +1437,16 @@ internal sealed class Reachability
         {
             var registration = key + "#" + call.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var member = part.Member(registration);
-            member.Positional |= model.GetOperation(call, token) is IInvocationOperation invocation && invocation.Arguments.Any(argument =>
-                argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
+            // Also a call or creation in a callback that the registration hands over, which runs later with the value of now.
+            member.Positional |= model.GetOperation(call, token) is { } operation && operation.DescendantsAndSelf().Any(nested =>
+                (nested switch
+                {
+                    IInvocationOperation invocation => invocation.Arguments,
+                    IObjectCreationOperation creation => creation.Arguments,
+                    _ => []
+                }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
                     IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
-                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")) == true);
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")) == true));
             AddExpression(member, call);
             AddCode(member, call);
             foreach (var type in types)
@@ -1679,11 +1685,13 @@ internal sealed class Reachability
                     AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);
                 }
 
-                // Not a case of the switch below: the call is an expression too.
-                if (node is InvocationExpressionSyntax invocation &&
-                    model.GetSymbolInfo(invocation, token).Symbol is IMethodSymbol { IsGenericMethod: true } called && !InSource(called))
+                // Not a case of the switch below: the call is an expression too. The type can be an argument of the method, as in
+                // Resolve<string>(), or of the type that declares it, as in Registry<string>.Resolve().
+                if (node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax &&
+                    model.GetSymbolInfo(node, token).Symbol is IMethodSymbol called && !InSource(called) &&
+                    (called.IsGenericMethod || called.ContainingType is { IsGenericType: true } || called.ContainingType?.ContainingType is { IsGenericType: true }))
                 {
-                    AddAsks(member, called.TypeArguments);
+                    AddAsks(member, called.TypeArguments.Concat(AllTypeArguments(called.ContainingType)));
                 }
 
                 switch (node)
