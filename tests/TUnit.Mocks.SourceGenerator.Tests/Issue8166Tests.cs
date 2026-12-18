@@ -110,13 +110,56 @@ public class Issue8166Tests : SnapshotTestBase
         }
     }
 
+    [Test]
+    public void Generic_Method_With_AntiConstrained_Type_Parameter_From_Metadata_Compiles()
+    {
+        // #8169: a method type parameter cannot drop the inherited anti-constraint, so its values
+        // are handled like ref structs: never boxed or matched. Without NET9_0_OR_GREATER the setup
+        // leaves them out; Issue8169Tests in TUnit.Mocks.Tests covers the RefStructArg<T> overloads.
+        var reference = CreateExternalAssemblyReference("""
+            namespace External;
+            public interface IMeasurer
+            {
+                int Measure<U>(U value) where U : allows ref struct;
+                void Accept<U>(string name, U value) where U : allows ref struct;
+                U Create<U>() where U : allows ref struct;
+            }
+            public abstract class MeasurerBase
+            {
+                public abstract int Measure<U>(U value) where U : allows ref struct;
+            }
+            """);
+
+        AssertMockCodeCompiles("""
+            using TUnit.Mocks;
+            using TUnit.Mocks.Generated;
+
+            public ref struct Payload { public int Value; }
+
+            public class Usage
+            {
+                public int Create()
+                {
+                    var mock = Mock.Of<External.IMeasurer>();
+                    mock.Measure<int>().Returns(5);
+                    mock.Accept<Payload>("name").WasCalled(Times.Never);
+                    var partial = Mock.Of<External.MeasurerBase>();
+                    partial.Measure<Payload>().Returns(3);
+                    return mock.Object.Measure(new Payload()) + mock.Object.Create<int>() + partial.Object.Measure(1);
+                }
+            }
+            """, [reference]);
+    }
+
     private static void AssertMockCodeCompiles(string source, MetadataReference[]? additionalReferences = null)
     {
         // The pinned test Roslyn predates C# 14 extension blocks. Every other generated file must
         // compile and emit here; Issue8166Tests in TUnit.Mocks.Tests compiles and runs the
         // complete output with the SDK.
-        var errors = GetGeneratedCompilationErrors(source, additionalReferences,
-                CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview))
+        // NET9_0_OR_GREATER stays undefined: it turns on more extension blocks, which this Roslyn
+        // cannot parse. The runtime tests cover the generated NET9_0_OR_GREATER branches.
+        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        var errors = GetGeneratedCompilationErrors(source, additionalReferences, parseOptions)
             .Where(error => error.Location.SourceTree?.FilePath is not { } path
                 || !(path.EndsWith("_MockStaticExtension.g.cs", StringComparison.Ordinal)
                     || path.EndsWith("_MockMembers.g.cs", StringComparison.Ordinal) && error.Id == "CS1520"))

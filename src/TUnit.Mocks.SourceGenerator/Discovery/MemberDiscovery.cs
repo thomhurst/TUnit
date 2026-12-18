@@ -777,7 +777,7 @@ internal static class MemberDiscovery
                     HasDefaultValue = p.HasExplicitDefaultValue,
                     DefaultValueExpression = p.HasExplicitDefaultValue ? FormatDefaultValue(p) : null,
                     IsValueType = p.Type.IsValueType,
-                    IsRefStruct = p.Type.IsRefLikeType,
+                    IsRefStruct = p.Type.MayBeRefStruct(),
                     SpanElementType = GetSpanElementType(p.Type),
                     // Only single-dimensional arrays get the params-expanded setup overload;
                     // params collections (C# 13) and params spans degrade to whole-value matching.
@@ -806,7 +806,7 @@ internal static class MemberDiscovery
             IsAbstractMember = method.IsAbstract,
             IsVirtualMember = method.IsVirtual || method.IsOverride,
             OverrideAccessModifier = GetOverrideAccessModifier(method, compilationAssembly),
-            IsRefStructReturn = returnType.IsRefLikeType,
+            IsRefStructReturn = returnType.MayBeRefStruct(),
             AutoMockFactoryMethod = autoMockFactoryMethod,
             IsSignatureAccessibleFromAssembly = IsMethodSignatureAccessibleFromAssembly(method, compilation),
             IsReturnTypeStaticAbstractInterface = returnTypeHasStaticAbstract,

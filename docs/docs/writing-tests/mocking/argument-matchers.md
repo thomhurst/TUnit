@@ -397,6 +397,12 @@ var result = mock.Object.Compute(1, new byte[] { 0xFF }); // returns 100
 - **No argument capture** — `RefStructArg<T>` does not support `.Values` or `.Latest` like `Arg<T>` does
 - **Not available in typed callbacks** — ref struct parameters are excluded from the typed `Callback`/`Returns`/`Throws` delegate overloads (use the `Action<object?[]>` overload instead)
 
+### Type Parameters That Allow Ref Structs
+
+A generic method whose type parameter has `where U : allows ref struct` may receive a ref struct, so its parameters of type `U` are treated as ref struct parameters for every type argument: match them with `RefStructArg<U>.Any`, for example `mock.Measure<int>(RefStructArg<int>.Any).Returns(5)`. A method that returns `U` returns `default`.
+
+A type parameter of the mocked type itself, such as `T` in `IComparer<T>`, works like any other type parameter: use `Arg<T>` and `Returns` as usual. The generated mock leaves out `allows ref struct` for such a type parameter when a method, property or indexer uses it, so it cannot be closed over a ref struct.
+
 ## Custom Matchers
 
 Implement `IArgumentMatcher<T>` for reusable matching logic:
