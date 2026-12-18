@@ -524,7 +524,7 @@ public class ClassRowCleanupTests
             AttributeFactory = () => [],
             MethodMetadata = current.TestDetails.MethodMetadata,
             DataSources = emptyMethodSource ? [new EmptySource()] : [],
-            ClassDataSources = laterSource ? [source, new ThrowingBeforeRowSource()] : [source],
+            ClassDataSources = laterSource ? [source, new ThrowingIteratorSource()] : [source],
             PropertyDataSources = [],
             InstanceFactory = (_, _) => new ClassRowCleanupTests(),
             InvokeTypedTest = (_, _, _) => ValueTask.CompletedTask
@@ -1029,15 +1029,75 @@ public class ClassRowCleanupTests
         }
     }
 
-    private sealed class ThrowingBeforeRowSource : Attribute, IDataSourceAttribute
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ThrowingMethodSourcesFailIndependentlyAndLeaveLaterRowsRunnable(bool yieldBeforeThrow)
+    {
+        var current = TestContext.Current!;
+        var builder = (ITestBuilder)current.ServiceProvider.GetService(typeof(ITestBuilder))!;
+        var source = new ThrowingClassSource { ThrowAfterRow = false };
+        var metadata = new TestMetadata<ClassRowCleanupTests>
+        {
+            TestClassType = typeof(ClassRowCleanupTests),
+            TestMethodName = nameof(ThrowingMethodSourcesFailIndependentlyAndLeaveLaterRowsRunnable),
+            TestName = "Independent method source failures",
+            FilePath = "Unknown",
+            LineNumber = 0,
+            AttributeFactory = () => [],
+            MethodMetadata = current.TestDetails.MethodMetadata,
+            DataSources = [new ThrowingIteratorSource("first", yieldBeforeThrow), new ThrowingIteratorSource("second"), new ArgumentsAttribute()],
+            ClassDataSources = [source],
+            PropertyDataSources = [],
+            InstanceFactory = (_, _) => new ClassRowCleanupTests(),
+            InvokeTypedTest = (_, _, _) => ValueTask.CompletedTask
+        };
+
+        var tests = (await builder.BuildTestsFromMetadataAsync(metadata, new TestBuildingContext(false, null))).ToArray();
+        try
+        {
+            await Assert.That(tests.Length).IsEqualTo(yieldBeforeThrow ? 4 : 3);
+            await Assert.That(tests.Select(t => t.Context.TestDetails.TestId).Distinct().Count()).IsEqualTo(tests.Length);
+            await Assert.That(tests[^3].Result!.Exception!.Message).IsEqualTo("first");
+            await Assert.That(tests[^2].Result!.Exception!.Message).IsEqualTo("second");
+            await Assert.That(tests[^1].Result?.Exception).IsNull();
+
+            await DisposeTestRow(tests[^3].Context);
+            await DisposeTestRow(tests[^2].Context);
+            // A row yielded before the throw owns the first constructor scope.
+            await Assert.That(source.Disposals).IsEqualTo(yieldBeforeThrow ? 0 : 1);
+            if (yieldBeforeThrow)
+            {
+                await Assert.That(tests[0].Result?.Exception).IsNull();
+                await DisposeTestRow(tests[0].Context);
+                await Assert.That(source.Disposals).IsEqualTo(1);
+            }
+            await DisposeTestRow(tests[^1].Context);
+            await Assert.That(source.Disposals).IsEqualTo(2);
+        }
+        finally
+        {
+            foreach (var test in tests)
+            {
+                test.Context.RemoveFromRegistry();
+                test.Context.Dispose();
+            }
+        }
+    }
+
+    private sealed class ThrowingIteratorSource(string message = "Class iterator failure", bool yieldBeforeThrow = false) : Attribute, IDataSourceAttribute
     {
         public bool SkipIfEmpty { get; set; }
         public bool DeferEnumeration { get; set; }
 
         public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
         {
-            await Task.FromException(new InvalidOperationException("Class iterator failure"));
-            yield break;
+            await Task.CompletedTask;
+            if (yieldBeforeThrow)
+            {
+                yield return () => Task.FromResult<object?[]?>([]);
+            }
+            throw new InvalidOperationException(message);
         }
     }
 

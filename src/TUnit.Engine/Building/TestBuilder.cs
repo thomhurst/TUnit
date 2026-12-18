@@ -333,96 +333,168 @@ internal sealed class TestBuilder : ITestBuilder
 
                             var methodDataLoopIndex = 0;
                             var hasAnyMethodData = false;
-                            await foreach (var methodDataFactory in GetInitializedDataRowsAsync(
-                                methodDataSource,
-                                metadata,
-                                generatorType: DataGeneratorType.TestParameters,
-                                testClassInstance: methodDataSource is IAccessesInstanceData ? instanceForMethodDataSources : null,
-                                classInstanceArguments: classData,
-                                contextAccessor,
-                                cancellationToken))
+                            try
                             {
-                                hasAnyMethodData = true;
-                                methodDataLoopIndex++;
-
-                                var enumerationContext = contextAccessor.Current;
-                                for (var i = 0; i < repeatCount + 1; i++)
+                                await foreach (var methodDataFactory in GetInitializedDataRowsAsync(
+                                    methodDataSource,
+                                    metadata,
+                                    generatorType: DataGeneratorType.TestParameters,
+                                    testClassInstance: methodDataSource is IAccessesInstanceData ? instanceForMethodDataSources : null,
+                                    classInstanceArguments: classData,
+                                    contextAccessor,
+                                    cancellationToken))
                                 {
-                                    // Update context BEFORE calling data factories so they track objects in the right context
-                                    // StateBag and Events are lazy-initialized for performance
-                                    contextAccessor.Current = enumerationContext.CreateChild(classDataSource, methodDataSource);
+                                    hasAnyMethodData = true;
+                                    methodDataLoopIndex++;
 
-                                    var (classDataUnwrapped, classRowMetadata) = await unclaimedClassRow.TakeOrFetchAsync(classDataFactory, contextAccessor.Current);
-                                    classData = classDataUnwrapped;
-
-                                    object?[] methodRow;
-                                    try
+                                    var enumerationContext = contextAccessor.Current;
+                                    for (var i = 0; i < repeatCount + 1; i++)
                                     {
-                                        methodRow = await methodDataFactory() ?? [];
-                                    }
-                                    catch (GenericTypeResolutionException ex) when (methodDataSource is GenericConstraintViolationDataSource)
-                                    {
-                                        // A source-generated row whose inferred type arguments break the method's
-                                        // constraints: fail this row only, as reflection mode does when it resolves
-                                        // the row's type arguments, and keep building the remaining rows.
-                                        var (reportedException, rowData) = UnpackConstraintViolation(ex, metadata.MethodMetadata.Parameters);
-                                        unclaimedClassRow.ClaimCleanupTo(contextAccessor.Current);
-                                        tests.Add(CreateFailedTestForDataRowError(metadata, reportedException, classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, methodDataLoopIndex, i, unclaimedClassRow.WithLentObjects(classData), rowData, contextAccessor.Current));
-                                        continue;
-                                    }
+                                        // Update context BEFORE calling data factories so they track objects in the right context
+                                        // StateBag and Events are lazy-initialized for performance
+                                        contextAccessor.Current = enumerationContext.CreateChild(classDataSource, methodDataSource);
 
-                                    var (methodData, methodRowMetadata) = DataUnwrapper.UnwrapWithTypesAndMetadata(methodRow, metadata.MethodMetadata.Parameters);
+                                        var (classDataUnwrapped, classRowMetadata) = await unclaimedClassRow.TakeOrFetchAsync(classDataFactory, contextAccessor.Current);
+                                        classData = classDataUnwrapped;
 
-#if NET
-                                // Re-register: classDataFactory() may have been called again above and
-                                // returned a different instance for non-shared objects. First-registration-wins
-                                // semantics make this a no-op for the same instance.
-                                TraceScopeRegistry.RegisterFromDataSource(classDataSource, classData);
-                                TraceScopeRegistry.RegisterFromDataSource(methodDataSource, methodData);
-#endif
-
-                                    // Extract and merge metadata from data source attributes and TestDataRow wrappers
-                                    var classAttrMetadata = DataSourceMetadataExtractor.ExtractFromAttribute(classDataSource);
-                                    var methodAttrMetadata = DataSourceMetadataExtractor.ExtractFromAttribute(methodDataSource);
-                                    var mergedClassMetadata = DataSourceMetadataExtractor.Merge(classRowMetadata, classAttrMetadata);
-                                    var mergedMethodMetadata = DataSourceMetadataExtractor.Merge(methodRowMetadata, methodAttrMetadata);
-                                    var finalMetadata = DataSourceMetadataExtractor.Merge(mergedMethodMetadata, mergedClassMetadata);
-
-                                    // Initialize method data objects (ObjectInitializer is phase-aware)
-                                    await InitializeClassDataAsync(methodData);
-
-                                    // For concrete generic instantiations, check if the data is compatible with the expected types
-                                    if (metadata.GenericMethodTypeArguments is { Length: > 0 })
-                                    {
-
-                                        if (!IsDataCompatibleWithExpectedTypes(metadata, methodData))
+                                        object?[] methodRow;
+                                        try
                                         {
-                                            // Skip this data source as it's not compatible with the expected types.
-                                            // No test holds the class row's objects, so the next test takes them.
-                                            unclaimedClassRow.Return(classData, classRowMetadata, contextAccessor.Current);
+                                            methodRow = await methodDataFactory() ?? [];
+                                        }
+                                        catch (GenericTypeResolutionException ex) when (methodDataSource is GenericConstraintViolationDataSource)
+                                        {
+                                            // A source-generated row whose inferred type arguments break the method's
+                                            // constraints: fail this row only, as reflection mode does when it resolves
+                                            // the row's type arguments, and keep building the remaining rows.
+                                            var (reportedException, rowData) = UnpackConstraintViolation(ex, metadata.MethodMetadata.Parameters);
+                                            unclaimedClassRow.ClaimCleanupTo(contextAccessor.Current);
+                                            tests.Add(CreateFailedTestForDataRowError(metadata, reportedException, classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, methodDataLoopIndex, i, unclaimedClassRow.WithLentObjects(classData), rowData, contextAccessor.Current));
                                             continue;
                                         }
-                                    }
 
-                                    unclaimedClassRow.ClaimCleanupTo(contextAccessor.Current);
+                                        var (methodData, methodRowMetadata) = DataUnwrapper.UnwrapWithTypesAndMetadata(methodRow, metadata.MethodMetadata.Parameters);
 
-                                    Type[] resolvedClassGenericArgs;
-                                    Type[] resolvedMethodGenericArgs;
+#if NET
+                                    // Re-register: classDataFactory() may have been called again above and
+                                    // returned a different instance for non-shared objects. First-registration-wins
+                                    // semantics make this a no-op for the same instance.
+                                    TraceScopeRegistry.RegisterFromDataSource(classDataSource, classData);
+                                    TraceScopeRegistry.RegisterFromDataSource(methodDataSource, methodData);
+#endif
 
-                                    if (metadata.GenericTypeInfo == null
-                                        && metadata.GenericMethodTypeArguments is not { Length: > 0 }
-                                        && metadata.GenericMethodInfo == null)
-                                    {
-                                        // Nothing generic to resolve (TestGenericTypeResolver.Resolve would return empty
-                                        // arrays) — skip the placeholder TestData and resolution result per test.
-                                        resolvedClassGenericArgs = Type.EmptyTypes;
-                                        resolvedMethodGenericArgs = Type.EmptyTypes;
-                                    }
-                                    else
-                                    {
-                                        var tempTestData = new TestData
+                                        // Extract and merge metadata from data source attributes and TestDataRow wrappers
+                                        var classAttrMetadata = DataSourceMetadataExtractor.ExtractFromAttribute(classDataSource);
+                                        var methodAttrMetadata = DataSourceMetadataExtractor.ExtractFromAttribute(methodDataSource);
+                                        var mergedClassMetadata = DataSourceMetadataExtractor.Merge(classRowMetadata, classAttrMetadata);
+                                        var mergedMethodMetadata = DataSourceMetadataExtractor.Merge(methodRowMetadata, methodAttrMetadata);
+                                        var finalMetadata = DataSourceMetadataExtractor.Merge(mergedMethodMetadata, mergedClassMetadata);
+
+                                        // Initialize method data objects (ObjectInitializer is phase-aware)
+                                        await InitializeClassDataAsync(methodData);
+
+                                        // For concrete generic instantiations, check if the data is compatible with the expected types
+                                        if (metadata.GenericMethodTypeArguments is { Length: > 0 })
                                         {
-                                            TestClassInstanceFactory = () => Task.FromResult<object>(null!), // Temporary placeholder
+
+                                            if (!IsDataCompatibleWithExpectedTypes(metadata, methodData))
+                                            {
+                                                // Skip this data source as it's not compatible with the expected types.
+                                                // No test holds the class row's objects, so the next test takes them.
+                                                unclaimedClassRow.Return(classData, classRowMetadata, contextAccessor.Current);
+                                                continue;
+                                            }
+                                        }
+
+                                        unclaimedClassRow.ClaimCleanupTo(contextAccessor.Current);
+
+                                        Type[] resolvedClassGenericArgs;
+                                        Type[] resolvedMethodGenericArgs;
+
+                                        if (metadata.GenericTypeInfo == null
+                                            && metadata.GenericMethodTypeArguments is not { Length: > 0 }
+                                            && metadata.GenericMethodInfo == null)
+                                        {
+                                            // Nothing generic to resolve (TestGenericTypeResolver.Resolve would return empty
+                                            // arrays) — skip the placeholder TestData and resolution result per test.
+                                            resolvedClassGenericArgs = Type.EmptyTypes;
+                                            resolvedMethodGenericArgs = Type.EmptyTypes;
+                                        }
+                                        else
+                                        {
+                                            var tempTestData = new TestData
+                                            {
+                                                TestClassInstanceFactory = () => Task.FromResult<object>(null!), // Temporary placeholder
+                                                ClassDataSourceAttributeIndex = classDataAttributeIndex,
+                                                ClassDataLoopIndex = classDataLoopIndex,
+                                                ClassData = classData,
+                                                MethodDataSourceAttributeIndex = methodDataAttributeIndex,
+                                                MethodDataLoopIndex = methodDataLoopIndex,
+                                                MethodData = methodData,
+                                                RepeatIndex = i,
+                                                InheritanceDepth = metadata.InheritanceDepth
+                                            };
+
+                                            try
+                                            {
+                                                var resolution = TestGenericTypeResolver.Resolve(metadata, tempTestData);
+                                                resolvedClassGenericArgs = resolution.ResolvedClassGenericArguments;
+                                                resolvedMethodGenericArgs = resolution.ResolvedMethodGenericArguments;
+                                            }
+                                            catch (GenericTypeResolutionException) when (
+                                                metadata.TestClassType.IsGenericTypeDefinition &&
+                                                classData.Length == 0 &&
+                                                methodData.Length > 0)
+                                            {
+                                                // Special handling for generic classes with no constructor arguments
+                                                // but with method parameters that can help infer the generic types
+                                                try
+                                                {
+                                                    resolvedClassGenericArgs = TryInferClassGenericsFromMethodData(
+                                                        metadata, methodData);
+                                                    resolvedMethodGenericArgs = Type.EmptyTypes; // No method generics in this case
+                                                }
+                                                catch (Exception innerEx)
+                                                {
+                                                    // If we still can't resolve, create a failed test
+                                                    var failedTest = CreateFailedTestForDataRowError(metadata, innerEx, classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, methodDataLoopIndex, i, unclaimedClassRow.WithLentObjects(classData), methodData, contextAccessor.Current);
+                                                    tests.Add(failedTest);
+                                                    continue;
+                                                }
+                                            }
+                                            catch (Exception ex)
+                                            {
+                                                // If generic resolution fails, create a failed test
+                                                var failedTest = CreateFailedTestForDataRowError(metadata, ex, classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, methodDataLoopIndex, i, unclaimedClassRow.WithLentObjects(classData), methodData, contextAccessor.Current);
+                                                tests.Add(failedTest);
+                                                continue;
+                                            }
+                                        }
+
+                                        if (metadata.TestClassType.IsGenericTypeDefinition && resolvedClassGenericArgs.Length == 0)
+                                        {
+                                            throw new InvalidOperationException($"Cannot create test for generic class '{metadata.TestClassType.Name}': No type arguments could be inferred. Add [GenerateGenericTest<ConcreteType>] to the class, or use a data source (like [ClassDataSource<T>] or [Arguments]) that provides constructor arguments to infer the generic type arguments from.");
+                                        }
+
+                                        var basicSkipReason = GetBasicSkipReason(metadata, attributes);
+
+                                        Func<Task<object>> instanceFactory;
+                                        TestInstanceFactory? testInstanceFactory = null;
+
+                                        if (basicSkipReason is { Length: > 0 })
+                                        {
+                                            instanceFactory = () => Task.FromResult<object>(SkippedTestInstance.Instance);
+                                        }
+                                        else
+                                        {
+                                            testInstanceFactory = new TestInstanceFactory(this, metadata,
+                                                resolvedClassGenericArgs, classData, contextAccessor.Current);
+                                            instanceFactory = testInstanceFactory.Create;
+                                        }
+
+                                        var testData = new TestData
+                                        {
+                                            TestClassInstanceFactory = instanceFactory,
                                             ClassDataSourceAttributeIndex = classDataAttributeIndex,
                                             ClassDataLoopIndex = classDataLoopIndex,
                                             ClassData = classData,
@@ -430,113 +502,57 @@ internal sealed class TestBuilder : ITestBuilder
                                             MethodDataLoopIndex = methodDataLoopIndex,
                                             MethodData = methodData,
                                             RepeatIndex = i,
-                                            InheritanceDepth = metadata.InheritanceDepth
+                                            InheritanceDepth = metadata.InheritanceDepth,
+                                            ResolvedClassGenericArguments = resolvedClassGenericArgs,
+                                            ResolvedMethodGenericArguments = resolvedMethodGenericArgs,
+                                            Metadata = finalMetadata,
+                                            UnreceivedClassRowObjects = unclaimedClassRow.TakeLentObjects()
                                         };
 
-                                        try
+                                        TestBuilderContext testSpecificContext;
+                                        if (classDataSource is NoDataSource && methodDataSource is NoDataSource)
                                         {
-                                            var resolution = TestGenericTypeResolver.Resolve(metadata, tempTestData);
-                                            resolvedClassGenericArgs = resolution.ResolvedClassGenericArguments;
-                                            resolvedMethodGenericArgs = resolution.ResolvedMethodGenericArguments;
+                                            // No data source ran against the per-iteration context (NoDataSource has no
+                                            // factories that could register events or state), and it already holds
+                                            // exactly the values below — use it directly rather than cloning it.
+                                            testSpecificContext = contextAccessor.Current;
                                         }
-                                        catch (GenericTypeResolutionException) when (
-                                            metadata.TestClassType.IsGenericTypeDefinition &&
-                                            classData.Length == 0 &&
-                                            methodData.Length > 0)
+                                        else
                                         {
-                                            // Special handling for generic classes with no constructor arguments
-                                            // but with method parameters that can help infer the generic types
-                                            try
-                                            {
-                                                resolvedClassGenericArgs = TryInferClassGenericsFromMethodData(
-                                                    metadata, methodData);
-                                                resolvedMethodGenericArgs = Type.EmptyTypes; // No method generics in this case
-                                            }
-                                            catch (Exception innerEx)
-                                            {
-                                                // If we still can't resolve, create a failed test
-                                                var failedTest = CreateFailedTestForDataRowError(metadata, innerEx, classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, methodDataLoopIndex, i, unclaimedClassRow.WithLentObjects(classData), methodData, contextAccessor.Current);
-                                                tests.Add(failedTest);
-                                                continue;
-                                            }
+                                            // Events is lazy-initialized; explicitly share StateBag from per-iteration context
+                                            testSpecificContext = contextAccessor.Current.CreateChild(classDataSource, contextAccessor.Current.DataSourceAttribute, shareFactoryContext: true);
                                         }
-                                        catch (Exception ex)
+
+                                        var test = await BuildTestAsync(metadata, testData, testSpecificContext, cancellationToken);
+                                        if (testInstanceFactory is not null)
                                         {
-                                            // If generic resolution fails, create a failed test
-                                            var failedTest = CreateFailedTestForDataRowError(metadata, ex, classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, methodDataLoopIndex, i, unclaimedClassRow.WithLentObjects(classData), methodData, contextAccessor.Current);
-                                            tests.Add(failedTest);
-                                            continue;
+                                            testInstanceFactory.Context = test.Context;
                                         }
+
+                                        // If we have a basic skip reason, set it immediately
+                                        if (!string.IsNullOrEmpty(basicSkipReason))
+                                        {
+                                            test.Context.SkipReason = basicSkipReason;
+                                        }
+                                        tests.Add(test);
                                     }
 
-                                    if (metadata.TestClassType.IsGenericTypeDefinition && resolvedClassGenericArgs.Length == 0)
-                                    {
-                                        throw new InvalidOperationException($"Cannot create test for generic class '{metadata.TestClassType.Name}': No type arguments could be inferred. Add [GenerateGenericTest<ConcreteType>] to the class, or use a data source (like [ClassDataSource<T>] or [Arguments]) that provides constructor arguments to infer the generic type arguments from.");
-                                    }
-
-                                    var basicSkipReason = GetBasicSkipReason(metadata, attributes);
-
-                                    Func<Task<object>> instanceFactory;
-                                    TestInstanceFactory? testInstanceFactory = null;
-
-                                    if (basicSkipReason is { Length: > 0 })
-                                    {
-                                        instanceFactory = () => Task.FromResult<object>(SkippedTestInstance.Instance);
-                                    }
-                                    else
-                                    {
-                                        testInstanceFactory = new TestInstanceFactory(this, metadata,
-                                            resolvedClassGenericArgs, classData, contextAccessor.Current);
-                                        instanceFactory = testInstanceFactory.Create;
-                                    }
-
-                                    var testData = new TestData
-                                    {
-                                        TestClassInstanceFactory = instanceFactory,
-                                        ClassDataSourceAttributeIndex = classDataAttributeIndex,
-                                        ClassDataLoopIndex = classDataLoopIndex,
-                                        ClassData = classData,
-                                        MethodDataSourceAttributeIndex = methodDataAttributeIndex,
-                                        MethodDataLoopIndex = methodDataLoopIndex,
-                                        MethodData = methodData,
-                                        RepeatIndex = i,
-                                        InheritanceDepth = metadata.InheritanceDepth,
-                                        ResolvedClassGenericArguments = resolvedClassGenericArgs,
-                                        ResolvedMethodGenericArguments = resolvedMethodGenericArgs,
-                                        Metadata = finalMetadata,
-                                        UnreceivedClassRowObjects = unclaimedClassRow.TakeLentObjects()
-                                    };
-
-                                    TestBuilderContext testSpecificContext;
-                                    if (classDataSource is NoDataSource && methodDataSource is NoDataSource)
-                                    {
-                                        // No data source ran against the per-iteration context (NoDataSource has no
-                                        // factories that could register events or state), and it already holds
-                                        // exactly the values below — use it directly rather than cloning it.
-                                        testSpecificContext = contextAccessor.Current;
-                                    }
-                                    else
-                                    {
-                                        // Events is lazy-initialized; explicitly share StateBag from per-iteration context
-                                        testSpecificContext = contextAccessor.Current.CreateChild(classDataSource, contextAccessor.Current.DataSourceAttribute, shareFactoryContext: true);
-                                    }
-
-                                    var test = await BuildTestAsync(metadata, testData, testSpecificContext, cancellationToken);
-                                    if (testInstanceFactory is not null)
-                                    {
-                                        testInstanceFactory.Context = test.Context;
-                                    }
-
-                                    // If we have a basic skip reason, set it immediately
-                                    if (!string.IsNullOrEmpty(basicSkipReason))
-                                    {
-                                        test.Context.SkipReason = basicSkipReason;
-                                    }
-                                    tests.Add(test);
+                                    // Resume enumeration against its own context, without factory-written row state.
+                                    contextAccessor.Current = enumerationContext.CreateChild(classDataSource, methodDataSource);
                                 }
+                            }
+                            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                            {
+                                // Row indices start at one. Reserve zero for the source itself, even if
+                                // it yielded rows before throwing, so their failures keep distinct IDs.
+                                var failureContext = rowLifetime.ClaimFailureContext();
+                                tests.Add(CreateFailedTestForDataRowError(metadata, ex,
+                                    classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, 0, 0,
+                                    methodData: unclaimedClassRow.TakeLentObjects(), rowContext: failureContext));
 
-                                // Resume enumeration against its own context, without factory-written row state.
-                                contextAccessor.Current = enumerationContext.CreateChild(classDataSource, methodDataSource);
+                                // The failed test owns its callbacks and state. Resume from the class source.
+                                contextAccessor.Current = classSourceContext.CreateChild(classDataSource, null);
+                                continue;
                             }
 
                             // If no data was yielded and SkipIfEmpty is true, create a skipped test
