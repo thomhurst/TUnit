@@ -26,9 +26,33 @@ internal sealed class TypeChanges
     {
         internal static readonly RemovedBase Unknown = new("", []);
 
+        /// <summary>The type that no longer lists the base, and the base as written, when known. Only for messages.</summary>
+        internal string? Owner { get; init; }
+
+        /// <inheritdoc cref="Owner"/>
+        internal string? Written { get; init; }
+
+        /// <summary>
+        /// For a nested type, the types around it, innermost first. The compiler looks for the base in each of them and their
+        /// bases before it looks in <see cref="Scopes"/>.
+        /// </summary>
+        internal IReadOnlyList<Container> Containers { get; init; } = [];
+
+        /// <summary>Whether nothing tells which type the base was.</summary>
+        internal bool IsUnknown => Scopes.Count == 0 && Resolved == null;
+
+        /// <summary>This base, when nothing tells which type it was.</summary>
+        internal RemovedBase AsUnknown() => this with { Scopes = [], Resolved = null, Containers = [] };
+
         /// <summary>The namespaces of a scope that this cannot list, such as one with a static import. The base is then unknown.</summary>
         internal static readonly string[][] Unresolvable = [[]];
     }
+
+    /// <summary>A type around a nested type, as the merge base declared it.</summary>
+    /// <param name="MetadataName">Its name for <see cref="Compilation.GetTypeByMetadataName"/>.</param>
+    /// <param name="Nested">The types that the merge base declared in it, with the number of their type parameters, as in Name`1.</param>
+    /// <param name="TypeParameters">The names of its type parameters.</param>
+    internal sealed record Container(string MetadataName, IReadOnlySet<string> Nested, IReadOnlySet<string> TypeParameters);
 
     internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
     // Methods whose body is the only change in their type.
@@ -256,6 +280,19 @@ internal sealed class TypeChanges
         _ => null
     }).Where(name => name != null));
 
+    // The name of a declared type with the number of its type parameters, as in Name`1.
+    private static string DeclaredName(SyntaxNode type) =>
+        Name(type) + ((type is DelegateDeclarationSyntax d ? d.TypeParameterList : (type as TypeDeclarationSyntax)?.TypeParameterList) is { Parameters.Count: > 0 } list
+            ? "`" + list.Parameters.Count : "");
+
+    // The name that Compilation.GetTypeByMetadataName finds a declared type by: Namespace.Outer`1+Inner.
+    private static string MetadataName(SyntaxNode type)
+    {
+        var space = string.Join(".", type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(block => Dotted(block.Name)));
+        var types = string.Join("+", type.AncestorsAndSelf().Where(IsType).Reverse().Select(DeclaredName));
+        return space.Length > 0 ? space + "." + types : types;
+    }
+
     private static string Name(SyntaxNode type) => type is DelegateDeclarationSyntax d ? d.Identifier.ValueText : ((BaseTypeDeclarationSyntax)type).Identifier.ValueText;
 
     private static string Parameters(SyntaxNode type) =>
@@ -377,12 +414,25 @@ internal sealed class TypeChanges
     private static HashSet<string> Aliases(SyntaxNode node) => node.SyntaxTree.GetRoot().DescendantNodes().OfType<UsingDirectiveSyntax>()
         .Select(directive => directive.Alias?.Name.Identifier.ValueText).OfType<string>().ToHashSet(StringComparer.Ordinal);
 
-    private static RemovedBase Removed(SyntaxNode type, TypeSyntax name)
+    private RemovedBase Removed(SyntaxNode type, TypeSyntax name)
     {
-        // A nested type can also find its base in the types around it and their bases.
-        if (type.Parent is not (BaseNamespaceDeclarationSyntax or CompilationUnitSyntax))
+        var unknown = RemovedBase.Unknown with { Owner = Key(type), Written = Text(name).Replace(" ", "") };
+        // A nested type can also find its base in the types around it and their bases. Those can only be judged as the merge base
+        // declared them when the edit kept them, apart from the types nested in them.
+        var containers = new List<Container>();
+        foreach (var container in type.Ancestors().TakeWhile(node => node is not (BaseNamespaceDeclarationSyntax or CompilationUnitSyntax)))
         {
-            return RemovedBase.Unknown;
+            if (container is not TypeDeclarationSyntax declaration || Members.Contains(Key(declaration) + "::*"))
+            {
+                return unknown;
+            }
+
+            var key = Key(declaration);
+            containers.Add(new Container(
+                MetadataName(declaration),
+                type.SyntaxTree.GetRoot().DescendantNodes().Where(node => IsType(node) && node.Parent is TypeDeclarationSyntax parent && Key(parent) == key)
+                    .Select(DeclaredName).ToHashSet(StringComparer.Ordinal),
+                declaration.TypeParameterList?.Parameters.Select(parameter => parameter.Identifier.ValueText).ToHashSet(StringComparer.Ordinal) ?? []));
         }
 
         // The first part of a qualified name can be an alias, or a type that an imported namespace has.
@@ -406,25 +456,25 @@ internal sealed class TypeChanges
                     part = null;
                     break;
                 default:
-                    return RemovedBase.Unknown;
+                    return unknown;
             }
         }
 
         if (parts.Count == 0)
         {
-            return RemovedBase.Unknown;
+            return unknown;
         }
 
         var root = (CompilationUnitSyntax)type.SyntaxTree.GetRoot();
         if (!rooted && Aliases(root).Contains(parts[0].Split('`')[0]))
         {
-            return RemovedBase.Unknown;
+            return unknown;
         }
 
         var full = string.Join(".", parts);
         if (rooted)
         {
-            return new RemovedBase(full, [([[""]], false)]);
+            return new RemovedBase(full, [([[""]], false)]) { Owner = unknown.Owner, Written = unknown.Written };
         }
 
         // From the innermost namespace outwards: the types of each namespace, then the namespaces that its block imports.
@@ -450,7 +500,12 @@ internal sealed class TypeChanges
         scopes.Add((Imported(root.Usings, ""), true));
         // An import only finds types, so the first part of a qualified name that it finds is a type that the repository may not have.
         // Where an earlier namespace does not decide, the base is unknown.
-        return new RemovedBase(full, parts.Count == 1 ? scopes : scopes.Select(scope => scope.Item2 ? (RemovedBase.Unresolvable, true) : scope).ToArray());
+        return new RemovedBase(full, parts.Count == 1 ? scopes : scopes.Select(scope => scope.Item2 ? (RemovedBase.Unresolvable, true) : scope).ToArray())
+        {
+            Owner = unknown.Owner,
+            Written = unknown.Written,
+            Containers = containers
+        };
 
         static string MetadataPart(SimpleNameSyntax part) =>
             part.Identifier.ValueText + (part is GenericNameSyntax generic ? "`" + generic.TypeArgumentList.Arguments.Count : "");

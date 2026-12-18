@@ -17,7 +17,10 @@ public class ImpactReachabilityTests
         namespace TUnit.Core
         {
             public enum HookType { Test, Class, Assembly, TestSession }
-            public class TestAttribute : Attribute { }
+            // As in TUnit, it takes the place of the test, to report it.
+            public abstract class BaseTestAttribute(string file, int line) : Attribute { }
+            public class TestAttribute([System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+                : BaseTestAttribute(file, line) { }
             public class BeforeAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
             public class BeforeEveryAttribute(HookType hookType) : Attribute { public HookType HookType => hookType; }
             public class MethodDataSourceAttribute(string name) : Attribute { public string Name => name; }
@@ -40,10 +43,23 @@ public class ImpactReachabilityTests
             }
         }
         namespace Microsoft.AspNetCore.Mvc.Testing { public class WebApplicationFactory<T> { } }
+        namespace MessagePack
+        {
+            public abstract class MessagePackFormatterFactory { public virtual object CreateFormatter(Type type) => null!; }
+            // A base whose constructor calls a member that a derived type can override.
+            public abstract class StartingFactory { protected StartingFactory() => Start(); protected virtual void Start() { } }
+            public sealed class SourceGeneratedFormatterFactory
+            {
+                public static SourceGeneratedFormatterFactory Instance { get; } = new();
+                public void Register<T>(MessagePackFormatterFactory factory) { }
+            }
+            public static class MessagePackSerializer { public static byte[] Serialize<T>(T value) => []; }
+        }
         namespace Aspire.Hosting { public interface IProjectMetadata { string ProjectPath { get; } } }
         namespace ThirdParty
         {
             public interface IHandler { void Handle(); }
+            public interface ILogger<T> { }
             public static class Library
             {
                 public static void AddLibrary(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
@@ -69,6 +85,7 @@ public class ImpactReachabilityTests
                 public static void RegisterValue<T>(T value) { }
                 public static void RegisterWhen<T>(object signal, Func<T> factory) { }
                 public static void RegisterValues<T>(System.Collections.Generic.HashSet<T> values) { }
+                public static void RegisterWith<T>(object factory) { }
                 public static T Resolve<T>() => default!;
             }
             public sealed class Registrations
@@ -101,7 +118,10 @@ public class ImpactReachabilityTests
             throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
         }
 
-        return [.. platform, MetadataReference.CreateFromImage(stream.ToArray())];
+        // From a file: the analysis reads the code of constructors of a library from it.
+        var path = Path.Combine(Path.GetTempPath(), $"TUnit.Impact.Framework.{Guid.NewGuid():N}.dll");
+        File.WriteAllBytes(path, stream.ToArray());
+        return [.. platform, MetadataReference.CreateFromFile(path)];
     }
 
     internal const string Usings = """
@@ -593,6 +613,129 @@ public class ImpactReachabilityTests
         }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("factory that a static field holds, registered for a type the test asks for", """
+        class Widget { }
+        sealed class Factory : IHandler { public static readonly Factory Instance = new Factory(); Factory() { } public void Handle() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() => Registry.Resolve<Widget>(); }
+        """)]
+    [Arguments("MessagePack 4 registration of a type the test serializes", """
+        namespace Lib { public sealed class Summary { } public sealed class SummaryFormatter : IHandler { public void Handle() => App.Changed(); } }
+        namespace MessagePack.Generated
+        {
+            internal sealed class GeneratedMessagePackFormatterFactory : MessagePack.MessagePackFormatterFactory
+            {
+                public static readonly GeneratedMessagePackFormatterFactory Instance = new GeneratedMessagePackFormatterFactory();
+                GeneratedMessagePackFormatterFactory() { }
+                public override object CreateFormatter(System.Type type) => type == typeof(global::Lib.Summary) ? new global::Lib.SummaryFormatter() : null!;
+            }
+            internal static class GeneratedMessagePackRegistration
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer]
+                internal static void Register()
+                {
+                    MessagePack.SourceGeneratedFormatterFactory.Instance.Register<global::Lib.Summary>(GeneratedMessagePackFormatterFactory.Instance);
+                }
+            }
+        }
+        class Tests { [Test] public void Check() => MessagePack.MessagePackSerializer.Serialize(new Lib.Summary()); }
+        """)]
+    [Arguments("static field whose initializer runs code", """
+        class Widget { }
+        sealed class Factory { public static readonly Factory Instance = Make(); static Factory Make() { App.Changed(); return new Factory(); } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field of a type with a static constructor", """
+        class Widget { }
+        sealed class Factory { public static readonly Factory Instance = new Factory(); static Factory() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field of a type with another initializer that runs code", """
+        class Widget { }
+        sealed class Factory { public static readonly Factory Instance = new Factory(); static readonly int Count = Compute(); static int Compute() { App.Changed(); return Count; } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field created by a constructor with code", """
+        class Widget { }
+        sealed class Factory { public static readonly Factory Instance = new Factory(); Factory() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field created by a constructor whose base runs code", """
+        class Widget { }
+        class Base { public Base() => App.Changed(); }
+        sealed class Factory : Base { public static readonly Factory Instance = new Factory(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field created by a library constructor that calls an override", """
+        class Widget { }
+        sealed class Factory : MessagePack.StartingFactory { public static readonly Factory Instance = new Factory(); protected override void Start() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field of a type whose other initializer converts a constant with code", """
+        class Widget { }
+        sealed class Options { public static implicit operator Options(int value) { App.Changed(); return new Options(); } }
+        sealed class Factory { public static readonly Factory Instance = new Factory(); static readonly Options Default = 1; }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field created by a constructor that runs another one with code", """
+        class Widget { }
+        sealed class Factory { public Factory(int unused = 0) : this() { } private Factory() => App.Changed(); }
+        static class Holder { public static readonly Factory Instance = new Factory(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Holder.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field created by a base constructor that base() binds to with an optional argument", """
+        class Widget { }
+        class Base { private Base() { } public Base(int value = 0) => App.Changed(); }
+        sealed class Factory : Base { public static readonly Factory Instance = new Factory(); public Factory() : base() { } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field created by an implicit constructor whose base takes an optional argument", """
+        class Widget { }
+        class Base { private Base() { } public Base(int value = 0) => App.Changed(); }
+        sealed class Factory : Base { public static readonly Factory Instance = new Factory(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("factory whose own constructor takes an omitted params collection of the repository", """
+        class Widget { }
+        class Options : System.Collections.Generic.List<int> { }
+        sealed class Factory : IHandler { public static readonly Factory Instance = new Factory(); public Factory(params Options options) { } public void Handle() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("factory whose base constructor takes an omitted params collection of the repository", """
+        class Widget { }
+        class Options : System.Collections.Generic.List<int> { }
+        class Base { public Base(params Options options) { } }
+        // Creating the factory creates Options first, which is code of the repository, so the registration runs at once.
+        sealed class Factory : Base, IHandler { public static readonly Factory Instance = new Factory(); public Factory() : base() { } public void Handle() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("static field of an object with an initializer that runs code", """
+        class Widget { }
+        sealed class Factory { public static readonly Factory Instance = new Factory(); public readonly int Count = Compute(); static int Compute() { App.Changed(); return 1; } }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("library type closed over a type the test asks for", """
+        class Widget { public int Size() { App.Changed(); return 1; } }
+        static class Startup
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<ILogger<Widget>>(() => Create<Widget>());
+            static ILogger<T> Create<T>() => null!;
+        }
+        class Tests { [Test] public void Check() => Registry.Resolve<ILogger<Widget>>(); }
+        """)]
     [Arguments("registration with a framework call that runs a lambda now", """
         class Marker { }
         static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() => Registry.RegisterWhen<Marker>(System.Threading.Tasks.Task.Run(() => App.Changed()), () => new Marker()); }
@@ -673,6 +816,42 @@ public class ImpactReachabilityTests
         {
             [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterNamed(string.Join("|", new[] { typeof(IClock).FullName }), Create);
             static object Create() { App.Changed(); return null!; }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("factory that a static field holds, registered for an unused type", """
+        class Widget { }
+        sealed class Factory : IHandler { public static readonly Factory Instance = new(); Factory() { } public void Handle() => App.Changed(); }
+        static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("MessagePack 4 registration of a type the test does not use", """
+        namespace Lib { public sealed class Summary { } public sealed class SummaryFormatter : IHandler { public void Handle() => App.Changed(); } }
+        namespace MessagePack.Generated
+        {
+            internal sealed class GeneratedMessagePackFormatterFactory : MessagePack.MessagePackFormatterFactory
+            {
+                public static readonly GeneratedMessagePackFormatterFactory Instance = new GeneratedMessagePackFormatterFactory();
+                GeneratedMessagePackFormatterFactory() { }
+                public override object CreateFormatter(System.Type type) => type == typeof(global::Lib.Summary) ? new global::Lib.SummaryFormatter() : null!;
+            }
+            internal static class GeneratedMessagePackRegistration
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer]
+                internal static void Register()
+                {
+                    MessagePack.SourceGeneratedFormatterFactory.Instance.Register<global::Lib.Summary>(GeneratedMessagePackFormatterFactory.Instance);
+                }
+            }
+        }
+        class Tests { [Test] public void Check() { } }
+        """)]
+    [Arguments("library type closed over an unused type", """
+        class Widget { public int Size() { App.Changed(); return 1; } }
+        static class Startup
+        {
+            [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<ILogger<Widget>>(() => Create<Widget>());
+            static ILogger<T> Create<T>() => null!;
         }
         class Tests { [Test] public void Check() { } }
         """)]
@@ -878,6 +1057,198 @@ public class ImpactReachabilityTests
         source.Index(model);
         source.Reach.Merge("Fixture", Reachability.Index(model));
         await Assert.That(source.CanFollowTests).IsEqualTo(follows).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("only registrations", "", "", "", "", "Startup::Register")]
+    [Arguments("a registration among other code", "App.Other();", "", "", "Startup::Register", "Startup::Register")]
+    [Arguments("an overload with other code", "", "internal static int Register(int value) => value + 1;", "", "Startup::Register", "Startup::Register")]
+    [Arguments("a dropped registration", "", "", "this", "Startup::Register", "Startup::Register")]
+    [Arguments("generated output that could not be compared", "", "", "any", "Startup::Register", "Startup::Register")]
+    public async Task A_Changed_Module_Initializer_Counts_Where_Its_Code_Can_Run(string scenario, string more, string overload, string dropped, string unused, string used)
+    {
+        var code = Usings + App + """
+            class Widget { } class Gadget { }
+            static class Startup
+            {
+                OVERLOAD
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                {
+                    Registry.Register<Widget>(() => new Widget());
+                    Registry.Register<Gadget>(() => new Gadget());
+                    MORE
+                }
+            }
+            class Tests { [Test] public void Check() { } [Test] public void UsesWidget() => Registry.Resolve<Widget>(); }
+            """.Replace("MORE", more).Replace("OVERLOAD", overload);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        // A changed body, or a file that a generator wrote differently, which touches the type and every member it declares.
+        var edited = new Reachability.Touched();
+        var generated = new Reachability.Touched();
+        generated.Types.Add("Startup");
+        generated.Members.Add("Startup::Register");
+        if (dropped == "this")
+        {
+            // Code that resolves a type whose registration the edit dropped finds none now, but the initializer no longer names it.
+            edited.Dropped.Add("Startup::Register");
+            generated.Dropped.Add("Startup::Register");
+        }
+        else if (dropped == "any")
+        {
+            edited.MayHaveDropped = true;
+            generated.MayHaveDropped = true;
+        }
+
+        foreach (var (changed, touched) in new[] { (new HashSet<string> { "Startup::Register" }, edited), (new HashSet<string>(), generated) })
+        {
+            await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], changed, touched).Hit ?? "").IsEqualTo(unused).Because(scenario);
+            await Assert.That(reach.Follow("Tests", "UsesWidget", ["Fixture"], changed, touched).Hit).IsEqualTo(used).Because(scenario);
+        }
+    }
+
+    [Test]
+    [Arguments("a dropped registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); }", true)]
+    [Arguments("a dropped duplicate", "{ Registry.Register<Widget>(F); Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); }", true)]
+    [Arguments("an added registration", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", false)]
+    [Arguments("reordered registrations", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Gadget>(F);\n Registry.Register<Widget>(F); }", false)]
+    [Arguments("an expression body that became a block", "=> Registry.Register<Widget>(F);", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", false)]
+    [Arguments("a block that dropped what became an expression body", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "=> Registry.Register<Widget>(F);", true)]
+    public async Task An_Edit_That_Drops_A_Statement_Is_Recorded(string scenario, string before, string after, bool dropped)
+    {
+        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; }";
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code.Replace("BODY", before), code.Replace("BODY", after))).IsTrue();
+        await Assert.That(source.Touched.Dropped.Contains("Startup::Register")).IsEqualTo(dropped).Because(scenario);
+        // The output of a generator is compared the same way.
+        var generated = new SourceImpact();
+        generated.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", before)).GetRoot(), CSharpSyntaxTree.ParseText(code.Replace("BODY", after)).GetRoot());
+        await Assert.That(generated.Touched.Dropped.Contains("Startup::Register")).IsEqualTo(dropped).Because(scenario);
+        await Assert.That(generated.Touched.MayHaveDropped).IsFalse().Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything()
+    {
+        // What the old Initialize registered cannot be matched with what Register registers now.
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText("static class Startup { internal static void Initialize() { Registry.Register<Widget>(F); Registry.Register<Gadget>(F); } }").GetRoot(),
+            CSharpSyntaxTree.ParseText("static class Startup { internal static void Register() { Registry.Register<Widget>(F); } }").GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+    }
+
+    [Test]
+    [Arguments("a constructor that no longer runs code", "Factory() { App.Other(); }", "Factory() { }", true)]
+    [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
+    [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]
+    [Arguments("a comment in the constructor", "Factory() { }", "Factory() { /* none */ }", false)]
+    public async Task An_Edit_Of_How_A_Type_Is_Created_Is_Recorded(string scenario, string before, string after, bool initialized)
+    {
+        const string code = "namespace Lib; sealed class Factory { public static readonly Factory Instance = new Factory(); MEMBER }";
+        var source = new SourceImpact();
+        source.Read("Factory.cs", code.Replace("MEMBER", before), code.Replace("MEMBER", after), true);
+        await Assert.That(source.Touched.Initialized.Contains("Lib.Factory")).IsEqualTo(initialized).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a deleted file with a part of the type", "partial class Factory { public Factory() { System.Console.WriteLine(); } }", null)]
+    [Arguments("a part of the type removed from a file", "partial class Factory { public Factory() { System.Console.WriteLine(); } } class Other { }", "class Other { }")]
+    [Arguments("an added file with a constructor that new Factory() binds to now", null, "partial class Factory { public Factory() { } }")]
+    [Arguments("a part of the type added to a file", "class Other { }", "partial class Factory { public Factory() { } } class Other { }")]
+    public async Task Initialization_That_Only_One_Version_Has_Is_Recorded(string scenario, string? before, string? after)
+    {
+        // The rest of Factory lives on in another file, so creating it runs another constructor now.
+        var source = new SourceImpact();
+        source.Read("Part.cs", before, after, true);
+        await Assert.That(source.Touched.Initialized).Contains("Factory").Because(scenario);
+    }
+
+    [Test]
+    [Arguments(false, "")]
+    [Arguments(true, "Startup::Register")]
+    public async Task A_Registered_Factory_Whose_Creation_Changed_Counts_For_Every_Test(bool initialized, string hit)
+    {
+        // The edit may have removed code from the constructor that ran as the module initializer read Factory.Instance.
+        var code = Usings + App + """
+            class Widget { }
+            sealed class Factory : IHandler { public static readonly Factory Instance = new Factory(); Factory() { } public void Handle() => App.Changed(); }
+            static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.RegisterWith<Widget>(Factory.Instance); }
+            class Tests { [Test] public void Check() { } }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        if (initialized)
+        {
+            touched.Initialized.Add("Factory");
+        }
+
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string> { "Factory::.ctor" }, touched).Hit ?? "").IsEqualTo(hit);
+    }
+
+    [Test]
+    [Arguments(false, null)]
+    [Arguments(true, "Startup")]
+    public async Task A_Registration_Whose_Names_Can_Bind_Elsewhere_Counts_For_Every_Test(bool rebound, string? hit)
+    {
+        // A changed alias can make Register<Target> name another type, so the type it registered before is gone.
+        var code = Usings + App + """
+            class Widget { } class Gadget { }
+            static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(() => new Widget()); }
+            class Tests { [Test] public void Check() { } }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        touched.Types.Add("Startup");
+        if (rebound)
+        {
+            touched.Rebound.Add("Startup");
+        }
+
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string>(), touched).Hit).IsEqualTo(hit);
+    }
+
+    [Test]
+    public async Task Another_File_Of_A_Partial_Type_Keeps_A_Registration_Only_Initializer()
+    {
+        // The other file declares nothing of Register, but its index still names every static member of Startup.
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(Usings + App + """
+            class Widget { } class Gadget { }
+            static partial class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                {
+                    Registry.Register<Widget>(() => new Widget());
+                    Registry.Register<Gadget>(() => new Gadget());
+                }
+            }
+            class Tests { [Test] public void Check() { } }
+            """), CSharpSyntaxTree.ParseText("static partial class Startup { internal static int Count() => 1; }")], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var reach = new Reachability();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(tree)));
+        }
+
+        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string> { "Startup::Register" }).Hit).IsNull();
+    }
+
+    [Test]
+    [Arguments("an alias in the same file", "using A = Host.MarkAttribute; [assembly: A]", "")]
+    [Arguments("a global alias in another file", "[assembly: A]", "global using A = Host.MarkAttribute;")]
+    public async Task Assembly_Attributes_Mention_The_Names_Of_What_An_Alias_Stands_For(string scenario, string attributes, string other)
+    {
+        // Removing Host.MarkAttribute can bind the alias to a MarkAttribute that Host inherits.
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(attributes + " class HostBase { public class MarkAttribute : System.Attribute { } } " +
+            "class Host : HostBase { public new class MarkAttribute : System.Attribute { } }"), CSharpSyntaxTree.ParseText(other)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var part = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0]));
+        await Assert.That(part.Members[Reachability.AssemblyAttributes + "Fixture"].Mentions).IsNotNull().And.Contains("MarkAttribute").Because(scenario);
     }
 
     [Test]

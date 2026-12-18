@@ -209,21 +209,29 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         source.ResolveAliases(compilation, project, token);
         source.ResolveBases(compilation, project, token);
         var imports = source.ImportFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
+        var moved = source.MovedFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
         foreach (var tree in compilation.SyntaxTrees)
         {
             if (imports.TryGetValue(tree.FilePath, out var file))
             {
                 source.ResolveImports(file, compilation.GetSemanticModel(tree), token);
             }
+
+            if (moved.TryGetValue(tree.FilePath, out file))
+            {
+                source.ResolveCallerLines(file, compilation.GetSemanticModel(tree), token);
+            }
         }
 
-        if (source.Touched.Types.Count == 0)
+        if (!source.ComparesGenerated)
         {
             return;
         }
 
         foreach (var tree in compilation.SyntaxTrees.Where(tree => generated.Contains(tree.FilePath) && !Reachability.NamesItsInputs(tree.FilePath)))
         {
+            // Without a changed type, nothing else made the change type-level, and the members below count only at that level.
+            source.GeneratedChanged();
             source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
             source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
         }
@@ -281,6 +289,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         // Run even without candidates: a generator can stop writing a file, which only the merge base then has.
         if (before?.GetProject(project.Id) is not { } old)
         {
+            // Nothing to compare with: an initializer of the output may have dropped a registration.
+            source.Touched.MayHaveDropped |= candidates.Count > 0;
             return candidates;
         }
 
@@ -311,10 +321,31 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                         !earlier.GetText(token).ContentEquals(tree.GetText(token))))
                 {
                     changed.Add(tree.FilePath);
+                    if (earlier != null)
+                    {
+                        source.RecordDropped(earlier.GetRoot(token), tree.GetRoot(token));
+                    }
+
+                    // New output can declare a constructor of a partial type that existed already.
+                    source.RecordInitialization(earlier?.GetRoot(token) ?? CSharpSyntaxTree.ParseText("").GetRoot(token), tree.GetRoot(token));
                 }
             }
 
             var removed = previous.Where(pair => !current.Contains(pair.Key) && !Reachability.NamesItsInputs(pair.Key)).ToArray();
+            // A removed file may have registered types that no current initializer registers, or have declared a constructor of a
+            // partial type that lives on.
+            source.Touched.MayHaveDropped |= removed.Length > 0;
+            if (removed.Length > 0)
+            {
+                // Output that is gone differs from the merge base too, which the comparison of the sources did not see.
+                source.GeneratedChanged();
+            }
+
+            foreach (var (_, tree) in removed)
+            {
+                source.RecordInitialization(tree.GetRoot(token), CSharpSyntaxTree.ParseText("").GetRoot(token));
+            }
+
             if (removed.Length > 0 && await old.GetCompilationAsync(token) is { } compilation)
             {
                 foreach (var (_, tree) in removed)
@@ -329,6 +360,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         catch (Exception error) when (error is not OperationCanceledException)
         {
             Console.Error.WriteLine($"Cannot run the source generators of {project.Name} on the merge base. Counting their output as changed. {error.Message}");
+            source.Touched.MayHaveDropped |= candidates.Count > 0;
             return candidates;
         }
     }
@@ -765,7 +797,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 stamps[id] = key;
                 var generated = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var document in reachable ? await project.GetSourceGeneratedDocumentsAsync(token) : [])
+                // --semantic alone needs the output too after an edit of only comments, which a generator can write into code.
+                foreach (var document in reachable || source.ComparesGenerated ? await project.GetSourceGeneratedDocumentsAsync(token) : [])
                 {
                     if (await document.GetSyntaxTreeAsync(token) is { } tree)
                     {
@@ -799,7 +832,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 // Only compare the output of generators that can depend on what they do not name, for projects that can see a change.
                 // Such a generator can also have stopped writing a file, so compare when it has no output too.
                 var unnamed = generated.Where(path => !Reachability.NamesItsInputs(path)).ToHashSet(StringComparer.Ordinal);
-                if (source.Touched.Types.Count > 0 && (unnamed.Count > 0 || project.AnalyzerReferences.Any(CollectsTypes)))
+                if (source.ComparesGenerated && (unnamed.Count > 0 || project.AnalyzerReferences.Any(CollectsTypes)))
                 {
                     if (visible is { Count: 0 })
                     {

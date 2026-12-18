@@ -123,7 +123,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var reached = follow ? Follow(project, test) : default;
         if (reached.Hit != null)
         {
-            return reached.Hit.Contains("::", StringComparison.Ordinal) ? $"Can run changed {reached.Hit}" : $"Can use changed type {reached.Hit}";
+            return reached.Hit.StartsWith(Reachability.AssemblyAttributes, StringComparison.Ordinal) ? $"Can run changed assembly attributes of {reached.Hit[Reachability.AssemblyAttributes.Length..]}"
+                : reached.Hit.Contains("::", StringComparison.Ordinal) ? $"Can run changed {reached.Hit}" : $"Can use changed type {reached.Hit}";
         }
 
         var reaches = !follow && (semantic || coverage) ? source.ReachesChange(MethodKey(test), out unresolved) : null;
@@ -211,8 +212,10 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
             return "a project that takes part in its build changed";
         }
 
-        var file = _scope.Relevant(project).Where(file => source.OpaqueReason(file) != null).Order(StringComparer.Ordinal).FirstOrDefault();
-        return file == null ? null : $"{file} cannot be compared: {source.OpaqueReason(file)}";
+        var relevant = _scope.Relevant(project);
+        var file = relevant.Where(file => source.OpaqueReason(file) != null).Order(StringComparer.Ordinal).FirstOrDefault();
+        return file != null ? $"{file} cannot be compared: {source.OpaqueReason(file)}"
+            : pruneSemantic ? source.ModelConfigurationReason(relevant) : null;
     }
 
     private bool MatchesType(string name) => _typesUnknown || name.Contains('`') || source.TouchesLink(name) ||

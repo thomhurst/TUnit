@@ -35,6 +35,23 @@ internal sealed class Reachability
         // Code that a module initializer hands to a library for a type, such as a factory. It runs only when code asks the
         // library for that type, so it counts once something uses the type. By the type, the members that hold that code.
         public Dictionary<string, HashSet<string>> Registers { get; set; } = [];
+        // A module initializer whose code is only registrations. A change to it changes what it registers, so it counts only
+        // where one of those registrations can run. Unless a declaration with the same key, such as an overload, or an equally
+        // named member of another project, has other code: see Ordinary.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool OnlyRegisters { get; set; }
+        // Whether a declaration of the member has code other than registrations. A member that only stands for a declaration
+        // elsewhere, such as in another file of a partial type, has neither.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Ordinary { get; set; }
+        // Types whose initialization a registration-only initializer takes to run no code of the repository, such as a factory
+        // that a static field holds. An edit of how one is created can have removed code that the initializer used to run.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Eager { get; set; }
+        // The simple names that code mentions, where a changed name can only rebind this member when it mentions it. Null for
+        // the other members: SourceImpact counts them all as rebound.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Mentions { get; set; }
     }
 
     internal sealed class Type
@@ -59,6 +76,15 @@ internal sealed class Reachability
     {
         internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> Members { get; } = new(StringComparer.Ordinal);
+        // Changed methods whose edit dropped a statement. A module initializer that only registers code then no longer registers
+        // what it dropped, which matters to code that uses a type it no longer registers, so it counts like other changed code.
+        internal HashSet<string> Dropped { get; } = new(StringComparer.Ordinal);
+        // Whether generated code could not be compared with that of the merge base, so any initializer may have dropped one.
+        internal bool MayHaveDropped { get; set; }
+        // Types whose constructors, static constructor or field and property initializers the edit changed.
+        internal HashSet<string> Initialized { get; } = new(StringComparer.Ordinal);
+        // Touched types whose code can bind its names to other types now, such as after a changed using directive.
+        internal HashSet<string> Rebound { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
@@ -88,6 +114,9 @@ internal sealed class Reachability
         }
     }
 
+    /// <summary>The prefix of the member that holds the assembly attributes of an assembly, followed by its name.</summary>
+    internal const string AssemblyAttributes = "assembly:";
+
     private readonly Part _all = new();
     private readonly Dictionary<string, HashSet<string>> _startup = new(StringComparer.OrdinalIgnoreCase);
     private Graph? _graph;
@@ -97,7 +126,18 @@ internal sealed class Reachability
         _graph = null;
         foreach (var (key, source) in part.Members)
         {
+            var added = !_all.Members.ContainsKey(key);
             var member = _all.Member(key);
+            // Equally named members of two projects merge. Each one must only register.
+            member.OnlyRegisters |= source.OnlyRegisters;
+            member.Ordinary |= source.Ordinary;
+            if (source.Eager != null)
+            {
+                (member.Eager ??= new(StringComparer.Ordinal)).UnionWith(source.Eager);
+            }
+
+            member.Mentions = added ? source.Mentions : member.Mentions == null || source.Mentions == null ? null : [.. member.Mentions, .. source.Mentions];
+
             member.Calls.UnionWith(source.Calls);
             member.Dispatches.UnionWith(source.Dispatches);
             member.Creates.UnionWith(source.Creates);
@@ -203,7 +243,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
-            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers);
+            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -222,6 +262,8 @@ internal sealed class Reachability
         private readonly int[] _used;
         // Registrations for types that nothing used yet in this run.
         private readonly Dictionary<int, List<int[]>> _waiting = [];
+        // Registrations of a changed module initializer that only registers, with its key. Each one counts as changed.
+        private readonly Dictionary<int, string> _changedRegistrations = [];
         private readonly Stack<int> _pending = new();
         private readonly List<int> _liveTypes = [];
         private bool _findsMembers;
@@ -250,7 +292,8 @@ internal sealed class Reachability
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
                     Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers, Types(member.Attributes),
-                    member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray());
+                    member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
+                    member.Eager?.ToArray() ?? []);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -386,6 +429,7 @@ internal sealed class Reachability
             _findsMembers = false;
             _invokesMembers = false;
             _waiting.Clear();
+            _changedRegistrations.Clear();
             _removed.Clear();
             _typeHit = null;
             foreach (var key in changed)
@@ -454,7 +498,20 @@ internal sealed class Reachability
                     continue;
                 }
 
-                if (changed.Contains(node.Key) || touched.Members.Contains(node.Key))
+                if (_changedRegistrations.Count > 0 && _changedRegistrations.TryGetValue(current, out var initializer))
+                {
+                    return (initializer, null);
+                }
+
+                // Creating such a factory may have run code before the edit, as the initializer runs: that code ran for every test.
+                if (node.Eager.Length > 0 && node.Eager.Any(touched.Initialized.Contains))
+                {
+                    return (node.Key, null);
+                }
+
+                // A changed module initializer that only registers code changes nothing until a registration runs.
+                var changes = changed.Contains(node.Key) || touched.Members.Contains(node.Key);
+                if (changes && (!node.OnlyRegisters || touched.MayHaveDropped || touched.Dropped.Contains(node.Key)))
                 {
                     return (node.Key, null);
                 }
@@ -463,7 +520,13 @@ internal sealed class Reachability
                 {
                     if (_touchedTypes[type])
                     {
-                        return (TypeName(type), null);
+                        // A registration whose type argument binds to another type no longer registers the old one.
+                        if (!node.OnlyRegisters || touched.Rebound.Contains(TypeName(type)))
+                        {
+                            return (TypeName(type), null);
+                        }
+
+                        changes = true;
                     }
 
                     Use(type);
@@ -471,6 +534,14 @@ internal sealed class Reachability
 
                 foreach (var (type, members) in node.Registers)
                 {
+                    if (changes)
+                    {
+                        foreach (var member in members)
+                        {
+                            _changedRegistrations.TryAdd(member, node.Key);
+                        }
+                    }
+
                     if (_used[type] == _run)
                     {
                         PushAll(members);
@@ -729,6 +800,8 @@ internal sealed class Reachability
             new(SourceImpact.PatternMembers, StringComparer.Ordinal) { "Length", "Count", "this[]", "PrintMembers", "EqualityContract" };
 
         private readonly Dictionary<INamedTypeSymbol, string?> _keys = new(SymbolEqualityComparer.Default);
+        // While a module initializer is read: the types of the repository whose creation its registrations take to run no code.
+        private HashSet<string>? _eager;
 
         private static string TypeKey(INamedTypeSymbol type) => type.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
         private static string Key(ISymbol symbol) => SourceImpact.Key(symbol);
@@ -789,9 +862,34 @@ internal sealed class Reachability
             // The framework creates assembly attributes before any test runs.
             if (unit.AttributeLists.Count > 0)
             {
-                var key = "assembly:" + model.Compilation.AssemblyName;
+                var key = AssemblyAttributes + model.Compilation.AssemblyName;
                 part.Startup.Add(key);
-                AddAttributes(part.Member(key), model.Compilation.Assembly.GetAttributes(), null);
+                var assembly = part.Member(key);
+                AddAttributes(assembly, model.Compilation.Assembly.GetAttributes(), null);
+                // Only a name that the attributes mention can bind them differently. An attribute can leave out its suffix.
+                var mentions = assembly.Mentions ??= [];
+                foreach (var name in unit.AttributeLists.SelectMany(list => list.DescendantNodes()).OfType<SimpleNameSyntax>())
+                {
+                    mentions.Add(name.Identifier.ValueText);
+                    if (name.FirstAncestorOrSelf<AttributeSyntax>() is { } attribute && attribute.Name.DescendantNodesAndSelf().Contains(name))
+                    {
+                        mentions.Add(name.Identifier.ValueText + "Attribute");
+                    }
+
+                    // An alias, also a global one in another file, binds through the names of its target.
+                    if (model.GetAliasInfo(name, token) is { } alias)
+                    {
+                        var targets = alias.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(token)).OfType<UsingDirectiveSyntax>().ToArray();
+                        if (targets.Length == 0)
+                        {
+                            assembly.Mentions = null;
+                            break;
+                        }
+
+                        mentions.UnionWith(targets.SelectMany(target => target.NamespaceOrType?.DescendantNodesAndSelf().OfType<SimpleNameSyntax>() ?? [])
+                            .Select(target => target.Identifier.ValueText));
+                    }
+                }
             }
         }
 
@@ -1103,8 +1201,18 @@ internal sealed class Reachability
 
             var types = method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
                 .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type))
-                .OfType<INamedTypeSymbol>().Where(InSource).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray();
+                .SelectMany(OwnTypes).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray();
             return types.Length > 0 ? types : null;
+
+            // A type of the library closed over types of the repository, such as ILogger<Widget>, is only asked for by code that
+            // names those types.
+            IEnumerable<INamedTypeSymbol> OwnTypes(ITypeSymbol? type) => type switch
+            {
+                IArrayTypeSymbol array => OwnTypes(array.ElementType),
+                INamedTypeSymbol named when InSource(named) => [named],
+                INamedTypeSymbol named => AllTypeArguments(named).SelectMany(OwnTypes),
+                _ => []
+            };
 
             // A name that runs no code of the repository when it is evaluated: a type, a method, or a member of a library.
             bool Inert(ExpressionSyntax expression) => expression switch
@@ -1162,11 +1270,121 @@ internal sealed class Reachability
                 InvocationExpressionSyntax nested => model.GetSymbolInfo(nested, token).Symbol is IMethodSymbol called && InFramework(called) && !InSource(called) &&
                     called.TypeArguments.Length == 0 && Inert(nested.Expression) && nested.ArgumentList.Arguments.All(argument =>
                         Deferred(argument.Expression, callbacks: false) && !HoldsRepository(argument.Expression)),
+                // An object that a static field of the repository holds, such as the factory that a generator writes. Reading the field
+                // runs only the initializers of its type, which must create objects and nothing else.
+                IdentifierNameSyntax or MemberAccessExpressionSyntax when callbacks && model.GetSymbolInfo(expression, token).Symbol is IFieldSymbol field && InSource(field) =>
+                    (expression is not MemberAccessExpressionSyntax access || Inert(access.Expression)) && field is { IsStatic: true, IsReadOnly: true } &&
+                    !model.GetConversion(expression, token).IsUserDefined && CreatesOnly(field.ContainingType, []),
                 // A method group, which the library can call later. Its receiver, as in new Factory().Create, runs now.
                 IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax => callbacks && Inert(expression) && model.GetSymbolInfo(expression, token) is var info &&
                     (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { MethodKind: MethodKind.Ordinary },
                 _ => false
             };
+
+            // Whether initializing the type runs no code of the repository: no static constructor, and static fields and properties
+            // that only hold constants or objects that are created the same way.
+            bool CreatesOnly(INamedTypeSymbol type, HashSet<INamedTypeSymbol> seen)
+            {
+                if (!seen.Add(type.OriginalDefinition) || !InSource(type))
+                {
+                    return true;
+                }
+
+                _eager?.Add(TypeKey(type));
+
+                return type.StaticConstructors.All(constructor => constructor.IsImplicitlyDeclared) &&
+                    type.GetMembers().Where(member => member is { IsStatic: true } and (IFieldSymbol { IsConst: false } or IPropertySymbol or IEventSymbol))
+                        .All(member => member.DeclaringSyntaxReferences.All(reference => reference.GetSyntax(token) switch
+                        {
+                            VariableDeclaratorSyntax { Initializer: var value } => Constructs(value?.Value, seen),
+                            PropertyDeclarationSyntax { Initializer: var value } => Constructs(value?.Value, seen),
+                            _ => true
+                        }));
+            }
+
+            // A constant, or an object created without arguments whose type and constructors run no code of the repository.
+            bool Constructs(ExpressionSyntax? value, HashSet<INamedTypeSymbol> seen)
+            {
+                if (value == null)
+                {
+                    return true;
+                }
+
+                // An implicit conversion of the repository runs its code, as in static readonly Options Default = 1.
+                var semantic = model.Compilation.GetSemanticModel(value.SyntaxTree);
+                if (semantic.GetConversion(value, token).IsUserDefined)
+                {
+                    return false;
+                }
+
+                if (value is LiteralExpressionSyntax or DefaultExpressionSyntax)
+                {
+                    return true;
+                }
+
+                if (value is not BaseObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: 0, Initializer: null } creation ||
+                    semantic.GetSymbolInfo(creation, token).Symbol is not IMethodSymbol { ContainingType: { } created } constructor)
+                {
+                    return false;
+                }
+
+                // The constructor that each type of the chain runs, as C# chose it.
+                IMethodSymbol? called = Plain(constructor);
+                for (var current = created; current != null; current = current.BaseType)
+                {
+                    // A library type: its constructor can call code of the repository through a type argument, or through an override
+                    // that it calls. One whose constructor only calls the constructor of its base calls neither.
+                    if (!InSource(current))
+                    {
+                        if (OfRepository(current) || called is not { Parameters.Length: 0 } || !LibraryConstructors.CallsOnlyBase(model.Compilation, current))
+                        {
+                            return false;
+                        }
+
+                        called = current.BaseType?.InstanceConstructors.FirstOrDefault(candidate => candidate.Parameters.Length == 0);
+                        continue;
+                    }
+
+                    if (called == null || !CreatesOnly(current, seen) || !Empty(called) ||
+                        current.GetMembers().Any(member => !member.IsStatic && member.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) is
+                            VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null })))
+                    {
+                        return false;
+                    }
+
+                    called = current.BaseType is { } next ? BaseConstructor(called, current, next) : null;
+                }
+
+                return true;
+
+                // Null for a constructor whose omitted params collection is not an array: C# creates it first, which can run code.
+                static IMethodSymbol? Plain(IMethodSymbol? constructor) =>
+                    constructor?.Parameters.Any(parameter => parameter.IsParams && parameter.Type is not IArrayTypeSymbol) == true ? null : constructor;
+
+                // The base constructor that this one runs: the one that base() binds to, or that C# picks without arguments, such as
+                // one whose parameters are all optional when a private parameterless one is out of reach. Null when that is unclear.
+                IMethodSymbol? BaseConstructor(IMethodSymbol constructor, INamedTypeSymbol type, INamedTypeSymbol next)
+                {
+                    if (constructor.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(token)).OfType<ConstructorDeclarationSyntax>()
+                            .FirstOrDefault(declaration => declaration.Initializer != null) is { Initializer: { } initializer })
+                    {
+                        return Plain(model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetSymbolInfo(initializer, token).Symbol as IMethodSymbol);
+                    }
+
+                    var candidates = next.InstanceConstructors.Where(candidate => model.Compilation.IsSymbolAccessibleWithin(candidate, type) &&
+                        candidate.Parameters.All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
+                    var plain = candidates.Where(candidate => candidate.Parameters.Length == 0).ToArray();
+                    return plain.Length == 1 ? plain[0] : plain.Length == 0 && candidates.Length == 1 ? Plain(candidates[0]) : null;
+                }
+
+                // A constructor without code, and without arguments for the base constructor.
+                bool Empty(IMethodSymbol constructor) => constructor.IsImplicitlyDeclared ||
+                    constructor.DeclaringSyntaxReferences.All(reference => reference.GetSyntax(token) is ConstructorDeclarationSyntax
+                    {
+                        // this() runs another constructor of the type, which can have code.
+                        Body.Statements.Count: 0, ExpressionBody: null, Initializer: null or { ThisOrBaseKeyword.ValueText: "base", ArgumentList.Arguments.Count: 0 }
+                    });
+            }
 
             // A value of a type of the repository, or a collection that holds one, such as an object[] with a struct of the repository.
             bool HoldsRepository(ExpressionSyntax expression) => OfRepository(model.GetTypeInfo(expression, token).Type) || expression switch
@@ -1314,8 +1532,32 @@ internal sealed class Reachability
         /// <param name="initializer">The key of the member when it is a module initializer, whose registrations count only for their types.</param>
         private void AddCode(Member member, SyntaxNode code, string? initializer = null)
         {
+            _eager = initializer == null ? null : new(StringComparer.Ordinal);
             var registrations = initializer == null ? null : code.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Select(call => (call, Types: Registered(call))).Where(pair => pair.Types != null).ToDictionary(pair => (SyntaxNode)pair.call, pair => pair.Types!);
+            if (_eager is { Count: > 0 } && registrations is { Count: > 0 })
+            {
+                (member.Eager ??= new(StringComparer.Ordinal)).UnionWith(_eager);
+            }
+
+            _eager = null;
+            var onlyRegisters = false;
+            if (registrations is { Count: > 0 } && code is BaseMethodDeclarationSyntax method)
+            {
+                IEnumerable<ExpressionSyntax?> statements = method.ExpressionBody is { } arrow
+                    ? [arrow.Expression]
+                    : method.Body?.Statements.Select(statement => (statement as ExpressionStatementSyntax)?.Expression) ?? [];
+                onlyRegisters = statements.All(expression => expression != null && registrations.ContainsKey(expression));
+            }
+
+            if (onlyRegisters)
+            {
+                member.OnlyRegisters = true;
+            }
+            else
+            {
+                member.Ordinary = true;
+            }
             foreach (var node in code.DescendantNodes(node => node is not AttributeListSyntax && registrations?.ContainsKey(node) != true))
             {
                 if (registrations != null && registrations.TryGetValue(node, out var types))

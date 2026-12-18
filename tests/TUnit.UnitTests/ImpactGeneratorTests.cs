@@ -142,6 +142,22 @@ public class ImpactGeneratorTests
         await Assert.That(changed).IsEmpty();
         await Assert.That(source.Touched.Types).Contains("Catalog");
         await Assert.That(source.Touched.Members.Any(member => member.Contains("ItemCount", StringComparison.Ordinal))).IsTrue();
+        // The removed output may have registered types, or declared a constructor or field of a partial type that lives on.
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+        await Assert.That(source.Touched.Initialized).Contains("Catalog");
+        // The output differs from the merge base, so selection works at the level of types, not of the members that changed.
+        await Assert.That(source.Precise).IsFalse();
+        await Assert.That(source.CanNarrow).IsTrue();
+    }
+
+    [Test]
+    public async Task Output_That_Only_The_Current_Version_Has_Records_What_It_Initializes()
+    {
+        // Adding Item makes a generator write a field with an initializer into Catalog, which existed already.
+        var code = Code + " public partial class Catalog { }";
+        var (changed, source) = await Compare(code.Replace("public class Item { public int A = 1; } ", ""), code);
+        await Assert.That(changed).IsNotEmpty();
+        await Assert.That(source.Touched.Initialized).Contains("Catalog");
     }
 
     [Test]
@@ -150,7 +166,10 @@ public class ImpactGeneratorTests
         using var workspace = new AdhocWorkspace();
         var project = workspace.AddProject("Fixture", LanguageNames.CSharp);
         var candidates = new HashSet<string> { "obj/Generator/Registry.g.cs" };
-        await Assert.That(await WorkspaceAnalysis.ChangedGeneratedAsync(new SourceImpact(), project, null, candidates, default)).IsEquivalentTo(candidates);
+        var source = new SourceImpact();
+        await Assert.That(await WorkspaceAnalysis.ChangedGeneratedAsync(source, project, null, candidates, default)).IsEquivalentTo(candidates);
+        // Nothing tells which registrations the output dropped.
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
     }
 
     [Test]

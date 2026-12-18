@@ -45,8 +45,9 @@ public class ImpactTypeChangeTests
 
     /// <summary>Returns the methods of the tests that stay selected, or "all" when the analysis gives up.</summary>
     /// <param name="references">Assemblies that the code references besides the fixture.</param>
+    /// <param name="reasons">Receives why each kept test is kept, by its method.</param>
     private static string Select(Dictionary<string, string> before, Dictionary<string, string> after, string[]? others = null,
-        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null)
+        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null, Dictionary<string, string>? reasons = null)
     {
         var changes = before.Keys.Union(after.Keys).Where(file => before.GetValueOrDefault(file) != after.GetValueOrDefault(file)).Concat(others ?? []).ToArray();
         ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" } };
@@ -88,7 +89,8 @@ public class ImpactTypeChangeTests
             .SelectMany(model => model.SyntaxTree.GetRoot().DescendantNodes().Select(node => model.GetDeclaredSymbol(node)).OfType<IMethodSymbol>())
             .Where(method => method.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == "TestAttribute")).ToArray();
         var kept = tests.Where(test => planner.Reason(suite, new ImpactTest(test.Name, test.ContainingType.ToDisplayString(), test.Name, []), [],
-            testEdits: confined && !setup, sharedSetup: setup) != null).Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
+            testEdits: confined && !setup, sharedSetup: setup) is { } reason && (reasons == null || reasons.TryAdd(test.Name, reason) || true))
+            .Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
         return kept.Length == tests.Length && tests.Length > 1 ? "all" : string.Join(",", kept);
     }
 
@@ -498,6 +500,21 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Changed_Alias_Changes_How_The_Types_That_Use_It_Are_Created()
+    {
+        // The base list reads the same, but Base names a type whose constructor does nothing now.
+        const string before = "namespace Lib { using Base = Lib.Loud; public sealed class Factory : Base { public static readonly Factory Instance = new Factory(); } " +
+            "public class Loud { public Loud() => System.Console.WriteLine(); } public class Quiet { } }";
+        var after = before.Replace("using Base = Lib.Loud;", "using Base = Lib.Quiet;");
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after, path: Path.GetFullPath("Code.cs"))], ImpactReachabilityTests.References);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);
+        await Assert.That(source.Touched.Rebound).Contains("Lib.Factory");
+        await Assert.That(source.Touched.Initialized).Contains("Lib.Factory");
+    }
+
+    [Test]
     public async Task A_Recorded_Generic_Type_Matches_Its_Changed_Declaration()
     {
         const string before = "namespace Lib; public class Box<T, U> { public int Size() => 1; public int Other() => 1; }";
@@ -614,7 +631,7 @@ public class ImpactTypeChangeTests
         var library = CSharpCompilation.Create("Lib", [CSharpSyntaxTree.ParseText("namespace App { public class Kept { } }", path: Path.GetFullPath("Lib.cs"))],
             [.. ImpactReachabilityTests.References, Vendor]);
         WorkspaceAnalysis.ResolveChanges(source, library, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Lib.cs", "Far.cs" } });
-        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+        await Assert.That(source.RemovedBases.Single().IsUnknown).IsTrue();
     }
 
     [Test]
@@ -626,7 +643,7 @@ public class ImpactTypeChangeTests
         // Each target framework has a compilation of its own, which can reference other assemblies.
         WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Plain]), new HashSet<string>(), default, project);
         WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default, project);
-        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+        await Assert.That(source.RemovedBases.Single().IsUnknown).IsTrue();
     }
 
     [Test]
@@ -641,7 +658,7 @@ public class ImpactTypeChangeTests
         // The second project references a configuration of that name.
         WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Second", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default,
             new ProjectInfo("Other.csproj") { Inputs = { "Far.cs" } });
-        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+        await Assert.That(source.RemovedBases.Single().IsUnknown).IsTrue();
     }
 
     [Test]
@@ -741,6 +758,292 @@ public class ImpactTypeChangeTests
         }
 
         await Assert.That(source.Touched.Types).Contains("Lib.Gadget");
+    }
+
+    [Test]
+    [Arguments("a comment above the caller", "    public int X()", "    // note\n    public int X()", "CallsX,CallsY")]
+    [Arguments("a blank line inside the caller", "=> Log(\n", "=>\n        Log(\n", "CallsX,CallsY")]
+    [Arguments("a line removed above every caller", "    // first\n", "", "CallsX,CallsY,Makes")]
+    [Arguments("a comment above a constructor argument", "    public A Make()", "    // note\n    public A Make()", "CallsX,CallsY,Makes")]
+    [Arguments("a comment below the callers", "    public int Log(", "    // note\n    public int Log(", "CallsY")]
+    [Arguments("the same number of lines", "", "", "CallsY")]
+    [Arguments("a comment above a call that passes the line", "    public int Z()", "    // note\n    public int Z()", "CallsY")]
+    [Arguments("a comment above a conditional indexer", "    public int W()", "    // note\n    public int W()", "CallsW,CallsX,CallsY,Makes")]
+    public async Task A_Moved_Line_Changes_What_CallerLineNumber_Passes(string scenario, string old, string text, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public class A
+                {
+                    public A? Other;
+                    public int this[int index, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] => line;
+                    public int W() => Other?[0] ?? 0;
+                    // first
+                    public A(int value = 0, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }
+                    public A Make() => new A(1);
+                    public int X() => Log(
+                        );
+                    public int Y() => M(1);
+                    public int Z() => Log(3);
+                    public int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
+                    public int M(int a) => a;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
+                "[Test] public void CallsW() => new A().W(); [Test] public void CallsZ() => new A().Z(); [Test] public void Makes() => new A().Make(); }"
+        };
+        var edited = Edit(files, ("Lib.cs", "M(1)", "M(2)"));
+        if (old.Length > 0)
+        {
+            edited = Edit(edited, ("Lib.cs", old, text));
+        }
+
+        await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a comment above a call that leaves out its line", "Lib.cs", "    // first\n", "    // first\n    // more\n", "CallsR,CallsX")]
+    [Arguments("a blank line below every call", "Lib.cs", "    public int Log(", "\n    public int Log(", "")]
+    [Arguments("a comment that keeps its line", "Lib.cs", "// first", "// second", "")]
+    [Arguments("a line removed above a call that leaves out its line", "Lib.cs", "    // first\n", "", "CallsR,CallsX")]
+    [Arguments("spaces in an argument that CallerArgumentExpression passes on", "Lib.cs", "Text(1+2)", "Text(1 + 2)", "CallsQ")]
+    [Arguments("a comment above an attribute of a type that takes the line", "Marked.cs", "// top\n", "// top\n// more\n", "all")]
+    [Arguments("a comment above an attribute of the repository in a TUnit namespace", "Audit.cs", "// top\n", "// top\n// more\n", "all")]
+    [Arguments("code that #if leaves out", "Other.cs", "=> 1;\n#endif", "=> 2;\n#endif", "all")]
+    [Arguments("a comment above a collection initializer whose Add takes the line", "Bag.cs", "// top\n", "// top\n// more\n", "CallsG,CallsK")]
+    [Arguments("a comment above a collection expression whose Add takes the line", "Bag.cs", "// list\n", "// list\n// more\n", "CallsK")]
+    [Arguments("a comment above collection expressions whose elements pick an Add", "Mixed.cs", "// top\n", "// top\n// more\n", "Names")]
+    [Arguments("a comment above an indexer initializer and a generic Add that take the line", "Indexed.cs", "// idx\n", "// idx\n// more\n", "Fills,Gens")]
+    [Arguments("spaces in a hole of an interpolated string handler that passes its text on", "Handler.cs", "{a+b}", "{a + b}", "Writes")]
+    [Arguments("spaces in a hole of a plain interpolated string", "Handler.cs", "{a*b}", "{a * b}", "")]
+    [Arguments("spaces in a hole whose Append does not pass its text on", "Handler.cs", "{a-b}", "{a - b}", "")]
+    [Arguments("spaces in the alignment of a hole whose Append passes it on", "Handler.cs", "{v,1+2}", "{v,1 + 2}", "Aligns")]
+    [Arguments("a comment above a query whose implicit Select takes the line", "Query.cs", "// q\n", "// q\n// more\n", "Queries")]
+    [Arguments("spaces in a collection expression whose Add does not pass its text on", "Bag.cs", "=> [5];", "=> [ 5 ];", "")]
+    [Arguments("spaces in an element whose Add passes its text on", "Bag.cs", "{ 1+2, \"x\" }", "{ 1 + 2, \"x\" }", "CallsH")]
+    [Arguments("a comment in an element when only the constructor leaves out the text", "Bag.cs", "new Box { 3 }", "new Box { 3 /* note */ }", "")]
+    [Arguments("line breaks that a checkout turned into CRLF", "Lib.cs", "\n", "\r\n", "")]
+    public async Task An_Edit_Of_Only_Comments_And_Blank_Lines_Selects_Only_What_Passes_A_Moved_Line(string scenario, string file, string old, string text,
+        string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public sealed class LineAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { public int Line { get; } = line; }
+                public class A
+                {
+                    // first
+                    public int X() => Log();
+                    [Line] public int R() => 1;
+                    public int Y() => 1;
+                    public int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
+                    public string Q() => Text(1+2);
+                    public string Text(int value, [System.Runtime.CompilerServices.CallerArgumentExpression("value")] string text = "") => text;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Other.cs"] = "namespace Lib;\npublic class B\n{\n#if NEVER\n    public int Z() => 1;\n#endif\n}\n",
+            ["Marked.cs"] = "namespace Lib;\n// top\n[Line] public class C { }\n",
+            ["Handler.cs"] = "namespace Lib;\n[System.Runtime.CompilerServices.InterpolatedStringHandler]\n" +
+                "public ref struct Recorder\n{\n    public Recorder(int literalLength, int formattedCount) { }\n    public void AppendLiteral(string s) { }\n" +
+                "    public void AppendFormatted(int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n}\n" +
+                "[System.Runtime.CompilerServices.InterpolatedStringHandler]\npublic ref struct Mixer\n{\n    public Mixer(int literalLength, int formattedCount) { }\n" +
+                "    public void AppendLiteral(string s) { }\n    public void AppendFormatted(int value) { }\n" +
+                "    public void AppendFormatted(string value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n}\n" +
+                "[System.Runtime.CompilerServices.InterpolatedStringHandler]\npublic ref struct Aligner\n{\n    public Aligner(int literalLength, int formattedCount) { }\n" +
+                "    public void AppendLiteral(string s) { }\n" +
+                "    public void AppendFormatted(int value, int alignment, [System.Runtime.CompilerServices.CallerArgumentExpression(\"alignment\")] string text = \"\") { }\n}\n" +
+                "public static class Log { public static int Write(Recorder recorder) => 0; public static int Plain(string text) => 0; public static int Mix(Mixer mixer) => 0; " +
+                "public static int Align(Aligner aligner) => 0; }\n" +
+                "public class Writer\n{\n    public int Run(int a, int b) => Log.Write($\"x{a+b}\");\n    public int Other(int a, int b) => Log.Plain($\"x{a*b}\");\n    public int Mixed(int a, int b, string name) => Log.Mix($\"{a-b}{name}\");\n    public int Align(int v) => Log.Align($\"{v,1+2}\");\n}\n",
+            ["Query.cs"] = "namespace Lib;\n// q\n" +
+                "public class Source { public Source Select(System.Func<int, int> f, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => this; }\n" +
+                "public class Asks { public Source Run(Source s) => from x in s select x + 1; }\n",
+            ["Indexed.cs"] = "namespace Lib;\n// idx\n" +
+                "public class Grid { public int this[int i, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] { get => line; set { } } }\n" +
+                "public class Fill { public Grid Make() => new Grid { [1] = 2 }; }\n" +
+                "public class Gen : System.Collections.IEnumerable { public void Add<T>(T value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { } " +
+                "public System.Collections.IEnumerator GetEnumerator() => null!; }\n" +
+                "public class MakesGen { public Gen Make() => [Mixed.Seven()]; }\n",
+            // [Seven()] calls Add(int), which takes no line; [Name()] calls the Add that takes one.
+            ["Mixed.cs"] = "namespace Lib;\n// top\npublic class Mixed : System.Collections.IEnumerable\n{\n    public void Add(int value) { }\n" +
+                "    public void Add(string value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }\n" +
+                "    public System.Collections.IEnumerator GetEnumerator() => null!;\n    public static int Seven() => 7;\n    public static string Name() => \"a\";\n" +
+                "}\npublic class Ints\n{\n    public Mixed Make() => [Mixed.Seven()];\n}\npublic class Strings\n{\n    public Mixed Make() => [Mixed.Name()];\n}\n",
+            ["Bag.cs"] = "namespace Lib;\npublic class Bag : System.Collections.IEnumerable\n{\n    public int Last;\n" +
+                "    public void Add(int value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => Last = line;\n" +
+                "    public System.Collections.IEnumerator GetEnumerator() => null!;\n    public Bag(int value = 0) { }\n" +
+                "    public void Add(int value, string other, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n}\n" +
+                "public class Box : System.Collections.IEnumerable\n{\n    public Box(int value = 0, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n" +
+                "    public void Add(int value) { }\n    public System.Collections.IEnumerator GetEnumerator() => null!;\n}\n" +
+                "public class G\n{\n// top\n    public Bag Make() => new Bag { 1 };\n}\n" +
+                "public class K\n{\n// list\n    public Bag Make() => [1];\n}\n" +
+                "public class Pair : System.Collections.IEnumerable\n{\n    public void Add(int value) { }\n" +
+                "    public void Add(int value, string other, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n" +
+                "    public System.Collections.IEnumerator GetEnumerator() => null!;\n    public Pair Make() => [5];\n}\n" +
+                "public class H\n{\n    public Bag Make() => new Bag(0) { { 1+2, \"x\" } };\n    public Box Pack() => new Box { 3 };\n}\n",
+            ["Audit.cs"] = "namespace TUnit.Example;\n// top\n[Audit] public class D { }\n" +
+                "public sealed class AuditAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { }\n",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
+                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); [Test] public void Mixes() => new Ints().Make(); [Test] public void Names() => new Strings().Make(); [Test] public void Fills() => new Fill().Make(); [Test] public void Gens() => new MakesGen().Make(); [Test] public void Writes() => new Writer().Run(1, 2); [Test] public void Plain() => new Writer().Other(1, 2); [Test] public void Mixes2() => new Writer().Mixed(1, 2, \"n\"); [Test] public void Aligns() => new Writer().Align(1); " +
+                "[Test] public void Queries() => new Asks().Run(new Source()); }"
+        };
+        await Assert.That(Select(files, Edit(files, (file, old, text)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a body and a new test", "Lib.cs", "a + b", "b + a", "Suite.cs", "    [Test] public void Title", "    [Test] public void Added() { }\n    [Test] public void Title", "Added,Adds")]
+    [Arguments("edits around a call whose text stays", "Suite.cs", "Sum(1, 2)", "Sum(2, 1)", "Suite.cs", "Check.That(3)", "Check.That(4)", "Adds,Unrelated")]
+    [Arguments("spaces in an argument whose new text another call has", "Suite.cs", "Check.That(1 + 2)", "Check.That(1+2)", "Suite.cs", "1+2", "1+2", "Title")]
+    [Arguments("spaces in the receiver of an extension method", "Suite.cs", "(1 + 2).Capture()", "(1+2).Capture()", "Suite.cs", "1+2", "1+2", "Receiver")]
+    [Arguments("spaces in the receiver of a conditional extension call", "Suite.cs", "(a + 1)?.Capture()", "(a+1)?.Capture()", "Suite.cs", "1+2", "1+2", "Maybe")]
+    [Arguments("CRLF in an argument over two lines", "Suite.cs", "Check.That(4 +\n", "Check.That(4 +\r\n", "Suite.cs", "4 +", "4 +", "Lines")]
+    public async Task Moving_Tests_Or_Calls_Whose_Text_Stays_Selects_Only_The_Edits(string scenario, string firstFile, string first, string firstText,
+        string secondFile, string second, string secondText, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib; public static class Adder { public static int Sum(int a, int b) => a + b; } " +
+                "public static class Check { public static string That(int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") => text; " +
+                "public static string Capture(this int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") => text; }",
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Adds() => Adder.Sum(1, 2);
+                    [Test] public void Title() => Check.That(1 + 2);
+                    [Test] public void Unrelated() => Check.That(3);
+                    [Test] public void Same() => Check.That(1+2);
+                    [Test] public void Receiver() => (1 + 2).Capture();
+                    [Test] public void Maybe() { int? a = 1; (a + 1)?.Capture(); }
+                    [Test] public void Lines() => Check.That(4 +
+                        5);
+                }
+                """.ReplaceLineEndings("\n")
+        };
+        // TUnit's [Test] takes the line of the test, but only to report where it is.
+        await Assert.That(Select(files, Edit(Edit(files, (firstFile, first, firstText)), (secondFile, second, secondText)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Line_Moved_In_A_File_With_Only_CR_Line_Breaks_Passes_Another_Line()
+    {
+        // Roslyn counts a lone CR as a line break.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib;\rpublic class A\r{\r    public int X() => Log();\r    public int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;\r}\r",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsLog() => new A().Log(); }"
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "{\r    public int X", "{\r\r    public int X")))).IsEqualTo("CallsX");
+    }
+
+    [Test]
+    [Arguments("a comment", "class A { int X() => 1; }", "class A {\n    // note\n    int X() => 1; }", true)]
+    [Arguments("a generic type", "class A<T> { int X() => 1; }", "class A<T>\n{ int X() => 1; }", true)]
+    [Arguments("code that #if leaves out", "class A {\n#if NEVER\n int X() => 1;\n#endif\n}", "class A {\n#if NEVER\n int X() => 2;\n#endif\n}", false)]
+    [Arguments("a #nullable directive", "#nullable enable\nclass A { string X() => \"\"; }", "#nullable disable\nclass A { string X() => \"\"; }", false)]
+    [Arguments("a #nullable directive moved above a class", "class A { string X() => \"\"; }\n#nullable disable\nclass B { }", "#nullable disable\nclass A { string X() => \"\"; }\nclass B { }", false)]
+    public async Task An_Edit_Of_Only_Comments_And_Whitespace_Can_Narrow(string scenario, string before, string after, bool narrows)
+    {
+        // Without this, the command line loads no project, so nothing can tell which calls pass a moved line.
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        // Precise lets --semantic drop every test that reaches no changed member.
+        await Assert.That(source.Precise).IsEqualTo(narrows).Because(scenario);
+        await Assert.That(source.Changed).IsEmpty().Because(scenario);
+        if (narrows)
+        {
+            await Assert.That(source.CanNarrow).IsTrue().Because(scenario);
+            // A generator can write a comment or a line of the sources, so its output is compared with that of the merge base.
+            await Assert.That(source.ComparesGenerated).IsTrue().Because(scenario);
+        }
+    }
+
+    [Test]
+    public async Task Generated_Output_That_A_Comment_Changed_Counts_At_The_Level_Of_Types()
+    {
+        var source = new SourceImpact();
+        source.Read("Code.cs", "class A { int X() => 1; }", "class A {\n    // note\n    int X() => 1; }", true);
+        var generated = Path.GetFullPath("obj/Generator/Lines.g.cs");
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText("class A { int X() => 1; }", path: Path.GetFullPath("Code.cs")),
+            CSharpSyntaxTree.ParseText("public static class Lines { public const int Of = 2; }", path: generated)], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        // The generator wrote another line than on the merge base.
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string> { generated }, default);
+        await Assert.That(source.Touched.Types).Contains("Lines");
+        await Assert.That(source.Precise).IsFalse();
+        await Assert.That(source.CanNarrow).IsTrue();
+    }
+
+    [Test]
+    [Arguments("library interface", "IDisposable", "", false, "")]
+    [Arguments("qualified library type", "System.Collections.Generic.List<T>", "", false, "")]
+    [Arguments("type nested beside it", "Helper", "", false, "")]
+    [Arguments("type nested beside it that the edit removed too", "Helper", "Helper", false, "all")]
+    [Arguments("configuration that the type around it inherits", "Handle", "", false, "all")]
+    [Arguments("configuration that a base of the type around it inherits", "Base", "", false, "all")]
+    [Arguments("type that a base of the type around it inherits", "Plain", "", false, "")]
+    [Arguments("configuration that a base of the type around it inherited before the edit changed that base", "Base", "", true, "all")]
+    [Arguments("configuration of the repository", "ConfigurationBase<Order>", "", false, "all")]
+    public async Task A_Removed_Nested_Type_Is_Judged_By_The_Base_That_The_Types_Around_It_Find(string scenario, string type, string alsoRemoved, bool rebase,
+        string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } public class Order { } public class Helper { } " +
+                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } " +
+                "public class EfHost { protected class Base : ConfigurationBase<Order> { } protected class Plain { } } public class PlainHost { protected class Base { } } " +
+                "public class PoolBase : EfHost { protected class Handle : ConfigurationBase<Order> { } } }",
+            ["Pool.cs"] = "using System;\nnamespace Lib; public sealed class Pool<T> : PoolBase { public int Size() => 1; private sealed class Helper : Order { } " +
+                "private sealed class Lease : " + type + " { public void Dispose() { } } }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Size() => new Lib.Pool<int>().Size(); " +
+                "[Test] public void Builds() => new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }"
+        };
+        var edited = Edit(files, ("Pool.cs", "private sealed class Lease : " + type + " { public void Dispose() { } } ", ""));
+        if (alsoRemoved.Length > 0)
+        {
+            edited = Edit(edited, ("Pool.cs", "private sealed class " + alsoRemoved + " : Order { } ", ""));
+        }
+
+        if (rebase)
+        {
+            // Now Base names a type that is no configuration, but Lease inherited the one of EfHost.
+            edited = Edit(edited, ("Lib.cs", "PoolBase : EfHost", "PoolBase : PlainHost"));
+        }
+
+        var reasons = new Dictionary<string, string>();
+        await Assert.That(Select(files, edited, reasons: reasons)).IsEqualTo(expected).Because(scenario);
+        if (expected == "all")
+        {
+            await Assert.That(reasons["Uses"]).Contains($"Pool.cs: Lib.Pool<T>.Lease no longer lists {type.Replace(" ", "")}, which could have been an Entity Framework configuration");
+        }
+    }
+
+    [Test]
+    [Arguments("name that the assembly attributes do not mention", "\"lib\"", "Attempts")]
+    [Arguments("name that the assembly attributes mention", "nameof(Lib.Retry.Limit)", "all")]
+    public async Task A_Changed_Name_Only_Rebinds_Assembly_Attributes_That_Mention_It(string scenario, string value, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Adder.cs"] = "namespace Lib; public static class Adder { public static int Add(int a, int b) => a + b; }",
+            ["Retry.cs"] = "namespace Lib; public static class Retry { public static int Limit(int attempts, bool forever = false) => forever ? int.MaxValue : attempts; }",
+            ["Setup.cs"] = "[assembly: System.Reflection.AssemblyMetadata(\"setup\", " + value + ")]\n" +
+                "namespace Lib; public static class Setup { public static int Attempts() => Retry.Limit(3, forever: false); }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); } " +
+                "public class SetupTests { [Test] public void Attempts() => Setup.Attempts(); }"
+        };
+        var edited = Edit(files, ("Retry.cs", "Limit(int attempts, bool forever = false) => forever ? int.MaxValue : attempts", "Limit(int attempts) => attempts"),
+            ("Setup.cs", "Retry.Limit(3, forever: false)", "Retry.Limit(3)"));
+        var reasons = new Dictionary<string, string>();
+        await Assert.That(Select(files, edited, reasons: reasons)).IsEqualTo(expected).Because(scenario);
+        if (expected == "all")
+        {
+            await Assert.That(reasons["Adds"]).IsEqualTo("Can run changed assembly attributes of Fixture");
+        }
     }
 
     [Test]

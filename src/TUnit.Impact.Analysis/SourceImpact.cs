@@ -57,6 +57,15 @@ internal sealed class SourceImpact
         // What a global using alias in another file could stand for: attributes of removed members and names of removed bases.
         internal HashSet<string> Attributes { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
+        // Whether the two versions differ only in comments, blank lines and other whitespace. Lines can still have moved.
+        internal bool OnlyTrivia { get; set; }
+        // The text of the merge base, to tell which arguments have new text. Null for an added file.
+        internal string? Before { get; set; }
+        // Whether both versions exist and their text differs, even only in line breaks.
+        internal bool Edited { get; set; }
+        // The lines of the current version that the edit can have moved or changed: from First, up to End or to the end of the file
+        // when the edit added or removed lines. Comparisons ignore those moves, but CallerLineNumber passes them on.
+        internal (int First, int End, bool Moves)? Lines { get; set; }
     }
 
     private readonly Dictionary<string, FileChange> _files = new(Repository.PathsComparer);
@@ -178,7 +187,8 @@ internal sealed class SourceImpact
         return Reach?.IsTouched(type, Touched) ?? true;
     }
 
-    public bool Precise => Changed.Count > 0 && !_typeLevel && !MayRebind;
+    // An edit of only comments and whitespace changes no member, unless it moves a line that CallerLineNumber passes on.
+    public bool Precise => (Changed.Count > 0 || _files.Values.Any(change => change.OnlyTrivia)) && !_typeLevel && !MayRebind;
 
     internal bool MayRebind => _mayRebind ??=
         _removedNames.Overlaps(_extensionNames) || _changedNames.Overlaps(_referencedNames);
@@ -255,7 +265,15 @@ internal sealed class SourceImpact
     /// <summary>Records the difference between two versions of a file, or that they cannot be compared.</summary>
     internal void Read(string file, string? before, string? after, bool types)
     {
-        _files[file] = _file = new FileChange();
+        _files[file] = _file = new FileChange { Before = before, Edited = before != null && after != null && before != after };
+        if (before != null && after != null)
+        {
+            _file.Lines = ChangedLines(before, after);
+        }
+
+        // A deleted or added file can hold a constructor of a partial type that lives on in another file.
+        RecordInitialization(CSharpSyntaxTree.ParseText(before ?? "").GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
+
         if (before == null && after == null)
         {
             Opaque(file, "neither version can be read");
@@ -267,6 +285,507 @@ internal sealed class SourceImpact
             {
                 Opaque(file, reason ?? "it cannot be compared");
             }
+        }
+    }
+
+    // Compares lines from both ends. Line breaks stay in the lines, so a file whose line endings change differs on every line.
+    private static (int First, int End, bool Moves)? ChangedLines(string before, string after)
+    {
+        // The lines as Roslyn counts them, without their breaks: a checkout can turn them into CRLF, which moves no line.
+        var old = Microsoft.CodeAnalysis.Text.SourceText.From(before).Lines.Select(line => line.ToString()).ToArray();
+        var current = Microsoft.CodeAnalysis.Text.SourceText.From(after).Lines.Select(line => line.ToString()).ToArray();
+        var first = 0;
+        while (first < old.Length && first < current.Length && old[first] == current[first])
+        {
+            first++;
+        }
+
+        if (first == old.Length && first == current.Length)
+        {
+            return null;
+        }
+
+        var same = 0;
+        while (same < old.Length - first && same < current.Length - first && old[^(same + 1)] == current[^(same + 1)])
+        {
+            same++;
+        }
+
+        return (first, current.Length - same, old.Length != current.Length);
+    }
+
+    /// <summary>
+    /// Whether to compare what source generators write with what they wrote on the merge base. A changed type can change what a
+    /// generator collects. So can an edit of only comments or one that moves lines: a generator can write a comment or a line.
+    /// </summary>
+    internal bool ComparesGenerated => Touched.Types.Count > 0 || _files.Values.Any(change => change.OnlyTrivia || change.Lines is { Moves: true });
+
+    /// <summary>Records that generated output differs from that of the merge base, which the comparison of the sources did not see.</summary>
+    internal void GeneratedChanged()
+    {
+        _typeLevel = true;
+        _observable = null;
+    }
+
+    /// <summary>The edited C# files whose lines can have moved.</summary>
+    internal IEnumerable<string> MovedFiles => _files.Where(pair => pair.Value.Edited).Select(pair => pair.Key);
+
+    /// <summary>
+    /// Marks the code that passes a line that the edit changed to a <c>[CallerLineNumber]</c> parameter, by leaving out the argument.
+    /// The comparison ignores lines, so it cannot tell that such a call passes another value now.
+    /// </summary>
+    internal void ResolveCallerLines(string file, SemanticModel model, CancellationToken token = default)
+    {
+        if (!_files.TryGetValue(file, out var change) || !change.Edited || IsOpaque(file))
+        {
+            return;
+        }
+
+        // Without lines that differ apart from line breaks, no line moved.
+        var (first, end, moves) = change.Lines ?? (int.MaxValue, 0, false);
+        const string line = "System.Runtime.CompilerServices.CallerLineNumberAttribute";
+        const string expression = "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute";
+        var tree = model.SyntaxTree;
+        // The calls of the merge base, by the member that makes them, what they call and their place among those calls.
+        Dictionary<string, SyntaxNode>? earlier = null;
+        Dictionary<SyntaxNode, string>? current = null;
+        foreach (var node in tree.GetRoot(token).DescendantNodes())
+        {
+            if (!IsCall(node))
+            {
+                continue;
+            }
+
+            // A moved call passes another line. The text that CallerArgumentExpression passes on keeps spaces, comments and line
+            // breaks, which the comparison of the code ignores: compare it with that of the same call of the merge base.
+            var lines = tree.GetLineSpan(node.Span, token);
+            var moved = lines.EndLinePosition.Line >= first && (moves || lines.StartLinePosition.Line < end);
+            if (!(moved && Passes(node, line)) && !PassesNewText(node))
+            {
+                continue;
+            }
+
+            if (Owner(node) is not { } key)
+            {
+                // An attribute of a type, a parameter of one or the assembly: the type stores the value, so anything can read it.
+                Opaque(file, "an attribute that takes [CallerLineNumber] or [CallerArgumentExpression] moved or changed");
+                return;
+            }
+
+            Changed.Add(key);
+            change.Changed.Add(key);
+            _observable = null;
+        }
+
+        // Whether the call leaves out a CallerArgumentExpression argument whose expression has other text than in the same call before.
+        bool PassesNewText(SyntaxNode node)
+        {
+            var captured = Captured(node);
+            if (captured.Count == 0)
+            {
+                return false;
+            }
+
+            if (change.Before == null)
+            {
+                return true;
+            }
+
+            earlier ??= Calls(CSharpSyntaxTree.ParseText(change.Before).GetRoot(token)).GroupBy(pair => pair.Value, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.Ordinal);
+            current ??= Calls(tree.GetRoot(token));
+            return !earlier.TryGetValue(current[node], out var old) || captured.Any(pair => Text(old, pair.Place) != pair.Text);
+        }
+
+        // Where each captured expression is, as in "receiver", "name:value" or "index:0", and its text.
+        List<(string Place, string Text)> Captured(SyntaxNode node)
+        {
+            var result = new List<(string, string)>();
+            if (node is AttributeSyntax applied)
+            {
+                if (model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor)
+                {
+                    var positional = (applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null).ToArray();
+                    foreach (var parameter in constructor.Parameters.Where(parameter => Takes(parameter, expression) && !Supplied(parameter)))
+                    {
+                        if (Target(parameter) is { } name && constructor.Parameters.FirstOrDefault(candidate => candidate.Name == name) is { } target &&
+                            (positional.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == name) is { } named
+                                ? ("name:" + name, named.Expression.ToString())
+                                : target.Ordinal < positional.Length && positional[target.Ordinal].NameColon == null
+                                    ? ("index:" + target.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture), positional[target.Ordinal].Expression.ToString())
+                                    : default((string, string)?)) is { } place)
+                        {
+                            result.Add(place);
+                        }
+                    }
+
+                    bool Supplied(IParameterSymbol parameter) => positional.Select((argument, index) =>
+                        argument.NameColon?.Name.Identifier.ValueText ?? constructor.Parameters.ElementAtOrDefault(index)?.Name).Contains(parameter.Name);
+                }
+
+                return result;
+            }
+
+            var operation = model.GetOperation(node, token) is var found && found is IExpressionStatementOperation statement ? statement.Operation : found;
+            var arguments = operation switch
+            {
+                IInvocationOperation call => call.Arguments,
+                IObjectCreationOperation creation => creation.Arguments,
+                IPropertyReferenceOperation indexer => indexer.Arguments,
+                _ => []
+            };
+            // Each Add call of a collection initializer captures from its own arguments: compare the element it adds.
+            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation) ||
+                node is QueryExpressionSyntax && Passes(node, expression))
+            {
+                result.Add(("node", node.ToString()));
+                return result;
+            }
+
+            // Each call of an interpolated string handler captures from its own arguments: compare the hole it formats.
+            if (Handler(operation) is { } handler)
+            {
+                var holes = Holes(node);
+                foreach (var calls in Handled(handler))
+                {
+                    foreach (var omitted in calls.Where(Omits))
+                    {
+                        if (Captures(calls, omitted) is not { } captured || !node.Span.Contains(captured.Span))
+                        {
+                            continue;
+                        }
+
+                        // The part of the hole that it captures: the value, the alignment or the format.
+                        result.Add(captured.AncestorsAndSelf().OfType<InterpolationSyntax>().FirstOrDefault() is { } hole && holes.IndexOf(hole) is var at and >= 0 &&
+                            Part(hole, captured) is { } part
+                            ? ("hole:" + at.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + part, Piece(hole, part))
+                            : ("node", node.ToString()));
+                    }
+                }
+
+                return result;
+            }
+
+            if (operation is IObjectCreationOperation created)
+            {
+                var elements = Elements(node);
+                foreach (var add in Added(created).Where(add => add.Arguments.Any(argument => Omits(argument) && Captures(add.Arguments, argument) != null)))
+                {
+                    result.Add(("element:" + elements.IndexOf(add.Syntax).ToString(System.Globalization.CultureInfo.InvariantCulture), add.Syntax.ToString()));
+                }
+            }
+
+            foreach (var omitted in arguments.Where(Omits))
+            {
+                if (Captures(arguments, omitted) is not { } syntax)
+                {
+                    continue;
+                }
+
+                result.Add(syntax switch
+                {
+                    ArgumentSyntax { NameColon: { } colon } argument => ("name:" + colon.Name.Identifier.ValueText, argument.Expression.ToString()),
+                    ArgumentSyntax { Parent: BaseArgumentListSyntax list } argument =>
+                        ("index:" + list.Arguments.IndexOf(argument).ToString(System.Globalization.CultureInfo.InvariantCulture), argument.Expression.ToString()),
+                    // The receiver of an extension method, as in (a + b).Capture().
+                    _ when node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } && access.Expression == syntax => ("receiver", syntax.ToString()),
+                    // The receiver of a conditional extension call, as in (a + b)?.Capture().
+                    not ArgumentSyntax when node is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } && Receiver(node) is { } receiver => ("receiver", receiver),
+                    // Such as the elements of a params array: compare the whole call.
+                    _ => ("node", node.ToString())
+                });
+            }
+
+            return result;
+
+            static bool Omits(IArgumentOperation argument) =>
+                argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && Takes(parameter, expression);
+
+            // The syntax of the argument whose expression an omitted argument of the same call captures.
+            static SyntaxNode? Captures(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, IArgumentOperation omitted) =>
+                Target(omitted.Parameter!) is var name &&
+                arguments.FirstOrDefault(argument => argument.Parameter?.Name == name && argument.ArgumentKind != ArgumentKind.DefaultValue) is { Syntax: var syntax }
+                    ? syntax
+                    : null;
+        }
+
+        // The receiver of a call to a member: before the dot, or before ?. for a conditional access.
+        static string? Receiver(SyntaxNode node) => node switch
+        {
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression.ToString(),
+            InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } => node.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+                .FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(node.Span))?.Expression.ToString(),
+            _ => null
+        };
+
+        static string? Part(InterpolationSyntax hole, SyntaxNode captured) =>
+            hole.Expression.Span.Contains(captured.Span) ? "value" :
+            hole.AlignmentClause?.Span.Contains(captured.Span) == true ? "alignment" :
+            hole.FormatClause?.Span.Contains(captured.Span) == true ? "format" : null;
+
+        static string Piece(InterpolationSyntax hole, string part) => part switch
+        {
+            "value" => hole.Expression.ToString(),
+            "alignment" => hole.AlignmentClause?.Value.ToString() ?? "",
+            _ => hole.FormatClause?.FormatStringToken.Text ?? ""
+        };
+
+        // The holes of an interpolated string, in order.
+        static List<InterpolationSyntax> Holes(SyntaxNode node) =>
+            node is InterpolatedStringExpressionSyntax text ? text.Contents.OfType<InterpolationSyntax>().ToList() : [];
+
+        // The elements of the collection initializers of a creation, in order.
+        static List<SyntaxNode> Elements(SyntaxNode node) => node.DescendantNodes()
+            .Where(child => child.Parent is InitializerExpressionSyntax parent && parent.IsKind(SyntaxKind.CollectionInitializerExpression)).ToList();
+
+        // TUnit's test attributes derive from BaseTestAttribute, which keeps the place of the test only to report it.
+        static bool ReportsTest(INamedTypeSymbol? type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                if (current.ToDisplayString() == "TUnit.Core.BaseTestAttribute")
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        static string? Target(IParameterSymbol parameter) => parameter.GetAttributes()
+            .FirstOrDefault(applied => applied.AttributeClass?.ToDisplayString() == expression)?.ConstructorArguments.FirstOrDefault().Value as string;
+
+        // The text at the same place of a call of the merge base.
+        static string? Text(SyntaxNode node, string place)
+        {
+            if (place == "node")
+            {
+                return node.ToString();
+            }
+
+            if (place.StartsWith("element:", StringComparison.Ordinal))
+            {
+                var elements = Elements(node);
+                var at = int.Parse(place[8..], System.Globalization.CultureInfo.InvariantCulture);
+                return at >= 0 && at < elements.Count ? elements[at].ToString() : null;
+            }
+
+            if (place == "receiver")
+            {
+                return Receiver(node);
+            }
+
+            if (place.StartsWith("hole:", StringComparison.Ordinal))
+            {
+                var holes = Holes(node);
+                var parts = place.Split(':');
+                var at = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+                return at >= 0 && at < holes.Count ? Piece(holes[at], parts[2]) : null;
+            }
+
+            var arguments = node switch
+            {
+                AttributeSyntax applied => (applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null)
+                    .Select(argument => (Name: argument.NameColon?.Name.Identifier.ValueText, Text: argument.Expression.ToString())).ToArray(),
+                _ => (node switch
+                {
+                    InvocationExpressionSyntax call => call.ArgumentList,
+                    BaseObjectCreationExpressionSyntax creation => creation.ArgumentList,
+                    ConstructorInitializerSyntax initializer => initializer.ArgumentList,
+                    PrimaryConstructorBaseTypeSyntax primary => primary.ArgumentList,
+                    ElementAccessExpressionSyntax access => access.ArgumentList,
+                    ElementBindingExpressionSyntax binding => (BaseArgumentListSyntax)binding.ArgumentList,
+                    ImplicitElementAccessSyntax access => access.ArgumentList,
+                    _ => null
+                })?.Arguments.Select(argument => (Name: argument.NameColon?.Name.Identifier.ValueText, Text: argument.Expression.ToString())).ToArray() ?? []
+            };
+            return place.StartsWith("name:", StringComparison.Ordinal)
+                ? arguments.FirstOrDefault(argument => argument.Name == place[5..]).Text
+                : int.Parse(place[6..], System.Globalization.CultureInfo.InvariantCulture) is var index && index < arguments.Length ? arguments[index].Text : null;
+        }
+
+        // Each call with the declarations around it, what it calls and how many such calls come before it there.
+        static Dictionary<SyntaxNode, string> Calls(SyntaxNode root)
+        {
+            var result = new Dictionary<SyntaxNode, string>();
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var node in root.DescendantNodes().Where(IsCall))
+            {
+                var scope = string.Join("/", node.Ancestors().Reverse().Select(Label).OfType<string>()) + "|" + Callee(node);
+                counts[scope] = counts.GetValueOrDefault(scope) + 1;
+                result[node] = scope + "#" + counts[scope].ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return result;
+
+            static string? Label(SyntaxNode node) => node switch
+            {
+                BaseNamespaceDeclarationSyntax space => space.Name.ToString(),
+                TypeDeclarationSyntax type => type.Identifier.ValueText + "`" + (type.TypeParameterList?.Parameters.Count ?? 0),
+                MethodDeclarationSyntax method => method.Identifier.ValueText + Tokens(method.ParameterList),
+                ConstructorDeclarationSyntax constructor => (constructor.Modifiers.Any(SyntaxKind.StaticKeyword) ? ".cctor" : ".ctor") + Tokens(constructor.ParameterList),
+                BaseMethodDeclarationSyntax other => other.Kind() + Tokens(other.ParameterList),
+                PropertyDeclarationSyntax property => property.Identifier.ValueText,
+                IndexerDeclarationSyntax indexer => "this" + Tokens(indexer.ParameterList),
+                EventDeclarationSyntax declared => declared.Identifier.ValueText,
+                AccessorDeclarationSyntax accessor => accessor.Keyword.ValueText,
+                VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } field => field.Identifier.ValueText,
+                GlobalStatementSyntax => "<top>",
+                _ => null
+            };
+
+            static string Callee(SyntaxNode node) => node switch
+            {
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Name.Identifier.ValueText,
+                InvocationExpressionSyntax { Expression: SimpleNameSyntax name } => name.Identifier.ValueText,
+                InvocationExpressionSyntax call => Tokens(call.Expression),
+                ObjectCreationExpressionSyntax creation => "new " + Tokens(creation.Type),
+                AttributeSyntax applied => "[" + Tokens(applied.Name),
+                _ => node.Kind().ToString()
+            };
+
+            static string Tokens(SyntaxNode node) => string.Concat(node.DescendantTokens().Select(token => token.Text));
+        }
+
+        static bool IsCall(SyntaxNode node) => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or
+            PrimaryConstructorBaseTypeSyntax or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax or ImplicitElementAccessSyntax or
+            InterpolatedStringExpressionSyntax or QueryExpressionSyntax;
+
+        // TUnit's own attributes take the line only to report where a test is.
+        // foreach and await call methods by a pattern too, but C# rejects optional parameters on those.
+        bool Passes(SyntaxNode node, string attribute) => node is QueryExpressionSyntax
+            // A query calls Select, Where and the like without naming them.
+            ? model.GetOperation(node, token)?.DescendantsAndSelf().OfType<IInvocationOperation>()
+                .Any(call => call.IsImplicit && LeavesOut(call.Arguments, attribute)) == true
+            : PassesCall(node, attribute);
+
+        bool PassesCall(SyntaxNode node, string attribute) => node is AttributeSyntax applied
+            ? model.GetSymbolInfo(applied, token).Symbol is IMethodSymbol constructor &&
+                !(attribute == line && ReportsTest(constructor.ContainingType)) &&
+                constructor.Parameters.Any(parameter => Takes(parameter, attribute) &&
+                !(applied.ArgumentList?.Arguments ?? []).Where(argument => argument.NameEquals == null)
+                    .Select((argument, index) => argument.NameColon?.Name.Identifier.ValueText ?? constructor.Parameters.ElementAtOrDefault(index)?.Name)
+                    .Contains(parameter.Name))
+            : (model.GetOperation(node, token) is var operation && operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
+            {
+                IInvocationOperation call => LeavesOut(call.Arguments, attribute),
+                IObjectCreationOperation creation => LeavesOut(creation.Arguments, attribute) ||
+                    Added(creation).Any(add => LeavesOut(add.Arguments, attribute)),
+                IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments, attribute),
+                var other => Collected(other) is { } collection ? Implicit(collection, attribute, model.Compilation) :
+                    Handler(other) is { } handler && Handled(handler).Any(arguments => LeavesOut(arguments, attribute))
+            };
+
+        // The handler that an interpolated string, or the sum of such strings, is converted to.
+        static IInterpolatedStringHandlerCreationOperation? Handler(IOperation? operation)
+        {
+            for (var current = operation; current != null; current = current.Parent)
+            {
+                switch (current)
+                {
+                    case IInterpolatedStringHandlerCreationOperation handler:
+                        return handler;
+                    case IInterpolatedStringOperation or IInterpolatedStringAdditionOperation:
+                        continue;
+                    default:
+                        return null;
+                }
+            }
+
+            return null;
+        }
+
+        // The calls that an interpolated string handler makes without naming them: its constructor and each Append call.
+        static IEnumerable<System.Collections.Immutable.ImmutableArray<IArgumentOperation>> Handled(IInterpolatedStringHandlerCreationOperation handler) =>
+            handler.DescendantsAndSelf().Where(operation => operation.IsImplicit).Select(operation => operation switch
+            {
+                IInvocationOperation call => call.Arguments,
+                IObjectCreationOperation creation => creation.Arguments,
+                _ => []
+            });
+
+        // A collection expression creates its type and calls Add, or a builder method, without naming either.
+        static ICollectionExpressionOperation? Collected(IOperation? operation) => operation switch
+        {
+            ICollectionExpressionOperation collection => collection,
+            IConversionOperation { Operand: ICollectionExpressionOperation collection } => collection,
+            _ => null
+        };
+
+        // Whether a method that the collection expression calls can take the line or the text: the operations do not show the
+        // Add calls, so any Add of the type that takes one element counts.
+        static bool Implicit(ICollectionExpressionOperation collection, string attribute, Compilation compilation)
+        {
+            if (collection.ConstructMethod?.Parameters.Any(parameter => Takes(parameter, attribute)) == true)
+            {
+                return true;
+            }
+
+            if (collection.Elements.Length == 0 || collection.Type is not { } type)
+            {
+                return false;
+            }
+
+            // Only an Add that takes one element (every other parameter optional) and that an element converts to. An element
+            // whose type is unknown can call any.
+            var adds = Hierarchy(type).SelectMany(current => current.GetMembers("Add")).OfType<IMethodSymbol>()
+                .Concat(type.AllInterfaces.SelectMany(face => face.GetMembers("Add")).OfType<IMethodSymbol>())
+                .Where(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional || parameter.IsParams)).ToArray();
+            return collection.Elements.Any(element => Element(element) is not { } added
+                ? adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)))
+                : adds.Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)) &&
+                    // A generic Add infers its type arguments from the element, which this does not: count it.
+                    (add.IsGenericMethod || add.Parameters[0].Type.TypeKind == TypeKind.TypeParameter ||
+                        compilation.ClassifyConversion(added, add.Parameters[0].Type).IsImplicit)));
+
+            // The type of what an element adds, before C# converts it. Null for a constant, which converts to more types.
+            static ITypeSymbol? Element(IOperation element) => element switch
+            {
+                ISpreadOperation spread => spread.ElementType,
+                IConversionOperation { IsImplicit: true, Operand: var operand } => operand.ConstantValue.HasValue ? null : operand.Type,
+                _ => element.ConstantValue.HasValue ? null : element.Type
+            };
+        }
+
+        static IEnumerable<ITypeSymbol> Hierarchy(ITypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                yield return current;
+            }
+        }
+
+        // The Add calls that a collection initializer makes, also of a collection that a member initializer fills.
+        static IEnumerable<IInvocationOperation> Added(IObjectCreationOperation creation) =>
+            creation.Initializer?.DescendantsAndSelf().OfType<IInvocationOperation>().Where(call => call.IsImplicit) ?? [];
+
+        static bool LeavesOut(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, string attribute) => arguments.Any(argument =>
+            argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && Takes(parameter, attribute));
+
+        static bool Takes(IParameterSymbol parameter, string attribute) =>
+            parameter.GetAttributes().Any(applied => applied.AttributeClass?.ToDisplayString() == attribute);
+
+        // The member whose code makes the call, as the index names it.
+        string? Owner(SyntaxNode node)
+        {
+            foreach (var ancestor in node.AncestorsAndSelf())
+            {
+                var symbol = ancestor switch
+                {
+                    PrimaryConstructorBaseTypeSyntax { Parent.Parent: TypeDeclarationSyntax type } => model.GetDeclaredSymbol(type, token)?.InstanceConstructors
+                        .FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) == type)),
+                    GlobalStatementSyntax { Parent: CompilationUnitSyntax unit } => model.GetDeclaredSymbol(unit, token),
+                    AccessorDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or
+                        VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } => model.GetDeclaredSymbol(ancestor, token),
+                    _ => null
+                };
+                if (symbol is { ContainingType: not null })
+                {
+                    return Key(symbol);
+                }
+            }
+
+            return null;
         }
     }
 
@@ -303,6 +822,7 @@ internal sealed class SourceImpact
             Changed.Add(key);
             _file.Changed.Add(key);
             RecordRemoved(old, [method]);
+            RecordDropped(key, old, method);
         }
 
         foreach (var (old, current) in changes.Edits)
@@ -366,6 +886,10 @@ internal sealed class SourceImpact
                 !change.Changed.Contains(key + "::" + method.Identifier.ValueText))
             {
                 Touched.Types.Add(key);
+                // A registration in it can name another type now, and nothing tells which one it named before. So can its base list
+                // or a constructor, which changes what creating it runs.
+                Touched.Rebound.Add(key);
+                Touched.Initialized.Add(key);
                 change.Types.Add(key);
                 change.TypeMembers.Add(key + "::*");
             }
@@ -427,6 +951,32 @@ internal sealed class SourceImpact
         }
     }
 
+    /// <summary>
+    /// Which base that a removed or changed type no longer lists could have configured an Entity Framework model, which keeps the
+    /// change from being followed into tests. Null when none could.
+    /// </summary>
+    /// <param name="files">The changed files that a project can use, or null for all of them.</param>
+    internal string? ModelConfigurationReason(IReadOnlySet<string>? files)
+    {
+        if (Reach == null)
+        {
+            return null;
+        }
+
+        foreach (var (file, change) in _files.Where(pair => files == null || pair.Key.Length == 0 || files.Contains(pair.Key))
+                     .OrderBy(pair => pair.Key, StringComparer.Ordinal).Append(new("", _rebound)))
+        {
+            if (change.Bases.FirstOrDefault(removed => Reach.MayBeModelConfiguration(removed, Touched.Types)) is { } removed)
+            {
+                return (file.Length > 0 ? file + ": " : "") + (removed is { Owner: { } owner, Written: { } written }
+                    ? $"{owner} no longer lists {written}, which could have been an Entity Framework configuration"
+                    : "a type can have stopped naming a base that could have been an Entity Framework configuration");
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The bases that removed or changed types no longer list. For tests.</summary>
     internal IEnumerable<TypeChanges.RemovedBase> RemovedBases => _files.Values.SelectMany(change => change.Bases);
 
@@ -440,6 +990,8 @@ internal sealed class SourceImpact
     internal void ResolveBases(Compilation compilation, ProjectInfo? project = null, CancellationToken token = default)
     {
         string[]? globals = null;
+        // The syntax trees name files by their full paths.
+        HashSet<string>? changed = null;
         foreach (var (file, change) in _files)
         {
             if (file.Length == 0 || project?.Inputs.Contains(file) == false || change.RemovedBases.All(removed => removed.Scopes.Count == 0) ||
@@ -455,7 +1007,7 @@ internal sealed class SourceImpact
                 .Select(directive => TypeChanges.Dotted((NameSyntax)directive.NamespaceOrType!).Replace("global::", ""))];
             foreach (var removed in change.RemovedBases.Where(removed => removed.Scopes.Count > 0))
             {
-                if (Resolve(removed) is { } result)
+                if (Resolve(removed, file) is { } result)
                 {
                     change.ResolvedBases.Add(result);
                 }
@@ -465,15 +1017,61 @@ internal sealed class SourceImpact
         }
 
         // Null when a library type that is no model configuration was found.
-        TypeChanges.RemovedBase? Resolve(TypeChanges.RemovedBase removed)
+        TypeChanges.RemovedBase? Resolve(TypeChanges.RemovedBase removed, string file)
         {
             var parts = removed.Name.Split('.');
+            // A nested type finds its base first in the types around it, with what they inherit.
+            foreach (var container in removed.Containers)
+            {
+                if (container.TypeParameters.Contains(parts[0].Split('`')[0]) || compilation.GetTypeByMetadataName(container.MetadataName) is not { } outer)
+                {
+                    return removed.AsUnknown();
+                }
+
+                // The current compilation only tells what the removed type found when the edit changed none of the types it looked in,
+                // other than removing it from the container: no base or nested type of theirs, also in a partial declaration elsewhere.
+                changed ??= _files.Keys.Where(path => path.Length > 0).Select(Path.GetFullPath).ToHashSet(Repository.PathsComparer);
+                var path = Path.GetFullPath(file);
+                if (Owners(outer).Any(owner => owner.DeclaringSyntaxReferences.Any(reference => changed.Contains(reference.SyntaxTree.FilePath) &&
+                        (!SymbolEqualityComparer.Default.Equals(owner, outer) || !Repository.PathsComparer.Equals(reference.SyntaxTree.FilePath, path)))))
+                {
+                    return removed.AsUnknown();
+                }
+
+                var (inner, ambiguous) = Inner(outer, parts[0]);
+                // A type that the edit added to the container, whose name the removed type found elsewhere before.
+                if (ambiguous || inner != null && SymbolEqualityComparer.Default.Equals(inner.ContainingType, outer) && !container.Nested.Contains(parts[0]) &&
+                    inner.DeclaringSyntaxReferences.Any(reference => Repository.PathsComparer.Equals(reference.SyntaxTree.FilePath, path)))
+                {
+                    return removed.AsUnknown();
+                }
+
+                if (inner == null)
+                {
+                    // The edit removed a type of that name from it, or nothing there had that name.
+                    if (container.Nested.Contains(parts[0]))
+                    {
+                        return removed.AsUnknown();
+                    }
+
+                    continue;
+                }
+
+                INamespaceOrTypeSymbol? current = inner;
+                foreach (var part in parts.Skip(1))
+                {
+                    current = current == null ? null : Member(current, part, typesOnly: false);
+                }
+
+                return current is INamedTypeSymbol type ? Found(type) : removed.AsUnknown();
+            }
+
             for (var i = 0; i < removed.Scopes.Count; i++)
             {
                 var (namespaces, imported) = removed.Scopes[i];
                 if (ReferenceEquals(namespaces, TypeChanges.RemovedBase.Unresolvable))
                 {
-                    return TypeChanges.RemovedBase.Unknown;
+                    return removed.AsUnknown();
                 }
 
                 IEnumerable<string[]> spaces = namespaces;
@@ -506,27 +1104,55 @@ internal sealed class SourceImpact
                     else if (current != null || Member(space, parts[0], typesOnly: imported) != null)
                     {
                         // The name leads somewhere that is not a type, which the compiler would not accept.
-                        return TypeChanges.RemovedBase.Unknown;
+                        return removed.AsUnknown();
                     }
                 }
 
-                if (found.Count == 1 && found.First() is var symbol)
+                if (found.Count == 1)
                 {
-                    if (Configures(symbol))
-                    {
-                        return TypeChanges.RemovedBase.Unknown;
-                    }
-
-                    return symbol.DeclaringSyntaxReferences.Length == 0 ? null : removed with { Resolved = MetadataName(symbol) };
+                    return Found(found.First());
                 }
 
                 if (found.Count > 1)
                 {
-                    return TypeChanges.RemovedBase.Unknown;
+                    return removed.AsUnknown();
                 }
             }
 
-            return TypeChanges.RemovedBase.Unknown;
+            return removed.AsUnknown();
+
+            TypeChanges.RemovedBase? Found(INamedTypeSymbol symbol) => Configures(symbol) ? removed.AsUnknown()
+                : symbol.DeclaringSyntaxReferences.Length == 0 ? null : removed with { Resolved = MetadataName(symbol), Containers = [] };
+        }
+
+        // A type that the container declares or inherits, and that code inside it can use.
+        (INamedTypeSymbol? Type, bool Ambiguous) Inner(INamedTypeSymbol container, string part)
+        {
+            var tick = part.IndexOf('`');
+            var name = tick < 0 ? part : part[..tick];
+            var arity = tick < 0 ? 0 : int.Parse(part[(tick + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var owner in Owners(container))
+            {
+                var types = owner.GetTypeMembers(name, arity).Where(type => compilation.IsSymbolAccessibleWithin(type, container)).ToArray();
+                if (types.Length > 0)
+                {
+                    return (types.Length == 1 ? types[0] : null, types.Length > 1);
+                }
+            }
+
+            return (null, false);
+        }
+
+        // The types that code inside the container finds nested types in, in order.
+        static IEnumerable<INamedTypeSymbol> Owners(INamedTypeSymbol container) =>
+            container.TypeKind == TypeKind.Interface ? container.AllInterfaces.Prepend(container) : Bases(container);
+
+        static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.BaseType)
+            {
+                yield return current;
+            }
         }
 
         INamespaceSymbol? Namespace(string name)
@@ -605,10 +1231,16 @@ internal sealed class SourceImpact
                     change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
                 }
 
+                // Code that lists the names it mentions, such as the assembly attributes that every test host creates, only
+                // binds differently when it mentions one of them.
+                var members = part.Members.Where(pair => pair.Value.Mentions?.Overlaps(names) != false).Select(pair => pair.Key).ToArray();
                 Touched.Types.UnionWith(part.Types.Keys);
-                Touched.Members.UnionWith(part.Members.Keys);
+                Touched.Members.UnionWith(members);
+                // A registration among them can name another type now, and so can what creating them runs.
+                Touched.Dropped.UnionWith(members);
+                Touched.Initialized.UnionWith(part.Types.Keys);
                 change.Types.UnionWith(part.Types.Keys);
-                change.TypeMembers.UnionWith(part.Members.Keys);
+                change.TypeMembers.UnionWith(members);
             }
         }
     }
@@ -625,6 +1257,86 @@ internal sealed class SourceImpact
                     name.Identifier.ValueText));
     }
 
+    /// <summary>Records a method whose edit dropped a statement, such as a registration of a module initializer.</summary>
+    internal void RecordDropped(string key, BaseMethodDeclarationSyntax old, BaseMethodDeclarationSyntax current)
+    {
+        var kept = Statements(current).GroupBy(text => text, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        foreach (var statement in Statements(old))
+        {
+            if (!kept.TryGetValue(statement, out var count) || count == 0)
+            {
+                Touched.Dropped.Add(key);
+                return;
+            }
+
+            kept[statement] = count - 1;
+        }
+
+        // A call that an expression body makes is the same as that of a statement, which only adds a semicolon.
+        static IEnumerable<string> Statements(BaseMethodDeclarationSyntax method) =>
+            (method.ExpressionBody is { } arrow ? [arrow.Expression] : method.Body?.Statements ?? (IEnumerable<SyntaxNode>)[])
+            .Select(statement => statement is ExpressionStatementSyntax { Expression: var expression } ? expression : statement)
+            .Select(statement => string.Concat(statement.DescendantTokens().Select(token => token.Text)));
+    }
+
+    /// <summary>
+    /// Records the types whose constructors, static constructor, field and property initializers, parameters or bases the edit
+    /// changed: what creating one, or first using its type, runs. That includes declarations that only one version has.
+    /// </summary>
+    internal void RecordInitialization(SyntaxNode old, SyntaxNode current)
+    {
+        var before = Initialization(old);
+        var after = Initialization(current);
+        foreach (var (key, text) in after)
+        {
+            // A declaration that only the new version has can be a part of a partial type that existed elsewhere, such as a
+            // constructor that new Factory() binds to now. For a new type, the entry does no harm.
+            if (before.TryGetValue(key, out var earlier) ? earlier != text : text.Length > 0)
+            {
+                Touched.Initialized.Add(key);
+            }
+        }
+
+        // A declaration that only the old version has, such as a part of a partial type that lives on in another file, took its
+        // constructors and initializers along.
+        foreach (var (key, text) in before)
+        {
+            if (!after.ContainsKey(key) && text.Length > 0)
+            {
+                Touched.Initialized.Add(key);
+            }
+        }
+
+        static Dictionary<string, string> Initialization(SyntaxNode root) => root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+            .GroupBy(TypeChanges.Key, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => string.Join("\n", group.SelectMany(type =>
+                type.Members.Where(member => member is ConstructorDeclarationSyntax or BaseFieldDeclarationSyntax or PropertyDeclarationSyntax { Initializer: not null })
+                    .Cast<SyntaxNode>().Prepend(type.ParameterList).Prepend(type.BaseList).OfType<SyntaxNode>())
+                .Select(node => string.Concat(node.DescendantTokens().Select(token => token.Text)))), StringComparer.Ordinal);
+    }
+
+    /// <summary>Records the methods of a generated file whose new output dropped a statement of the old one.</summary>
+    internal void RecordDropped(SyntaxNode old, SyntaxNode current)
+    {
+        var methods = current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
+            .GroupBy(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
+        {
+            var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
+            // An overload counts with the others under one key: compare it with the one that has the same parameters.
+            if (methods.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList)) is { } counterpart)
+            {
+                RecordDropped(key, method, counterpart);
+            }
+            else
+            {
+                // Renamed or gone, so what it registered cannot be told apart from what another initializer registers now.
+                Touched.MayHaveDropped = true;
+            }
+        }
+    }
+
     // #region only names a part of the file for an editor.
     private static SyntaxTrivia? UnsupportedDirective(SyntaxNode node) => node.ContainsDirectives
         ? node.DescendantTrivia().Where(trivia => trivia.IsDirective && !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia) &&
@@ -634,6 +1346,9 @@ internal sealed class SourceImpact
 
     private static bool UnsupportedDirectives(SyntaxNode node) => UnsupportedDirective(node) != null;
 
+    private static IEnumerable<string> NullableDirectives(SyntaxNode node) => node.DescendantTrivia()
+        .Where(trivia => trivia.IsKind(SyntaxKind.NullableDirectiveTrivia)).Select(trivia => trivia.ToString().Trim());
+
     /// <summary>
     /// Records edited, added and removed methods between two versions of a file. A missing version
     /// is an added or deleted file. Returns false when the difference reaches outside those members.
@@ -642,9 +1357,21 @@ internal sealed class SourceImpact
     {
         var oldRoot = CSharpSyntaxTree.ParseText(before ?? "").GetRoot();
         var root = CSharpSyntaxTree.ParseText(after ?? "").GetRoot();
+        if (root.ContainsDiagnostics || oldRoot.ContainsDiagnostics || UnsupportedDirectives(root) || UnsupportedDirectives(oldRoot))
+        {
+            return false;
+        }
+
+        // Only comments and whitespace changed. Code that #if leaves out is trivia too, so this comes after the directives.
+        // #nullable changes the nullability that metadata and reflection report.
+        if (before != null && after != null && SyntaxFactory.AreEquivalent(oldRoot, root) && NullableDirectives(oldRoot).SequenceEqual(NullableDirectives(root)))
+        {
+            _file.OnlyTrivia = true;
+            return true;
+        }
+
         if (root.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type => type.TypeParameterList != null) ||
-            oldRoot.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type => type.TypeParameterList != null) ||
-            root.ContainsDiagnostics || oldRoot.ContainsDiagnostics || UnsupportedDirectives(root) || UnsupportedDirectives(oldRoot))
+            oldRoot.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type => type.TypeParameterList != null))
         {
             return false;
         }
@@ -704,6 +1431,7 @@ internal sealed class SourceImpact
             {
                 Record(method);
                 RecordRemoved(oldMethods[identity], [method]);
+                RecordDropped(Containers(method) + "::" + method.Identifier.ValueText, oldMethods[identity], method);
             }
         }
 
@@ -1556,6 +2284,12 @@ internal sealed class SourceImpact
         if (_calls.Count == 0)
         {
             return null;
+        }
+
+        // Nothing to reach: the edit only moved lines that no call passes on.
+        if (Changed.Count == 0 && !_typeLevel)
+        {
+            return false;
         }
 
         var seen = new HashSet<string>();
