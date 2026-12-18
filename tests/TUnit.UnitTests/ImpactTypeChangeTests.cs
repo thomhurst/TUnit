@@ -500,6 +500,21 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Changed_Alias_Changes_How_The_Types_That_Use_It_Are_Created()
+    {
+        // The base list reads the same, but Base names a type whose constructor does nothing now.
+        const string before = "namespace Lib { using Base = Lib.Loud; public sealed class Factory : Base { public static readonly Factory Instance = new Factory(); } " +
+            "public class Loud { public Loud() => System.Console.WriteLine(); } public class Quiet { } }";
+        var after = before.Replace("using Base = Lib.Loud;", "using Base = Lib.Quiet;");
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after, path: Path.GetFullPath("Code.cs"))], ImpactReachabilityTests.References);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);
+        await Assert.That(source.Touched.Rebound).Contains("Lib.Factory");
+        await Assert.That(source.Touched.Initialized).Contains("Lib.Factory");
+    }
+
+    [Test]
     public async Task A_Recorded_Generic_Type_Matches_Its_Changed_Declaration()
     {
         const string before = "namespace Lib; public class Box<T, U> { public int Size() => 1; public int Other() => 1; }";
@@ -799,6 +814,7 @@ public class ImpactTypeChangeTests
     [Arguments("code that #if leaves out", "Other.cs", "=> 1;\n#endif", "=> 2;\n#endif", "all")]
     [Arguments("a comment above a collection initializer whose Add takes the line", "Bag.cs", "// top\n", "// top\n// more\n", "CallsG,CallsK")]
     [Arguments("a comment above a collection expression whose Add takes the line", "Bag.cs", "// list\n", "// list\n// more\n", "CallsK")]
+    [Arguments("spaces in a collection expression whose Add does not pass its text on", "Bag.cs", "=> [5];", "=> [ 5 ];", "")]
     [Arguments("spaces in an element whose Add passes its text on", "Bag.cs", "{ 1+2, \"x\" }", "{ 1 + 2, \"x\" }", "CallsH")]
     [Arguments("a comment in an element when only the constructor leaves out the text", "Bag.cs", "new Box { 3 }", "new Box { 3 /* note */ }", "")]
     [Arguments("line breaks that a checkout turned into CRLF", "Lib.cs", "\n", "\r\n", "")]
@@ -831,11 +847,14 @@ public class ImpactTypeChangeTests
                 "    public void Add(int value) { }\n    public System.Collections.IEnumerator GetEnumerator() => null!;\n}\n" +
                 "public class G\n{\n// top\n    public Bag Make() => new Bag { 1 };\n}\n" +
                 "public class K\n{\n// list\n    public Bag Make() => [1];\n}\n" +
+                "public class Pair : System.Collections.IEnumerable\n{\n    public void Add(int value) { }\n" +
+                "    public void Add(int value, string other, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n" +
+                "    public System.Collections.IEnumerator GetEnumerator() => null!;\n    public Pair Make() => [5];\n}\n" +
                 "public class H\n{\n    public Bag Make() => new Bag(0) { { 1+2, \"x\" } };\n    public Box Pack() => new Box { 3 };\n}\n",
             ["Audit.cs"] = "namespace TUnit.Example;\n// top\n[Audit] public class D { }\n" +
                 "public sealed class AuditAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { }\n",
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
-                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); }"
+                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); }"
         };
         await Assert.That(Select(files, Edit(files, (file, old, text)))).IsEqualTo(expected).Because(scenario);
     }

@@ -615,11 +615,13 @@ internal sealed class SourceImpact
         };
 
         // Whether a method that the collection expression calls can take the line or the text: the operations do not show the
-        // Add calls, so any Add of the type counts.
+        // Add calls, so any Add of the type that takes one element counts.
         static bool Implicit(ICollectionExpressionOperation collection, string attribute) =>
             collection.ConstructMethod?.Parameters.Any(parameter => Takes(parameter, attribute)) == true ||
             collection.Elements.Length > 0 && collection.Type is { } type && Hierarchy(type).SelectMany(current => current.GetMembers("Add")).OfType<IMethodSymbol>()
                 .Concat(type.AllInterfaces.SelectMany(face => face.GetMembers("Add")).OfType<IMethodSymbol>())
+                // Only an Add that takes one element: every other parameter optional.
+                .Where(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional || parameter.IsParams))
                 .Any(add => add.Parameters.Any(parameter => Takes(parameter, attribute)));
 
         static IEnumerable<ITypeSymbol> Hierarchy(ITypeSymbol type)
@@ -761,8 +763,10 @@ internal sealed class SourceImpact
                 !change.Changed.Contains(key + "::" + method.Identifier.ValueText))
             {
                 Touched.Types.Add(key);
-                // A registration in it can name another type now, and nothing tells which one it named before.
+                // A registration in it can name another type now, and nothing tells which one it named before. So can its base list
+                // or a constructor, which changes what creating it runs.
                 Touched.Rebound.Add(key);
+                Touched.Initialized.Add(key);
                 change.Types.Add(key);
                 change.TypeMembers.Add(key + "::*");
             }
@@ -1109,8 +1113,9 @@ internal sealed class SourceImpact
                 var members = part.Members.Where(pair => pair.Value.Mentions?.Overlaps(names) != false).Select(pair => pair.Key).ToArray();
                 Touched.Types.UnionWith(part.Types.Keys);
                 Touched.Members.UnionWith(members);
-                // A registration among them can name another type now.
+                // A registration among them can name another type now, and so can what creating them runs.
                 Touched.Dropped.UnionWith(members);
+                Touched.Initialized.UnionWith(part.Types.Keys);
                 change.Types.UnionWith(part.Types.Keys);
                 change.TypeMembers.UnionWith(members);
             }
