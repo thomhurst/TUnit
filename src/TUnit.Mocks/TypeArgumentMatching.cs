@@ -19,8 +19,8 @@ internal static class TypeArgumentMatching
     /// Determines whether a setup configured with <paramref name="setupTypeArgs"/> matches a call
     /// made with <paramref name="callTypeArgs"/>. A default setup array (non-generic method,
     /// or generic method whose setup did not specify type args) matches any call. A default
-    /// call array (the dispatch path did not supply type arguments — e.g. partial/wrap virtual
-    /// methods) is not discriminated, so it matches any setup. Otherwise the arity must match and
+    /// call array (the dispatch path did not supply type arguments, as for a non-generic method)
+    /// is not discriminated, so it matches any setup. Otherwise the arity must match and
     /// each slot must be equal or a wildcard marker.
     /// </summary>
     public static bool Matches(ImmutableArray<Type> setupTypeArgs, ImmutableArray<Type> callTypeArgs)
