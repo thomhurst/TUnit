@@ -91,101 +91,111 @@ internal static class MockMembersBuilder
         {
             EventRaiserBuilder.EmitInterfaces(writer, model);
 
-            // Extension methods class
-            using (writer.Block($"{model.Visibility} static class {safeName}_MockMemberExtensions"))
+            // The extension class is skipped when a referenced assembly that mocks the same type
+            // already declares it (MemberSurfaceDeclaredElsewhere): both copies are public in this
+            // globally-imported namespace, so a second one makes every setup call ambiguous
+            // (CS0121). The referenced surface is receiver-based — the engine comes from the mock
+            // instance — so it also drives mocks this compilation creates. The raiser interfaces
+            // above stay: the impl implements them, and being internal they cannot clash across
+            // assemblies. See issue #7974.
+            if (!model.MemberSurfaceDeclaredElsewhere)
             {
-                if (model.IsSecondaryMemberSurface)
+                // Extension methods class
+                using (writer.Block($"{model.Visibility} static class {safeName}_MockMemberExtensions"))
                 {
-                    EmitSecondaryMemberIdResolver(writer, model, mockableType);
+                    if (model.IsSecondaryMemberSurface)
+                    {
+                        EmitSecondaryMemberIdResolver(writer, model, mockableType);
+                    }
+
+                    bool firstMember = true;
+
+                    // Pre-compute which methods need their `out` parameters kept in the extension
+                    // signature to avoid CS0111 collisions. A method needs disambiguation when
+                    // some other method on the model shares the same name AND the same
+                    // matchable-parameter signature (i.e. parameters excluding out).
+                    // Exclude non-static-abstract explicit interface implementations — they are
+                    // forwarding shims (e.g. IEnumerable.GetEnumerator) with no independent
+                    // setup/verify. Static abstract methods legitimately use ExplicitInterfaceName
+                    // for bridge interface generation and still need setup extensions.
+                    var instanceMethods = new EquatableArray<MockMemberModel>(
+                        model.Methods.Where(IsConfigurableMethod).ToImmutableArray());
+                    var methodsWithDisambiguation = ApplyOutDisambiguation(instanceMethods);
+
+                    // Methods
+                    foreach (var method in methodsWithDisambiguation)
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GenerateMemberMethod(writer, method, model, safeName);
+                    }
+
+                    // Properties -- extension properties via C# 14 extension blocks
+                    // (skip ref struct properties — can't use PropertyMockCall<RefStruct>)
+                    var memberProps = model.Properties
+                        .Where(p => p.IsSignatureAccessibleFromAssembly
+                            && p.IsConfigurableSurfaceProperty
+                            && (p.ExplicitInterfaceName is null || p.IsStaticAbstract))
+                        .ToList();
+                    if (memberProps.Count > 0)
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GeneratePropertyExtensionBlock(writer, memberProps, model, safeName);
+                    }
+
+                    // Indexers -- expose as Item(...)/SetItem(..., value) extension methods so
+                    // setups and verifications can target distinct index values independently.
+                    // Each indexer overload (different parameter signature) gets its own pair, except
+                    // an alias sharing another indexer's ids — that indexer already generates the pair,
+                    // and a second copy would be a duplicate overload (CS0111, #6829). An explicit
+                    // indexer that owns its ids keeps its own surface.
+                    var indexers = model.Properties
+                        .Where(p => p.IsIndexer
+                            && p.IsSignatureAccessibleFromAssembly
+                            && !p.IsSharedSlotAlias
+                            && !p.IsStaticAbstract
+                            && !p.IsRefStructReturn
+                            && !p.IsReturnTypeStaticAbstractInterface)
+                        .ToList();
+                    foreach (var indexer in indexers)
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GenerateIndexerExtensionMethods(writer, indexer, model);
+                    }
+
+                    // Raise extension methods for events (skip static abstract)
+                    if (instanceEvents.Length > 0)
+                    {
+                        if (!firstMember) writer.AppendLine();
+                        firstMember = false;
+                        GenerateRaiseExtensionMethods(writer, model);
+                    }
+
+                    // net9.0+ ergonomic polyfills: restore instance-style mock.Reset() /
+                    // mock.VerifyAll() / mock.Invocations etc. for users via low-priority extensions
+                    // emitted into THIS static class. [OverloadResolutionPriority] only ranks within a
+                    // single containing type, so the polyfills must live alongside the generated
+                    // setup/verify extensions. When the mocked interface already declares a member of
+                    // that name, we skip the corresponding polyfill to avoid a CS0111 duplicate — the
+                    // framework operation is still reachable via the static helper (Mock.Reset(m), …).
+                    // Secondary-member files skip them — the primary _MockMembers file already emits
+                    // polyfills for Mock<T1>, and a duplicate would be a CS0121 at every call site.
+                    if (!model.IsSecondaryMemberSurface)
+                    {
+                        GenerateMockControlPolyfills(writer, model, isFirstMember: firstMember);
+                    }
                 }
 
-                bool firstMember = true;
-
-                // Pre-compute which methods need their `out` parameters kept in the extension
-                // signature to avoid CS0111 collisions. A method needs disambiguation when
-                // some other method on the model shares the same name AND the same
-                // matchable-parameter signature (i.e. parameters excluding out).
-                // Exclude non-static-abstract explicit interface implementations — they are
-                // forwarding shims (e.g. IEnumerable.GetEnumerator) with no independent
-                // setup/verify. Static abstract methods legitimately use ExplicitInterfaceName
-                // for bridge interface generation and still need setup extensions.
-                var instanceMethods = new EquatableArray<MockMemberModel>(
-                    model.Methods.Where(IsConfigurableMethod).ToImmutableArray());
-                var methodsWithDisambiguation = ApplyOutDisambiguation(instanceMethods);
-
-                // Methods
-                foreach (var method in methodsWithDisambiguation)
+                // Generate unified sealed classes for qualifying methods
+                var instanceEventArray = new EquatableArray<MockEventModel>(
+                    instanceEvents.ToImmutableArray());
+                foreach (var method in WrappedMethods(model, hasEvents))
                 {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GenerateMemberMethod(writer, method, model, safeName);
+                    writer.AppendLine();
+                    GenerateUnifiedSealedClass(writer, method, safeName, instanceEventArray, model.Visibility, model);
                 }
-
-                // Properties -- extension properties via C# 14 extension blocks
-                // (skip ref struct properties — can't use PropertyMockCall<RefStruct>)
-                var memberProps = model.Properties
-                    .Where(p => p.IsSignatureAccessibleFromAssembly
-                        && p.IsConfigurableSurfaceProperty
-                        && (p.ExplicitInterfaceName is null || p.IsStaticAbstract))
-                    .ToList();
-                if (memberProps.Count > 0)
-                {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GeneratePropertyExtensionBlock(writer, memberProps, model, safeName);
-                }
-
-                // Indexers -- expose as Item(...)/SetItem(..., value) extension methods so
-                // setups and verifications can target distinct index values independently.
-                // Each indexer overload (different parameter signature) gets its own pair, except
-                // an alias sharing another indexer's ids — that indexer already generates the pair,
-                // and a second copy would be a duplicate overload (CS0111, #6829). An explicit
-                // indexer that owns its ids keeps its own surface.
-                var indexers = model.Properties
-                    .Where(p => p.IsIndexer
-                        && p.IsSignatureAccessibleFromAssembly
-                        && !p.IsSharedSlotAlias
-                        && !p.IsStaticAbstract
-                        && !p.IsRefStructReturn
-                        && !p.IsReturnTypeStaticAbstractInterface)
-                    .ToList();
-                foreach (var indexer in indexers)
-                {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GenerateIndexerExtensionMethods(writer, indexer, model);
-                }
-
-                // Raise extension methods for events (skip static abstract)
-                if (instanceEvents.Length > 0)
-                {
-                    if (!firstMember) writer.AppendLine();
-                    firstMember = false;
-                    GenerateRaiseExtensionMethods(writer, model);
-                }
-
-                // net9.0+ ergonomic polyfills: restore instance-style mock.Reset() /
-                // mock.VerifyAll() / mock.Invocations etc. for users via low-priority extensions
-                // emitted into THIS static class. [OverloadResolutionPriority] only ranks within a
-                // single containing type, so the polyfills must live alongside the generated
-                // setup/verify extensions. When the mocked interface already declares a member of
-                // that name, we skip the corresponding polyfill to avoid a CS0111 duplicate — the
-                // framework operation is still reachable via the static helper (Mock.Reset(m), …).
-                // Secondary-member files skip them — the primary _MockMembers file already emits
-                // polyfills for Mock<T1>, and a duplicate would be a CS0121 at every call site.
-                if (!model.IsSecondaryMemberSurface)
-                {
-                    GenerateMockControlPolyfills(writer, model, isFirstMember: firstMember);
-                }
-            }
-
-            // Generate unified sealed classes for qualifying methods
-            var instanceEventArray = new EquatableArray<MockEventModel>(
-                instanceEvents.ToImmutableArray());
-            foreach (var method in WrappedMethods(model, hasEvents))
-            {
-                writer.AppendLine();
-                GenerateUnifiedSealedClass(writer, method, safeName, instanceEventArray, model.Visibility, model);
             }
         }
 

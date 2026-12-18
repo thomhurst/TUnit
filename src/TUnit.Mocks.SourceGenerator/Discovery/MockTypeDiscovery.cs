@@ -476,7 +476,7 @@ internal static class MockTypeDiscovery
         int memberIdCounter = 0;
         var methodModel = MemberDiscovery.CreateDelegateInvokeModel(invokeMethod, ref memberIdCounter, compilation);
 
-        return new MockTypeModel
+        var model = new MockTypeModel
         {
             FullyQualifiedName = delegateType.GetFullyQualifiedName(),
             OpenGenericTypeOfExpression = delegateType.GetOpenGenericTypeOfExpression(),
@@ -493,6 +493,13 @@ internal static class MockTypeDiscovery
             AllInterfaces = EquatableArray<string>.Empty,
             IsPublic = TypeAccessibility.IsEffectivelyPublic(delegateType),
             UseFallbackNamespace = MockNamespaceConflictDetector.HasConflict(compilation, delegateType),
+        };
+
+        // Same cross-assembly reuse as regular mocks — see CreateSingleTypeModel.
+        var memberExtensionClass = $"{Builders.MockImplBuilder.GetCompositeSafeName(model)}_MockMemberExtensions";
+        return model with
+        {
+            MemberSurfaceDeclaredElsewhere = MockDiscoveryCache.For(compilation).IsMemberSurfaceDeclared(memberExtensionClass, compilation)
         };
     }
 
@@ -590,7 +597,7 @@ internal static class MockTypeDiscovery
                 cancellationToken: cancellationToken)
             : EquatableArray<MockConstructorModel>.Empty;
 
-        return new MockTypeModel
+        var model = new MockTypeModel
         {
             FullyQualifiedName = namedType.GetFullyQualifiedName(),
             OpenGenericTypeOfExpression = namedType.GetOpenGenericTypeOfExpression(),
@@ -614,6 +621,15 @@ internal static class MockTypeDiscovery
             ExistingStaticExtensionOverloads = GetExistingStaticExtensionOverloads(namedType, compilation),
             IsPublic = TypeAccessibility.IsEffectivelyPublic(namedType),
             UseFallbackNamespace = MockNamespaceConflictDetector.HasConflict(compilation, namedType)
+        };
+
+        // The member surface class this model would emit may already be declared by a referenced
+        // assembly that mocks the same type; emitting a second copy makes every setup call
+        // ambiguous (CS0121). The referenced surface is reused instead — see MockTypeModel.
+        var memberExtensionClass = $"{Builders.MockImplBuilder.GetCompositeSafeName(model)}_MockMemberExtensions";
+        return model with
+        {
+            MemberSurfaceDeclaredElsewhere = MockDiscoveryCache.For(compilation).IsMemberSurfaceDeclared(memberExtensionClass, compilation)
         };
     }
 

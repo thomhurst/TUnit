@@ -38,6 +38,7 @@ internal sealed class MockDiscoveryCache
 
     private int _mayReferenceGeneratedStaticExtensions = -1;
     private Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol MockedType, IMethodSymbol Method)>>? _existingStaticExtensionMocks;
+    private Dictionary<string, INamedTypeSymbol>? _existingMemberExtensionClasses;
 
     private MockDiscoveryCache()
     {
@@ -118,6 +119,76 @@ internal sealed class MockDiscoveryCache
 
         return applicable ?? (IReadOnlyList<IMethodSymbol>)[];
     }
+
+    /// <summary>
+    /// Whether an accessible class named <paramref name="className"/> is declared in
+    /// <c>TUnit.Mocks.Generated</c> — the namespace the setup/verify surface lives in, which is
+    /// globally imported (see <c>MockImplBuilder.MemberSurfaceNamespace</c>), so an existing
+    /// declaration is a call-site clash (CS0121) rather than dead code. The generator never sees
+    /// its own output, so the class comes from this compilation's source or from a referenced
+    /// assembly that mocks the same type; only <c>TUnit.Mocks</c> referencers are walked (same
+    /// rationale as <see cref="ScanForStaticExtensions"/>).
+    /// </summary>
+    public bool IsMemberSurfaceDeclared(string className, Compilation compilation)
+    {
+        var index = Volatile.Read(ref _existingMemberExtensionClasses);
+        if (index is null)
+        {
+            // Pure computation over one compilation: a concurrent duplicate is equal and discarded.
+            Interlocked.CompareExchange(ref _existingMemberExtensionClasses, IndexMemberExtensionClasses(compilation), null);
+            index = _existingMemberExtensionClasses!;
+        }
+
+        return index.ContainsKey(className);
+    }
+
+    private static Dictionary<string, INamedTypeSymbol> IndexMemberExtensionClasses(Compilation compilation)
+    {
+        var index = new Dictionary<string, INamedTypeSymbol>(System.StringComparer.Ordinal);
+
+        IndexMemberExtensionClasses(compilation.Assembly.GlobalNamespace, index, compilation);
+        foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+        {
+            if (ReferencesTUnitMocks(assembly))
+            {
+                IndexMemberExtensionClasses(assembly.GlobalNamespace, index, compilation);
+            }
+        }
+
+        return index;
+    }
+
+    private static void IndexMemberExtensionClasses(INamespaceSymbol globalNamespace, Dictionary<string, INamedTypeSymbol> index, Compilation compilation)
+    {
+        // The surface namespace is fixed: every generated extension class is declared there.
+        var current = globalNamespace;
+        foreach (var segment in (ReadOnlySpan<string>)["TUnit", "Mocks", "Generated"])
+        {
+            current = current.GetMembers(segment).OfType<INamespaceSymbol>().FirstOrDefault();
+            if (current is null)
+            {
+                return;
+            }
+        }
+
+        foreach (var type in current.GetTypeMembers())
+        {
+            if ((!IsMemberExtensionName(type.Name) && !IsEventsExtensionName(type.Name))
+                || !type.IsStatic
+                || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+            {
+                continue;
+            }
+
+            index.TryAdd(type.Name, type);
+        }
+    }
+
+    private static bool IsMemberExtensionName(string name)
+        => name.EndsWith("_MockMemberExtensions", System.StringComparison.Ordinal);
+
+    private static bool IsEventsExtensionName(string name)
+        => name.EndsWith("_MockEventsExtensions", System.StringComparison.Ordinal);
 
     /// <summary>
     /// Whether an extension whose receiver is <paramref name="extended"/> applies to
