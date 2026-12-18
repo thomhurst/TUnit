@@ -1576,6 +1576,12 @@ internal sealed class Reachability
         // into text, it runs nothing. A local that is handed on later is an expression of its own.
         private bool Escapes(ExpressionSyntax expression)
         {
+            // A type written in code, such as the var of a local, is no value.
+            if (expression is TypeSyntax && model.GetSymbolInfo(expression, token).Symbol is ITypeSymbol)
+            {
+                return false;
+            }
+
             var value = (SyntaxNode)expression;
             while (value.Parent is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } ||
                    value.Parent is ConditionalExpressionSyntax conditional && conditional.Condition != value ||
@@ -1600,11 +1606,16 @@ internal sealed class Reachability
                     _ => true
                 },
                 AssignmentExpressionSyntax => false,
-                IsPatternExpressionSyntax or SwitchStatementSyntax or SwitchExpressionSyntax or InterpolationSyntax or ExpressionStatementSyntax => false,
+                // Text keeps only the name. A FormattableString or a handler of its own keeps the value.
+                InterpolationSyntax { Parent: InterpolatedStringExpressionSyntax text } =>
+                    model.GetTypeInfo(text, token).ConvertedType?.SpecialType is not (SpecialType.System_String or SpecialType.System_Object),
+                IsPatternExpressionSyntax or SwitchStatementSyntax or SwitchExpressionSyntax or ExpressionStatementSyntax => false,
                 BinaryExpressionSyntax binary => !binary.IsKind(SyntaxKind.EqualsExpression) && !binary.IsKind(SyntaxKind.NotEqualsExpression) &&
                     !binary.IsKind(SyntaxKind.IsExpression) && !binary.IsKind(SyntaxKind.AsExpression),
                 PrefixUnaryExpressionSyntax or CastExpressionSyntax => false,
-                ForEachStatementSyntax or ElementAccessExpressionSyntax or TypeOfExpressionSyntax => false,
+                // Each element goes into the loop variable, which hides it if its type does, as object does.
+                ForEachStatementSyntax loop => model.GetDeclaredSymbol(loop, token) is not ILocalSymbol element || !CarriesMember(element.Type),
+                ElementAccessExpressionSyntax or TypeOfExpressionSyntax => false,
                 _ => true
             };
 

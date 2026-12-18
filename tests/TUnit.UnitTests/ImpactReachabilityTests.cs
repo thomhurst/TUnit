@@ -511,6 +511,12 @@ public class ImpactReachabilityTests
     [Arguments("test that returns a test of its class to a library callback", """
         class Tests { [Test] public void Check() => Library.Use(new System.Func<object>(() => GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
         """)]
+    [Arguments("test that hands a library the tests of its class as objects of a loop", """
+        class Tests { [Test] public void Check() { foreach (object method in GetType().GetMethods()) Library.Use(method); } [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library a formattable text that holds a test of its class", """
+        class Tests { [Test] public void Check() => Library.Inspect($"{(object)GetType().GetMethod("Another")!}"); [Test] public static void Another() => App.Changed(); }
+        """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
         """)]
@@ -660,6 +666,10 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("session hook that checks an attribute of the test class", """
         class Hooks { [Before(HookType.TestSession)] public static void Log(object context) => Library.Use(context.GetType().IsDefined(typeof(System.ObsoleteAttribute), false)); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("session hook that counts the methods of the test class in a local", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) { var methods = context.GetType().GetMethods(); Library.Use(methods.Length); } }
         class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
         """)]
     [Arguments("session hook that writes the methods of the test class into its log", """
