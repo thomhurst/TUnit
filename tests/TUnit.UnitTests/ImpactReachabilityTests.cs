@@ -1328,6 +1328,10 @@ public class ImpactReachabilityTests
     [Arguments("AsksForString", "App")]
     [Arguments("AsksForStringByType", "App")]
     [Arguments("AsksThroughTheType", "App")]
+    [Arguments("AsksWithAMethodGroup", "App")]
+    [Arguments("AsksThroughAHelper", "App")]
+    [Arguments("AsksThroughAGenericHelperType", "App")]
+    [Arguments("AsksForStringByAnnotatedName", "App")]
     public async Task A_Registration_Of_Only_Library_Types_Runs_For_Code_That_Asks_For_Them(string test, string? hit)
     {
         // The factory runs for whoever asks the library for string, which need not use Widget.
@@ -1340,8 +1344,11 @@ public class ImpactReachabilityTests
                 {
                     Registry.RegisterWith<Widget>(Factory.Instance);
                     Registry.RegisterWith<string>(Factory.Instance);
+                    Registry.RegisterWith<List<string>>(Factory.Instance);
                 }
             }
+            static class Helper<T> { public static T Get() => Registry<T>.Resolve(); }
+            #nullable enable
             class Tests
             {
                 [Test] public void Check() { }
@@ -1349,6 +1356,11 @@ public class ImpactReachabilityTests
                 [Test] public void AsksForString() => Registry.Resolve<string>();
                 [Test] public void AsksForStringByType() => Library.RunAll(typeof(string));
                 [Test] public void AsksThroughTheType() => Registry<string>.Resolve();
+                [Test] public void AsksWithAMethodGroup() => Library.Use((Func<string>)Registry.Resolve<string>);
+                [Test] public void AsksThroughAHelper() => Get<string>();
+                [Test] public void AsksThroughAGenericHelperType() => Helper<string>.Get();
+                [Test] public void AsksForStringByAnnotatedName() => Registry.Resolve<List<string?>>();
+                static T Get<T>() => Registry.Resolve<T>();
             }
             """;
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -1358,6 +1370,28 @@ public class ImpactReachabilityTests
         touched.Types.Add("App");
         var hitKey = reach.Follow("Tests", test, ["Fixture"], new HashSet<string> { "App::Changed" }, touched).Hit;
         await Assert.That(hitKey is null ? null : hitKey.StartsWith("App", StringComparison.Ordinal) ? "App" : hitKey).IsEqualTo(hit);
+    }
+
+    [Test]
+    public async Task A_Registration_Of_Only_Library_Types_Needs_The_Same_Argument_Tokens()
+    {
+        // The argument lists join to the same text without spaces, but Flagisbool is another field than Flag is bool.
+        var code = Usings + App + """
+            class Widget { }
+            static class Startup
+            {
+                static object Flag = 1; static bool Flagisbool = false;
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                {
+                    Registry.Register<Widget>(() => Flag is bool ? null! : null!);
+                    Registry.Register<string>(() => Flagisbool ? null! : null!);
+                }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var initializer = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])).Members["Startup::Register"];
+        await Assert.That(initializer.Registers["Widget"]).Count().IsEqualTo(1);
+        await Assert.That(initializer.Ordinary).IsTrue();
     }
 
     [Test]

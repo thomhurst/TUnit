@@ -274,7 +274,9 @@ internal sealed class SourceImpact
         }
 
         // A deleted or added file can hold a constructor of a partial type that lives on in another file.
-        RecordInitialization(CSharpSyntaxTree.ParseText(before ?? "").GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
+        var (oldRoot, newRoot) = (CSharpSyntaxTree.ParseText(before ?? "").GetRoot(), CSharpSyntaxTree.ParseText(after ?? "").GetRoot());
+        RecordInitialization(oldRoot, newRoot);
+        RecordAdded(oldRoot, newRoot);
 
         if (before == null && after == null)
         {
@@ -884,8 +886,13 @@ internal sealed class SourceImpact
             }
 
             var key = TypeChanges.Key(type);
-            if (node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is not { } method ||
-                !change.Changed.Contains(key + "::" + method.Identifier.ValueText))
+            if (node.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault() is { } changed &&
+                change.Changed.Contains(key + "::" + changed.Identifier.ValueText))
+            {
+                // Its statements can read the same and name another type now.
+                Touched.Kept[key + "::" + changed.Identifier.ValueText] = new(StringComparer.Ordinal);
+            }
+            else
             {
                 Touched.Types.Add(key);
                 // A registration in it can name another type now, and nothing tells which one it named before. So can its base list
@@ -1394,14 +1401,12 @@ internal sealed class SourceImpact
         var methods = current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
             .GroupBy(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-        var counterparts = new HashSet<MethodDeclarationSyntax>();
         foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
             // An overload counts with the others under one key: compare it with the one that has the same parameters.
             if (methods.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList)) is { } counterpart)
             {
-                counterparts.Add(counterpart);
                 RecordDropped(key, method, counterpart);
             }
             else
@@ -1411,11 +1416,21 @@ internal sealed class SourceImpact
             }
         }
 
-        // A method that only the new output has, such as in a file that it added, registers nothing that the merge base did. Another
-        // declaration with its key, as in another project, can then keep nothing either.
-        foreach (var (key, declarations) in methods)
+        RecordAdded(old, current);
+    }
+
+    /// <summary>
+    /// A method that only the new version has, such as in a file that the edit added, registers nothing that the merge base did.
+    /// Another declaration with its key, as in another project, keeps nothing either: their registrations share keys.
+    /// </summary>
+    private void RecordAdded(SyntaxNode old, SyntaxNode current)
+    {
+        var before = old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
+            .ToLookup(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal);
+        foreach (var method in current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
-            if (declarations.Any(method => !counterparts.Contains(method)))
+            var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
+            if (!before[key].Any(earlier => earlier.ParameterList.IsEquivalentTo(method.ParameterList)))
             {
                 Touched.Kept[key] = new(StringComparer.Ordinal);
             }

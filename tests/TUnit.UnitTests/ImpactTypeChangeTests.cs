@@ -500,6 +500,32 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Changed_Alias_Keeps_No_Registration_Of_An_Initializer_That_Also_Changed()
+    {
+        // The Widget registration reads the same, but its callback calls FactoryB.Create now.
+        const string before = "namespace Lib { using Factory = Lib.FactoryA; static class Startup { internal static void Register() { Registry.Register<Widget>(Factory.Create); } } " +
+            "class Widget { } static class FactoryA { public static Widget Create() => new Widget(); } static class FactoryB { public static Widget Create() => new Widget(); } " +
+            "static class Registry { public static void Register<T>(System.Func<T> factory) { } } }";
+        var after = before.Replace("using Factory = Lib.FactoryA;", "using Factory = Lib.FactoryB;")
+            .Replace("Registry.Register<Widget>(Factory.Create); }", "Registry.Register<Widget>(Factory.Create); Registry.Register<Widget>(Factory.Create); }");
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        await Assert.That(source.Touched.Kept["Lib.Startup::Register"]).IsNotEmpty();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after, path: Path.GetFullPath("Code.cs"))], ImpactReachabilityTests.References);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);
+        await Assert.That(source.Touched.Kept["Lib.Startup::Register"]).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Method_That_Only_The_Edit_Adds_Keeps_No_Registration()
+    {
+        // Another project can declare Startup.Register with registrations at the same places.
+        var source = new SourceImpact();
+        source.Read("Code.cs", "static class Other { }", "static class Startup { internal static void Register() { Registry.Register<Widget>(F); } }", true);
+        await Assert.That(source.Touched.Kept["Startup::Register"]).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Changed_Alias_Changes_How_The_Types_That_Use_It_Are_Created()
     {
         // The base list reads the same, but Base names a type whose constructor does nothing now.

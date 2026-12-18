@@ -52,8 +52,8 @@ internal sealed class Reachability
         // the other members: SourceImpact counts them all as rebound.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public HashSet<string>? Mentions { get; set; }
-        // Types of libraries that the code asks a library for, as a type argument of a library method or with typeof. A registration
-        // of only types of libraries runs for that code.
+        // Types of libraries that the code can ask a library for: a type argument of a member it reaches, or of the type that
+        // declares it, or a typeof. A registration of only types of libraries runs for that code.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public HashSet<string>? Asks { get; set; }
         // A registration that leaves out a [CallerLineNumber] or [CallerArgumentExpression] argument: the compiler passes a value that
@@ -1460,6 +1460,10 @@ internal sealed class Reachability
             }
         }
 
+        // List<string?> and List<string> are the same type to a library.
+        private static readonly SymbolDisplayFormat LibraryFormat =
+            SourceImpact.KeyFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
         // Types of libraries that code asks a library for. Code that asks for a type of the repository uses it already.
         private void AddAsks(Member member, IEnumerable<ITypeSymbol> types)
         {
@@ -1477,7 +1481,7 @@ internal sealed class Reachability
         {
             if (!_libraryKeys.TryGetValue(type, out var key))
             {
-                _libraryKeys.Add(type, key = Library(type) ? type.ToDisplayString(SourceImpact.KeyFormat) : null);
+                _libraryKeys.Add(type, key = Library(type) ? type.ToDisplayString(LibraryFormat) : null);
             }
 
             return key;
@@ -1641,7 +1645,7 @@ internal sealed class Reachability
 
             return registrations;
 
-            static string Arguments(InvocationExpressionSyntax call) => string.Concat(call.ArgumentList.DescendantTokens().Select(token => token.Text));
+            static string Arguments(InvocationExpressionSyntax call) => string.Join(" ", call.ArgumentList.DescendantTokens().Select(token => token.Text));
         }
 
         /// <param name="initializer">The key of the member when it is a module initializer, whose registrations count only for their types.</param>
@@ -1685,19 +1689,13 @@ internal sealed class Reachability
                     AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);
                 }
 
-                // Not a case of the switch below: the call is an expression too. The type can be an argument of the method, as in
-                // Resolve<string>(), or of the type that declares it, as in Registry<string>.Resolve().
-                if (node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax &&
-                    model.GetSymbolInfo(node, token).Symbol is IMethodSymbol called && !InSource(called) &&
-                    (called.IsGenericMethod || called.ContainingType is { IsGenericType: true } || called.ContainingType?.ContainingType is { IsGenericType: true }))
-                {
-                    AddAsks(member, called.TypeArguments.Concat(AllTypeArguments(called.ContainingType)));
-                }
-
                 switch (node)
                 {
                     case GenericNameSyntax generic:
-                        AddNames(member.Names, generic.TypeArgumentList.Arguments.Select(argument => model.GetTypeInfo(argument, token).Type).OfType<ITypeSymbol>());
+                        var arguments = generic.TypeArgumentList.Arguments.Select(argument => model.GetTypeInfo(argument, token).Type).OfType<ITypeSymbol>().ToArray();
+                        AddNames(member.Names, arguments);
+                        // Such as a method group, Registry.Resolve<string>, which the switch does not hand to AddExpression.
+                        AddAsks(member, arguments);
                         break;
                     case TypeOfExpressionSyntax typeOf when model.GetTypeInfo(typeOf.Type, token).Type is { } type:
                         AddNames(member.Names, [type]);
@@ -2095,9 +2093,17 @@ internal sealed class Reachability
                 member.Unknown ??= owner.ToDisplayString() + "." + symbol.Name;
             }
 
+            // A type argument of any member it reaches, of a library or of the repository, which can pass it on to a library, as in
+            // Resolve<string>(), Registry<string>.Resolve or a generic helper of the repository that calls Registry.Resolve<T>().
+            if (symbol?.ContainingType is { } declaring && (declaring.IsGenericType || declaring.ContainingType != null))
+            {
+                AddAsks(member, AllTypeArguments(declaring));
+            }
+
             if (symbol is IMethodSymbol method)
             {
                 AddNames(member.Names, method.TypeArguments);
+                AddAsks(member, method.TypeArguments);
                 symbol = method.ReducedFrom ?? method;
             }
 
