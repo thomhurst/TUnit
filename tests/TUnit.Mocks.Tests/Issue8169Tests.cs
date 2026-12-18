@@ -33,6 +33,9 @@ public class Issue8169Tests
     {
         public virtual int Measure<U>(U value) where U : allows ref struct => -1;
         public virtual void Accept<U>(string name, U value) where U : allows ref struct { }
+
+        // U cannot be inferred from the arguments, so pass-through must name it.
+        public virtual string Describe<U>() where U : allows ref struct => typeof(U).Name;
     }
 
     [Test]
@@ -105,6 +108,16 @@ public class Issue8169Tests
 
         await Assert.That(mock.Object.Measure(1)).IsEqualTo(5);
         await Assert.That(mock.Object.Measure(new Payload(1))).IsEqualTo(-1);
+    }
+
+    [Test]
+    public async Task Wrapped_Virtual_Method_Passes_Its_Type_Argument_Through()
+    {
+        var mock = Mock.Wrap(new VirtualMeasurer());
+        mock.Describe<int>().Returns("configured");
+
+        await Assert.That(mock.Object.Describe<int>()).IsEqualTo("configured");
+        await Assert.That(mock.Object.Describe<Payload>()).IsEqualTo(nameof(Payload));
     }
 }
 #endif

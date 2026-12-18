@@ -170,7 +170,7 @@ file sealed class RepositoryWrapMockImpl : global::Repository, global::TUnit.Moc
         {
             return __result;
         }
-        return _wrappedInstance.Get(id);
+        return _wrappedInstance.Get<T>(id);
     }
 
     public override void Store<T>(T item)
@@ -179,7 +179,7 @@ file sealed class RepositoryWrapMockImpl : global::Repository, global::TUnit.Moc
         {
             return;
         }
-        _wrappedInstance.Store(item);
+        _wrappedInstance.Store<T>(item);
     }
 
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]

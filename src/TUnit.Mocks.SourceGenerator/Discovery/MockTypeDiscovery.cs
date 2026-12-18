@@ -475,6 +475,10 @@ internal static class MockTypeDiscovery
 
         int memberIdCounter = 0;
         var methodModel = MemberDiscovery.CreateDelegateInvokeModel(invokeMethod, ref memberIdCounter, compilation);
+        var delegateMethods = WithoutRefStructUnsafeAutoMocks(delegateType,
+            new EquatableArray<MockMemberModel>(ImmutableArray.Create(methodModel)), EquatableArray<MockMemberModel>.Empty,
+            EquatableArray<MockConstructorModel>.Empty);
+        methodModel = delegateMethods.AsImmutableArray()[0];
 
         return new MockTypeModel
         {
@@ -589,6 +593,10 @@ internal static class MockTypeDiscovery
                 requiresFactoryAccessibleParameterTypes: !isWrapMock,
                 cancellationToken: cancellationToken)
             : EquatableArray<MockConstructorModel>.Empty;
+
+        var safeMethods = WithoutRefStructUnsafeAutoMocks(namedType, methods, properties, constructors);
+        properties = WithoutRefStructUnsafeAutoMocks(namedType, properties, methods, constructors);
+        methods = safeMethods;
 
         return new MockTypeModel
         {
@@ -711,6 +719,35 @@ internal static class MockTypeDiscovery
                 HasAnnotatedNullableUsage = false
             })
             .ToImmutableArray();
+    }
+
+    /// <summary>
+    /// Removes the auto-mock factory from members that would close a returned interface's factory
+    /// over a type parameter that keeps <c>allows ref struct</c> here, when that factory drops it
+    /// because the returned interface takes the type parameter by value (#8170). Such a member
+    /// returns its default instead of an automatic mock; it can still be configured with Returns.
+    /// </summary>
+    private static EquatableArray<MockMemberModel> WithoutRefStructUnsafeAutoMocks(INamedTypeSymbol namedType,
+        EquatableArray<MockMemberModel> members, EquatableArray<MockMemberModel> otherMembers,
+        EquatableArray<MockConstructorModel> constructors)
+    {
+        if (!members.Any(m => m.AutoMockByValueTypeParameters.Length > 0))
+            return members;
+
+        var all = members.Concat(otherMembers).ToArray();
+        var refStructTypeParameters = GetAllTypeParameters(namedType)
+            .Where(tp => tp.AllowsRefStruct() && !HasValueOfTypeParameter(tp.Name, all, [], constructors))
+            .Select(tp => tp.Name)
+            .ToImmutableHashSet();
+
+        if (refStructTypeParameters.Count == 0)
+            return members;
+
+        return new EquatableArray<MockMemberModel>(members
+            .Select(m => m.AutoMockByValueTypeParameters.Any(refStructTypeParameters.Contains)
+                ? m with { AutoMockFactoryMethod = null }
+                : m)
+            .ToImmutableArray());
     }
 
     private static bool HasValueOfTypeParameter(string typeParameterName, IEnumerable<MockMemberModel> methods,

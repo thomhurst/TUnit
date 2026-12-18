@@ -283,7 +283,7 @@ internal static class MockImplBuilder
             writer.AppendLine("return;");
             writer.DecreaseIndent();
             writer.AppendLine("}");
-            writer.AppendLine($"_wrappedInstance.{EscapeIdentifier(method.Name)}({argPassList});");
+            writer.AppendLine($"_wrappedInstance.{EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
         }
         else if (method.IsVoid && method.IsAsync)
         {
@@ -301,7 +301,7 @@ internal static class MockImplBuilder
             }
             writer.DecreaseIndent();
             writer.AppendLine("}");
-            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}({argPassList});");
+            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
         }
         else if (method.IsAsync)
         {
@@ -329,7 +329,7 @@ internal static class MockImplBuilder
             }
             writer.DecreaseIndent();
             writer.AppendLine("}");
-            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}({argPassList});");
+            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
         }
         else if (method.IsRefStructReturn)
         {
@@ -347,7 +347,7 @@ internal static class MockImplBuilder
             }
             writer.DecreaseIndent();
             writer.AppendLine("}");
-            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}({argPassList});");
+            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
         }
         else if (method.IsReturnTypeStaticAbstractInterface)
         {
@@ -359,7 +359,7 @@ internal static class MockImplBuilder
             writer.AppendLine("return __result;");
             writer.DecreaseIndent();
             writer.AppendLine("}");
-            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}({argPassList});");
+            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
         }
         else
         {
@@ -370,7 +370,7 @@ internal static class MockImplBuilder
             writer.AppendLine("return __result;");
             writer.DecreaseIndent();
             writer.AppendLine("}");
-            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}({argPassList});");
+            writer.AppendLine($"return _wrappedInstance.{EscapeIdentifier(method.Name)}{GetTypeParameterList(method)}({argPassList});");
         }
     }
 
@@ -1518,12 +1518,15 @@ internal static class MockImplBuilder
     /// <summary>
     /// Emits the type-argument array for a generic method. For the common 1–4 type-parameter cases it
     /// references the per-closed-type cache (<c>TypeArguments.Of&lt;T&gt;.Value</c>) to avoid a per-call
-    /// allocation; higher arities fall back to a per-call <c>ImmutableArray.Create(...)</c>.
+    /// allocation; higher arities fall back to a per-call <c>ImmutableArray.Create(...)</c>. So does a
+    /// method with an <c>allows ref struct</c> type parameter: a net9.0 consumer gets the net8.0
+    /// TUnit.Mocks asset, whose <c>TypeArguments.Of</c> does not allow ref structs (#8170).
     /// </summary>
     internal static string TypeArgumentsArrayLiteral(MockMemberModel method)
     {
         var typeParams = method.TypeParameters;
-        if (typeParams.Length is >= 1 and <= 4)
+        if (typeParams.Length is >= 1 and <= 4
+            && !typeParams.Any(tp => tp.Constraints.Contains("allows ref struct")))
         {
             return $"global::TUnit.Mocks.TypeArguments.Of<{string.Join(", ", typeParams.Select(tp => tp.Name))}>.Value";
         }

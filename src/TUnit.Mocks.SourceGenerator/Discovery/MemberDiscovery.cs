@@ -751,9 +751,9 @@ internal static class MemberDiscovery
         // static abstract members. Such types cannot be used as generic type arguments (CS8920).
         var effectiveReturnTypeSymbol = returnType.GetAsyncInnerTypeSymbol() ?? returnType;
         var returnTypeHasStaticAbstract = !isVoid && IsInterfaceWithStaticAbstractMembers(effectiveReturnTypeSymbol);
-        var autoMockFactoryMethod = !isVoid
+        var (autoMockFactoryMethod, autoMockByValueTypeParameters) = !isVoid
             ? GetAutoMockFactoryMethod(effectiveReturnTypeSymbol, compilation)
-            : null;
+            : (null, EquatableArray<string>.Empty);
 
         return new MockMemberModel
         {
@@ -808,6 +808,7 @@ internal static class MemberDiscovery
             OverrideAccessModifier = GetOverrideAccessModifier(method, compilationAssembly),
             IsRefStructReturn = returnType.MayBeRefStruct(),
             AutoMockFactoryMethod = autoMockFactoryMethod,
+            AutoMockByValueTypeParameters = autoMockByValueTypeParameters,
             IsSignatureAccessibleFromAssembly = IsMethodSignatureAccessibleFromAssembly(method, compilation),
             IsReturnTypeStaticAbstractInterface = returnTypeHasStaticAbstract,
             SpanReturnElementType = returnType.IsRefLikeType ? GetSpanElementType(returnType) : null,
@@ -920,6 +921,7 @@ internal static class MemberDiscovery
         var setterId = hasSetter ? memberIdCounter++ : 0;
         var propertyObsolete = GetObsoleteAttributeSyntax(property);
         var overrideAccessModifier = GetOverrideAccessModifier(property, compilationAssembly);
+        var autoMock = GetAutoMockFactoryMethod(property.Type, compilation);
 
         return new MockMemberModel
         {
@@ -946,7 +948,8 @@ internal static class MemberDiscovery
             GetterAccessModifier = GetAccessorAccessModifier(property.GetMethod, overrideAccessModifier, compilationAssembly),
             SetterAccessModifier = GetAccessorAccessModifier(property.SetMethod, overrideAccessModifier, compilationAssembly),
             IsRefStructReturn = property.Type.IsRefLikeType,
-            AutoMockFactoryMethod = GetAutoMockFactoryMethod(property.Type, compilation),
+            AutoMockFactoryMethod = autoMock.Factory,
+            AutoMockByValueTypeParameters = autoMock.ByValueTypeParameters,
             IsSignatureAccessibleFromAssembly = IsPropertySignatureAccessibleFromAssembly(property, compilation),
             IsReturnTypeStaticAbstractInterface = IsInterfaceWithStaticAbstractMembers(property.Type),
             SpanReturnElementType = property.Type.IsRefLikeType ? GetSpanElementType(property.Type) : null,
@@ -1041,6 +1044,7 @@ internal static class MemberDiscovery
         var getterId = memberIdCounter++;
         var setterId = hasSetter ? memberIdCounter++ : 0;
         var indexerObsolete = GetObsoleteAttributeSyntax(indexer);
+        var autoMock = GetAutoMockFactoryMethod(indexer.Type, compilation);
         var overrideAccessModifier = GetOverrideAccessModifier(indexer, compilationAssembly);
 
         return new MockMemberModel
@@ -1078,7 +1082,8 @@ internal static class MemberDiscovery
             GetterAccessModifier = GetAccessorAccessModifier(indexer.GetMethod, overrideAccessModifier, compilationAssembly),
             SetterAccessModifier = GetAccessorAccessModifier(indexer.SetMethod, overrideAccessModifier, compilationAssembly),
             IsRefStructReturn = indexer.Type.IsRefLikeType,
-            AutoMockFactoryMethod = GetAutoMockFactoryMethod(indexer.Type, compilation),
+            AutoMockFactoryMethod = autoMock.Factory,
+            AutoMockByValueTypeParameters = autoMock.ByValueTypeParameters,
             IsSignatureAccessibleFromAssembly = IsPropertySignatureAccessibleFromAssembly(indexer, compilation),
             IsReturnTypeStaticAbstractInterface = IsInterfaceWithStaticAbstractMembers(indexer.Type),
             SpanReturnElementType = indexer.Type.IsRefLikeType ? GetSpanElementType(indexer.Type) : null,
@@ -1088,31 +1093,31 @@ internal static class MemberDiscovery
         };
     }
 
-    private static string? GetAutoMockFactoryMethod(ITypeSymbol returnType, Compilation compilation)
+    private static (string? Factory, EquatableArray<string> ByValueTypeParameters) GetAutoMockFactoryMethod(ITypeSymbol returnType, Compilation compilation)
     {
         var effectiveReturnType = returnType.GetAsyncInnerTypeSymbol() ?? returnType;
         if (effectiveReturnType is not INamedTypeSymbol namedType)
-            return null;
+            return (null, EquatableArray<string>.Empty);
 
         if (namedType.TypeKind != TypeKind.Interface)
-            return null;
+            return (null, EquatableArray<string>.Empty);
 
         var namespaceName = namedType.ContainingNamespace?.ToDisplayString() ?? "";
         if (namespaceName == "System" || namespaceName.StartsWith("System.", StringComparison.Ordinal)
             || namespaceName == "Microsoft" || namespaceName.StartsWith("Microsoft.", StringComparison.Ordinal)
             || namespaceName == "Windows" || namespaceName.StartsWith("Windows.", StringComparison.Ordinal))
         {
-            return null;
+            return (null, EquatableArray<string>.Empty);
         }
 
         if (IsInterfaceWithStaticAbstractMembers(effectiveReturnType))
-            return null;
+            return (null, EquatableArray<string>.Empty);
 
         // Interfaces with abstract members this compilation can't access are never generated
         // (CollectTransitiveInterfaceTypes skips them), so referencing their factory would be a
         // CS0400 on a type that was deliberately left out. See issue #6491.
         if (!InterfaceImplementability.CanBeImplemented(namedType.OriginalDefinition, compilation))
-            return null;
+            return (null, EquatableArray<string>.Empty);
 
         var baseName = namedType.OriginalDefinition.GetGeneratedMockBaseName();
         var factoryNamespace = namedType.OriginalDefinition.GetGeneratedMockNamespace(compilation);
@@ -1120,11 +1125,61 @@ internal static class MemberDiscovery
 
         if (!namedType.IsGenericType)
         {
-            return $"{globalPrefix}{baseName}MockFactory.CreateAutoMock";
+            return ($"{globalPrefix}{baseName}MockFactory.CreateAutoMock", EquatableArray<string>.Empty);
+        }
+
+        // The returned interface's generated factory drops 'allows ref struct' from a type parameter
+        // it takes by value (#8166), so it cannot be closed over a type parameter that may still be a
+        // ref struct (#8170). A method type parameter keeps the anti-constraint in the generated
+        // override, so the factory is dropped now. A type parameter of the mocked type keeps it only
+        // when the mocked type never takes it by value, which is decided once all members are known.
+        var byValueTypeParameters = ImmutableArray.CreateBuilder<string>();
+        var definition = namedType.OriginalDefinition;
+        for (var i = 0; i < namedType.TypeArguments.Length; i++)
+        {
+            if (namedType.TypeArguments[i] is not ITypeParameterSymbol argument
+                || !argument.AllowsRefStruct()
+                || !TakesValueOf(definition, definition.TypeParameters[i]))
+            {
+                continue;
+            }
+
+            if (argument.TypeParameterKind == TypeParameterKind.Method)
+                return (null, EquatableArray<string>.Empty);
+
+            byValueTypeParameters.Add(argument.Name);
         }
 
         var typeArguments = string.Join(", ", namedType.TypeArguments.Select(x => x.GetFullyQualifiedNameWithNullability()));
-        return $"{globalPrefix}{baseName}MockFactory.CreateAutoMock<{typeArguments}>";
+        return ($"{globalPrefix}{baseName}MockFactory.CreateAutoMock<{typeArguments}>", new EquatableArray<string>(byValueTypeParameters.ToImmutable()));
+    }
+
+    /// <summary>
+    /// Whether a member of <paramref name="interfaceType"/> or of an interface it extends takes or
+    /// returns a value of <paramref name="typeParameter"/>. This may count more members than the
+    /// generated mock does, which only costs an auto-mock, never compilation.
+    /// </summary>
+    private static bool TakesValueOf(INamedTypeSymbol interfaceType, ITypeParameterSymbol typeParameter)
+    {
+        bool IsValue(ITypeSymbol type) => SymbolEqualityComparer.Default.Equals(type, typeParameter);
+
+        foreach (var type in interfaceType.AllInterfaces.Prepend(interfaceType))
+        {
+            foreach (var member in type.GetMembers())
+            {
+                var takesValue = member switch
+                {
+                    IMethodSymbol method => IsValue(method.ReturnType) || method.Parameters.Any(p => IsValue(p.Type)),
+                    IPropertySymbol property => IsValue(property.Type) || property.Parameters.Any(p => IsValue(p.Type)),
+                    _ => false
+                };
+
+                if (takesValue)
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static MockEventModel CreateEventModel(IEventSymbol evt, string? explicitInterfaceName, string? declaringInterfaceName = null, IAssemblySymbol? compilationAssembly = null, Compilation compilation = null!)

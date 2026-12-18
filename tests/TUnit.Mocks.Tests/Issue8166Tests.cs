@@ -35,6 +35,27 @@ public class Issue8166Tests
         (int T, string Name) Describe();
     }
 
+    // The outer mock keeps 'allows ref struct', but the returned interface takes T by value, so its
+    // generated factory does not allow ref structs.
+    public interface IComparerSource<T> where T : allows ref struct
+    {
+        IValueComparer<T> Comparer();
+        IValueComparer<U> ComparerFor<U>() where U : allows ref struct;
+        IValueComparer<T> CurrentComparer { get; }
+    }
+
+    // The outer mock drops 'allows ref struct' itself, so the returned interface is still auto-mocked.
+    public interface IComparingSource<T> where T : allows ref struct
+    {
+        IValueComparer<T> Comparer();
+        int Measure(T value);
+    }
+
+    public interface IValueComparer<T> where T : allows ref struct
+    {
+        int Compare(T x, T y);
+    }
+
     public abstract class SeededBase<T> where T : allows ref struct
     {
         protected SeededBase(T seed) { }
@@ -52,6 +73,29 @@ public class Issue8166Tests
 
         await Assert.That(mock.Object.Callback!(new Payload(21))).IsEqualTo(42);
         await Assert.That(mock.Object.Describe().Name).IsEqualTo("payload");
+    }
+
+    [Test]
+    public async Task Returned_Interface_Taking_Type_Parameter_By_Value_Compiles()
+    {
+        var mock = IComparerSource<int>.Mock();
+        var comparer = IValueComparer<int>.Mock();
+        comparer.Compare(1, 2).Returns(-1);
+        mock.Comparer().Returns(comparer.Object);
+
+        await Assert.That(mock.Object.Comparer().Compare(1, 2)).IsEqualTo(-1);
+
+        // These members have no generated auto-mock factory; calling them must still not throw.
+        _ = mock.Object.ComparerFor<string>();
+        _ = mock.Object.CurrentComparer;
+    }
+
+    [Test]
+    public async Task Returned_Interface_Is_Auto_Mocked_When_Type_Parameter_Cannot_Be_A_Ref_Struct()
+    {
+        var mock = IComparingSource<int>.Mock();
+
+        await Assert.That(mock.Object.Comparer()).IsNotNull();
     }
 
     [Test]
