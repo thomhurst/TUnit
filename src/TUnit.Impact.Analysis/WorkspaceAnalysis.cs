@@ -209,11 +209,17 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         source.ResolveAliases(compilation, project, token);
         source.ResolveBases(compilation, project, token);
         var imports = source.ImportFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
+        var moved = source.MovedFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
         foreach (var tree in compilation.SyntaxTrees)
         {
             if (imports.TryGetValue(tree.FilePath, out var file))
             {
                 source.ResolveImports(file, compilation.GetSemanticModel(tree), token);
+            }
+
+            if (moved.TryGetValue(tree.FilePath, out file))
+            {
+                source.ResolveCallerLines(file, compilation.GetSemanticModel(tree), token);
             }
         }
 

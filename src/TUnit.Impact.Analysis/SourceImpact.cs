@@ -57,6 +57,9 @@ internal sealed class SourceImpact
         // What a global using alias in another file could stand for: attributes of removed members and names of removed bases.
         internal HashSet<string> Attributes { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
+        // The lines of the current version that the edit can have moved or changed: from First, up to End or to the end of the file
+        // when the edit added or removed lines. Comparisons ignore those moves, but CallerLineNumber passes them on.
+        internal (int First, int End, bool Moves)? Lines { get; set; }
     }
 
     private readonly Dictionary<string, FileChange> _files = new(Repository.PathsComparer);
@@ -256,6 +259,11 @@ internal sealed class SourceImpact
     internal void Read(string file, string? before, string? after, bool types)
     {
         _files[file] = _file = new FileChange();
+        if (before != null && after != null)
+        {
+            _file.Lines = ChangedLines(before, after);
+        }
+
         if (before == null && after == null)
         {
             Opaque(file, "neither version can be read");
@@ -267,6 +275,102 @@ internal sealed class SourceImpact
             {
                 Opaque(file, reason ?? "it cannot be compared");
             }
+        }
+    }
+
+    // Compares lines from both ends. Line breaks stay in the lines, so a file whose line endings change differs on every line.
+    private static (int First, int End, bool Moves)? ChangedLines(string before, string after)
+    {
+        var old = before.Split('\n');
+        var current = after.Split('\n');
+        var first = 0;
+        while (first < old.Length && first < current.Length && old[first] == current[first])
+        {
+            first++;
+        }
+
+        if (first == old.Length && first == current.Length)
+        {
+            return null;
+        }
+
+        var same = 0;
+        while (same < old.Length - first && same < current.Length - first && old[^(same + 1)] == current[^(same + 1)])
+        {
+            same++;
+        }
+
+        return (first, current.Length - same, old.Length != current.Length);
+    }
+
+    /// <summary>The edited C# files whose lines can have moved.</summary>
+    internal IEnumerable<string> MovedFiles => _files.Where(pair => pair.Value.Lines != null).Select(pair => pair.Key);
+
+    /// <summary>
+    /// Marks the code that passes a line that the edit changed to a <c>[CallerLineNumber]</c> parameter, by leaving out the argument.
+    /// The comparison ignores lines, so it cannot tell that such a call passes another value now.
+    /// </summary>
+    internal void ResolveCallerLines(string file, SemanticModel model, CancellationToken token = default)
+    {
+        if (!_files.TryGetValue(file, out var change) || change.Lines is not var (first, end, moves) || IsOpaque(file))
+        {
+            return;
+        }
+
+        var tree = model.SyntaxTree;
+        foreach (var node in tree.GetRoot(token).DescendantNodes(node => node is not AttributeListSyntax))
+        {
+            if (node is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax or
+                ElementAccessExpressionSyntax))
+            {
+                continue;
+            }
+
+            var lines = tree.GetLineSpan(node.Span, token);
+            if (lines.EndLinePosition.Line < first || lines.StartLinePosition.Line >= end && !moves || !PassesCallerLine(model.GetOperation(node, token)) ||
+                Owner(node) is not { } key)
+            {
+                continue;
+            }
+
+            Changed.Add(key);
+            change.Changed.Add(key);
+            _observable = null;
+        }
+
+        static bool PassesCallerLine(IOperation? operation) => (operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
+        {
+            IInvocationOperation call => LeavesOut(call.Arguments),
+            IObjectCreationOperation creation => LeavesOut(creation.Arguments),
+            IPropertyReferenceOperation indexer => LeavesOut(indexer.Arguments),
+            _ => false
+        };
+
+        static bool LeavesOut(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments) => arguments.Any(argument =>
+            argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes()
+                .Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.CallerLineNumberAttribute") == true);
+
+        // The member whose code makes the call, as the index names it.
+        string? Owner(SyntaxNode node)
+        {
+            foreach (var ancestor in node.AncestorsAndSelf())
+            {
+                var symbol = ancestor switch
+                {
+                    PrimaryConstructorBaseTypeSyntax { Parent.Parent: TypeDeclarationSyntax type } => model.GetDeclaredSymbol(type, token)?.InstanceConstructors
+                        .FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(token) == type)),
+                    GlobalStatementSyntax { Parent: CompilationUnitSyntax unit } => model.GetDeclaredSymbol(unit, token),
+                    AccessorDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or
+                        VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax } => model.GetDeclaredSymbol(ancestor, token),
+                    _ => null
+                };
+                if (symbol is { ContainingType: not null })
+                {
+                    return Key(symbol);
+                }
+            }
+
+            return null;
         }
     }
 
@@ -427,6 +531,32 @@ internal sealed class SourceImpact
         }
     }
 
+    /// <summary>
+    /// Which base that a removed or changed type no longer lists could have configured an Entity Framework model, which keeps the
+    /// change from being followed into tests. Null when none could.
+    /// </summary>
+    /// <param name="files">The changed files that a project can use, or null for all of them.</param>
+    internal string? ModelConfigurationReason(IReadOnlySet<string>? files)
+    {
+        if (Reach == null)
+        {
+            return null;
+        }
+
+        foreach (var (file, change) in _files.Where(pair => files == null || pair.Key.Length == 0 || files.Contains(pair.Key))
+                     .OrderBy(pair => pair.Key, StringComparer.Ordinal).Append(new("", _rebound)))
+        {
+            if (change.Bases.FirstOrDefault(removed => Reach.MayBeModelConfiguration(removed, Touched.Types)) is { } removed)
+            {
+                return (file.Length > 0 ? file + ": " : "") + (removed is { Owner: { } owner, Written: { } written }
+                    ? $"{owner} no longer lists {written}, which could have been an Entity Framework configuration"
+                    : "a type can have stopped naming a base that could have been an Entity Framework configuration");
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The bases that removed or changed types no longer list. For tests.</summary>
     internal IEnumerable<TypeChanges.RemovedBase> RemovedBases => _files.Values.SelectMany(change => change.Bases);
 
@@ -468,12 +598,46 @@ internal sealed class SourceImpact
         TypeChanges.RemovedBase? Resolve(TypeChanges.RemovedBase removed)
         {
             var parts = removed.Name.Split('.');
+            // A nested type finds its base first in the types around it, with what they inherit.
+            foreach (var container in removed.Containers)
+            {
+                if (container.TypeParameters.Contains(parts[0].Split('`')[0]) || compilation.GetTypeByMetadataName(container.MetadataName) is not { } outer)
+                {
+                    return removed.AsUnknown();
+                }
+
+                var (inner, ambiguous) = Inner(outer, parts[0]);
+                if (ambiguous)
+                {
+                    return removed.AsUnknown();
+                }
+
+                if (inner == null)
+                {
+                    // The edit removed a type of that name from it, or nothing there had that name.
+                    if (container.Nested.Contains(parts[0]))
+                    {
+                        return removed.AsUnknown();
+                    }
+
+                    continue;
+                }
+
+                INamespaceOrTypeSymbol? current = inner;
+                foreach (var part in parts.Skip(1))
+                {
+                    current = current == null ? null : Member(current, part, typesOnly: false);
+                }
+
+                return current is INamedTypeSymbol type ? Found(type) : removed.AsUnknown();
+            }
+
             for (var i = 0; i < removed.Scopes.Count; i++)
             {
                 var (namespaces, imported) = removed.Scopes[i];
                 if (ReferenceEquals(namespaces, TypeChanges.RemovedBase.Unresolvable))
                 {
-                    return TypeChanges.RemovedBase.Unknown;
+                    return removed.AsUnknown();
                 }
 
                 IEnumerable<string[]> spaces = namespaces;
@@ -506,27 +670,52 @@ internal sealed class SourceImpact
                     else if (current != null || Member(space, parts[0], typesOnly: imported) != null)
                     {
                         // The name leads somewhere that is not a type, which the compiler would not accept.
-                        return TypeChanges.RemovedBase.Unknown;
+                        return removed.AsUnknown();
                     }
                 }
 
-                if (found.Count == 1 && found.First() is var symbol)
+                if (found.Count == 1)
                 {
-                    if (Configures(symbol))
-                    {
-                        return TypeChanges.RemovedBase.Unknown;
-                    }
-
-                    return symbol.DeclaringSyntaxReferences.Length == 0 ? null : removed with { Resolved = MetadataName(symbol) };
+                    return Found(found.First());
                 }
 
                 if (found.Count > 1)
                 {
-                    return TypeChanges.RemovedBase.Unknown;
+                    return removed.AsUnknown();
                 }
             }
 
-            return TypeChanges.RemovedBase.Unknown;
+            return removed.AsUnknown();
+
+            TypeChanges.RemovedBase? Found(INamedTypeSymbol symbol) => Configures(symbol) ? removed.AsUnknown()
+                : symbol.DeclaringSyntaxReferences.Length == 0 ? null : removed with { Resolved = MetadataName(symbol), Containers = [] };
+        }
+
+        // A type that the container declares or inherits, and that code inside it can use.
+        (INamedTypeSymbol? Type, bool Ambiguous) Inner(INamedTypeSymbol container, string part)
+        {
+            var tick = part.IndexOf('`');
+            var name = tick < 0 ? part : part[..tick];
+            var arity = tick < 0 ? 0 : int.Parse(part[(tick + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+            IEnumerable<INamedTypeSymbol> owners = container.TypeKind == TypeKind.Interface ? container.AllInterfaces.Prepend(container) : Bases(container);
+            foreach (var owner in owners)
+            {
+                var types = owner.GetTypeMembers(name, arity).Where(type => compilation.IsSymbolAccessibleWithin(type, container)).ToArray();
+                if (types.Length > 0)
+                {
+                    return (types.Length == 1 ? types[0] : null, types.Length > 1);
+                }
+            }
+
+            return (null, false);
+
+            static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
+            {
+                for (var current = type; current != null; current = current.BaseType)
+                {
+                    yield return current;
+                }
+            }
         }
 
         INamespaceSymbol? Namespace(string name)
@@ -605,10 +794,13 @@ internal sealed class SourceImpact
                     change.RemovedBases.Add(TypeChanges.RemovedBase.Unknown);
                 }
 
+                // Code that lists the names it mentions, such as the assembly attributes that every test host creates, only
+                // binds differently when it mentions one of them.
+                var members = part.Members.Where(pair => pair.Value.Mentions?.Overlaps(names) != false).Select(pair => pair.Key).ToArray();
                 Touched.Types.UnionWith(part.Types.Keys);
-                Touched.Members.UnionWith(part.Members.Keys);
+                Touched.Members.UnionWith(members);
                 change.Types.UnionWith(part.Types.Keys);
-                change.TypeMembers.UnionWith(part.Members.Keys);
+                change.TypeMembers.UnionWith(members);
             }
         }
     }

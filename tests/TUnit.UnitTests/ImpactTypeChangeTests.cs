@@ -45,8 +45,9 @@ public class ImpactTypeChangeTests
 
     /// <summary>Returns the methods of the tests that stay selected, or "all" when the analysis gives up.</summary>
     /// <param name="references">Assemblies that the code references besides the fixture.</param>
+    /// <param name="reasons">Receives why each kept test is kept, by its method.</param>
     private static string Select(Dictionary<string, string> before, Dictionary<string, string> after, string[]? others = null,
-        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null)
+        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null, Dictionary<string, string>? reasons = null)
     {
         var changes = before.Keys.Union(after.Keys).Where(file => before.GetValueOrDefault(file) != after.GetValueOrDefault(file)).Concat(others ?? []).ToArray();
         ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" } };
@@ -88,7 +89,8 @@ public class ImpactTypeChangeTests
             .SelectMany(model => model.SyntaxTree.GetRoot().DescendantNodes().Select(node => model.GetDeclaredSymbol(node)).OfType<IMethodSymbol>())
             .Where(method => method.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == "TestAttribute")).ToArray();
         var kept = tests.Where(test => planner.Reason(suite, new ImpactTest(test.Name, test.ContainingType.ToDisplayString(), test.Name, []), [],
-            testEdits: confined && !setup, sharedSetup: setup) != null).Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
+            testEdits: confined && !setup, sharedSetup: setup) is { } reason && (reasons == null || reasons.TryAdd(test.Name, reason) || true))
+            .Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
         return kept.Length == tests.Length && tests.Length > 1 ? "all" : string.Join(",", kept);
     }
 
@@ -614,7 +616,7 @@ public class ImpactTypeChangeTests
         var library = CSharpCompilation.Create("Lib", [CSharpSyntaxTree.ParseText("namespace App { public class Kept { } }", path: Path.GetFullPath("Lib.cs"))],
             [.. ImpactReachabilityTests.References, Vendor]);
         WorkspaceAnalysis.ResolveChanges(source, library, new HashSet<string>(), default, new ProjectInfo("Lib.csproj") { Inputs = { "Lib.cs", "Far.cs" } });
-        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+        await Assert.That(source.RemovedBases.Single().IsUnknown).IsTrue();
     }
 
     [Test]
@@ -626,7 +628,7 @@ public class ImpactTypeChangeTests
         // Each target framework has a compilation of its own, which can reference other assemblies.
         WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Plain]), new HashSet<string>(), default, project);
         WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Lib", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default, project);
-        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+        await Assert.That(source.RemovedBases.Single().IsUnknown).IsTrue();
     }
 
     [Test]
@@ -641,7 +643,7 @@ public class ImpactTypeChangeTests
         // The second project references a configuration of that name.
         WorkspaceAnalysis.ResolveChanges(source, CSharpCompilation.Create("Second", [], [.. ImpactReachabilityTests.References, Vendor]), new HashSet<string>(), default,
             new ProjectInfo("Other.csproj") { Inputs = { "Far.cs" } });
-        await Assert.That(source.RemovedBases.Single()).IsEqualTo(TypeChanges.RemovedBase.Unknown);
+        await Assert.That(source.RemovedBases.Single().IsUnknown).IsTrue();
     }
 
     [Test]
@@ -741,6 +743,102 @@ public class ImpactTypeChangeTests
         }
 
         await Assert.That(source.Touched.Types).Contains("Lib.Gadget");
+    }
+
+    [Test]
+    [Arguments("a comment above the caller", "    public int X()", "    // note\n    public int X()", "CallsX,CallsY")]
+    [Arguments("a blank line inside the caller", "=> Log(\n", "=>\n        Log(\n", "CallsX,CallsY")]
+    [Arguments("a line removed above every caller", "    // first\n", "", "CallsX,CallsY,Makes")]
+    [Arguments("a comment above a constructor argument", "    public A Make()", "    // note\n    public A Make()", "CallsX,CallsY,Makes")]
+    [Arguments("a comment below the callers", "    public int Log(", "    // note\n    public int Log(", "CallsY")]
+    [Arguments("the same number of lines", "", "", "CallsY")]
+    [Arguments("a comment above a call that passes the line", "    public int Z()", "    // note\n    public int Z()", "CallsY")]
+    public async Task A_Moved_Line_Changes_What_CallerLineNumber_Passes(string scenario, string old, string text, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public class A
+                {
+                    // first
+                    public A(int value = 0, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { }
+                    public A Make() => new A(1);
+                    public int X() => Log(
+                        );
+                    public int Y() => M(1);
+                    public int Z() => Log(3);
+                    public int Log([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => line;
+                    public int M(int a) => a;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
+                "[Test] public void CallsZ() => new A().Z(); [Test] public void Makes() => new A().Make(); }"
+        };
+        var edited = Edit(files, ("Lib.cs", "M(1)", "M(2)"));
+        if (old.Length > 0)
+        {
+            edited = Edit(edited, ("Lib.cs", old, text));
+        }
+
+        await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("library interface", "IDisposable", "", "")]
+    [Arguments("qualified library type", "System.Collections.Generic.List<T>", "", "")]
+    [Arguments("type nested beside it", "Helper", "", "")]
+    [Arguments("type nested beside it that the edit removed too", "Helper", "Helper", "all")]
+    [Arguments("configuration that the type around it inherits", "Handle", "", "all")]
+    [Arguments("configuration of the repository", "ConfigurationBase<Order>", "", "all")]
+    public async Task A_Removed_Nested_Type_Is_Judged_By_The_Base_That_The_Types_Around_It_Find(string scenario, string type, string alsoRemoved, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib { public static class Adder { public static int Add(int a, int b) => a + b; } public class Order { } public class Helper { } " +
+                "public abstract class ConfigurationBase<T> : Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<T> { public void Configure(T builder) { } } " +
+                "public class PoolBase { protected class Handle : ConfigurationBase<Order> { } } }",
+            ["Pool.cs"] = "using System;\nnamespace Lib; public sealed class Pool<T> : PoolBase { public int Size() => 1; private sealed class Helper : Order { } " +
+                "private sealed class Lease : " + type + " { public void Dispose() { } } }",
+            ["Suite.cs"] = "using TUnit.Core; public class Tests { [Test] public void Uses() => Lib.Adder.Add(1, 2); [Test] public void Size() => new Lib.Pool<int>().Size(); " +
+                "[Test] public void Builds() => new Microsoft.EntityFrameworkCore.ModelBuilder().ApplyConfigurationsFromAssembly(typeof(Lib.Order).Assembly); }"
+        };
+        var edited = Edit(files, ("Pool.cs", "private sealed class Lease : " + type + " { public void Dispose() { } } ", ""));
+        if (alsoRemoved.Length > 0)
+        {
+            edited = Edit(edited, ("Pool.cs", "private sealed class " + alsoRemoved + " : Order { } ", ""));
+        }
+
+        var reasons = new Dictionary<string, string>();
+        await Assert.That(Select(files, edited, reasons: reasons)).IsEqualTo(expected).Because(scenario);
+        if (expected == "all")
+        {
+            await Assert.That(reasons["Uses"]).Contains($"Pool.cs: Lib.Pool<T>.Lease no longer lists {type.Replace(" ", "")}, which could have been an Entity Framework configuration");
+        }
+    }
+
+    [Test]
+    [Arguments("name that the assembly attributes do not mention", "\"lib\"", "Attempts")]
+    [Arguments("name that the assembly attributes mention", "nameof(Lib.Retry.Limit)", "all")]
+    public async Task A_Changed_Name_Only_Rebinds_Assembly_Attributes_That_Mention_It(string scenario, string value, string expected)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Adder.cs"] = "namespace Lib; public static class Adder { public static int Add(int a, int b) => a + b; }",
+            ["Retry.cs"] = "namespace Lib; public static class Retry { public static int Limit(int attempts, bool forever = false) => forever ? int.MaxValue : attempts; }",
+            ["Setup.cs"] = "[assembly: System.Reflection.AssemblyMetadata(\"setup\", " + value + ")]\n" +
+                "namespace Lib; public static class Setup { public static int Attempts() => Retry.Limit(3, forever: false); }",
+            ["Suite.cs"] = "using Lib; using TUnit.Core; public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); } " +
+                "public class SetupTests { [Test] public void Attempts() => Setup.Attempts(); }"
+        };
+        var edited = Edit(files, ("Retry.cs", "Limit(int attempts, bool forever = false) => forever ? int.MaxValue : attempts", "Limit(int attempts) => attempts"),
+            ("Setup.cs", "Retry.Limit(3, forever: false)", "Retry.Limit(3)"));
+        var reasons = new Dictionary<string, string>();
+        await Assert.That(Select(files, edited, reasons: reasons)).IsEqualTo(expected).Because(scenario);
+        if (expected == "all")
+        {
+            await Assert.That(reasons["Adds"]).IsEqualTo("Can run changed assembly attributes of Fixture");
+        }
     }
 
     [Test]
