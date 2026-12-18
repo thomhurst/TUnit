@@ -29,6 +29,12 @@ public class Issue8169Tests
         public abstract int Measure<U>(U value) where U : allows ref struct;
     }
 
+    public class VirtualMeasurer
+    {
+        public virtual int Measure<U>(U value) where U : allows ref struct => -1;
+        public virtual void Accept<U>(string name, U value) where U : allows ref struct { }
+    }
+
     [Test]
     public async Task Method_With_AntiConstrained_Type_Parameter_Can_Be_Configured()
     {
@@ -65,6 +71,40 @@ public class Issue8169Tests
 
         await Assert.That(mock.Object.Measure(1)).IsEqualTo(3);
         await Assert.That(mock.Object.Measure(new Payload(1))).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Virtual_Method_Setup_Only_Answers_Its_Own_Type_Argument()
+    {
+        // The value is never matched, so only the type argument tells these calls apart.
+        var mock = VirtualMeasurer.Mock();
+        mock.Measure<int>(RefStructArg<int>.Any).Returns(5);
+
+        await Assert.That(mock.Object.Measure(1)).IsEqualTo(5);
+        await Assert.That(mock.Object.Measure(new Payload(1))).IsEqualTo(-1);
+        await Assert.That(mock.Object.Measure("text")).IsEqualTo(-1);
+    }
+
+    [Test]
+    public async Task Virtual_Method_Verification_Only_Counts_Its_Own_Type_Argument()
+    {
+        var mock = VirtualMeasurer.Mock();
+
+        mock.Object.Accept("name", new Payload(1));
+
+        mock.Accept<int>("name", RefStructArg<int>.Any).WasNeverCalled();
+        mock.Accept<Payload>("name", RefStructArg<Payload>.Any).WasCalled(Times.Once);
+        await Assert.That(mock.Object.Measure(2)).IsEqualTo(-1);
+    }
+
+    [Test]
+    public async Task Wrapped_Virtual_Method_Setup_Only_Answers_Its_Own_Type_Argument()
+    {
+        var mock = Mock.Wrap(new VirtualMeasurer());
+        mock.Measure<int>(RefStructArg<int>.Any).Returns(5);
+
+        await Assert.That(mock.Object.Measure(1)).IsEqualTo(5);
+        await Assert.That(mock.Object.Measure(new Payload(1))).IsEqualTo(-1);
     }
 }
 #endif

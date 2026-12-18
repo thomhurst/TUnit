@@ -261,6 +261,14 @@ internal static class MockImplBuilder
         }
 
         var (isTyped, typeArgs, argsList) = GetTypedDispatchInfo(method);
+        // Generic methods dispatch through the object?[] overloads that carry their concrete type
+        // arguments, so a setup for one type argument never answers a call made with another.
+        if (method.IsGenericMethod)
+        {
+            isTyped = false;
+            typeArgs = null;
+            argsList = null;
+        }
         var argsArray = isTyped ? null : EmitArgsArrayVariable(writer, method);
         var autoMockFactory = GetAutoMockFactoryLambda(method);
 
@@ -268,7 +276,7 @@ internal static class MockImplBuilder
 
         if (method.IsVoid && !method.IsAsync)
         {
-            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name)})");
+            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name, method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             EmitOutRefReadback(writer, method, model);
@@ -279,7 +287,7 @@ internal static class MockImplBuilder
         }
         else if (method.IsVoid && method.IsAsync)
         {
-            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name)})");
+            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name, method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             EmitOutRefReadback(writer, method, model);
@@ -299,14 +307,14 @@ internal static class MockImplBuilder
         {
             if (method.IsReturnTypeStaticAbstractInterface)
             {
-                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult")})");
+                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult", method: method)})");
                 writer.AppendLine("{");
                 writer.IncreaseIndent();
                 writer.AppendLine($"var __result = __rawResult is null ? default! : ({method.UnwrappedReturnType})__rawResult;");
             }
             else
             {
-                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.UnwrappedReturnType, method.MemberId, method.Name, method.UnwrappedSmartDefault, "__result", autoMockFactory)})");
+                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.UnwrappedReturnType, method.MemberId, method.Name, method.UnwrappedSmartDefault, "__result", autoMockFactory, method: method)})");
                 writer.AppendLine("{");
                 writer.IncreaseIndent();
             }
@@ -325,7 +333,7 @@ internal static class MockImplBuilder
         }
         else if (method.IsRefStructReturn)
         {
-            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name)})");
+            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name, method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             if (method.SpanReturnElementType is not null)
@@ -343,7 +351,7 @@ internal static class MockImplBuilder
         }
         else if (method.IsReturnTypeStaticAbstractInterface)
         {
-            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult")})");
+            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult", method: method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             writer.AppendLine($"var __result = __rawResult is null ? default! : ({method.ReturnType})__rawResult;");
@@ -355,7 +363,7 @@ internal static class MockImplBuilder
         }
         else
         {
-            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.ReturnType, method.MemberId, method.Name, method.SmartDefault, "__result", autoMockFactory)})");
+            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.ReturnType, method.MemberId, method.Name, method.SmartDefault, "__result", autoMockFactory, method: method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             EmitOutRefReadback(writer, method, model);
@@ -678,6 +686,14 @@ internal static class MockImplBuilder
         }
 
         var (isTyped, typeArgs, argsList) = GetTypedDispatchInfo(method);
+        // Generic methods dispatch through the object?[] overloads that carry their concrete type
+        // arguments, so a setup for one type argument never answers a call made with another.
+        if (method.IsGenericMethod)
+        {
+            isTyped = false;
+            typeArgs = null;
+            argsList = null;
+        }
         var argsArray = isTyped ? null : EmitArgsArrayVariable(writer, method);
         var autoMockFactory = GetAutoMockFactoryLambda(method);
 
@@ -686,7 +702,7 @@ internal static class MockImplBuilder
         if (method.IsVoid && !method.IsAsync)
         {
             // void virtual method
-            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name)})");
+            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name, method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             EmitOutRefReadback(writer, method, model);
@@ -698,7 +714,7 @@ internal static class MockImplBuilder
         else if (method.IsVoid && method.IsAsync)
         {
             // async void virtual method (Task/ValueTask)
-            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name)})");
+            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name, method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             EmitOutRefReadback(writer, method, model);
@@ -720,14 +736,14 @@ internal static class MockImplBuilder
             // async method with return (Task<T>/ValueTask<T>)
             if (method.IsReturnTypeStaticAbstractInterface)
             {
-                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult")})");
+                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult", method: method)})");
                 writer.AppendLine("{");
                 writer.IncreaseIndent();
                 writer.AppendLine($"var __result = __rawResult is null ? default! : ({method.UnwrappedReturnType})__rawResult;");
             }
             else
             {
-                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.UnwrappedReturnType, method.MemberId, method.Name, method.UnwrappedSmartDefault, "__result", autoMockFactory)})");
+                writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.UnwrappedReturnType, method.MemberId, method.Name, method.UnwrappedSmartDefault, "__result", autoMockFactory, method: method)})");
                 writer.AppendLine("{");
                 writer.IncreaseIndent();
             }
@@ -748,7 +764,7 @@ internal static class MockImplBuilder
         else if (method.IsRefStructReturn)
         {
             // synchronous method returning ref struct — use void dispatch, fall back to base
-            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name)})");
+            writer.AppendLine($"if ({EmitTryHandleCall(isTyped, typeArgs, argsList, argsArray, method.MemberId, method.Name, method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             if (method.SpanReturnElementType is not null)
@@ -766,7 +782,7 @@ internal static class MockImplBuilder
         }
         else if (method.IsReturnTypeStaticAbstractInterface)
         {
-            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult")})");
+            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, "object?", method.MemberId, method.Name, "null", "__rawResult", method: method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             writer.AppendLine($"var __result = __rawResult is null ? default! : ({method.ReturnType})__rawResult;");
@@ -779,7 +795,7 @@ internal static class MockImplBuilder
         else
         {
             // synchronous method with return value
-            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.ReturnType, method.MemberId, method.Name, method.SmartDefault, "__result", autoMockFactory)})");
+            writer.AppendLine($"if ({EmitTryHandleCallWithReturn(isTyped, typeArgs, argsList, argsArray, method.ReturnType, method.MemberId, method.Name, method.SmartDefault, "__result", autoMockFactory, method: method)})");
             writer.AppendLine("{");
             writer.IncreaseIndent();
             EmitOutRefReadback(writer, method, model);
@@ -1515,16 +1531,31 @@ internal static class MockImplBuilder
     }
 
     /// <summary>Emits a TryHandleCall condition, choosing typed or fallback path.</summary>
-    private static string EmitTryHandleCall(bool isTyped, string? typeArgs, string? argsList, string? argsArray, int memberId, string memberName)
-        => isTyped
+    /// <remarks>See <see cref="EmitHandleCall"/> for the generic-method type-argument path.</remarks>
+    private static string EmitTryHandleCall(bool isTyped, string? typeArgs, string? argsList, string? argsArray, int memberId, string memberName, MockMemberModel? method = null)
+    {
+        if (method is { IsGenericMethod: true })
+        {
+            return $"_engine.TryHandleCall({memberId.ToString(CultureInfo.InvariantCulture)}, \"{memberName}\", {argsArray}, {TypeArgumentsArrayLiteral(method)})";
+        }
+        return isTyped
             ? $"_engine.TryHandleCall<{typeArgs}>({memberId.ToString(CultureInfo.InvariantCulture)}, \"{memberName}\", {argsList})"
             : $"_engine.TryHandleCall({memberId.ToString(CultureInfo.InvariantCulture)}, \"{memberName}\", {argsArray})";
+    }
 
     /// <summary>Emits a TryHandleCallWithReturn condition, choosing typed or fallback path.</summary>
-    private static string EmitTryHandleCallWithReturn(bool isTyped, string? typeArgs, string? argsList, string? argsArray, string returnTypeArg, int memberId, string memberName, string defaultValue, string outVar, string? autoMockFactory = null)
-        => isTyped
+    /// <remarks>See <see cref="EmitHandleCall"/> for the generic-method type-argument path.</remarks>
+    private static string EmitTryHandleCallWithReturn(bool isTyped, string? typeArgs, string? argsList, string? argsArray, string returnTypeArg, int memberId, string memberName, string defaultValue, string outVar, string? autoMockFactory = null, MockMemberModel? method = null)
+    {
+        if (method is { IsGenericMethod: true })
+        {
+            var factory = autoMockFactory ?? "null";
+            return $"_engine.TryHandleCallWithReturn<{returnTypeArg}>({memberId.ToString(CultureInfo.InvariantCulture)}, \"{memberName}\", {argsArray}, {defaultValue}, out var {outVar}, {factory}, {TypeArgumentsArrayLiteral(method)})";
+        }
+        return isTyped
             ? $"_engine.TryHandleCallWithReturn<{returnTypeArg}, {typeArgs}>({memberId.ToString(CultureInfo.InvariantCulture)}, \"{memberName}\", {argsList}, {defaultValue}, out var {outVar}{FormatAutoMockFactoryArgument(autoMockFactory)})"
             : $"_engine.TryHandleCallWithReturn<{returnTypeArg}>({memberId.ToString(CultureInfo.InvariantCulture)}, \"{memberName}\", {argsArray}, {defaultValue}, out var {outVar}{FormatAutoMockFactoryArgument(autoMockFactory)})";
+    }
 
     private static string FormatAutoMockFactoryArgument(string? autoMockFactory)
         => autoMockFactory is null ? "" : $", {autoMockFactory}";

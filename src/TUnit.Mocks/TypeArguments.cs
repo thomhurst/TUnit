@@ -8,9 +8,10 @@ namespace TUnit.Mocks;
 /// not allocate a fresh array on every call. Generated code references
 /// <c>TypeArguments.Of&lt;T&gt;.Value</c> for the common 1–4 type-argument cases; higher arities fall
 /// back to a per-call <see cref="ImmutableArray{T}"/> literal. Each <c>Value</c> is shared and
-/// immutable. On .NET 9 and later the type parameters allow ref structs, so a generic method whose
-/// type parameter has <c>allows ref struct</c> can be dispatched too. Public for generated code
-/// access. Not intended for direct use.
+/// immutable. In builds of this library for .NET 9 or later (the net10.0 and later package assets)
+/// the type parameters allow ref structs, so a generic method whose type parameter has
+/// <c>allows ref struct</c> can be dispatched too. Public for generated code access. Not intended
+/// for direct use.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class TypeArguments

@@ -20,6 +20,49 @@ public class Issue8166Tests
         int this[T key] { get; }
     }
 
+    public readonly ref struct Payload(int value)
+    {
+        public int Value { get; } = value;
+    }
+
+    public delegate int Handler<T>(T value) where T : allows ref struct;
+
+    // T only appears inside types that box safely, so the mock may still be closed over a ref struct.
+    public interface IHandlerService<T> where T : allows ref struct
+    {
+        Handler<T>? Callback { get; set; }
+        Func<T, int> Converter(string name);
+        (int T, string Name) Describe();
+    }
+
+    public abstract class SeededBase<T> where T : allows ref struct
+    {
+        protected SeededBase(T seed) { }
+
+        public abstract int Size();
+    }
+
+    [Test]
+    public async Task Boxable_Uses_Keep_Ref_Struct_Type_Arguments_Available()
+    {
+        var mock = IHandlerService<Payload>.Mock();
+        Handler<Payload> handler = payload => payload.Value * 2;
+        mock.Callback.Returns(handler);
+        mock.Describe().Returns((1, "payload"));
+
+        await Assert.That(mock.Object.Callback!(new Payload(21))).IsEqualTo(42);
+        await Assert.That(mock.Object.Describe().Name).IsEqualTo("payload");
+    }
+
+    [Test]
+    public async Task Constructor_Value_Of_Type_Parameter_Compiles()
+    {
+        var mock = SeededBase<int>.Mock(5);
+        mock.Size().Returns(3);
+
+        await Assert.That(mock.Object.Size()).IsEqualTo(3);
+    }
+
     [Test]
     public async Task Comparer_Of_Int_Can_Be_Mocked_And_Configured()
     {

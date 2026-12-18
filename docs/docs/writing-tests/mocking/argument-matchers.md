@@ -399,9 +399,9 @@ var result = mock.Object.Compute(1, new byte[] { 0xFF }); // returns 100
 
 ### Type Parameters That Allow Ref Structs
 
-A generic method whose type parameter has `where U : allows ref struct` may receive a ref struct, so its parameters of type `U` are treated as ref struct parameters for every type argument: match them with `RefStructArg<U>.Any`, for example `mock.Measure<int>(RefStructArg<int>.Any).Returns(5)`. A method that returns `U` returns `default`.
+A generic method whose type parameter has `where U : allows ref struct` may receive a ref struct, so its parameters of type `U` are treated as ref struct parameters for every type argument: match them with `RefStructArg<U>.Any`, for example `mock.Measure<int>(RefStructArg<int>.Any).Returns(5)`. The type argument still counts: that setup answers `Measure(1)` but not `Measure("text")`, on interface, partial and wrapped mocks. A method that returns `U` returns `default`.
 
-A type parameter of the mocked type itself, such as `T` in `IComparer<T>`, works like any other type parameter: use `Arg<T>` and `Returns` as usual. The generated mock leaves out `allows ref struct` for such a type parameter when a method, property or indexer uses it, so it cannot be closed over a ref struct.
+A type parameter of the mocked type itself, such as `T` in `IComparer<T>`, works like any other type parameter: use `Arg<T>` and `Returns` as usual. The generated mock leaves out `allows ref struct` for such a type parameter when a method, property, indexer or constructor takes or returns a value of that type parameter, so the mock cannot be closed over a ref struct. A member that only uses it inside another type, such as a delegate `Handler<T>` or `Func<T, int>`, keeps the anti-constraint.
 
 ## Custom Matchers
 

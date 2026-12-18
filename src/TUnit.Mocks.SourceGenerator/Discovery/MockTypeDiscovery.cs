@@ -486,7 +486,7 @@ internal static class MockTypeDiscovery
             IsAbstract = false,
             IsPartialMock = false,
             IsDelegateType = true,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType, [methodModel], [])),
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(delegateType, [methodModel], [], [])),
             Methods = new EquatableArray<MockMemberModel>(ImmutableArray.Create(methodModel)),
             Properties = EquatableArray<MockMemberModel>.Empty,
             Events = EquatableArray<MockEventModel>.Empty,
@@ -600,7 +600,7 @@ internal static class MockTypeDiscovery
             IsAbstract = namedType.IsAbstract,
             IsPartialMock = isPartialMock,
             IsWrapMock = isWrapMock,
-            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType, methods, properties)),
+            TypeParameters = new EquatableArray<MockTypeParameterModel>(GetTypeParameterModels(namedType, methods, properties, constructors)),
             Methods = methods,
             Properties = properties,
             Events = events,
@@ -688,7 +688,7 @@ internal static class MockTypeDiscovery
     }
 
     private static ImmutableArray<MockTypeParameterModel> GetTypeParameterModels(INamedTypeSymbol namedType,
-        IEnumerable<MockMemberModel> methods, IEnumerable<MockMemberModel> properties)
+        IEnumerable<MockMemberModel> methods, IEnumerable<MockMemberModel> properties, IEnumerable<MockConstructorModel> constructors)
     {
         if (!ContainsTypeParameters(namedType))
             return ImmutableArray<MockTypeParameterModel>.Empty;
@@ -697,13 +697,14 @@ internal static class MockTypeDiscovery
             .Select(tp => new MockTypeParameterModel
             {
                 Name = tp.Name,
-                // The implementation boxes arguments and return values, and the setup surface wraps
+                // The implementation boxes argument and return values, and the setup surface wraps
                 // them in Arg<T> and call types, none of which can hold a ref struct. Keep
-                // 'allows ref struct' only when no method, property or indexer signature uses the
-                // type parameter, so a mock whose events alone use it can still be closed over a
-                // ref struct (#6808), while one like IComparer<T> compiles (#8166).
+                // 'allows ref struct' only when no method, property, indexer or constructor takes or
+                // returns a value of the type parameter itself, so IComparer<T> compiles (#8166) while
+                // a mock that only uses it inside a boxable type, such as an event or a delegate
+                // property, can still be closed over a ref struct (#6808).
                 Constraints = tp.GetGenericConstraints(
-                    includeAllowsRefStruct: !IsUsedBySignature(tp.Name, methods, properties)),
+                    includeAllowsRefStruct: !HasValueOfTypeParameter(tp.Name, methods, properties, constructors)),
                 HasReferenceTypeConstraint = tp.HasReferenceTypeConstraint,
                 IsReferenceType = tp.IsReferenceType,
                 HasValueTypeConstraint = tp.HasValueTypeConstraint,
@@ -712,9 +713,20 @@ internal static class MockTypeDiscovery
             .ToImmutableArray();
     }
 
-    private static bool IsUsedBySignature(string typeParameterName, IEnumerable<MockMemberModel> methods, IEnumerable<MockMemberModel> properties)
-        => methods.Any(member => Builders.MockMembersBuilder.SignatureUses(member, typeParameterName))
-            || properties.Any(member => Builders.MockMembersBuilder.SignatureUses(member, typeParameterName));
+    private static bool HasValueOfTypeParameter(string typeParameterName, IEnumerable<MockMemberModel> methods,
+        IEnumerable<MockMemberModel> properties, IEnumerable<MockConstructorModel> constructors)
+    {
+        // Only a value of the type parameter itself can be a ref struct. Any other type that names it
+        // (a delegate, Func<T>, IEnumerable<T>) is a class or interface and boxes safely; a ref struct
+        // that names it is already handled as a ref struct parameter.
+        bool IsValue(string type) => type == typeParameterName || type == typeParameterName + "?";
+        bool MemberHasValue(MockMemberModel member)
+            => IsValue(member.ReturnType) || member.Parameters.Any(p => IsValue(p.FullyQualifiedType));
+
+        return methods.Any(MemberHasValue)
+            || properties.Any(MemberHasValue)
+            || constructors.Any(ctor => ctor.Parameters.Any(p => IsValue(p.FullyQualifiedType)));
+    }
 
     private static IEnumerable<ITypeParameterSymbol> GetAllTypeParameters(INamedTypeSymbol namedType)
     {
