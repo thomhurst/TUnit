@@ -433,7 +433,11 @@ public class MockGenerator : IIncrementalGenerator
         var membersSource = MockMembersBuilder.Build(model);
         spc.AddSource($"{fileName}_MockMembers.g.cs", membersSource);
 
-        if (model.Events.Length > 0)
+        // The events surface (the mock.Events extension property) is reused together with the
+        // setup/verify extensions when a referenced assembly already declares it — both classes
+        // are public in the globally-imported TUnit.Mocks.Generated, and a second copy of either
+        // makes every call ambiguous (CS0121). See issue #7974.
+        if (model.Events.Length > 0 && !model.MemberSurfaceDeclaredElsewhere)
         {
             var eventsSource = MockEventsBuilder.Build(model);
             spc.AddSource($"{fileName}_MockEvents.g.cs", eventsSource);
