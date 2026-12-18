@@ -54,6 +54,10 @@ internal sealed class SourceImpact
         // Types and static members that the edit added or removed. Unchanged code that mentions one can bind differently now,
         // but only in projects that can use this file.
         internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+        // The names that only static members other than extension methods have, with the metadata names of their types, and the
+        // names that something else has too. See TypeChanges.Scopes.
+        internal Dictionary<string, HashSet<string>> Scopes { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> Unscoped { get; } = new(StringComparer.Ordinal);
         // What a global using alias in another file could stand for: attributes of removed members and names of removed bases.
         internal HashSet<string> Attributes { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> BaseNames { get; } = new(StringComparer.Ordinal);
@@ -842,6 +846,23 @@ internal sealed class SourceImpact
         _file.TypeMembers.UnionWith(changes.NestedTypes.Select(type => type + "::*"));
         _file.RemovedBases.AddRange(changes.RemovedBases);
         _file.Names.UnionWith(changes.Names);
+        foreach (var name in changes.Names)
+        {
+            if (changes.Scopes.TryGetValue(name, out var types))
+            {
+                if (!_file.Scopes.TryGetValue(name, out var all))
+                {
+                    _file.Scopes.Add(name, all = new(StringComparer.Ordinal));
+                }
+
+                all.UnionWith(types);
+            }
+            else
+            {
+                _file.Unscoped.Add(name);
+            }
+        }
+
         _file.Attributes.UnionWith(changes.Attributes);
         _file.BaseNames.UnionWith(changes.BaseNames);
         _changedNames.UnionWith(changes.Names);
@@ -1211,8 +1232,12 @@ internal sealed class SourceImpact
     /// The path of the file when a source generator wrote it. Its rebinding waits for <see cref="ResolveRebinds"/>: a generator
     /// can write a name only because the edit added it, as the factory of MessagePack mentions each new message type.
     /// </param>
+    /// <param name="compilation">
+    /// The compilation of the project, which tells the types through which a changed static member binds. Without it, every file
+    /// that mentions the name of one rebinds.
+    /// </param>
     internal void MergeFile(string assembly, CallIndex index, IReadOnlyCollection<Reachability.Part> parts, IReadOnlySet<string>? files = null,
-        string? generated = null)
+        string? generated = null, Compilation? compilation = null)
     {
         Merge(index);
         foreach (var part in parts)
@@ -1230,14 +1255,105 @@ internal sealed class SourceImpact
             // Changes outside a file come from a direct comparison.
             if (change.Names.Count > 0 && (file.Length == 0 || files == null || files.Contains(file)) && change.Names.Overlaps(index.ReferencedNames))
             {
+                // A static member, such as Reporter.Report, cannot bind in a file that cannot name its type, such as one that only calls
+                // progress.Report or declares a Report of its own.
+                var names = change.Names.Where(name => !index.ReferencedNames.Contains(name) || CanName(change, name, index, parts, compilation))
+                    .ToHashSet(StringComparer.Ordinal);
+                if (!names.Overlaps(index.ReferencedNames))
+                {
+                    continue;
+                }
+
                 if (generated != null)
                 {
-                    _pendingRebinds.Add((generated, change, change.Names.Where(index.ReferencedNames.Contains).ToHashSet(StringComparer.Ordinal), parts));
+                    _pendingRebinds.Add((generated, change, names.Where(index.ReferencedNames.Contains).ToHashSet(StringComparer.Ordinal), parts));
                 }
                 else
                 {
-                    Rebind(change, change.Names, parts);
+                    Rebind(change, names, parts);
                 }
+            }
+        }
+    }
+
+    // Whether the file can bind the name to the changed member: always, unless only static members other than extension methods
+    // have it. Those bind through their type, so the file must name the type, or a type derived from it, or declare a type inside one.
+    private bool CanName(FileChange change, string name, CallIndex index, IReadOnlyCollection<Reachability.Part> parts, Compilation? compilation) =>
+        compilation == null || change.Unscoped.Contains(name) || !change.Scopes.TryGetValue(name, out var types) ||
+        types.Any(type => Scope(compilation, type) is not { } scope || index.ReferencedNames.Overlaps(scope.Names) ||
+            parts.Any(part => part.Types.Keys.Any(scope.Types.Contains)));
+
+    private Compilation? _scopeCompilation;
+    private readonly Dictionary<string, (HashSet<string> Names, HashSet<string> Types)?> _scopes = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The simple names of a type and of the types derived from it, and the keys of those types and of the types nested in them: a
+    /// file has to name one or declare one to bind a static member of the type. Null when another file can bring its members into
+    /// scope without a name, with a global using static directive or a global alias, or when the compilation does not find the type.
+    /// </summary>
+    private (HashSet<string> Names, HashSet<string> Types)? Scope(Compilation compilation, string metadataName)
+    {
+        if (!ReferenceEquals(_scopeCompilation, compilation))
+        {
+            _scopeCompilation = compilation;
+            _scopes.Clear();
+        }
+
+        if (!_scopes.TryGetValue(metadataName, out var scope))
+        {
+            _scopes.Add(metadataName, scope = FindScope(compilation, metadataName));
+        }
+
+        return scope;
+
+        static (HashSet<string> Names, HashSet<string> Types)? FindScope(Compilation compilation, string metadataName)
+        {
+            if (compilation.GetTypeByMetadataName(metadataName) is not { TypeKind: not TypeKind.Interface } type)
+            {
+                return null;
+            }
+
+            // A type derived from it lives in an assembly that references the assembly of the type.
+            var owner = type.ContainingAssembly.Identity.Name;
+            var assemblies = compilation.SourceModule.ReferencedAssemblySymbols
+                .Where(assembly => assembly.Modules.Any(module => module.ReferencedAssemblies.Any(reference => reference.Name == owner)))
+                .Prepend(type.ContainingAssembly).Prepend(compilation.Assembly).Distinct<IAssemblySymbol>(SymbolEqualityComparer.Default);
+            var all = assemblies.SelectMany(assembly => TypesIn(assembly.GlobalNamespace)).ToArray();
+            var derived = all.Where(candidate => Derives(candidate, type)).Prepend(type).ToHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            var names = derived.Select(candidate => candidate.Name).ToHashSet(StringComparer.Ordinal);
+            if (compilation.SyntaxTrees.Any(tree => tree.GetCompilationUnitRoot().Usings.Any(directive => directive.GlobalKeyword.RawKind != 0 &&
+                    (directive.StaticKeyword.RawKind != 0 || directive.Alias != null) &&
+                    directive.NamespaceOrType.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Any(simple => names.Contains(simple.Identifier.ValueText)))))
+            {
+                return null;
+            }
+
+            var keys = all.Where(candidate => Containers(candidate).Any(derived.Contains)).Append(type)
+                .Select(candidate => candidate.OriginalDefinition.ToDisplayString(KeyFormat)).ToHashSet(StringComparer.Ordinal);
+            return (names, keys);
+        }
+
+        static IEnumerable<INamedTypeSymbol> TypesIn(INamespaceOrTypeSymbol container) =>
+            container.GetMembers().OfType<INamespaceOrTypeSymbol>().SelectMany(member => member is INamedTypeSymbol named ? TypesIn(named).Prepend(named) : TypesIn(member));
+
+        static bool Derives(INamedTypeSymbol candidate, INamedTypeSymbol type)
+        {
+            for (var current = candidate.BaseType; current != null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, type))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        static IEnumerable<INamedTypeSymbol> Containers(INamedTypeSymbol type)
+        {
+            for (var current = type; current != null; current = current.ContainingType)
+            {
+                yield return current;
             }
         }
     }
@@ -1310,7 +1426,24 @@ internal sealed class SourceImpact
     /// statements, records the others as kept: a registration that the merge base made the same way, in the same order, did not
     /// change.
     /// </summary>
-    internal void RecordDropped(string key, BaseMethodDeclarationSyntax old, BaseMethodDeclarationSyntax current)
+    internal void RecordDropped(string key, BaseMethodDeclarationSyntax old, BaseMethodDeclarationSyntax current) => Keep(key, Matched(key, old, current));
+
+    // Another declaration with the key, such as in another project, keeps only what both keep.
+    private void Keep(string key, HashSet<string> matched)
+    {
+        if (Touched.Kept.TryGetValue(key, out var all))
+        {
+            all.IntersectWith(matched);
+        }
+        else
+        {
+            Touched.Kept.Add(key, matched);
+        }
+    }
+
+    // The registrations of the current declaration that the merge base made in the same way, in the same order. Empty when the
+    // edit reordered or dropped a statement.
+    private HashSet<string> Matched(string key, BaseMethodDeclarationSyntax old, BaseMethodDeclarationSyntax current)
     {
         var statements = Statements(current).ToArray();
         var before = Statements(old).Select(statement => statement.Text).ToArray();
@@ -1320,7 +1453,7 @@ internal sealed class SourceImpact
             if (!kept.TryGetValue(statement, out var count) || count == 0)
             {
                 Touched.Dropped.Add(key);
-                return;
+                return new(StringComparer.Ordinal);
             }
 
             kept[statement] = count - 1;
@@ -1339,15 +1472,7 @@ internal sealed class SourceImpact
             }
         }
 
-        // Another declaration with the key, such as in another project, keeps only what both keep.
-        if (Touched.Kept.TryGetValue(key, out var all))
-        {
-            all.IntersectWith(next == before.Length ? matched : []);
-        }
-        else
-        {
-            Touched.Kept.Add(key, next == before.Length ? new(matched, StringComparer.Ordinal) : new(StringComparer.Ordinal));
-        }
+        return next == before.Length ? new(matched, StringComparer.Ordinal) : new(StringComparer.Ordinal);
 
         // A call that an expression body makes is the same as that of a statement, which only adds a semicolon.
         static IEnumerable<(SyntaxNode Node, string Text)> Statements(BaseMethodDeclarationSyntax method) =>
@@ -1401,19 +1526,31 @@ internal sealed class SourceImpact
         var methods = current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
             .GroupBy(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        // Overloads count under one key, and each keeps its own registrations, which sit at other positions of the file.
+        var matched = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
-            // An overload counts with the others under one key: compare it with the one that has the same parameters.
+            // Compare an overload with the one that has the same parameters.
             if (methods.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList)) is { } counterpart)
             {
-                RecordDropped(key, method, counterpart);
+                if (!matched.TryGetValue(key, out var all))
+                {
+                    matched.Add(key, all = new(StringComparer.Ordinal));
+                }
+
+                all.UnionWith(Matched(key, method, counterpart));
             }
             else
             {
                 // Renamed or gone, so what it registered cannot be told apart from what another initializer registers now.
                 Touched.MayHaveDropped = true;
             }
+        }
+
+        foreach (var (key, kept) in matched)
+        {
+            Keep(key, kept);
         }
 
         RecordAdded(old, current);
@@ -1430,6 +1567,37 @@ internal sealed class SourceImpact
 
         static IEnumerable<string> Usings(SyntaxNode root) => root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
             .OfType<UsingDirectiveSyntax>().Select(directive => string.Join(" ", directive.DescendantTokens().Select(token => token.Text)));
+    }
+
+    // What the declarations of changed generated files changed, by path, until ResolveChanges reads it for the same project.
+    private readonly Dictionary<string, TypeChanges?> _generatedChanges = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Compares the declarations of a generated file with those of the merge base output. Unlike a source file, both trees come from a
+    /// compilation, which parsed them with its preprocessor symbols, so a directive such as #if NET9_0_OR_GREATER cannot hide code.
+    /// </summary>
+    internal void CompareGenerated(string path, SyntaxTree? old, SyntaxTree current, CancellationToken token = default)
+    {
+        _generatedChanges[path] = old?.Options is CSharpParseOptions before && current.Options is CSharpParseOptions after &&
+            before.LanguageVersion == after.LanguageVersion && before.PreprocessorSymbolNames.SequenceEqual(after.PreprocessorSymbolNames, StringComparer.Ordinal)
+                ? TypeChanges.Compare(old.GetCompilationUnitRoot(token), current.GetCompilationUnitRoot(token))
+                : null;
+    }
+
+    /// <summary>
+    /// The types and the members that a changed generated file changed, or null when only the whole file can count as changed.
+    /// Removes what <see cref="CompareGenerated"/> recorded for it: another project can generate a file at the same path.
+    /// </summary>
+    internal (HashSet<string> Types, HashSet<string> Members)? TakeGeneratedChanges(string path)
+    {
+        if (!_generatedChanges.Remove(path, out var changes) || changes == null)
+        {
+            return null;
+        }
+
+        var types = changes.Types.Concat(changes.NestedTypes).ToHashSet(StringComparer.Ordinal);
+        var members = changes.Bodies.Select(pair => TypeChanges.Key(pair.After.Parent!) + "::" + pair.After.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+        return (types, members);
     }
 
     /// <summary>
@@ -1559,6 +1727,7 @@ internal sealed class SourceImpact
         {
             _changedNames.Add(type.Identifier.ValueText);
             _file.Names.Add(type.Identifier.ValueText);
+            _file.Unscoped.Add(type.Identifier.ValueText);
         }
 
         foreach (var method in removed)

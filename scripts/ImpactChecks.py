@@ -1057,13 +1057,13 @@ public class WireTests { [Test] public async Task Writes() => await Assert.That(
     commit(repo)
     message = '[MessagePackObject]\npublic sealed class Plain { [Key("x")] public int X'
     cases = [
-        ("a renamed key", [(code, '"total"', '"count"')]),
-        # The factory that the initializer creates still changes, so a test that serializes keeps it.
-        ("an added message type", [(code, "public static class Wire", '[MessagePackObject]\npublic sealed class Unused { [Key("x")] public int X { get; set; } }\npublic static class Wire')]),
-        ("a type that became a message type", [(code, "public sealed class Plain { public int X", message)]),
-        ("the same and a file of a project the suite does not load", [(code, "public sealed class Plain { public int X", message), (other, '"hi"', '"hello"')]),
+        ("a renamed key", [(code, '"total"', '"count"')], {"Writes"}),
+        # The factory only gains a branch for the added type, and the initializer a registration: nothing uses either (#8168).
+        ("an added message type", [(code, "public static class Wire", '[MessagePackObject]\npublic sealed class Unused { [Key("x")] public int X { get; set; } }\npublic static class Wire')], set()),
+        ("a type that became a message type", [(code, "public sealed class Plain { public int X", message)], set()),
+        ("the same and a file of a project the suite does not load", [(code, "public sealed class Plain { public int X", message), (other, '"hi"', '"hello"')], set()),
     ]
-    for name, edits in cases:
+    for name, edits, expected in cases:
         for file, old, new in edits:
             text = file.read_text()
             if old not in text:
@@ -1073,8 +1073,8 @@ public class WireTests { [Test] public async Task Writes() => await Assert.That(
         plan = json.loads(impact(repo, "list", "--semantic", "--reachable", "--project", "Suite/Suite.csproj", "--json"))
         kept = next((p["tests"] for p in plan if p["project"] == "Suite/Suite.csproj"), [])
         selected = {test for test in ("Adds", "Writes") if any(f".{test}." in item for item in kept)}
-        if selected != {"Writes"}:
-            raise RuntimeError(f"Editing {name} selected {selected}, expected only Writes: {plan}")
+        if selected != expected:
+            raise RuntimeError(f"Editing {name} selected {selected}, expected {expected or 'nothing'}: {plan}")
         run(repo, "git", "checkout", "-q", ".")
     print("Narrowed MessagePack registrations past harvested types, added types and projects outside the suite.", flush=True)
 
