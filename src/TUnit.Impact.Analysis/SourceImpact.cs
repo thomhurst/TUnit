@@ -435,10 +435,31 @@ internal sealed class SourceImpact
                 _ => []
             };
             // Each Add call of a collection initializer captures from its own arguments: compare the element it adds.
-            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation) ||
-                Handler(operation) is { } handler && Handled(handler).Any(calls => LeavesOut(calls, expression)))
+            if (Collected(operation) is { } collection && Implicit(collection, expression, model.Compilation))
             {
                 result.Add(("node", node.ToString()));
+                return result;
+            }
+
+            // Each call of an interpolated string handler captures from its own arguments: compare the hole it formats.
+            if (Handler(operation) is { } handler)
+            {
+                var holes = Holes(node);
+                foreach (var calls in Handled(handler))
+                {
+                    foreach (var omitted in calls.Where(Omits))
+                    {
+                        if (Captures(calls, omitted) is not { } captured || !node.Span.Contains(captured.Span))
+                        {
+                            continue;
+                        }
+
+                        result.Add(captured.AncestorsAndSelf().OfType<InterpolationSyntax>().FirstOrDefault() is { } hole && holes.IndexOf(hole) is var at and >= 0
+                            ? ("hole:" + at.ToString(System.Globalization.CultureInfo.InvariantCulture), hole.Expression.ToString())
+                            : ("node", node.ToString()));
+                    }
+                }
+
                 return result;
             }
 
@@ -465,6 +486,8 @@ internal sealed class SourceImpact
                         ("index:" + list.Arguments.IndexOf(argument).ToString(System.Globalization.CultureInfo.InvariantCulture), argument.Expression.ToString()),
                     // The receiver of an extension method, as in (a + b).Capture().
                     _ when node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } && access.Expression == syntax => ("receiver", syntax.ToString()),
+                    // The receiver of a conditional extension call, as in (a + b)?.Capture().
+                    not ArgumentSyntax when node is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } && Receiver(node) is { } receiver => ("receiver", receiver),
                     // Such as the elements of a params array: compare the whole call.
                     _ => ("node", node.ToString())
                 });
@@ -482,6 +505,19 @@ internal sealed class SourceImpact
                     ? syntax
                     : null;
         }
+
+        // The receiver of a call to a member: before the dot, or before ?. for a conditional access.
+        static string? Receiver(SyntaxNode node) => node switch
+        {
+            InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression.ToString(),
+            InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax } => node.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+                .FirstOrDefault(conditional => conditional.WhenNotNull.Span.Contains(node.Span))?.Expression.ToString(),
+            _ => null
+        };
+
+        // The holes of an interpolated string, in order.
+        static List<InterpolationSyntax> Holes(SyntaxNode node) =>
+            node is InterpolatedStringExpressionSyntax text ? text.Contents.OfType<InterpolationSyntax>().ToList() : [];
 
         // The elements of the collection initializers of a creation, in order.
         static List<SyntaxNode> Elements(SyntaxNode node) => node.DescendantNodes()
@@ -521,7 +557,14 @@ internal sealed class SourceImpact
 
             if (place == "receiver")
             {
-                return node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } ? access.Expression.ToString() : null;
+                return Receiver(node);
+            }
+
+            if (place.StartsWith("hole:", StringComparison.Ordinal))
+            {
+                var holes = Holes(node);
+                var at = int.Parse(place[5..], System.Globalization.CultureInfo.InvariantCulture);
+                return at >= 0 && at < holes.Count ? holes[at].Expression.ToString() : null;
             }
 
             var arguments = node switch

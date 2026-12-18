@@ -818,6 +818,7 @@ public class ImpactTypeChangeTests
     [Arguments("a comment above an indexer initializer and a generic Add that take the line", "Indexed.cs", "// idx\n", "// idx\n// more\n", "Fills,Gens")]
     [Arguments("spaces in a hole of an interpolated string handler that passes its text on", "Handler.cs", "{a+b}", "{a + b}", "Writes")]
     [Arguments("spaces in a hole of a plain interpolated string", "Handler.cs", "{a*b}", "{a * b}", "")]
+    [Arguments("spaces in a hole whose Append does not pass its text on", "Handler.cs", "{a-b}", "{a - b}", "")]
     [Arguments("spaces in a collection expression whose Add does not pass its text on", "Bag.cs", "=> [5];", "=> [ 5 ];", "")]
     [Arguments("spaces in an element whose Add passes its text on", "Bag.cs", "{ 1+2, \"x\" }", "{ 1 + 2, \"x\" }", "CallsH")]
     [Arguments("a comment in an element when only the constructor leaves out the text", "Bag.cs", "new Box { 3 }", "new Box { 3 /* note */ }", "")]
@@ -846,8 +847,11 @@ public class ImpactTypeChangeTests
             ["Handler.cs"] = "namespace Lib;\n[System.Runtime.CompilerServices.InterpolatedStringHandler]\n" +
                 "public ref struct Recorder\n{\n    public Recorder(int literalLength, int formattedCount) { }\n    public void AppendLiteral(string s) { }\n" +
                 "    public void AppendFormatted(int value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n}\n" +
-                "public static class Log { public static int Write(Recorder recorder) => 0; public static int Plain(string text) => 0; }\n" +
-                "public class Writer\n{\n    public int Run(int a, int b) => Log.Write($\"x{a+b}\");\n    public int Other(int a, int b) => Log.Plain($\"x{a*b}\");\n}\n",
+                "[System.Runtime.CompilerServices.InterpolatedStringHandler]\npublic ref struct Mixer\n{\n    public Mixer(int literalLength, int formattedCount) { }\n" +
+                "    public void AppendLiteral(string s) { }\n    public void AppendFormatted(int value) { }\n" +
+                "    public void AppendFormatted(string value, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n}\n" +
+                "public static class Log { public static int Write(Recorder recorder) => 0; public static int Plain(string text) => 0; public static int Mix(Mixer mixer) => 0; }\n" +
+                "public class Writer\n{\n    public int Run(int a, int b) => Log.Write($\"x{a+b}\");\n    public int Other(int a, int b) => Log.Plain($\"x{a*b}\");\n    public int Mixed(int a, int b, string name) => Log.Mix($\"{a-b}{name}\");\n}\n",
             ["Indexed.cs"] = "namespace Lib;\n// idx\n" +
                 "public class Grid { public int this[int i, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0] { get => line; set { } } }\n" +
                 "public class Fill { public Grid Make() => new Grid { [1] = 2 }; }\n" +
@@ -874,7 +878,7 @@ public class ImpactTypeChangeTests
             ["Audit.cs"] = "namespace TUnit.Example;\n// top\n[Audit] public class D { }\n" +
                 "public sealed class AuditAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { }\n",
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
-                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); [Test] public void Mixes() => new Ints().Make(); [Test] public void Names() => new Strings().Make(); [Test] public void Fills() => new Fill().Make(); [Test] public void Gens() => new MakesGen().Make(); [Test] public void Writes() => new Writer().Run(1, 2); [Test] public void Plain() => new Writer().Other(1, 2); }"
+                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); [Test] public void CallsK() => new K().Make(); [Test] public void Pairs() => new Pair().Make(); [Test] public void Mixes() => new Ints().Make(); [Test] public void Names() => new Strings().Make(); [Test] public void Fills() => new Fill().Make(); [Test] public void Gens() => new MakesGen().Make(); [Test] public void Writes() => new Writer().Run(1, 2); [Test] public void Plain() => new Writer().Other(1, 2); [Test] public void Mixes2() => new Writer().Mixed(1, 2, \"n\"); }"
         };
         await Assert.That(Select(files, Edit(files, (file, old, text)))).IsEqualTo(expected).Because(scenario);
     }
@@ -884,6 +888,7 @@ public class ImpactTypeChangeTests
     [Arguments("edits around a call whose text stays", "Suite.cs", "Sum(1, 2)", "Sum(2, 1)", "Suite.cs", "Check.That(3)", "Check.That(4)", "Adds,Unrelated")]
     [Arguments("spaces in an argument whose new text another call has", "Suite.cs", "Check.That(1 + 2)", "Check.That(1+2)", "Suite.cs", "1+2", "1+2", "Title")]
     [Arguments("spaces in the receiver of an extension method", "Suite.cs", "(1 + 2).Capture()", "(1+2).Capture()", "Suite.cs", "1+2", "1+2", "Receiver")]
+    [Arguments("spaces in the receiver of a conditional extension call", "Suite.cs", "(a + 1)?.Capture()", "(a+1)?.Capture()", "Suite.cs", "1+2", "1+2", "Maybe")]
     [Arguments("CRLF in an argument over two lines", "Suite.cs", "Check.That(4 +\n", "Check.That(4 +\r\n", "Suite.cs", "4 +", "4 +", "Lines")]
     public async Task Moving_Tests_Or_Calls_Whose_Text_Stays_Selects_Only_The_Edits(string scenario, string firstFile, string first, string firstText,
         string secondFile, string second, string secondText, string expected)
@@ -903,6 +908,7 @@ public class ImpactTypeChangeTests
                     [Test] public void Unrelated() => Check.That(3);
                     [Test] public void Same() => Check.That(1+2);
                     [Test] public void Receiver() => (1 + 2).Capture();
+                    [Test] public void Maybe() { int? a = 1; (a + 1)?.Capture(); }
                     [Test] public void Lines() => Check.That(4 +
                         5);
                 }
