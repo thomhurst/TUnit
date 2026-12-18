@@ -148,6 +148,16 @@ public class ImpactGeneratorTests
     }
 
     [Test]
+    public async Task Output_That_Only_The_Current_Version_Has_Records_What_It_Initializes()
+    {
+        // Adding Item makes a generator write a field with an initializer into Catalog, which existed already.
+        var code = Code + " public partial class Catalog { }";
+        var (changed, source) = await Compare(code.Replace("public class Item { public int A = 1; } ", ""), code);
+        await Assert.That(changed).IsNotEmpty();
+        await Assert.That(source.Touched.Initialized).Contains("Catalog");
+    }
+
+    [Test]
     public async Task Without_A_Merge_Base_Every_Generated_File_Counts_As_Changed()
     {
         using var workspace = new AdhocWorkspace();

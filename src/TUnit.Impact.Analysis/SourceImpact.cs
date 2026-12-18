@@ -426,17 +426,27 @@ internal sealed class SourceImpact
                 return result;
             }
 
-            var arguments = (model.GetOperation(node, token) is var operation && operation is IExpressionStatementOperation statement ? statement.Operation : operation) switch
+            var operation = model.GetOperation(node, token) is var found && found is IExpressionStatementOperation statement ? statement.Operation : found;
+            var arguments = operation switch
             {
                 IInvocationOperation call => call.Arguments,
-                IObjectCreationOperation creation => [.. creation.Arguments, .. Added(creation).SelectMany(add => add.Arguments)],
+                IObjectCreationOperation creation => creation.Arguments,
                 IPropertyReferenceOperation indexer => indexer.Arguments,
                 _ => []
             };
-            foreach (var omitted in arguments.Where(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && Takes(parameter, expression)))
+            // Each Add call of a collection initializer captures from its own arguments: compare the element it adds.
+            if (operation is IObjectCreationOperation created)
             {
-                var name = Target(omitted.Parameter!);
-                if (arguments.FirstOrDefault(argument => argument.Parameter?.Name == name && argument.ArgumentKind != ArgumentKind.DefaultValue) is not { Syntax: var syntax })
+                var elements = Elements(node);
+                foreach (var add in Added(created).Where(add => add.Arguments.Any(argument => Omits(argument) && Captures(add.Arguments, argument) != null)))
+                {
+                    result.Add(("element:" + elements.IndexOf(add.Syntax).ToString(System.Globalization.CultureInfo.InvariantCulture), add.Syntax.ToString()));
+                }
+            }
+
+            foreach (var omitted in arguments.Where(Omits))
+            {
+                if (Captures(arguments, omitted) is not { } syntax)
                 {
                     continue;
                 }
@@ -454,7 +464,21 @@ internal sealed class SourceImpact
             }
 
             return result;
+
+            static bool Omits(IArgumentOperation argument) =>
+                argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && Takes(parameter, expression);
+
+            // The syntax of the argument whose expression an omitted argument of the same call captures.
+            static SyntaxNode? Captures(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, IArgumentOperation omitted) =>
+                Target(omitted.Parameter!) is var name &&
+                arguments.FirstOrDefault(argument => argument.Parameter?.Name == name && argument.ArgumentKind != ArgumentKind.DefaultValue) is { Syntax: var syntax }
+                    ? syntax
+                    : null;
         }
+
+        // The elements of the collection initializers of a creation, in order.
+        static List<SyntaxNode> Elements(SyntaxNode node) => node.DescendantNodes()
+            .Where(child => child.Parent is InitializerExpressionSyntax parent && parent.IsKind(SyntaxKind.CollectionInitializerExpression)).ToList();
 
         // TUnit's test attributes derive from BaseTestAttribute, which keeps the place of the test only to report it.
         static bool ReportsTest(INamedTypeSymbol? type)
@@ -479,6 +503,13 @@ internal sealed class SourceImpact
             if (place == "node")
             {
                 return node.ToString();
+            }
+
+            if (place.StartsWith("element:", StringComparison.Ordinal))
+            {
+                var elements = Elements(node);
+                var at = int.Parse(place[8..], System.Globalization.CultureInfo.InvariantCulture);
+                return at >= 0 && at < elements.Count ? elements[at].ToString() : null;
             }
 
             if (place == "receiver")

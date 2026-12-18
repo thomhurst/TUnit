@@ -798,6 +798,8 @@ public class ImpactTypeChangeTests
     [Arguments("a comment above an attribute of the repository in a TUnit namespace", "Audit.cs", "// top\n", "// top\n// more\n", "all")]
     [Arguments("code that #if leaves out", "Other.cs", "=> 1;\n#endif", "=> 2;\n#endif", "all")]
     [Arguments("a comment above a collection initializer whose Add takes the line", "Bag.cs", "// top\n", "// top\n// more\n", "CallsG")]
+    [Arguments("spaces in an element whose Add passes its text on", "Bag.cs", "{ 1+2, \"x\" }", "{ 1 + 2, \"x\" }", "CallsH")]
+    [Arguments("a comment in an element when only the constructor leaves out the text", "Bag.cs", "new Box { 3 }", "new Box { 3 /* note */ }", "")]
     [Arguments("line breaks that a checkout turned into CRLF", "Lib.cs", "\n", "\r\n", "")]
     public async Task An_Edit_Of_Only_Comments_And_Blank_Lines_Selects_Only_What_Passes_A_Moved_Line(string scenario, string file, string old, string text,
         string expected)
@@ -822,11 +824,16 @@ public class ImpactTypeChangeTests
             ["Marked.cs"] = "namespace Lib;\n// top\n[Line] public class C { }\n",
             ["Bag.cs"] = "namespace Lib;\npublic class Bag : System.Collections.IEnumerable\n{\n    public int Last;\n" +
                 "    public void Add(int value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => Last = line;\n" +
-                "    public System.Collections.IEnumerator GetEnumerator() => null!;\n}\npublic class G\n{\n// top\n    public Bag Make() => new Bag { 1 };\n}\n",
+                "    public System.Collections.IEnumerator GetEnumerator() => null!;\n    public Bag(int value = 0) { }\n" +
+                "    public void Add(int value, string other, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n}\n" +
+                "public class Box : System.Collections.IEnumerable\n{\n    public Box(int value = 0, [System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string text = \"\") { }\n" +
+                "    public void Add(int value) { }\n    public System.Collections.IEnumerator GetEnumerator() => null!;\n}\n" +
+                "public class G\n{\n// top\n    public Bag Make() => new Bag { 1 };\n}\n" +
+                "public class H\n{\n    public Bag Make() => new Bag(0) { { 1+2, \"x\" } };\n    public Box Pack() => new Box { 3 };\n}\n",
             ["Audit.cs"] = "namespace TUnit.Example;\n// top\n[Audit] public class D { }\n" +
                 "public sealed class AuditAttribute([System.Runtime.CompilerServices.CallerLineNumber] int line = 0) : System.Attribute { }\n",
             ["Suite.cs"] = "using Lib; using TUnit.Core; public class Tests { [Test] public void CallsX() => new A().X(); [Test] public void CallsY() => new A().Y(); " +
-                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); }"
+                "[Test] public void CallsR() => new A().R(); [Test] public void CallsQ() => new A().Q(); [Test] public void CallsG() => new G().Make(); [Test] public void CallsH() => new H().Make(); [Test] public void Packs() => new H().Pack(); }"
         };
         await Assert.That(Select(files, Edit(files, (file, old, text)))).IsEqualTo(expected).Because(scenario);
     }
