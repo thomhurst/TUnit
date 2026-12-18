@@ -52,6 +52,14 @@ internal sealed class Reachability
         // the other members: SourceImpact counts them all as rebound.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public HashSet<string>? Mentions { get; set; }
+        // Types of libraries that the code can ask a library for: a type argument of a member it reaches, or of the type that
+        // declares it, or a typeof. A registration of only types of libraries runs for that code.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Asks { get; set; }
+        // A registration that leaves out a [CallerLineNumber], [CallerArgumentExpression] or [CallerFilePath] argument: the compiler passes a value that
+        // the comparison of its text with the merge base cannot see.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Positional { get; set; }
     }
 
     internal sealed class Type
@@ -81,6 +89,9 @@ internal sealed class Reachability
         internal HashSet<string> Dropped { get; } = new(StringComparer.Ordinal);
         // Whether generated code could not be compared with that of the merge base, so any initializer may have dropped one.
         internal bool MayHaveDropped { get; set; }
+        // Changed methods whose edit only added statements, with the registrations (Type::Method#position) that the merge base made
+        // in the same way. A changed module initializer that only registers code changes only what the others register.
+        internal Dictionary<string, HashSet<string>> Kept { get; } = new(StringComparer.Ordinal);
         // Types whose constructors, static constructor or field and property initializers the edit changed.
         internal HashSet<string> Initialized { get; } = new(StringComparer.Ordinal);
         // Touched types whose code can bind its names to other types now, such as after a changed using directive.
@@ -114,6 +125,9 @@ internal sealed class Reachability
         }
     }
 
+    /// <summary>The ask of code that can ask a library for any of its types, such as for List&lt;T&gt; in a generic helper.</summary>
+    internal const string AnyLibraryType = "*";
+
     /// <summary>The prefix of the member that holds the assembly attributes of an assembly, followed by its name.</summary>
     internal const string AssemblyAttributes = "assembly:";
 
@@ -137,6 +151,12 @@ internal sealed class Reachability
             }
 
             member.Mentions = added ? source.Mentions : member.Mentions == null || source.Mentions == null ? null : [.. member.Mentions, .. source.Mentions];
+            if (source.Asks != null)
+            {
+                (member.Asks ??= new(StringComparer.Ordinal)).UnionWith(source.Asks);
+            }
+
+            member.Positional |= source.Positional;
 
             member.Calls.UnionWith(source.Calls);
             member.Dispatches.UnionWith(source.Dispatches);
@@ -243,7 +263,7 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
-            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager);
+            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager, int[] Asks, bool Positional);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -260,6 +280,9 @@ internal sealed class Reachability
         private readonly int[] _named;
         private readonly int[] _namedTests;
         private readonly int[] _used;
+        // The types of libraries that a registration counts for, which code that asks for AnyLibraryType can ask for.
+        private readonly int[] _libraryTypes;
+        private readonly int _anyLibraryType;
         // Registrations for types that nothing used yet in this run.
         private readonly Dictionary<int, List<int[]>> _waiting = [];
         // Registrations of a changed module initializer that only registers, with its key. Each one counts as changed.
@@ -293,7 +316,7 @@ internal sealed class Reachability
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
                     Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers, Types(member.Attributes),
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
-                    member.Eager?.ToArray() ?? []);
+                    member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -313,6 +336,9 @@ internal sealed class Reachability
                 }
             }
 
+            _anyLibraryType = Id(_types, AnyLibraryType);
+            _libraryTypes = source.Members.Values.SelectMany(member => member.Registers.Keys).Where(key => !source.Types.ContainsKey(key))
+                .Distinct(StringComparer.Ordinal).Select(key => _types[key]).ToArray();
             Set(nodes, _members.Count, null);
             Set(typeNodes, _types.Count, null);
             _nodes = nodes.ToArray();
@@ -516,6 +542,8 @@ internal sealed class Reachability
                     return (node.Key, null);
                 }
 
+                // Of an edit that only added registrations, those that the merge base made too did not change.
+                var kept = changes ? touched.Kept.GetValueOrDefault(node.Key) : null;
                 foreach (var type in node.Uses)
                 {
                     if (_touchedTypes[type])
@@ -527,6 +555,12 @@ internal sealed class Reachability
                         }
 
                         changes = true;
+                        // The type that declares the initializer is touched by the edit of the initializer itself, such as in generated
+                        // output, which counts every type it declares as changed. What it registers depends on its statements only.
+                        if (kept != null && !node.Key.StartsWith(TypeName(type) + "::", StringComparison.Ordinal))
+                        {
+                            kept = null;
+                        }
                     }
 
                     Use(type);
@@ -538,7 +572,10 @@ internal sealed class Reachability
                     {
                         foreach (var member in members)
                         {
-                            _changedRegistrations.TryAdd(member, node.Key);
+                            if (kept == null || _nodes[member] is not { Positional: false } registration || !kept.Contains(registration.Key))
+                            {
+                                _changedRegistrations.TryAdd(member, node.Key);
+                            }
                         }
                     }
 
@@ -577,6 +614,21 @@ internal sealed class Reachability
                 foreach (var call in node.Calls)
                 {
                     Push(call);
+                }
+
+                foreach (var type in node.Asks)
+                {
+                    if (type == _anyLibraryType)
+                    {
+                        foreach (var library in _libraryTypes)
+                        {
+                            Use(library);
+                        }
+                    }
+                    else
+                    {
+                        Use(type);
+                    }
                 }
 
                 foreach (var type in node.Creates)
@@ -800,6 +852,7 @@ internal sealed class Reachability
             new(SourceImpact.PatternMembers, StringComparer.Ordinal) { "Length", "Count", "this[]", "PrintMembers", "EqualityContract" };
 
         private readonly Dictionary<INamedTypeSymbol, string?> _keys = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, string?> _libraryKeys = new(SymbolEqualityComparer.Default);
         // While a module initializer is read: the types of the repository whose creation its registrations take to run no code.
         private HashSet<string>? _eager;
 
@@ -1187,8 +1240,9 @@ internal sealed class Reachability
         /// <summary>
         /// The types that a call registers code for, when it only hands a library that code to keep for later: a library method named
         /// Register, as those of TUnit.Mocks are, given method groups, lambdas, types and constants. The library keeps them for code
-        /// that asks for those types. Null when the call can run code of the repository now: a framework method, such as
-        /// Array.ForEach or Activator.CreateInstance, another library method, or a receiver, argument or array size that is computed.
+        /// that asks for those types. Empty when it names only types of libraries. Null when the call can run code of the repository
+        /// now: a framework method, such as Array.ForEach or Activator.CreateInstance, another library method, or a receiver,
+        /// argument or array size that is computed.
         /// </summary>
         private string[]? Registered(InvocationExpressionSyntax call)
         {
@@ -1199,10 +1253,11 @@ internal sealed class Reachability
                 return null;
             }
 
-            var types = method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
+            var named = method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
                 .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type))
-                .SelectMany(OwnTypes).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray();
-            return types.Length > 0 ? types : null;
+                .OfType<ITypeSymbol>().Where(type => type is not ITypeParameterSymbol).ToArray();
+            // Empty for only types of libraries: see Registrations.
+            return named.Length > 0 ? named.SelectMany(OwnTypes).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray() : null;
 
             // A type of the library closed over types of the repository, such as ILogger<Widget>, is only asked for by code that
             // names those types.
@@ -1401,6 +1456,19 @@ internal sealed class Reachability
         {
             var registration = key + "#" + call.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var member = part.Member(registration);
+            // Also a call, creation or indexer in a callback that the registration hands over, which runs later with the value of now.
+            member.Positional |= model.GetOperation(call, token) is { } operation && operation.DescendantsAndSelf().Any(nested =>
+                (nested switch
+                {
+                    IInvocationOperation invocation => invocation.Arguments,
+                    IObjectCreationOperation creation => creation.Arguments,
+                    IPropertyReferenceOperation indexer => indexer.Arguments,
+                    _ => []
+                }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute") ||
+                    // A #line directive around it can change the file, which the comparison of statements does not see.
+                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerFilePathAttribute")) == true));
             AddExpression(member, call);
             AddCode(member, call);
             foreach (var type in types)
@@ -1413,6 +1481,68 @@ internal sealed class Reachability
                 members.Add(registration);
             }
         }
+
+        // List<string?> and List<string> are the same type to a library, and so are (int X, int Y) and (int, int), also inside
+        // other types: write tuples as ValueTuple, without element names.
+        private static readonly SymbolDisplayFormat LibraryFormat = SourceImpact.KeyFormat
+            .RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier)
+            .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.ExpandValueTuple);
+
+        // Types of libraries that code asks a library for. Code that asks for a type of the repository uses it already.
+        private void AddAsks(Member member, IEnumerable<ITypeSymbol> types, bool open = true)
+        {
+            foreach (var type in types)
+            {
+                if (LibraryKey(type) is { } key && (open || key != AnyLibraryType))
+                {
+                    (member.Asks ??= new(StringComparer.Ordinal)).Add(key);
+                }
+            }
+        }
+
+        // The key of a closed type of libraries, such as List<Guid>, or null when it holds a type of the repository or a type parameter.
+        // A type of libraries that holds a type parameter, such as List<T> in a generic helper, is AnyLibraryType: what it stands
+        // for depends on the caller. A bare type parameter is asked for at the call site that closes it.
+        private string? LibraryKey(ITypeSymbol type)
+        {
+            if (!_libraryKeys.TryGetValue(type, out var key))
+            {
+                _libraryKeys.Add(type, key = type is ITypeParameterSymbol || Library(type) is not { } open ? null
+                    : open ? AnyLibraryType : WithoutDynamic(type).ToDisplayString(LibraryFormat));
+            }
+
+            return key;
+
+            // Null when it holds a type of the repository, else whether it holds a type parameter.
+            bool? Library(ITypeSymbol candidate) => candidate switch
+            {
+                ITypeParameterSymbol => true,
+                IDynamicTypeSymbol => false,
+                IArrayTypeSymbol array => Library(array.ElementType),
+                INamedTypeSymbol named when !InSource(named) => AllTypeArguments(named).Select(Library).Aggregate((bool?)false,
+                    (all, next) => all == null || next == null ? null : all.Value || next.Value),
+                _ => null
+            };
+        }
+
+        // dynamic is object to a library, also inside other types.
+        private ITypeSymbol WithoutDynamic(ITypeSymbol type) => type switch
+        {
+            IDynamicTypeSymbol => model.Compilation.GetSpecialType(SpecialType.System_Object),
+            IArrayTypeSymbol array => model.Compilation.CreateArrayTypeSymbol(WithoutDynamic(array.ElementType), array.Rank),
+            INamedTypeSymbol { IsGenericType: true } named when AllTypeArguments(named).Any(argument => argument is IDynamicTypeSymbol or IArrayTypeSymbol or INamedTypeSymbol { IsGenericType: true }) =>
+                named.ContainingType is { } outer && AllTypeArguments(outer).Any()
+                    ? ((INamedTypeSymbol)WithoutDynamic(outer)).GetTypeMembers(named.Name, named.Arity).First().Construct([.. named.TypeArguments.Select(WithoutDynamic)])
+                    : named.ConstructedFrom.Construct([.. named.TypeArguments.Select(WithoutDynamic)]),
+            _ => type
+        };
+
+        private IEnumerable<string> LibraryTypes(InvocationExpressionSyntax call) =>
+            model.GetSymbolInfo(call, token).Symbol is IMethodSymbol method
+                ? method.TypeArguments.Concat(AllTypeArguments(method.ContainingType))
+                    .Concat(call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>().Select(typeOf => model.GetTypeInfo(typeOf.Type, token).Type).OfType<ITypeSymbol>())
+                    .Select(LibraryKey).OfType<string>().Where(key => key != AnyLibraryType)
+                : [];
 
         // The compiler calls the builder that a task-like return type declares, with no call in the source.
         private void AddBuilder(Member member, IMethodSymbol? method)
@@ -1529,12 +1659,43 @@ internal sealed class Reachability
             }
         }
 
+        /// <summary>
+        /// The registrations of a module initializer, with the types that each one counts for. A registration for only types of
+        /// libraries, such as the List&lt;Guid&gt; of a property that MessagePack 4 registers with RegisterHarvested, counts for those
+        /// types, which code asks the library for (see Member.Asks), and for the types of the registrations that hand the library
+        /// the same arguments, such as the generated factory. Without such a registration it is ordinary code: the library can ask
+        /// for a type of its own where the code of the repository does not.
+        /// </summary>
+        private Dictionary<SyntaxNode, string[]> Registrations(SyntaxNode code)
+        {
+            var calls = code.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Select(call => (Call: call, Types: Registered(call))).Where(pair => pair.Types != null).ToArray();
+            var registrations = calls.Where(pair => pair.Types!.Length > 0).ToDictionary(pair => (SyntaxNode)pair.Call, pair => pair.Types!);
+            if (registrations.Count == calls.Length)
+            {
+                return registrations;
+            }
+
+            var byArguments = registrations.GroupBy(pair => Arguments((InvocationExpressionSyntax)pair.Key), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.SelectMany(pair => pair.Value).Distinct(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
+            foreach (var (call, _) in calls.Where(pair => pair.Types!.Length == 0))
+            {
+                if (byArguments.TryGetValue(Arguments(call), out var types))
+                {
+                    registrations.Add(call, [.. types, .. LibraryTypes(call)]);
+                }
+            }
+
+            return registrations;
+
+            static string Arguments(InvocationExpressionSyntax call) => string.Join(" ", call.ArgumentList.DescendantTokens().Select(token => token.Text));
+        }
+
         /// <param name="initializer">The key of the member when it is a module initializer, whose registrations count only for their types.</param>
         private void AddCode(Member member, SyntaxNode code, string? initializer = null)
         {
             _eager = initializer == null ? null : new(StringComparer.Ordinal);
-            var registrations = initializer == null ? null : code.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                .Select(call => (call, Types: Registered(call))).Where(pair => pair.Types != null).ToDictionary(pair => (SyntaxNode)pair.call, pair => pair.Types!);
+            var registrations = initializer == null ? null : Registrations(code);
             if (_eager is { Count: > 0 } && registrations is { Count: > 0 })
             {
                 (member.Eager ??= new(StringComparer.Ordinal)).UnionWith(_eager);
@@ -1574,10 +1735,14 @@ internal sealed class Reachability
                 switch (node)
                 {
                     case GenericNameSyntax generic:
-                        AddNames(member.Names, generic.TypeArgumentList.Arguments.Select(argument => model.GetTypeInfo(argument, token).Type).OfType<ITypeSymbol>());
+                        var arguments = generic.TypeArgumentList.Arguments.Select(argument => model.GetTypeInfo(argument, token).Type).OfType<ITypeSymbol>().ToArray();
+                        AddNames(member.Names, arguments);
+                        // Such as a method group, Registry.Resolve<string>, which the switch does not hand to AddExpression.
+                        AddAsks(member, arguments);
                         break;
                     case TypeOfExpressionSyntax typeOf when model.GetTypeInfo(typeOf.Type, token).Type is { } type:
                         AddNames(member.Names, [type]);
+                        AddAsks(member, [type]);
                         break;
                     case CommonForEachStatementSyntax loop:
                         var loopInfo = model.GetForEachStatementInfo(loop);
@@ -1971,9 +2136,24 @@ internal sealed class Reachability
                 member.Unknown ??= owner.ToDisplayString() + "." + symbol.Name;
             }
 
+            // A type argument of any member it reaches, of a library or of the repository, which can pass it on to a library, as in
+            // Resolve<string>(), Registry<string>.Resolve or a generic helper of the repository that calls Registry.Resolve<T>().
+            if (symbol?.ContainingType is { } declaring && (declaring.IsGenericType || declaring.ContainingType != null))
+            {
+                AddAsks(member, AllTypeArguments(declaring));
+            }
+
+            // What a library member gives back, as in string Registry.ResolveString(), which can come from a registration for it.
+            // Not an open type of libraries, such as the List<T> of ToList() in a generic helper: most of those ask for nothing.
+            if (symbol is IMethodSymbol { ReturnsVoid: false } or IPropertySymbol or IFieldSymbol && !InSource(symbol))
+            {
+                AddAsks(member, [symbol switch { IMethodSymbol called => called.ReturnType, IPropertySymbol property => property.Type, _ => ((IFieldSymbol)symbol).Type }], open: false);
+            }
+
             if (symbol is IMethodSymbol method)
             {
                 AddNames(member.Names, method.TypeArguments);
+                AddAsks(member, method.TypeArguments);
                 symbol = method.ReducedFrom ?? method;
             }
 
