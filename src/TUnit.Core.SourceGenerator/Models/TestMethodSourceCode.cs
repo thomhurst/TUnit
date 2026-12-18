@@ -6,19 +6,30 @@ namespace TUnit.Core.SourceGenerator.Models;
 /// </summary>
 public sealed record TestMethodSourceCode
 {
-    public required int MethodIndex { get; init; }
-    public required int AttributeGroupIndex { get; init; }
+    // Assigned when methods are grouped by class.
+    public int MethodIndex { get; init; }
+    public int AttributeGroupIndex { get; init; }
 
-    /// <summary>Named TestEntryFactory arguments describing the method (return type, generic arity, parameters).</summary>
-    public required string MethodMetadataArgumentsCode { get; init; }
-
-    /// <summary>Block for the method's case in the class-level __Invoke switch, without the <c>case N:</c> label.</summary>
+    public required string MethodName { get; init; }
+    public required string FullyQualifiedName { get; init; }
+    public required string FilePath { get; init; }
+    public required int LineNumber { get; init; }
+    public required int StartColumnNumber { get; init; }
+    public required int EndLineNumber { get; init; }
+    public required int EndColumnNumber { get; init; }
     public required string InvokeBodyCode { get; init; }
-
-    /// <summary>TestEntry data fields (MethodName, FilePath, etc.).</summary>
-    public required string TestEntryDataFieldsCode { get; init; }
-
+    public required string FilterDataArgumentsCode { get; init; }
+    internal StandardReturnType ReturnType { get; init; }
+    public string? CustomReturnTypeCode { get; init; }
+    public string? ParametersCode { get; init; }
     public string? TestDataSourcesCode { get; init; }
-    public string? ClassDataSourcesCode { get; init; }
     public string? DependenciesCode { get; init; }
+}
+
+internal enum StandardReturnType
+{
+    Void,
+    Task,
+    ValueTask,
+    Custom
 }

@@ -7,25 +7,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_MultipleClassDataSourceDrivenTests__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.MultipleClassDataSourceDrivenTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests)),
-        Name = "MultipleClassDataSourceDrivenTests",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests), false, new global::TUnit.Core.ParameterMetadata[]
-        {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject1), "inject1", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject1)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject2), "inject2", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject2)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject3), "inject3", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject3)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject4), "inject4", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject4)), false),
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject5), "inject5", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject5)), false)
-        }),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests);
     private static global::TUnit.TestProject.MultipleClassDataSourceDrivenTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         if (args.Length < 5)
@@ -77,46 +58,53 @@ internal static class TUnit_TestProject_MultipleClassDataSourceDrivenTests__Test
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.MultipleClassDataSourceDrivenTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>[] Entries;
+    static TUnit_TestProject_MultipleClassDataSourceDrivenTests__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>(
-            methodName: "Test1",
-            fullyQualifiedName: "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test1",
-            filePath: "",
-            lineNumber: 17,
-            hasDataSource: true,
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.MultipleClassDataSourceDrivenTests", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests)),
+                Name = "MultipleClassDataSourceDrivenTests",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::TUnit.Core.ParameterMetadataFactory.ForConstructor(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests), false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject1), "inject1", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject1)), false),
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject2), "inject2", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject2)), false),
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject3), "inject3", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject3)), false),
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject4), "inject4", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject4)), false),
+                    global::TUnit.Core.ParameterMetadataFactory.Create(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject5), "inject5", new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject5)), false)
+                }),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
             classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject1, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject2, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject3, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject4, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject5>()
-{Shared = new global::TUnit.Core.SharedType[]{global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None},},
-},
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>(
-            methodName: "Test2",
-            fullyQualifiedName: "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test2",
-            filePath: "",
-            lineNumber: 23,
-            hasDataSource: true,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
-{
-    new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject1, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject2, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject3, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject4, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject5>()
-{Shared = new global::TUnit.Core.SharedType[]{global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None},},
-},
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 1,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+            {
+                new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject1, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject2, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject3, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject4, global::TUnit.TestProject.MultipleClassDataSourceDrivenTests.Inject5>()
+            {Shared = new global::TUnit.Core.SharedType[]{global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None,global::TUnit.Core.SharedType.None},},
+            },
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.MultipleClassDataSourceDrivenTests>[]
+        {
+            __builder.CreateVoid(
+                methodName: "Test1",
+                fullyQualifiedName: "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test1",
+                lineNumber: 17,
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+            __builder.CreateVoid(
+                methodName: "Test2",
+                fullyQualifiedName: "TUnit.TestProject.MultipleClassDataSourceDrivenTests.Test2",
+                lineNumber: 23,
+                methodIndex: 1,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {

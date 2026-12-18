@@ -1601,8 +1601,37 @@ namespace
         public new static .TestDiscoveryContext? Current { get; }
         public void AddTests(.<.TestContext> tests) { }
     }
+    public readonly struct TestEntryBuilder<T>
+        where T :  class
+    {
+        public TestEntryBuilder(.ClassMetadata classMetadata, <[], object?[], T> createInstance, <T, int, object?[], .CancellationToken, .> invokeBody, <int, []> createAttributes, string filePath = "", .IDataSourceAttribute[]? classDataSources = null) { }
+        public .TestEntry<T> Create(
+                    string methodName,
+                    string fullyQualifiedName,
+                    int lineNumber,
+                    int methodIndex,
+                    int attributeGroupIndex,
+                    int startColumnNumber = 0,
+                    int endLineNumber = 0,
+                    int endColumnNumber = 0,
+                    ? returnType = null,
+                    .ParameterMetadata[]? parameters = null,
+                    int repeatCount = 0,
+                    string[]? categories = null,
+                    string[]? properties = null,
+                    string[]? dependsOn = null,
+                    .TestDependency[]? dependencies = null,
+                    .IDataSourceAttribute[]? testDataSources = null,
+                    string? filePath = null) { }
+        public .TestEntry<T> CreateTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+        public .TestEntry<T> CreateValueTask(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+        public .TestEntry<T> CreateVoid(string methodName, string fullyQualifiedName, int lineNumber, int methodIndex, int attributeGroupIndex, int startColumnNumber = 0, int endLineNumber = 0, int endColumnNumber = 0) { }
+    }
     public static class TestEntryFactory
     {
+        public static readonly  TaskReturnType;
+        public static readonly  ValueTaskReturnType;
+        public static readonly  VoidReturnType;
         public static .TestEntry<T> Create<T>(
                     string methodName,
                     string fullyQualifiedName,
