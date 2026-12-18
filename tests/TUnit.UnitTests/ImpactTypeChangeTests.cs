@@ -798,6 +798,37 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Changed_Static_Member_Rebinds_Files_That_Name_A_Type_Derived_From_Its_Type_In_Another_Assembly()
+    {
+        // Leaf : Middle : Owner, each in an assembly of its own. Leaf.Report() binds to Owner.Report although Leaf names neither.
+        const string owner = "namespace Root; public class Owner { public static int Report(int value) => value; }";
+        var root = Emit("Root", owner);
+        var middle = Emit("Middle", "namespace Mid; public class Middle : Root.Owner { }", root);
+        var leaf = Emit("Leaf", "namespace Top; public class Leaf : Mid.Middle { }", middle, root);
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Root/Owner.cs", owner, owner.Replace("Report(int value)", "Report(long value)").Replace("=> value;", "=> (int)value;"), true);
+        var compilation = CSharpCompilation.Create("Suite",
+            [CSharpSyntaxTree.ParseText("using TUnit.Core; public class LeafTests { [Test] public void Reports() => Top.Leaf.Report(2); }", path: Path.GetFullPath("Suite/LeafTests.cs"))],
+            [.. ImpactReachabilityTests.References, leaf, middle, root], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Suite", part.Index, part.Reach ?? [], compilation: compilation);
+        }
+
+        await Assert.That(source.Touched.Types).Contains("LeafTests");
+
+        static MetadataReference Emit(string name, string code, params MetadataReference[] references)
+        {
+            using var stream = new MemoryStream();
+            var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(code)], [.. ImpactReachabilityTests.References, .. references],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(stream);
+            return result.Success ? MetadataReference.CreateFromImage(stream.ToArray()) : throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
+        }
+    }
+
+    [Test]
     public async Task A_Changed_Name_Only_Rebinds_Code_Of_Projects_That_Can_Use_The_File()
     {
         const string before = "namespace Other; public static class Helper { public static int Create(int a) => a; }";

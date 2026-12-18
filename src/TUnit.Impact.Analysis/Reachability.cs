@@ -1256,9 +1256,31 @@ internal sealed class Reachability
                 IPropertyReferenceOperation indexer => indexer.Arguments,
                 _ => []
             }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && TakesCallerInfo(parameter)) ||
-            // A collection expression calls its builder or Add without arguments of its own, so any such parameter is left out.
-            nested is ICollectionExpressionOperation collection && (collection.ConstructMethod is IMethodSymbol construct && construct.Parameters.Any(TakesCallerInfo) ||
-                collection.Type?.GetMembers("Add").OfType<IMethodSymbol>().Any(add => add.Parameters.Any(TakesCallerInfo)) == true));
+            nested is ICollectionExpressionOperation collection && CollectsWithCallerInfo(collection));
+
+        // A collection expression calls its builder, or its constructor and Add, without arguments of its own, so any such parameter is
+        // left out. An Add that no type of the hierarchy declares is an extension method, which the operation does not name.
+        private static bool CollectsWithCallerInfo(ICollectionExpressionOperation collection)
+        {
+            if (collection.ConstructMethod is not IMethodSymbol construct)
+            {
+                // An array, a span, an interface or a type parameter, which C# fills without calling code of the repository.
+                return false;
+            }
+
+            if (construct.Parameters.Any(TakesCallerInfo) || construct.MethodKind != MethodKind.Constructor)
+            {
+                return construct.Parameters.Any(TakesCallerInfo);
+            }
+
+            var adds = new List<IMethodSymbol>();
+            for (var type = collection.Type as INamedTypeSymbol; type != null; type = type.BaseType)
+            {
+                adds.AddRange(type.GetMembers("Add").OfType<IMethodSymbol>().Where(add => !add.IsStatic));
+            }
+
+            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo));
+        }
 
         private static bool TakesCallerInfo(IParameterSymbol parameter) => parameter.GetAttributes().Any(attribute =>
             IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||

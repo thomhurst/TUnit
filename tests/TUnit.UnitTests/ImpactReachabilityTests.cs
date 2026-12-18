@@ -1456,6 +1456,8 @@ public class ImpactReachabilityTests
         "#nullable disable\nclass C { public static string M() => \"\"; }", false)]
     [Arguments("a moved #nullable directive", "class C {\n#nullable enable\npublic static string A() => \"\";\npublic static string B() => \"\"; }",
         "class C {\npublic static string A() => \"\";\n#nullable enable\npublic static string B() => \"\"; }", false)]
+    [Arguments("a #nullable directive moved between equal tokens", "class C { public static (\n#nullable disable\nstring, string) M() => default; }",
+        "class C { public static (string,\n#nullable disable\nstring) M() => default; }", false)]
     [Arguments("a changed body under a stable directive", "#nullable enable\nclass C { public static string M() => \"a\"; }",
         "#nullable enable\nclass C { public static string M() => \"b\"; }", true)]
     public async Task Generated_Output_Is_Compared_By_Declaration_Only_When_They_Tell_What_Changed(string scenario, string before, string after, bool precise)
@@ -1475,6 +1477,10 @@ public class ImpactReachabilityTests
     [Test]
     [Arguments("a conditional indexer", "static int M(Grid? grid) => grid?[0] ?? 0;", true)]
     [Arguments("a collection expression", "static Bag M() => [1];", true)]
+    [Arguments("a collection expression with an inherited Add", "static DerivedBag M() => [1];", true)]
+    [Arguments("a collection expression with an extension Add", "static ExtensionBag M() => [1];", true)]
+    [Arguments("a collection expression of a list", "static List<int> M() => [1];", false)]
+    [Arguments("a collection expression of a span", "static int M() { System.ReadOnlySpan<int> span = [1]; return span.Length; }", false)]
     [Arguments("an indexer given the line", "static int M(Grid grid) => grid[0, 7];", false)]
     [Arguments("no call", "static int M() => 1;", false)]
     public async Task Generated_Output_That_Passes_Its_Line_Counts_Whole(string scenario, string code, bool passes)
@@ -1490,6 +1496,13 @@ public class ImpactReachabilityTests
                 public IEnumerator<int> GetEnumerator() => null!;
                 IEnumerator IEnumerable.GetEnumerator() => null!;
             }
+            class DerivedBag : Bag { }
+            class ExtensionBag : IEnumerable<int>
+            {
+                public IEnumerator<int> GetEnumerator() => null!;
+                IEnumerator IEnumerable.GetEnumerator() => null!;
+            }
+            static class Extensions { public static void Add(this ExtensionBag bag, int item, [CallerLineNumber] int line = 0) { } }
             static class C { CODE }
             """.Replace("CODE", code))], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);

@@ -1313,10 +1313,25 @@ internal sealed class SourceImpact
                 return null;
             }
 
-            // A type derived from it lives in an assembly that references the assembly of the type.
-            var owner = type.ContainingAssembly.Identity.Name;
-            var assemblies = compilation.SourceModule.ReferencedAssemblySymbols
-                .Where(assembly => assembly.Modules.Any(module => module.ReferencedAssemblies.Any(reference => reference.Name == owner)))
+            // A type derived from it lives in an assembly that references the assembly of the type, or one that does, as Leaf : Middle in
+            // a third assembly derives from it through Middle without naming its assembly.
+            var owners = new HashSet<string>(StringComparer.Ordinal) { type.ContainingAssembly.Identity.Name };
+            var candidates = compilation.SourceModule.ReferencedAssemblySymbols.ToList();
+            for (var found = true; found;)
+            {
+                found = false;
+                foreach (var candidate in candidates.ToArray())
+                {
+                    if (candidate.Modules.Any(module => module.ReferencedAssemblies.Any(reference => owners.Contains(reference.Name))))
+                    {
+                        owners.Add(candidate.Identity.Name);
+                        candidates.Remove(candidate);
+                        found = true;
+                    }
+                }
+            }
+
+            var assemblies = compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => owners.Contains(assembly.Identity.Name))
                 .Prepend(type.ContainingAssembly).Prepend(compilation.Assembly).Distinct<IAssemblySymbol>(SymbolEqualityComparer.Default);
             var all = assemblies.SelectMany(assembly => TypesIn(assembly.GlobalNamespace)).ToArray();
             var derived = all.Where(candidate => Derives(candidate, type)).Prepend(type).ToHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -1601,7 +1616,13 @@ internal sealed class SourceImpact
         // text or its place can change what the declarations mean, such as the nullability that reflection reports.
         static IEnumerable<string> Directives(CompilationUnitSyntax root) => root.DescendantTrivia().Where(trivia => trivia.IsDirective)
             .Select(trivia => string.Join(" ", trivia.GetStructure()!.DescendantTokens().Select(token => token.Text)) + " @ " +
-                string.Join("/", trivia.Token.Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().Reverse().Select(Declaration) ?? []) + " " + trivia.Token.Text);
+                string.Join("/", trivia.Token.Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().Reverse().Select(Declaration) ?? []) + " " + trivia.Token.Text +
+                // Which of the tokens of the innermost declaration it stands in front of, such as one of the two string of (string, string).
+                " #" + Position(trivia.Token).ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        static int Position(SyntaxToken token) => token.Parent?.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault() is { } member
+            ? member.DescendantTokens().TakeWhile(candidate => candidate != token).Count()
+            : 0;
 
         static string Declaration(MemberDeclarationSyntax member) => member.Kind() + ":" + member switch
         {
