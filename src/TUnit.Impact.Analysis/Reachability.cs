@@ -1395,6 +1395,15 @@ internal sealed class Reachability
             AddUses(member.Uses, info.Type);
             AddUses(member.Uses, info.ConvertedType);
             AddStruct(member, info.Type);
+            // A member that reflection found, typed as something else, can be cast back and run wherever it goes.
+            if (CarriesMember(info.Type) && !CarriesMember(info.ConvertedType ?? info.Type) || expression is CastExpressionSyntax cast &&
+                    CarriesMember(model.GetTypeInfo(cast.Expression, token).Type) && !CarriesMember(info.Type) ||
+                expression is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression } hiding &&
+                    CarriesMember(model.GetTypeInfo(hiding.Left, token).Type) && !CarriesMember(info.Type))
+            {
+                member.InvokesMembers = true;
+            }
+
             if (conversion.IsReference && info.ConvertedType is { } target && info.Type is { } hidden)
             {
                 if (target.SpecialType == SpecialType.System_Object)

@@ -488,6 +488,12 @@ public class ImpactReachabilityTests
     [Arguments("test that gives a library an invoker of a test of its class", """
         class Tests { [Test] public void Check() => Library.Use(System.Reflection.MethodInvoker.Create(GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
         """)]
+    [Arguments("test that gives a library a test of its class as an object", """
+        class Tests { [Test] public void Check() => Library.Use((object)GetType().GetMethod("Another")!); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that keeps a test of its class in an object variable", """
+        class Tests { [Test] public void Check() { object found = GetType().GetMethod("Another")!; Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
         """)]
