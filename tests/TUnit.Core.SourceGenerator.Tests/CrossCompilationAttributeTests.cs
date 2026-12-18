@@ -51,6 +51,8 @@ public class CrossCompilationAttributeTests
             [Arguments(0x1F)]
             [Arguments(0b1010)]
             [Arguments("3\n")]
+            [Arguments("1.5")]
+            [Arguments("1e2")]
             public void InheritedDecimal(decimal value)
             {
             }
@@ -102,6 +104,8 @@ public class CrossCompilationAttributeTests
 
             [Test]
             [Arguments(null)]
+            [Arguments("1.5")]
+            [Arguments("1e2")]
             public void InheritedNullable(decimal? value)
             {
             }
@@ -281,13 +285,18 @@ public class CrossCompilationAttributeTests
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(0.10000000000000001d)");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(1.5d)");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute<int>(3)");
-        await Assert.That(generated).Contains("ParseDecimalWithCultureFallback(\"3\\n\")");
 
         await Assert.That(generated).Contains("global::System.DayOfWeek.Monday");
         await Assert.That(generated).Contains("(global::System.DayOfWeek)99");
 
         // String rows for numeric parameters stay strings, as in same-project and reflection mode,
         // so the runtime conversion handles them.
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"3\\n\")");
+        await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"1e2\")");
+        await Assert.That(generated).DoesNotContain("ParseDecimalWithCultureFallback");
+        await Assert.That(generated).DoesNotContain("DecimalParsingHelper");
+        await Assert.That(generated).DoesNotContain("decimal.Parse(");
+        await Assert.That(generated).DoesNotContain("System.Decimal.Parse(");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"abc\")");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"0x10\")");
         await Assert.That(generated).Contains("new global::TUnit.Core.ArgumentsAttribute(\"say \\\"hi\\\"\\\\\")");
