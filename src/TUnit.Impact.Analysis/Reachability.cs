@@ -1558,7 +1558,8 @@ internal sealed class Reachability
         // Runs a member that reflection found.
         private static bool InvokesMembers(ISymbol symbol) => symbol is IMethodSymbol { ContainingType: { } type } method &&
             (method.Name == "Invoke" && (IsNamed(type, "System.Reflection.MethodBase") || IsNamed(type, "System.Reflection.MethodInfo") ||
-                    IsNamed(type, "System.Reflection.ConstructorInfo")) ||
+                    IsNamed(type, "System.Reflection.ConstructorInfo") || IsNamed(type, "System.Reflection.MethodInvoker") ||
+                    IsNamed(type, "System.Reflection.ConstructorInvoker")) ||
                 method.Name == "InvokeMember" && IsNamed(type, "System.Type") ||
                 method.Name == "CreateDelegate" && (IsNamed(type, "System.Delegate") || IsNamed(type, "System.Reflection.MethodInfo")));
 
