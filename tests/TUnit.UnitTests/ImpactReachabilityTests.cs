@@ -52,7 +52,10 @@ public class ImpactReachabilityTests
                 public static void ScanAll<T>(T[] values) { }
                 public static void ScanProvider(ICustomAttributeProvider provider) { }
                 public static void Inspect(FormattableString text) { }
+                public static void RunAll(Type type) { }
+                public static void InvokeStatic(this MethodInfo method) { }
             }
+            public sealed class Runner { public Runner(MethodInfo method) { } }
             public static class Scanner<T> { public static void Scan(T value) { } }
             public static class Registry
             {
@@ -475,6 +478,15 @@ public class ImpactReachabilityTests
             [Test] public void Check() => System.Linq.Expressions.Expression.Lambda<System.Action>(System.Linq.Expressions.Expression.Call(GetType().GetMethod("Another")!)).Compile()();
             [Test] public static void Another() => App.Changed();
         }
+        """)]
+    [Arguments("test that gives the runner of a library a test of its class", """
+        class Tests { [Test] public void Check() => Library.Use(new Runner(GetType().GetMethod("Another")!)); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that runs a test of its class with an extension method of a library", """
+        class Tests { [Test] public void Check() => GetType().GetMethod("Another")!.InvokeStatic(); [Test] public static void Another() => App.Changed(); }
+        """)]
+    [Arguments("test that gives a library the type of its class", """
+        class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
         """)]
     [Arguments("test that runs a test of its class that it finds by reflection", """
         class Tests { [Test] public void Check() => GetType().GetMethods()[1].Invoke(this, null); [Test] public void Another() => App.Changed(); }

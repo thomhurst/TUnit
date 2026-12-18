@@ -1475,9 +1475,10 @@ internal sealed class Reachability
                     member.FindsMembers = true;
                 }
 
-                // Code that receives a member that reflection found can run it, as Expression.Call or MethodInvoker.Create can.
-                if (symbol.Symbol != null && InvokesMembers(symbol.Symbol) || expression is InvocationExpressionSyntax { ArgumentList.Arguments: var arguments } &&
-                        arguments.Any(argument => CarriesMember(model.GetTypeInfo(argument.Expression, token).Type)))
+                // Code that receives a member that reflection found can run it, as Expression.Call or MethodInvoker.Create can, or a
+                // library that is given a type can run its methods. Reading metadata, such as checking an attribute, runs none.
+                if (symbol.Symbol != null && InvokesMembers(symbol.Symbol) || symbol.Symbol is IMethodSymbol callee && !ReadsMetadata(callee) &&
+                        Received(expression, callee).Any(value => CarriesMember(model.GetTypeInfo(value, token).Type)))
                 {
                     member.InvokesMembers = true;
                 }
@@ -1557,15 +1558,38 @@ internal sealed class Reachability
             comparison is IMethodSymbol { ContainingType: { } declaring } &&
             (IsNamed(declaring, "System.Type") || IsNamed(declaring, "System.Reflection.MemberInfo") || declaring.SpecialType == SpecialType.System_Object);
 
-        // A method that reflection found, a member that can be one, or a collection of them. A type, property, field or event
-        // cannot be a test, so passing one on, as an attribute check passes a type, runs none.
+        // A member that reflection found, or a collection of them.
         private static bool CarriesMember(ITypeSymbol? type) => type switch
         {
             IArrayTypeSymbol array => CarriesMember(array.ElementType),
-            INamedTypeSymbol named => IsNamed(named, "System.Reflection.MemberInfo") || Bases(named).Any(current => IsNamed(current, "System.Reflection.MethodBase")) ||
-                named.TypeArguments.Any(CarriesMember),
+            INamedTypeSymbol named => Bases(named).Any(current => IsNamed(current, "System.Reflection.MemberInfo")) || named.TypeArguments.Any(CarriesMember),
             _ => false
         };
+
+        // The values a call or a creation is given: its arguments and, for an extension method called on a value, that value.
+        private static IEnumerable<ExpressionSyntax> Received(ExpressionSyntax expression, IMethodSymbol callee)
+        {
+            var arguments = expression switch
+            {
+                InvocationExpressionSyntax invocation => invocation.ArgumentList.Arguments,
+                BaseObjectCreationExpressionSyntax creation => creation.ArgumentList?.Arguments ?? default,
+                _ => default
+            };
+            foreach (var argument in arguments)
+            {
+                yield return argument.Expression;
+            }
+
+            if (callee.ReducedFrom != null && expression is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access })
+            {
+                yield return access.Expression;
+            }
+        }
+
+        // Reflection that only reads metadata, such as MemberInfo.IsDefined or Type.GetMethod. Running a member is recognized
+        // apart from this.
+        private static bool ReadsMetadata(IMethodSymbol method) => method.ContainingType is { } type &&
+            (IsNamed(type, "System.Type") || IsNamed(type, "System.Attribute") || type.ContainingNamespace?.ToDisplayString() == "System.Reflection");
 
         private static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
         {
