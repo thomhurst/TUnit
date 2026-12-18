@@ -195,6 +195,9 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             await Assert.That(both).Contains("[global::System.Diagnostics.CodeAnalysis.RequiresDynamicCode(\"Builds a type at run time.\", Url = \"https://example.com/aot\")]");
 #endif
 
+            var messageless = generatedFiles.Single(f => f.Contains("IsMessagelessObsoleteReproValueAssertionExtensions"));
+            await Assert.That(messageless).Contains("[global::System.Obsolete(null, true)]");
+
             const string caller = """
                 using TUnit.Assertions.Core;
                 using TUnit.Assertions.Extensions;
@@ -223,7 +226,38 @@ internal class AssertionExtensionGeneratorTests : TestsBase<AssertionExtensionGe
             // The obsolete constructor warns its caller (also of the negated form), a class marked as an error fails its
             // caller, also where a constructor only warns, and the generated code itself compiles.
             await Assert.That(obsolete).IsEquivalentTo(["CS0618 at line 11 of the caller", "CS0618 at line 12 of the caller", "CS0619 at line 13 of the caller", "CS0619 at line 14 of the caller"]);
+
+#if NET
+            // On .NET Framework the fixture still declares Requires* attributes the CompileChecker reference set cannot resolve.
+            var unexpectedErrors = diagnostics
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Where(d =>
+                {
+                    var line = d.Location.GetLineSpan().StartLinePosition.Line + 1;
+                    var inCaller = d.Location.SourceTree?.ToString().Contains("class Callers", StringComparison.Ordinal) == true;
+                    return !(inCaller && d.Id == "CS0619" && line is 13 or 14);
+                })
+                .Select(d => $"{d.Id}: {d.GetMessage()} at line {d.Location.GetLineSpan().StartLinePosition.Line + 1}")
+                .ToArray();
+
+            await Assert.That(unexpectedErrors).IsEmpty();
+#endif
         });
+
+#if NET
+    [Test]
+    public Task AssertionWithObsoleteNamedArgs() => RunTest(
+        Path.Combine(Git.TestsDirectory.FullName,
+            "TUnit.Assertions.SourceGenerator.Tests",
+            "TestData",
+            "ObsoleteAssertionExtensionNamedArgs.cs"),
+        new RunTestOptions { PreprocessorSymbols = ["NET"] },
+        async generatedFiles =>
+        {
+            await Assert.That(generatedFiles.Single()).Contains("[global::System.Obsolete(DiagnosticId = \"ASSERT001\")]");
+            await CompileChecker.AssertNoErrors(generatedFiles);
+        });
+#endif
 
     [Test]
     public Task AssertionWithMultipleConstructors() => RunTest(

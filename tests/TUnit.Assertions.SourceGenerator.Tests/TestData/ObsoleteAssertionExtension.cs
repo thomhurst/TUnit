@@ -46,6 +46,18 @@ public sealed class IsReflectedReproValueAssertion : Assertion<int>
     protected override string GetExpectation() => "a reflected repro value";
 }
 
+/// <summary>Obsolete with no message but an error flag: the generated attribute must stay compilable.</summary>
+[Obsolete(null, true)]
+[AssertionExtension("IsMessagelessObsoleteReproValue")]
+public sealed class IsMessagelessObsoleteReproValueAssertion : Assertion<int>
+{
+    public IsMessagelessObsoleteReproValueAssertion(AssertionContext<int> context) : base(context) { }
+
+    protected override Task<AssertionResult> CheckAsync(EvaluationMetadata<int> metadata) => Task.FromResult(AssertionResult.Passed);
+
+    protected override string GetExpectation() => "a messageless obsolete repro value";
+}
+
 /// <summary>An error on the class wins over a warning on a constructor, as for a caller of that constructor.</summary>
 [Obsolete("Retired.", true)]
 [AssertionExtension("IsMixedReproValue")]
