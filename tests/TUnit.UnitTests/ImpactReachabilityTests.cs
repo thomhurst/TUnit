@@ -620,6 +620,10 @@ public class ImpactReachabilityTests
         static class ClockFactory { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registrations.Shared.Register<IClock>(Create); static IClock Create() { App.Changed(); return null!; } }
         class Tests { [Test] public void Check() { } }
         """)]
+    [Arguments("session hook that checks an attribute of the test class", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) => Library.Use(context.GetType().IsDefined(typeof(System.ObsoleteAttribute), false)); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
     public async Task Drops_Tests_That_Cannot_Run_The_Change(string scenario, string code)
     {
         await Assert.That(Outcome(Edit(code))).IsEqualTo("unaffected").Because(scenario);

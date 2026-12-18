@@ -1557,11 +1557,13 @@ internal sealed class Reachability
             comparison is IMethodSymbol { ContainingType: { } declaring } &&
             (IsNamed(declaring, "System.Type") || IsNamed(declaring, "System.Reflection.MemberInfo") || declaring.SpecialType == SpecialType.System_Object);
 
-        // A member that reflection found, or a collection of them.
+        // A method that reflection found, a member that can be one, or a collection of them. A type, property, field or event
+        // cannot be a test, so passing one on, as an attribute check passes a type, runs none.
         private static bool CarriesMember(ITypeSymbol? type) => type switch
         {
             IArrayTypeSymbol array => CarriesMember(array.ElementType),
-            INamedTypeSymbol named => Bases(named).Any(current => IsNamed(current, "System.Reflection.MemberInfo")) || named.TypeArguments.Any(CarriesMember),
+            INamedTypeSymbol named => IsNamed(named, "System.Reflection.MemberInfo") || Bases(named).Any(current => IsNamed(current, "System.Reflection.MethodBase")) ||
+                named.TypeArguments.Any(CarriesMember),
             _ => false
         };
 
