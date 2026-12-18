@@ -1609,7 +1609,11 @@ internal sealed class Reachability
                 // Text keeps only the name. A FormattableString or a handler of its own keeps the value.
                 InterpolationSyntax { Parent: InterpolatedStringExpressionSyntax text } =>
                     model.GetTypeInfo(text, token).ConvertedType?.SpecialType is not (SpecialType.System_String or SpecialType.System_Object),
-                IsPatternExpressionSyntax or SwitchStatementSyntax or SwitchExpressionSyntax or ExpressionStatementSyntax => false,
+                // A pattern that binds the value to a variable whose type hides it, as object does, hands it on.
+                IsPatternExpressionSyntax or SwitchStatementSyntax or SwitchExpressionSyntax => value.Parent.DescendantNodes()
+                    .OfType<SingleVariableDesignationSyntax>().Any(designation => designation.Ancestors().Any(node => node is PatternSyntax) &&
+                        model.GetDeclaredSymbol(designation, token) is ILocalSymbol bound && !CarriesMember(bound.Type)),
+                ExpressionStatementSyntax => false,
                 BinaryExpressionSyntax binary => !binary.IsKind(SyntaxKind.EqualsExpression) && !binary.IsKind(SyntaxKind.NotEqualsExpression) &&
                     !binary.IsKind(SyntaxKind.IsExpression) && !binary.IsKind(SyntaxKind.AsExpression),
                 PrefixUnaryExpressionSyntax or CastExpressionSyntax => false,

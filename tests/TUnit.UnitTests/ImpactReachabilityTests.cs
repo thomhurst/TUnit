@@ -517,6 +517,9 @@ public class ImpactReachabilityTests
     [Arguments("test that gives a library a formattable text that holds a test of its class", """
         class Tests { [Test] public void Check() => Library.Inspect($"{(object)GetType().GetMethod("Another")!}"); [Test] public static void Another() => App.Changed(); }
         """)]
+    [Arguments("test that binds a test of its class to an object in a pattern", """
+        class Tests { [Test] public void Check() { if (GetType().GetMethod("Another") is object found) Library.Use(found); } [Test] public static void Another() => App.Changed(); }
+        """)]
     [Arguments("test that gives a library the type of its class", """
         class Tests { [Test] public void Check() => Library.RunAll(GetType()); [Test] public static void Another() => App.Changed(); }
         """)]
@@ -666,6 +669,10 @@ public class ImpactReachabilityTests
         """)]
     [Arguments("session hook that checks an attribute of the test class", """
         class Hooks { [Before(HookType.TestSession)] public static void Log(object context) => Library.Use(context.GetType().IsDefined(typeof(System.ObsoleteAttribute), false)); }
+        class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
+        """)]
+    [Arguments("session hook that matches the methods of the test class with patterns", """
+        class Hooks { [Before(HookType.TestSession)] public static void Log(object context) { if (context.GetType().GetMethod("Check") is { IsStatic: false } method && method is System.Reflection.MethodInfo found) Library.Use(found.Name); } }
         class Tests { [Test] public void Check() { } [Test] public void Another() => App.Changed(); }
         """)]
     [Arguments("session hook that counts the methods of the test class in a local", """
