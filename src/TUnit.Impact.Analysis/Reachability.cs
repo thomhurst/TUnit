@@ -2065,7 +2065,9 @@ internal sealed class Reachability
                         }
                     }
                 }
-                else if (symbol.Symbol is IMethodSymbol or IPropertySymbol or IFieldSymbol && !InSource(symbol.Symbol) && HandsOnTypes(symbol.Symbol))
+                else if (symbol.Symbol is IMethodSymbol or IPropertySymbol or IFieldSymbol && !InSource(symbol.Symbol) && HandsOnTypes(symbol.Symbol) &&
+                    symbol.Symbol is not IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
+                    !OnlyIdentifiesType(Whole(expression), model, token))
                 {
                     // A type that a library works out, such as GetElementType, BaseType or MakeGenericType, or Type.GetType with a name
                     // that is not a constant, can be any type of libraries.
@@ -2140,6 +2142,29 @@ internal sealed class Reachability
             AddNames(member.Names, [type]);
             AddAsks(member, [type]);
             return true;
+        }
+
+        // The expression that a member's name stands for: x.BaseType for BaseType, and x.GetElementType() for GetElementType.
+        private static ExpressionSyntax Whole(ExpressionSyntax expression)
+        {
+            if (expression.Parent is MemberAccessExpressionSyntax access && access.Name == expression ||
+                expression.Parent is MemberBindingExpressionSyntax binding && binding.Name == expression)
+            {
+                expression = (ExpressionSyntax)expression.Parent;
+            }
+
+            if (expression.Parent is InvocationExpressionSyntax call && call.Expression == expression)
+            {
+                expression = call;
+            }
+
+            // x.BaseType!.Name and (x.BaseType).Name read the name as x.BaseType.Name does.
+            while (expression.Parent is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+            {
+                expression = (ExpressionSyntax)expression.Parent;
+            }
+
+            return expression;
         }
 
         // A value whose type is all that it can have at run time: a value type, a sealed type, or an array of such, since arrays are covariant.

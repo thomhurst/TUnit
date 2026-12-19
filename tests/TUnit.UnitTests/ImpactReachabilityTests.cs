@@ -1655,6 +1655,31 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("HandsOnTheTypeOfAString")]
+    [Arguments("ReadsTheNameOfTheTypeOfAString")]
+    [Arguments("ComparesTheTypeOfAString")]
+    [Arguments("ReadsTheNameOfABaseType")]
+    [Arguments("ComparesAnElementType")]
+    public async Task Code_That_Hands_On_An_Exact_Type_Or_Only_Reads_A_Type_Asks_For_No_Type_Of_Libraries(string method)
+    {
+        // Only a type that can be any type of libraries asks for all of them, which would select tests for every registration (#8187 review).
+        var code = Usings + """
+            class Tests
+            {
+                void HandsOnTheTypeOfAString() => Library.Use("hello".GetType());
+                string ReadsTheNameOfTheTypeOfAString() => "hello".GetType().Name;
+                bool ComparesTheTypeOfAString(Type type) => "hello".GetType() == type;
+                string ReadsTheNameOfABaseType(Type type) => type.BaseType!.Name;
+                bool ComparesAnElementType(Type type) => type.GetElementType() == typeof(int);
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var member = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])).Members["Tests::" + method];
+        await Assert.That(member.Asks ?? []).DoesNotContain(Reachability.AnyLibraryType).Because(string.Join(", ", member.Asks ?? []));
+    }
+
+    [Test]
     public async Task An_Overload_Only_Keeps_The_Branches_That_Its_Own_Merge_Base_Had()
     {
         // Pick(Type) gains the branch for int that Pick<T>(Type) had already. The parameter lists alone do not tell them apart.
