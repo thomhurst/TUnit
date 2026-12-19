@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 12;
+    internal const int IndexSchemaVersion = 13;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -211,7 +211,10 @@ internal static class WorkspaceCache
         // names of static abstract or virtual interface members declared in the file. A static member fills a static abstract
         // interface slot for derived classes too, but only a member whose name an interface declares can.
         HashSet<string>? StaticMembers = null,
-        HashSet<string>? StaticSlots = null)
+        HashSet<string>? StaticSlots = null,
+        // Global using aliases declared in the file that name ResourceManager. They apply to every file of the project, so a
+        // manager declared through one in another file is still recognized when that file is extracted alone from a warm cache.
+        HashSet<string>? GlobalManagerAliases = null)
     {
         /// <summary>
         /// Whether the file's dependency maps were recorded. A surface without them cannot say which of its declarations change
@@ -228,19 +231,53 @@ internal static class WorkspaceCache
         internal bool HasChanges => ProjectWide || ChangedNames.Count > 0 || ChangedBaseTypes.Count > 0;
     }
 
+    private const string ResourceManagerName = "ResourceManager";
+
+    /// <summary>
+    /// The global using aliases that name ResourceManager anywhere in a project's trees. Every file's surface is extracted with
+    /// them, so a manager declared through an alias from another file is recognized, cold or warm.
+    /// </summary>
+    internal static HashSet<string> ProjectManagerAliases(IEnumerable<SyntaxTree> trees, CancellationToken token)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tree in trees)
+        {
+            if (tree.GetRoot(token) is CompilationUnitSyntax unit)
+            {
+                foreach (var directive in unit.Usings)
+                {
+                    if (directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && directive.Alias is { } alias && directive.NamespaceOrType is { } target &&
+                        TypeChanges.BaseName(target).Split('`')[0] == ResourceManagerName)
+                    {
+                        names.Add(alias.Name.Identifier.ValueText);
+                    }
+                }
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// The global using aliases that name ResourceManager, as recorded by a project's file surfaces.
+    /// </summary>
+    internal static HashSet<string> ProjectManagerAliases(IEnumerable<FileSurface> surfaces) =>
+        surfaces.SelectMany(surface => surface.GlobalManagerAliases ?? []).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>
     /// Extracts the surface of a file that the compilation holds as one or more trees. Several trees for one path are compared
     /// as a whole (any change rebinds the project), but their dependency maps are kept so that an unchanged file still expands
     /// a scoped diff.
     /// </summary>
-    internal static FileSurface ExtractSurface(IReadOnlyList<SyntaxTree> trees, string surfaceHash, CancellationToken token)
+    internal static FileSurface ExtractSurface(IReadOnlyList<SyntaxTree> trees, string surfaceHash, CancellationToken token,
+        IReadOnlySet<string>? projectManagerAliases = null)
     {
         if (trees.Count == 1)
         {
-            return ExtractSurface(trees[0], surfaceHash, token);
+            return ExtractSurface(trees[0], surfaceHash, token, projectManagerAliases);
         }
 
-        var parts = trees.Select(tree => ExtractSurface(tree, surfaceHash, token)).ToArray();
+        var parts = trees.Select(tree => ExtractSurface(tree, surfaceHash, token, projectManagerAliases)).ToArray();
         // Expand names a dependent declaration by its simple name.
         var simpleNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, name) in parts.SelectMany(p => p.SimpleNames))
@@ -252,7 +289,8 @@ internal static class WorkspaceCache
         var combinedHash = surfaceHash + string.Concat(parts.Select(p => p.SurfaceHash[surfaceHash.Length..]));
         return new FileSurface(combinedHash, true, [], simpleNames, [], [],
             Merge(parts.Select(p => p.InterfaceBases!)), Merge(parts.Select(p => p.ConstantInputs!)), Merge(parts.Select(p => p.ClassBases!)),
-            [], Merge(parts.Select(p => p.Aliases!)), [], parts.SelectMany(p => p.StaticSlots ?? []).ToHashSet(StringComparer.Ordinal));
+            [], Merge(parts.Select(p => p.Aliases!)), [], parts.SelectMany(p => p.StaticSlots ?? []).ToHashSet(StringComparer.Ordinal),
+            parts.SelectMany(p => p.GlobalManagerAliases ?? []).ToHashSet(StringComparer.Ordinal));
 
         static Dictionary<string, string[]> Merge(IEnumerable<Dictionary<string, string[]>> maps)
         {
@@ -269,7 +307,8 @@ internal static class WorkspaceCache
     /// <summary>
     /// Extracts the syntax-only declaration surface of a file (no SemanticModel required).
     /// </summary>
-    internal static FileSurface ExtractSurface(SyntaxTree tree, string surfaceHash, CancellationToken token)
+    internal static FileSurface ExtractSurface(SyntaxTree tree, string surfaceHash, CancellationToken token,
+        IReadOnlySet<string>? projectManagerAliases = null)
     {
         var root = tree.GetRoot(token);
         var declarations = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -316,6 +355,7 @@ internal static class WorkspaceCache
         // A project-wide file still records its dependency maps: when it is unchanged, a scoped diff from elsewhere can still
         // reach declarations in it whose own tokens do not spell the changed name. The maps describe the tree that was bound.
         var aliases = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var globalManagerAliases = new HashSet<string>(StringComparer.Ordinal);
         foreach (var directive in root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
                      .OfType<UsingDirectiveSyntax>())
         {
@@ -324,6 +364,10 @@ internal static class WorkspaceCache
             {
                 var name = alias.Name.Identifier.ValueText;
                 aliases[name] = aliases.TryGetValue(name, out var known) ? [.. known.Append(targetName).Distinct(StringComparer.Ordinal)] : [targetName];
+                if (directive.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword) && targetName == ResourceManagerName)
+                {
+                    globalManagerAliases.Add(name);
+                }
             }
         }
 
@@ -420,7 +464,7 @@ internal static class WorkspaceCache
                         isClass ? instanceMembers : null, isClass && !typeDecl.Modifiers.Any(SyntaxKind.StaticKeyword) ? staticMembers : null);
                 }
 
-                if (AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, declarations, simpleNames, counts, constantInputs) is { } managerDigest)
+                if (AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, projectManagerAliases, declarations, simpleNames, counts, constantInputs) is { } managerDigest)
                 {
                     managerDigests.Append(managerDigest);
                 }
@@ -435,7 +479,7 @@ internal static class WorkspaceCache
         }
 
         return new FileSurface(surfaceHash, projectWide, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs,
-            classBases, instanceMembers, aliases, staticMembers, staticSlots);
+            classBases, instanceMembers, aliases, staticMembers, staticSlots, globalManagerAliases);
 
         // A reader in another file records the resource base name that a ResourceManager field or property of this type holds, which
         // comes from constructions and assignments anywhere in the type (Reachability.ResolveResourceManagerBaseName), not from the
@@ -443,11 +487,13 @@ internal static class WorkspaceCache
         // the readers that name it. A partial type's other parts can assign it too, and readers usually qualify it with the type's
         // name, so a partial part that spells ResourceManager also changes the type's name. Types without managers stay narrow.
         static string? AddResourceManagerSurface(TypeDeclarationSyntax typeDecl, string typeKey, string typeSimpleName, string imports,
-            Dictionary<string, string[]> aliases, Dictionary<string, string> declarations, Dictionary<string, string> simpleNames,
-            Dictionary<string, int> counts, Dictionary<string, string[]> constantInputs)
+            Dictionary<string, string[]> aliases, IReadOnlySet<string>? projectManagerAliases, Dictionary<string, string> declarations,
+            Dictionary<string, string> simpleNames, Dictionary<string, int> counts, Dictionary<string, string[]> constantInputs)
         {
-            const string manager = "ResourceManager";
+            const string manager = ResourceManagerName;
             var managerNames = new HashSet<string>(StringComparer.Ordinal) { manager };
+            // A global alias declared in another file of the project names ResourceManager here without this file spelling it.
+            managerNames.UnionWith(projectManagerAliases ?? (IEnumerable<string>)[]);
             foreach (var (alias, targets) in aliases)
             {
                 if (targets.Contains(manager, StringComparer.Ordinal))

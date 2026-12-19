@@ -2340,6 +2340,54 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Retargeting_A_Manager_Declared_Through_A_Global_Alias_In_Another_File_Rebinds_Readers()
+    {
+        // GlobalUsings.cs names ResourceManager RM for the whole project; Holder.cs never spells ResourceManager.
+        var root = Path.Combine(Path.GetTempPath(), "impact-global-alias-root");
+        const string holderBefore = "namespace Lib; public static class Holder { public static readonly RM Manager = new(\"Lib.One\", typeof(Holder).Assembly); }";
+        var globals = CSharpSyntaxTree.ParseText("global using RM = System.Resources.ResourceManager;", path: Path.Combine(root, "GlobalUsings.cs"));
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }",
+            path: Path.Combine(root, "Reader.cs"));
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: Path.Combine(root, "Other.cs"));
+        var before = CSharpSyntaxTree.ParseText(holderBefore, path: Path.Combine(root, "Holder.cs"));
+        var after = CSharpSyntaxTree.ParseText(holderBefore.Replace("Lib.One", "Lib.Two"), path: Path.Combine(root, "Holder.cs"));
+        SyntaxTree[] unchanged = [globals, reader, unrelated];
+        var beforeCompilation = CSharpCompilation.Create("Lib", [.. unchanged, before], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(before, after);
+        await Assert.That(afterCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        // The surfaces production extracts from each compilation.
+        var beforeSurfaces = Surfaces(beforeCompilation);
+        var afterSurfaces = Surfaces(afterCompilation);
+        var holderKey = WorkspaceCache.NormalizePath(after.FilePath, root);
+        var previous = beforeSurfaces.ToDictionary(pair => pair.Key, pair => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: pair.Value));
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, afterSurfaces), afterSurfaces.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Manager");
+
+        // The warm path extracts the edited file alone, with the aliases that the reused surfaces recorded: the same surface.
+        var warmAliases = WorkspaceCache.ProjectManagerAliases(beforeSurfaces.Where(pair => pair.Key != holderKey).Select(pair => pair.Value));
+        await Assert.That(warmAliases).IsEquivalentTo(["RM"]);
+        var warm = WorkspaceCache.ExtractSurface(after, Convert.ToHexString(WorkspaceAnalysis.Digest(after, false, default)), default, warmAliases);
+        await Assert.That(warm.SurfaceHash).IsEqualTo(afterSurfaces[holderKey].SurfaceHash);
+
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]);
+        await Assert.That(ReferenceEquals(refreshed.Files[unrelated.FilePath], initial.Files[unrelated.FilePath])).IsTrue();
+
+        Dictionary<string, WorkspaceCache.FileSurface> Surfaces(Compilation compilation) => WorkspaceAnalysis.SurfacesForCompilation(compilation,
+            WorkspaceAnalysis.HashFiles(compilation, default), new Dictionary<string, WorkspaceCache.FileSurface>(), new Dictionary<string, string>(),
+            new HashSet<string>(), new Dictionary<string, string>(), root, default);
+
+        string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files[reader.FilePath].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
     public async Task A_Field_Initializer_Edit_In_A_Type_Without_Resource_Managers_Changes_No_Name()
     {
         var diff = WorkspaceCache.DiffSurfaces(
