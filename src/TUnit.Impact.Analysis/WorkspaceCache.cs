@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 5;
+    internal const int IndexSchemaVersion = 6;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -148,6 +148,26 @@ internal static class WorkspaceCache
     }
 
     /// <summary>
+    /// The SHA-256 of a file's bytes, or <c>null</c> when the file is gone or no longer holds <paramref name="indexed"/>, the text
+    /// that was parsed from it. Hashing and comparing the same bytes keeps a later edit from pairing a new hash with an old index.
+    /// </summary>
+    internal static string? RawFileSha256IfMatches(string fullPath, SourceText indexed)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(fullPath);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var onDisk = SourceText.From(bytes, bytes.Length, indexed.Encoding ?? System.Text.Encoding.UTF8);
+        return onDisk.ContentEquals(indexed) ? Convert.ToHexString(SHA256.HashData(bytes)) : null;
+    }
+
+    /// <summary>
     /// Portable stable cache filename for one project compilation (path-relative, checkout-independent).
     /// </summary>
     internal static string ProjectSymbolFile(string cacheDir, string normalizedProjectPath, string assemblyName,
@@ -178,7 +198,12 @@ internal static class WorkspaceCache
         Dictionary<string, string[]>? InterfaceBases = null,
         // Constants and enum values, by declaration key, with the simple names in their initializers. A constant that another
         // constant initializes keeps its tokens when the other's value changes, but callers inline the new value.
-        Dictionary<string, string[]>? ConstantInputs = null);
+        Dictionary<string, string[]>? ConstantInputs = null,
+        // Classes declared in the file, by type key, with the simple names in their base lists, and their instance methods,
+        // properties and events. Adding, removing or redeclaring one can change which member a derived class uses to implement
+        // an interface or override, without changing any name that the derived class references but the class's own.
+        Dictionary<string, string[]>? ClassBases = null,
+        HashSet<string>? InstanceMembers = null);
 
     internal sealed record SurfaceDiff(bool ProjectWide, HashSet<string> ChangedNames, HashSet<string> ChangedBaseTypes)
     {
@@ -200,6 +225,8 @@ internal static class WorkspaceCache
         var unscoped = new HashSet<string>(StringComparer.Ordinal);
         var interfaceBases = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var constantInputs = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var classBases = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var instanceMembers = new HashSet<string>(StringComparer.Ordinal);
 
         var projectWide = root.ContainsDiagnostics;
         if (!projectWide && root.ContainsDirectives)
@@ -257,6 +284,14 @@ internal static class WorkspaceCache
                     .Where(name => name.Length > 0).ToArray() ?? [];
             }
 
+            var isClass = node is ClassDeclarationSyntax || node is RecordDeclarationSyntax declaredRecord && !declaredRecord.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword);
+            if (isClass)
+            {
+                classBases[typeDeclKey] = ((TypeDeclarationSyntax)node).BaseList?.Types
+                    .Select(parent => TypeChanges.BaseName(parent.Type).Split('`')[0])
+                    .Where(name => name.Length > 0).ToArray() ?? [];
+            }
+
             if (node is DelegateDeclarationSyntax)
             {
                 declarations[typeDeclKey] = CacheFile.Digest(imports + Tokens(node))[..16];
@@ -285,12 +320,14 @@ internal static class WorkspaceCache
                         continue;
                     }
 
-                    AddMemberSurface(typeKey, imports, member, declarations, simpleNames, unscoped, counts, constantInputs);
+                    AddMemberSurface(typeKey, imports, member, declarations, simpleNames, unscoped, counts, constantInputs,
+                        isClass ? instanceMembers : null);
                 }
             }
         }
 
-        return new FileSurface(surfaceHash, false, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs);
+        return new FileSurface(surfaceHash, false, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs,
+            classBases, instanceMembers);
 
         static string UniqueKey(string baseKey, Dictionary<string, int> counts)
         {
@@ -328,8 +365,10 @@ internal static class WorkspaceCache
 
         static void AddMemberSurface(string typeKey, string imports, MemberDeclarationSyntax member,
             Dictionary<string, string> declarations, Dictionary<string, string> simpleNames,
-            HashSet<string> unscoped, Dictionary<string, int> counts, Dictionary<string, string[]> constantInputs)
+            HashSet<string> unscoped, Dictionary<string, int> counts, Dictionary<string, string[]> constantInputs,
+            HashSet<string>? instanceMembers)
         {
+            var isInstance = instanceMembers != null && !member.Modifiers.Any(SyntaxKind.StaticKeyword);
             switch (member)
             {
                 case MethodDeclarationSyntax method:
@@ -339,6 +378,11 @@ internal static class WorkspaceCache
                     var key = UniqueKey($"M:{typeKey}::{name}`{method.TypeParameterList?.Parameters.Count ?? 0}({method.ParameterList.Parameters.Count})", counts);
                     declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
                     simpleNames[key] = name;
+                    if (isInstance)
+                    {
+                        instanceMembers!.Add(key);
+                    }
+
                     if (SourceImpact.PatternMembers.Contains(name))
                     {
                         unscoped.Add(key);
@@ -364,6 +408,10 @@ internal static class WorkspaceCache
                     var key = UniqueKey($"P:{typeKey}::{name}", counts);
                     declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
                     simpleNames[key] = name;
+                    if (isInstance)
+                    {
+                        instanceMembers!.Add(key);
+                    }
                     if (SourceImpact.PatternMembers.Contains(name))
                     {
                         unscoped.Add(key);
@@ -379,6 +427,10 @@ internal static class WorkspaceCache
                     var key = UniqueKey($"E:{typeKey}::{name}", counts);
                     declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
                     simpleNames[key] = name;
+                    if (isInstance)
+                    {
+                        instanceMembers!.Add(key);
+                    }
                     break;
                 }
                 case BaseFieldDeclarationSyntax field:
@@ -394,6 +446,12 @@ internal static class WorkspaceCache
                         var key = UniqueKey($"F:{typeKey}::{name}", counts);
                         declarations[key] = CacheFile.Digest(imports + text)[..16];
                         simpleNames[key] = name;
+                        if (isInstance && field is EventFieldDeclarationSyntax)
+                        {
+                            // A field-like event can implement an interface event too.
+                            instanceMembers!.Add(key);
+                        }
+
                         if (isConst)
                         {
                             AddConstantInputs(key, variable.Initializer, constantInputs);
@@ -604,7 +662,10 @@ internal static class WorkspaceCache
             var typeKey = "T:" + memberKey[start..end];
             foreach (var surface in (ReadOnlySpan<FileSurface>)[before, after])
             {
-                if (surface.InterfaceBases?.ContainsKey(typeKey) == true && surface.SimpleNames.TryGetValue(typeKey, out var name) && name.Length > 0)
+                // A class only when the member can implement an interface member or be overridden: an instance method, property or event.
+                var affectsDerived = surface.InterfaceBases?.ContainsKey(typeKey) == true ||
+                    surface.ClassBases?.ContainsKey(typeKey) == true && surface.InstanceMembers?.Contains(memberKey) == true;
+                if (affectsDerived && surface.SimpleNames.TryGetValue(typeKey, out var name) && name.Length > 0)
                 {
                     changed.Add(name);
                 }
@@ -620,8 +681,8 @@ internal static class WorkspaceCache
 
     /// <summary>
     /// Adds the declarations that change with a changed name although their own tokens do not: a constant or enum value whose
-    /// initializer names it, since callers inline the evaluated value, and an interface that extends a changed interface, whose
-    /// implementers can gain or lose a member without naming it. Repeats until nothing more is added, and is applied to the
+    /// initializer names it, since callers inline the evaluated value, and an interface or class that derives from a changed
+    /// interface or class, whose interface implementations and overrides can change without it naming the changed member. Repeats until nothing more is added, and is applied to the
     /// names that a project's dependencies changed as well as its own.
     /// </summary>
     internal static SurfaceDiff Expand(SurfaceDiff diff, IEnumerable<FileSurface> surfaces)
@@ -634,7 +695,7 @@ internal static class WorkspaceCache
         var candidates = new List<(string Name, string[] Inputs)>();
         foreach (var surface in surfaces)
         {
-            foreach (var map in (ReadOnlySpan<Dictionary<string, string[]>?>)[surface.ConstantInputs, surface.InterfaceBases])
+            foreach (var map in (ReadOnlySpan<Dictionary<string, string[]>?>)[surface.ConstantInputs, surface.InterfaceBases, surface.ClassBases])
             {
                 foreach (var (key, inputs) in map ?? [])
                 {

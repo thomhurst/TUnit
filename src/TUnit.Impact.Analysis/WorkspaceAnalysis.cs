@@ -418,7 +418,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 var analyzerInput = infos.Any(o => o.AnalyzerInputs.Contains(file));
                 if (file.EndsWith(".cs", StringComparison.Ordinal))
                 {
-                    if (!analyzerInput || infos.Any(o => o.Sources.Contains(file)))
+                    // A deleted file is no longer a current Compile item, so the merge base's membership decides.
+                    if (!analyzerInput || infos.Any(o => o.Sources.Contains(file) || o.BaselineSources.Contains(file)))
                     {
                         solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
                     }
@@ -997,9 +998,15 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    private static string ComputeProjectSurfaceDigest(IReadOnlyDictionary<string, FileIndex> files)
+    /// <summary>
+    /// Identifies what a project exposes to its consumers: its declaration surfaces and its compilation key. The key covers what
+    /// can change the meaning of an unchanged declaration, such as a reference alias, so a consumer that a scoped run skipped
+    /// still sees the change in a later run.
+    /// </summary>
+    internal static string ComputeProjectSurfaceDigest(string compilationKey, IReadOnlyDictionary<string, FileIndex> files)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes(compilationKey + "\0"));
         foreach (var (path, file) in files.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
             hash.AppendData(Encoding.UTF8.GetBytes(path + "\0" + (file.Surface?.SurfaceHash ?? file.Hash) + "\0"));
@@ -1298,7 +1305,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 var cached = await CacheFile.ReadAsync<ProjectIndex>(symbolFile, token);
 
                 var compilationKeyMatches = cached != null && cached.CompilationKey == compilationKey;
-                priorDigestBySpec[spec.SpecId] = compilationKeyMatches ? ComputeProjectSurfaceDigest(cached!.Files) : "";
+                priorDigestBySpec[spec.SpecId] = compilationKeyMatches ? ComputeProjectSurfaceDigest(compilationKey, cached!.Files) : "";
                 var dependencies = TransitiveInternalSpecs(spec);
                 var priorDependencyKey = DependencySurfaceKey(dependencies.Select(id => priorDigestBySpec.GetValueOrDefault(id, "")));
                 var dependencyKey = DependencySurfaceKey(dependencies.Select(id => surfaceDigestBySpec.GetValueOrDefault(id, "")));
@@ -1403,7 +1410,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     CacheHits++;
                     resolvedIds.Add(spec.SpecId);
                     diffsBySpec[spec.SpecId] = effectiveDiff;
-                    surfaceDigestBySpec[spec.SpecId] = ComputeProjectSurfaceDigest(cached!.Files);
+                    surfaceDigestBySpec[spec.SpecId] = ComputeProjectSurfaceDigest(compilationKey, cached!.Files);
                     if (cached.DependencySurfaceKey != dependencyKey)
                     {
                         // The dependency diff was applied and touched no file, so the index now matches the current dependencies.
@@ -1559,7 +1566,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 resolvedIds.Add(spec.SpecId);
                 diffsBySpec[spec.SpecId] = effectiveDiff;
-                surfaceDigestBySpec[spec.SpecId] = ComputeProjectSurfaceDigest(index.Files);
+                surfaceDigestBySpec[spec.SpecId] = ComputeProjectSurfaceDigest(compilationKey, index.Files);
                 cachedGeneratedBySpec[spec.SpecId] = generatedSources.Select(kv => (kv.Key, kv.Value)).ToArray();
 
                 foreach (var (path, part) in index.Files)
@@ -1848,7 +1855,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             using var _ = await CacheFile.AcquireLockAsync(symbolFile + ".lock", token);
             var cached = await CacheFile.ReadAsync<ProjectIndex>(symbolFile, token);
             var compilationKeyMatches = cached != null && cached.CompilationKey == compilationKey;
-            priorDigestById[id] = compilationKeyMatches ? ComputeProjectSurfaceDigest(cached!.Files) : "";
+            priorDigestById[id] = compilationKeyMatches ? ComputeProjectSurfaceDigest(compilationKey, cached!.Files) : "";
             var dependencies = graph.GetProjectsThatThisProjectTransitivelyDependsOn(id)
                 .Where(reference => solution.GetProject(reference)?.FilePath is not { } path || !IsExternalProject(root, path)).ToArray();
             var priorDependencyKey = DependencySurfaceKey(dependencies.Select(reference => priorDigestById.GetValueOrDefault(reference, "")));
@@ -1875,12 +1882,13 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             var hashes = HashFiles(compilation, token);
             var rawHashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
-            Parallel.ForEach(project.Documents.Where(d => !string.IsNullOrEmpty(d.FilePath)), new ParallelOptions { CancellationToken = token }, doc =>
+            await Parallel.ForEachAsync(project.Documents.Where(d => !string.IsNullOrEmpty(d.FilePath)), new ParallelOptions { CancellationToken = token }, async (doc, ct) =>
             {
-                var norm = WorkspaceCache.NormalizePath(doc.FilePath!, root);
-                if (File.Exists(doc.FilePath!))
+                // The raw hash lets the next run reuse this file's index without parsing it, so it must describe the text that was
+                // indexed. MSBuild read the file earlier; an edit since then leaves the hash unset and the next run parses again.
+                if (WorkspaceCache.RawFileSha256IfMatches(doc.FilePath!, await doc.GetTextAsync(ct)) is { } raw)
                 {
-                    rawHashes[norm] = WorkspaceCache.RawFileSha256(doc.FilePath!);
+                    rawHashes[WorkspaceCache.NormalizePath(doc.FilePath!, root)] = raw;
                 }
             });
 
@@ -1974,7 +1982,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             resolvedIds.Add(id);
             diffsById[id] = effectiveDiff;
-            surfaceDigestById[id] = ComputeProjectSurfaceDigest(index.Files);
+            surfaceDigestById[id] = ComputeProjectSurfaceDigest(compilationKey, index.Files);
 
             // A changed name only binds differently in projects that can use the file that changed it.
             IReadOnlySet<string>? visible = byFullPath.TryGetValue(project.FilePath!, out var info) ? changes.Relevant(info) : null;

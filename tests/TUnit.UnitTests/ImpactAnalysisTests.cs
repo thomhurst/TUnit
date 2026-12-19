@@ -2106,6 +2106,76 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Redeclaring_A_Base_Member_Rebinds_Derived_Implementers_That_Do_Not_Name_It()
+    {
+        // Derived implements IContract.Run with GrandBase.Run until Base hides it with its own Run. Derived names neither Run nor
+        // GrandBase, and Further derives from Derived without naming Base.
+        const string Before = "namespace Lib; public class Base : GrandBase { }";
+        const string After = "namespace Lib; public class Base : GrandBase { public new void Run() { } }";
+        var beforeTree = CSharpSyntaxTree.ParseText(Before, path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(After, path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public void Run() { } }", path: "GrandBase.cs");
+        var contract = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { void Run(); }", path: "IContract.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace Lib; public class Derived : Base, IContract { }", path: "Derived.cs");
+        var further = CSharpSyntaxTree.ParseText("namespace Lib; public class Further : Derived { }", path: "Further.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { grand, contract, derived, further, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Run", "Base", "Derived", "Further"]);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.StartsWith("Lib.Base::", StringComparison.Ordinal)))).IsTrue();
+        await Assert.That(refreshed.Files["Other.cs"]).IsSameReferenceAs(initial.Files["Other.cs"]);
+
+        // A static helper cannot implement an interface member or override one, so adding it keeps derived indexes.
+        var helper = DiffOneFile("namespace Lib; public class Base { }", "namespace Lib; public class Base { public static int Twice(int a) => a * 2; }");
+        await Assert.That(helper.ChangedNames).IsEquivalentTo(["Twice"]);
+    }
+
+    [Test]
+    public async Task A_Raw_Hash_Describes_Only_The_Text_That_Was_Indexed()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-raw-hash-");
+        try
+        {
+            var file = Path.Combine(temp.FullName, "Code.cs");
+            await File.WriteAllTextAsync(file, "class Code { }");
+            var indexed = Microsoft.CodeAnalysis.Text.SourceText.From(await File.ReadAllTextAsync(file), System.Text.Encoding.UTF8);
+            await Assert.That(WorkspaceCache.RawFileSha256IfMatches(file, indexed)).IsEqualTo(WorkspaceCache.RawFileSha256(file));
+
+            // Edited after MSBuild read it: the hash would describe text that the index does not.
+            await File.WriteAllTextAsync(file, "class Code { int Value; }");
+            await Assert.That(WorkspaceCache.RawFileSha256IfMatches(file, indexed)).IsNull();
+            File.Delete(file);
+            await Assert.That(WorkspaceCache.RawFileSha256IfMatches(file, indexed)).IsNull();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
     [Arguments("global using System.Linq; namespace Lib; public class A { }", true)]
     [Arguments("[assembly: System.CLSCompliant(false)]\nnamespace Lib; public class A { }", true)]
     [Arguments("namespace Lib; public class A { public static implicit operator int(A a) => 0; }", true)]
@@ -2199,6 +2269,111 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task A_Dependency_Compilation_Change_Reaches_Consumers_That_A_Scoped_Run_Skipped()
+    {
+        // Retargeting a reference alias changes no declaration token, only the compilation key. A consumer bound against the old
+        // key must not see an unchanged dependency surface in a later run.
+        var empty = new SourceImpact.CallIndex([], [], [], [], [], []);
+        var files = new Dictionary<string, WorkspaceAnalysis.FileIndex> { ["Lib/Facade.cs"] = new("hash", empty) };
+        var before = WorkspaceAnalysis.ComputeProjectSurfaceDigest("key-with-alias-A", files);
+        var after = WorkspaceAnalysis.ComputeProjectSurfaceDigest("key-with-alias-B", files);
+        await Assert.That(after).IsNotEqualTo(before);
+        await Assert.That(WorkspaceAnalysis.ComputeProjectSurfaceDigest("key-with-alias-B", files)).IsEqualTo(after);
+
+        // Run 1 rewrote the facade with the new key; the consumer was skipped and still records the old one. In run 2 the facade's
+        // prior and current digests agree, so only the consumer's record shows that nothing says what changed.
+        var consumer = new WorkspaceAnalysis.ProjectIndex([], DependencySurfaceKey: WorkspaceAnalysis.DependencySurfaceKey([before]));
+        var current = WorkspaceAnalysis.DependencySurfaceKey([after]);
+        var diff = WorkspaceAnalysis.DependencyDiff(consumer, true, current, current, WorkspaceCache.SurfaceDiff.Empty);
+        await Assert.That(diff.ProjectWide).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Content_Edit_To_A_File_That_Names_A_Resource_Re_Evaluates_Its_Project()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-naming-");
+        try
+        {
+            var source = Path.Combine(temp.FullName, "Labels.cs");
+            var build = Path.Combine(temp.FullName, "Lib.csproj");
+            await File.WriteAllTextAsync(source, "namespace Old; class Labels { }");
+            await File.WriteAllTextAsync(build, "<Project />");
+            var project = new ProjectInfo(build) { Sources = { source }, Inputs = { source } };
+            project.NamingInputs.Add(source);
+            var other = new ProjectInfo(Path.Combine(temp.FullName, "Other.csproj"));
+            var snapshot = GraphStore.CreateSnapshot("key", [project, other]);
+            await Assert.That(snapshot.Naming!.Keys).Contains(source);
+            await Assert.That(snapshot.Imports.Keys).DoesNotContain(source);
+
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            GraphStore.CollectChanged(snapshot, changed, CancellationToken.None);
+            await Assert.That(changed).IsEmpty();
+
+            // The first class moves to another namespace: the .resx manifest name changes with it.
+            await File.WriteAllTextAsync(source, "namespace New; class Labels { }");
+            GraphStore.CollectChanged(snapshot, changed, CancellationToken.None);
+            await Assert.That(changed).Contains(source);
+            await Assert.That(GraphStore.CanReuse(project, project.Path, changed)).IsFalse();
+            await Assert.That(GraphStore.CanReuse(other, other.Path, changed)).IsTrue();
+
+            // Only the naming role matters: a project that merely compiles a changed file keeps its evaluation.
+            var compiles = new ProjectInfo(Path.Combine(temp.FullName, "Compiles.csproj")) { Sources = { source } };
+            await Assert.That(GraphStore.CanReuse(compiles, compiles.Path, changed)).IsTrue();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task An_Unusable_Graph_Lock_Lets_Evaluation_Continue_Without_Caching()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-graph-lock-");
+        try
+        {
+            var lockPath = Path.Combine(temp.FullName, "graph-x.bin.lock");
+            Directory.CreateDirectory(lockPath);
+            await Assert.That(await GraphStore.TryLockAsync(lockPath, CancellationToken.None)).IsNull();
+
+            var usable = Path.Combine(temp.FullName, "graph-y.bin.lock");
+            using var held = await GraphStore.TryLockAsync(usable, CancellationToken.None);
+            await Assert.That(held).IsNotNull();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Importing_A_Semantic_Index_Never_Replaces_A_Local_One()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-import-");
+        try
+        {
+            var local = Path.Combine(temp.FullName, "symbols-AA.bin");
+            var archived = Path.Combine(temp.FullName, "archived.bin");
+            await CacheFile.WriteAsync(local, "local");
+            await CacheFile.WriteAsync(archived, "archived");
+            var bytes = await File.ReadAllBytesAsync(archived);
+
+            // The destination already exists, as when a worker publishes it between import's check and its write.
+            await Assert.That(await CacheFile.WriteRawAsync(local, bytes, overwrite: false)).IsFalse();
+            await Assert.That(await CacheFile.ReadAsync<string>(local)).IsEqualTo("local");
+            await Assert.That(Directory.GetFiles(temp.FullName).Select(Path.GetFileName)).IsEquivalentTo(new[] { "symbols-AA.bin", "archived.bin" });
+
+            var absent = Path.Combine(temp.FullName, "symbols-BB.bin");
+            await Assert.That(await CacheFile.WriteRawAsync(absent, bytes, overwrite: false)).IsTrue();
+            await Assert.That(await CacheFile.ReadAsync<string>(absent)).IsEqualTo("archived");
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
     [Arguments(".editorconfig", "root = true", true)]
     [Arguments(".globalconfig", "", true)]
     [Arguments("Rules.globalconfig", "dotnet_diagnostic.CA1000.severity = none", true)]
@@ -2231,7 +2406,7 @@ public class ImpactAnalysisTests
             await Assert.That(second.ContentHash).IsNotEqualTo(first.ContentHash);
 
             // The warm path compiles with the key, so the assembly has the public key that InternalsVisibleTo names.
-            using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(1024))
+            using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(2048))
             {
                 await File.WriteAllBytesAsync(key, rsa.ExportCspBlob(true));
             }

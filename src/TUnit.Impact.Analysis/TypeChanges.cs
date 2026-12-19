@@ -224,6 +224,7 @@ internal sealed class TypeChanges
         var retainedInOrder = oldMembers.Select(Text).Where(texts.Contains)
             .SequenceEqual(members.Select(Text).Where(oldTexts.Contains), StringComparer.Ordinal);
         var canNarrowInterface = isInterface &&
+            retainedInOrder &&
             trulyOld.All(IsNarrowableInterfaceMember) &&
             trulyNew.All(IsNarrowableInterfaceMember);
         var canNarrowAdditive = isClassStructRecord &&

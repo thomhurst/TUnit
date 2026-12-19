@@ -197,7 +197,14 @@ internal static class CacheFile
 
     private static readonly SemaphoreSlim Publication = new(1, 1);
 
-    internal static async Task PublishAsync(string temp, string path, CancellationToken token)
+    internal static async Task PublishAsync(string temp, string path, CancellationToken token) =>
+        await PublishAsync(temp, path, overwrite: true, token);
+
+    /// <summary>
+    /// Moves <paramref name="temp"/> to <paramref name="path"/> in one step. Without <paramref name="overwrite"/> an existing
+    /// destination, including one another process publishes concurrently, is kept and the result is <c>false</c>.
+    /// </summary>
+    internal static async Task<bool> PublishAsync(string temp, string path, bool overwrite, CancellationToken token)
     {
         // Windows can transiently deny replacement during a concurrent rename,
         // including from another Impact worker. Keep serialization outside the gate.
@@ -209,8 +216,12 @@ internal static class CacheFile
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    File.Move(temp, path, true);
-                    return;
+                    File.Move(temp, path, overwrite);
+                    return true;
+                }
+                catch (IOException) when (!overwrite && File.Exists(path))
+                {
+                    return false;
                 }
                 catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 7 &&
                     (error is UnauthorizedAccessException || error is IOException && (error.HResult & 0xffff) is 32 or 33))
@@ -225,7 +236,8 @@ internal static class CacheFile
         }
     }
 
-    internal static async Task WriteRawAsync(string path, byte[] data, CancellationToken token = default)
+    /// <summary>Publishes a validated cache envelope. Returns <c>false</c> when <paramref name="overwrite"/> is off and the entry exists.</summary>
+    internal static async Task<bool> WriteRawAsync(string path, byte[] data, CancellationToken token = default, bool overwrite = true)
     {
         if (!IsValidEnvelope(data))
         {
@@ -237,7 +249,7 @@ internal static class CacheFile
         try
         {
             await File.WriteAllBytesAsync(temp, data, token);
-            await PublishAsync(temp, path, token);
+            return await PublishAsync(temp, path, overwrite, token);
         }
         finally
         {

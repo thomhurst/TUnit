@@ -223,11 +223,8 @@ internal static class Tooling
                                 continue;
                             }
 
-                            var target = Path.Combine(root, name);
-                            if (!File.Exists(target))
-                            {
-                                await CacheFile.WriteRawAsync(target, bytes, token);
-                            }
+                            // A local index is never replaced, including one a worker publishes while the import runs.
+                            await CacheFile.WriteRawAsync(Path.Combine(root, name), bytes, token, overwrite: false);
                         }
                     }
                 }

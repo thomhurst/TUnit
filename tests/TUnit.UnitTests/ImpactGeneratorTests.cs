@@ -249,6 +249,35 @@ public class ImpactGeneratorTests
     }
 
     [Test]
+    public async Task A_Deleted_File_That_Was_Compiled_And_An_Analyzer_Input_Is_Restored_In_Both_Roles()
+    {
+        // After the deletion the current evaluation no longer lists the wildcard file at all; the merge base says it was compiled
+        // and read by generators.
+        using var workspace = new AdhocWorkspace();
+        var projectPath = Path.GetFullPath("Fixture/Fixture.csproj");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: projectPath));
+        var current = new ImpactProject(projectPath);
+        var previous = new ImpactProject(projectPath)
+        {
+            Inputs = { "Fixture/Both.cs", "Fixture/Rules.cs" },
+            AnalyzerInputs = { "Fixture/Both.cs", "Fixture/Rules.cs" },
+            Sources = { "Fixture/Both.cs" }
+        };
+        GraphStore.MergeBaseline([current], [previous]);
+
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Both.cs"] = "class Both { }",
+            ["Fixture/Rules.cs"] = "rule"
+        }, [current]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Both.cs" });
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Both.cs", "Rules.cs" });
+    }
+
+    [Test]
     public async Task A_File_Of_A_Project_Outside_The_Solution_Keeps_The_Merge_Base()
     {
         // Another test project that the analysed one does not load: its file cannot change what the loaded projects generate.

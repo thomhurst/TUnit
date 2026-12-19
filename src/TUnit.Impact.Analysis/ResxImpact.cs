@@ -73,8 +73,14 @@ internal static class ResxImpact
     /// <c>.cs</c> file beside the <c>.resx</c> (<c>Labels.fr.resx</c> depends on <c>Labels.cs</c>). <c>null</c> without such a
     /// file or class, where MSBuild uses the path-derived name.
     /// </summary>
-    internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention)
+    internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention) =>
+        DependentTypeName(resxFullPath, dependentUpon, useConvention, out _);
+
+    /// <inheritdoc cref="DependentTypeName(string, string?, bool)"/>
+    /// <param name="sourcePath">The existing C# file the name was read from, or <c>null</c>.</param>
+    internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention, out string? sourcePath)
     {
+        sourcePath = null;
         string source;
         var directory = Path.GetDirectoryName(resxFullPath) ?? "";
         if (!string.IsNullOrWhiteSpace(dependentUpon))
@@ -96,6 +102,7 @@ internal static class ResxImpact
             return null;
         }
 
+        sourcePath = source;
         string text;
         try
         {

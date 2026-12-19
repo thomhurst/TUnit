@@ -1375,6 +1375,35 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task Reordering_Retained_Interface_Field_Initializers_Keeps_Users()
+    {
+        // Interfaces narrow member edits too; a static field moved past the one it reads still changes Read.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public interface Flags
+                {
+                    static readonly int A = Flags.B;
+                    static readonly int B = 1;
+                    static int Read() => A;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Reads() => _ = Flags.Read();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        var after = Edit(files, ("Lib.cs", "    static readonly int A = Flags.B;\n    static readonly int B = 1;", "    static readonly int B = 1;\n    static readonly int A = Flags.B;"));
+        await Assert.That(Select(files, after)).IsEqualTo("Reads");
+    }
+
+    [Test]
     public async Task Adding_Field_To_Struct_Or_StructLayout_Still_Keeps_Users()
     {
         var files = new Dictionary<string, string>

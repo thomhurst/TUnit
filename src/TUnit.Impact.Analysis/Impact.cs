@@ -42,6 +42,8 @@ internal sealed record ProjectInfo
     // Inputs and references that only the merge base has. They select tests, but do not describe the current sources.
     public HashSet<string> BaselineInputs { get; } = new(Repository.PathsComparer);
     public HashSet<string> BaselineReferences { get; } = new(Repository.PathsComparer);
+    // Compile items that only the merge base has, such as a deleted wildcard file: restoring it rebuilds the merge base's compilation.
+    public HashSet<string> BaselineSources { get; } = new(Repository.PathsComparer);
     // References that the output does not load, such as source generators.
     public HashSet<string> BuildReferences { get; } = new(Repository.PathsComparer);
     // Compile-time-only inputs read by analyzers or source generators (AdditionalFiles, EditorConfigFiles, GlobalAnalyzerConfigFiles).
@@ -54,6 +56,9 @@ internal sealed record ProjectInfo
     // .resx files that a project also uses as something other than an embedded resource, such as copied Content: code can read
     // them from disk, so an entry-level comparison does not describe every use.
     public HashSet<string> NonEmbeddedResx { get; } = new(Repository.PathsComparer);
+    // Source files whose contents decide an evaluated value, such as the C# file that names a dependent .resx. A content edit
+    // to one changes the evaluation, so the graph cache re-evaluates the project when one changes.
+    public HashSet<string> NamingInputs { get; } = new(Repository.PathsComparer);
 }
 
 internal sealed record Component

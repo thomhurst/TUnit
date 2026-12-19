@@ -162,11 +162,19 @@ internal static class ProjectReader
 
                                     // The SDK names a .resx that sits beside a same-named .cs after the first class in that file. It decides
                                     // so when building, not when evaluating, so both names are kept.
-                                    if (string.IsNullOrWhiteSpace(manifestResourceName) && string.IsNullOrWhiteSpace(logicalName) &&
-                                        ResxImpact.DependentTypeName(fullItemPath, item.GetMetadataValue("DependentUpon"),
-                                            IsTrue("EmbeddedResourceUseDependentUponConvention")) is { } dependentName)
+                                    if (string.IsNullOrWhiteSpace(manifestResourceName) && string.IsNullOrWhiteSpace(logicalName))
                                     {
-                                        baseNames.Add(dependentName);
+                                        if (ResxImpact.DependentTypeName(fullItemPath, item.GetMetadataValue("DependentUpon"),
+                                                IsTrue("EmbeddedResourceUseDependentUponConvention"), out var dependentSource) is { } dependentName)
+                                        {
+                                            baseNames.Add(dependentName);
+                                        }
+
+                                        if (dependentSource != null)
+                                        {
+                                            // The name comes from the C# file's contents, which the graph cache must watch.
+                                            info.NamingInputs.Add(Relative(dependentSource));
+                                        }
                                     }
                                 }
                                 else if (fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
