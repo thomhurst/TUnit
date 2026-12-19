@@ -25,7 +25,7 @@ public abstract class AttributePolyfillGenerator : IIncrementalGenerator
 
     protected abstract string Source { get; }
 
-    public void Initialize(IncrementalGeneratorInitializationContext context)
+    public virtual void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var metadataName = AttributeMetadataName;
         var hintName = HintName;
@@ -49,7 +49,7 @@ public abstract class AttributePolyfillGenerator : IIncrementalGenerator
         });
     }
 
-    private static bool IsAllowed(AnalyzerConfigOptions options, string metadataName)
+    protected static bool IsAllowed(AnalyzerConfigOptions options, string metadataName)
     {
         if (IsFalse(options, "build_property.EnableTUnitSourceGeneration")
             || IsFalse(options, "build_property.EnableTUnitPolyfills"))
@@ -97,7 +97,7 @@ public abstract class AttributePolyfillGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static bool HasAccessibleAttribute(Compilation compilation, string metadataName)
+    protected static bool HasAccessibleAttribute(Compilation compilation, string metadataName)
     {
         // GetTypeByMetadataName returns null when several references declare the type (common with
         // polyfill packages), so inspect every candidate. The compiler ignores [Embedded] types from other

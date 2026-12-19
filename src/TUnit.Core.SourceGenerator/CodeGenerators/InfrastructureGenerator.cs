@@ -178,6 +178,7 @@ public class InfrastructureGenerator : IIncrementalGenerator
     private static AssemblyInfoModel ExtractAssemblyInfo(Compilation compilation, out string[]? selectedMetadataNames)
     {
         var assembliesToLoad = new List<string>();
+        var assembliesToInitialize = new List<string>();
         var metadataNames = new List<string>();
         var shadowedBySource = false;
 
@@ -224,6 +225,14 @@ public class InfrastructureGenerator : IIncrementalGenerator
                     assembliesToLoad.Add(publicType);
                     metadataNames.Add(metadataName!);
                 }
+                else
+                {
+                    // No accessible type to anchor a typeof() on (all types internal, generic or
+                    // ambiguous), so the assembly cannot be loaded through a type reference. Its
+                    // generated registrations must still run before the engine collects the global
+                    // hooks (#7968), so it is initialized by name in the generated module initializer.
+                    assembliesToInitialize.Add(assembly.Name);
+                }
             }
         }
 
@@ -232,7 +241,8 @@ public class InfrastructureGenerator : IIncrementalGenerator
         return new AssemblyInfoModel
         {
             AssemblyName = compilation.Assembly.Name,
-            TypesToReference = new EquatableArray<string>([.. assembliesToLoad])
+            TypesToReference = new EquatableArray<string>([.. assembliesToLoad]),
+            AssembliesToInitialize = new EquatableArray<string>([.. assembliesToInitialize])
         };
     }
 
@@ -341,13 +351,14 @@ public class InfrastructureGenerator : IIncrementalGenerator
     private static bool IsTUnitFrameworkAssembly(IAssemblySymbol assembly)
     {
         var name = assembly.Name;
+        // TUnit.Playwright and TUnit.AspNetCore are excluded from this list: they are framework
+        // shaped but carry user code, whose global hooks must be registered before the engine
+        // collects them (#7968).
         return name == "TUnit" ||
                name == "TUnit.Core" ||
                name == "TUnit.Engine" ||
                name == "TUnit.Assertions" ||
                name == "TUnit.Assertions.FSharp" ||
-               name == "TUnit.Playwright" ||
-               name == "TUnit.AspNetCore" ||
                name.StartsWith("TUnit.Assertions.", StringComparison.Ordinal);
     }
 
@@ -579,6 +590,44 @@ public class InfrastructureGenerator : IIncrementalGenerator
 
                 sourceBuilder.AppendLine();
 
+                // Assemblies without an accessible type to anchor a typeof() on (all types
+                // internal, generic or ambiguous) are loaded by name and their module initializers
+                // are run explicitly, so the hooks they register are available when the engine
+                // collects the global hooks (#7968).
+                for (var i = 0; i < model.AssembliesToInitialize.Length; i++)
+                {
+                    var assemblyName = model.AssembliesToInitialize[i];
+                    sourceBuilder.AppendLine("try");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine("try");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine($"global::TUnit.Core.GlobalContext.Current.GlobalLogger.LogTrace(\"[ModuleInitializer:{model.AssemblyName}] Initializing assembly by name: {assemblyName.Replace("\"", "\\\"")}\");");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                    sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
+                    sourceBuilder.AppendLine("// LoadAndInitialize carries [DynamicallyAccessedMembers] on its parameter, which is what");
+                    sourceBuilder.AppendLine("// keeps the named assembly under trimming/AOT even when nothing else references it.");
+                    sourceBuilder.AppendLine($"LoadAndInitialize(\"{assemblyName.Replace("\"", "\\\"")}\");");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                    sourceBuilder.AppendLine("catch (global::System.Exception ex)");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine("try");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine($"global::TUnit.Core.GlobalContext.Current.GlobalLogger.LogTrace(\"[ModuleInitializer:{model.AssemblyName}] Failed to initialize {assemblyName.Replace("\"", "\\\"")}: \" + ex.Message);");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                    sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                }
+
+                sourceBuilder.AppendLine();
+
                 // Trigger consolidated registration .cctors.
                 // Test sources, hooks, property injection sources, AOT converters, static property
                 // initializers and dynamic test sources each contribute static field initializers to
@@ -599,6 +648,17 @@ public class InfrastructureGenerator : IIncrementalGenerator
                 sourceBuilder.Unindent();
                 sourceBuilder.AppendLine("}");
                 sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
+            }
+
+            sourceBuilder.AppendLine();
+            sourceBuilder.AppendLine("// Loads an anchor-less assembly and runs its [ModuleInitializer]. The parameter annotation");
+            sourceBuilder.AppendLine("// is what keeps the named assembly under trimming/AOT even when nothing else references it.");
+            sourceBuilder.AppendLine("[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)]");
+            using (sourceBuilder.BeginBlock("private static void LoadAndInitialize([global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)] string assemblyName)"))
+            {
+                sourceBuilder.AppendLine("var assembly = global::System.Reflection.Assembly.Load(assemblyName);");
+                sourceBuilder.AppendLine("// RunModuleConstructor runs the assembly's [ModuleInitializer], which performs the generated registrations");
+                sourceBuilder.AppendLine("global::System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);");
             }
         }
 
