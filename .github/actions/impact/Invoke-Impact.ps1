@@ -57,6 +57,7 @@ if ($env:IMPACT_SHADOW -eq 'true') {
     $PSNativeCommandUseErrorActionPreference = $false
     dotnet @impact run --shadow --parallel $env:IMPACT_PARALLEL --report $report @options
     $code = $LASTEXITCODE
+    $failure = $null
     try {
         if (Test-Path -LiteralPath $report) {
             $result = Get-Content -Raw $report | ConvertFrom-Json
@@ -66,10 +67,21 @@ if ($env:IMPACT_SHADOW -eq 'true') {
             "avoided-test-ms=$($result.avoidableTestMs)" >> $env:GITHUB_OUTPUT
             if (!$result.complete) { throw 'Incomplete Impact validation.' }
         }
-    } finally {
-        # Export after the shadow run so the archive carries the recordings and call indexes it produced.
-        Export-Observations
+    } catch {
+        $failure = $_
     }
+    # Export after the shadow run so the archive carries the recordings and call indexes it produced.
+    try {
+        Export-Observations
+    } catch {
+        # When validation already failed, its result is the one to report; an export failure must not replace it.
+        if ($failure -or $code -ne 0) {
+            Write-Host "::error::Impact cache export failed after a failed validation: $($_.Exception.Message)"
+        } else {
+            throw
+        }
+    }
+    if ($failure) { throw $failure }
     exit $code
 }
 Export-Observations

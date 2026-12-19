@@ -201,6 +201,13 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
             return null;
         }
 
+        // This process already discovered the host and it produced no Impact metadata (xUnit, MSTest). Listing it
+        // again repeats the build and discovery only to reach the same project-level fallback.
+        if (!refresh && WithoutMetadata.Contains(project.Path))
+        {
+            return null;
+        }
+
         using var _ = await CacheFile.AcquireLockAsync(file + ".lock", Token);
         if (!refresh && File.Exists(file))
         {

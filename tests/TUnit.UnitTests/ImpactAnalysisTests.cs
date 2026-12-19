@@ -2553,6 +2553,43 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Plan_Exporter_Reuses_A_Discovery_That_Found_No_Impact_Metadata()
+    {
+        // A selected xUnit or MSTest host was already listed by selection and produced no metadata. Export must not
+        // start the host a second time; the path does not exist, so a second discovery would fail the export.
+        var temp = Directory.CreateTempSubdirectory("impact-export-");
+        try
+        {
+            var dll = Path.Combine(temp.FullName, "Legacy.dll");
+            await File.WriteAllBytesAsync(dll, [1, 2, 3, 4]);
+            var project = new ProjectInfo(Path.Combine(temp.FullName, "missing", "Legacy.Tests.csproj"))
+            {
+                IsTest = true,
+                Assemblies = { "Legacy" },
+                Outputs = { dll },
+                OutputFrameworks = { [dll] = "net10.0" }
+            };
+            ProjectInfo[] projects = [project];
+            var index = new TestIndex(Path.Combine(temp.FullName, "cache"), projects);
+            index.WithoutMetadata.Add(project.Path);
+            var selections = new[] { new Selection(project.Path, true, "Changed", []) };
+            var runner = new Runner(projects, index, new TestPlanner(projects, new(), [], [], [], new SourceImpact(), false, true), selections, "base");
+
+            var exported = await PlanExporter.ExportAsync(Path.Combine(temp.FullName, "plans"), projects, selections, runner, index,
+                full: false, pruneSemantic: false, coverage: false, default);
+
+            var result = exported.Single();
+            await Assert.That(result.Plan).IsNull();
+            await Assert.That(result.Empty).IsFalse();
+            await Assert.That(await index.LoadManifestsAsync(project, discover: true, refresh: false)).IsNull();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
     public async Task Plan_Exporter_File_Names_Stay_Unique_Across_Framework_Suffixes()
     {
         // A multi-targeted Foo.csproj and a single-targeted Foo.net10.0.csproj both produce Foo.net10.0.
