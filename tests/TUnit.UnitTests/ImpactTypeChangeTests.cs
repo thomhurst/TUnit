@@ -1611,6 +1611,10 @@ public class ImpactTypeChangeTests
     [Arguments("a local manager copied from a field", "Lib.One", false)]
     [Arguments("a manager built with reordered named arguments", "Lib.Messages", true)]
     [Arguments("a manager built with reordered named arguments", "Lib.Other", false)]
+    [Arguments("a manager named by a nested type", "Lib.Messages", true)]
+    [Arguments("a manager named by a nested type", "Lib.Outer.Messages", false)]
+    [Arguments("a manager named by a generic type", "Lib.Box`1", true)]
+    [Arguments("a manager named by a top-level type", "Lib.Reader", true)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Other", false)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Messages", true)]
     public async Task A_Resource_Read_Matches_Every_Base_Name_The_Reader_Can_Use(string scenario, string changedBase, bool kept)
@@ -1640,6 +1644,14 @@ public class ImpactTypeChangeTests
             "a manager built with reordered named arguments" =>
                 "public static class Reader { public static string Read() { var rm = new ResourceManager(usingResourceSet: typeof(ResourceSet), " +
                 "baseName: \"Lib.Messages\", assembly: typeof(Reader).Assembly); return rm.GetString(\"Greeting\")!; } }",
+            "a manager named by a nested type" =>
+                "public static class Outer { public sealed class Messages { } } " +
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Outer.Messages)); return rm.GetString(\"Greeting\")!; } }",
+            "a manager named by a generic type" =>
+                "public sealed class Box<T> { } " +
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Box<int>)); return rm.GetString(\"Greeting\")!; } }",
+            "a manager named by a top-level type" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Reader)); return rm.GetString(\"Greeting\")!; } }",
             "a manager property that other types can set" =>
                 "public static class Reader { public static ResourceManager Manager { get; set; } = new(\"Lib.One\", typeof(Reader).Assembly); " +
                 "public static string Read() => Manager.GetString(\"Greeting\")!; }",

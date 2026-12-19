@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 9;
+    internal const int IndexSchemaVersion = 10;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -248,7 +248,9 @@ internal static class WorkspaceCache
             simpleNames.TryAdd(key, name);
         }
 
-        return new FileSurface(surfaceHash, true, [], simpleNames, [], [],
+        // Each part folds its managers' digests into its own hash; keep them, so a body change to a manager is not skipped as unchanged.
+        var combinedHash = surfaceHash + string.Concat(parts.Select(p => p.SurfaceHash[surfaceHash.Length..]));
+        return new FileSurface(combinedHash, true, [], simpleNames, [], [],
             Merge(parts.Select(p => p.InterfaceBases!)), Merge(parts.Select(p => p.ConstantInputs!)), Merge(parts.Select(p => p.ClassBases!)),
             [], Merge(parts.Select(p => p.Aliases!)), [], parts.SelectMany(p => p.StaticSlots ?? []).ToHashSet(StringComparer.Ordinal));
 
@@ -280,6 +282,7 @@ internal static class WorkspaceCache
         var instanceMembers = new HashSet<string>(StringComparer.Ordinal);
         var staticMembers = new HashSet<string>(StringComparer.Ordinal);
         var staticSlots = new HashSet<string>(StringComparer.Ordinal);
+        var managerDigests = new StringBuilder();
 
         var projectWide = root.ContainsDiagnostics;
         if (!projectWide && root.ContainsDirectives)
@@ -416,8 +419,18 @@ internal static class WorkspaceCache
                         isClass ? instanceMembers : null, isClass ? staticMembers : null);
                 }
 
-                AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, declarations, simpleNames, counts);
+                if (AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, declarations, simpleNames, counts, constantInputs) is { } managerDigest)
+                {
+                    managerDigests.Append(managerDigest);
+                }
             }
+        }
+
+        // The surface hash covers declarations without bodies, but a manager's resource base comes from bodies too. Fold the manager
+        // digests in, so a retargeted construction in a constructor or method is not skipped as an unchanged surface.
+        if (managerDigests.Length > 0)
+        {
+            surfaceHash += "|R" + CacheFile.Digest(managerDigests.ToString())[..16];
         }
 
         return new FileSurface(surfaceHash, projectWide, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs,
@@ -428,9 +441,9 @@ internal static class WorkspaceCache
         // member's declaration tokens. Such a member's surface therefore includes the whole type, so retargeting its manager rebinds
         // the readers that name it. A partial type's other parts can assign it too, and readers usually qualify it with the type's
         // name, so a partial part that spells ResourceManager also changes the type's name. Types without managers stay narrow.
-        static void AddResourceManagerSurface(TypeDeclarationSyntax typeDecl, string typeKey, string typeSimpleName, string imports,
+        static string? AddResourceManagerSurface(TypeDeclarationSyntax typeDecl, string typeKey, string typeSimpleName, string imports,
             Dictionary<string, string[]> aliases, Dictionary<string, string> declarations, Dictionary<string, string> simpleNames,
-            Dictionary<string, int> counts)
+            Dictionary<string, int> counts, Dictionary<string, string[]> constantInputs)
         {
             const string manager = "ResourceManager";
             var managerNames = new HashSet<string>(StringComparer.Ordinal) { manager };
@@ -444,10 +457,47 @@ internal static class WorkspaceCache
 
             if (!typeDecl.DescendantTokens().Any(t => t.IsKind(SyntaxKind.IdentifierToken) && managerNames.Contains(t.ValueText)))
             {
-                return;
+                return null;
             }
 
             var digest = CacheFile.Digest(imports + Tokens(typeDecl))[..16];
+            var memberNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var member in typeDecl.Members)
+            {
+                switch (member)
+                {
+                    case BaseFieldDeclarationSyntax field when managerNames.Contains(TypeChanges.BaseName(field.Declaration.Type)):
+                        memberNames.UnionWith(field.Declaration.Variables.Select(v => v.Identifier.ValueText));
+                        break;
+                    case PropertyDeclarationSyntax property when managerNames.Contains(TypeChanges.BaseName(property.Type)):
+                        memberNames.Add(property.Identifier.ValueText);
+                        break;
+                }
+            }
+
+            // The names a construction or assignment of a manager reads, such as a constant holding the base name in another file. A
+            // change to one changes the resource base without changing this type's tokens, so Expand marks the managers changed too.
+            var inputs = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in typeDecl.DescendantNodes())
+            {
+                var source = node switch
+                {
+                    ObjectCreationExpressionSyntax creation when managerNames.Contains(TypeChanges.BaseName(creation.Type)) => creation.ArgumentList,
+                    ImplicitObjectCreationExpressionSyntax implicitCreation => implicitCreation.ArgumentList,
+                    AssignmentExpressionSyntax assignment when assignment.Left.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().LastOrDefault() is { } target &&
+                                                               memberNames.Contains(target.Identifier.ValueText) => assignment.Right,
+                    VariableDeclaratorSyntax variable when memberNames.Contains(variable.Identifier.ValueText) => variable.Initializer,
+                    PropertyDeclarationSyntax property when memberNames.Contains(property.Identifier.ValueText) => (SyntaxNode?)property.Initializer ?? property.ExpressionBody,
+                    _ => null
+                };
+                if (source != null)
+                {
+                    inputs.UnionWith(source.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Select(name => name.Identifier.ValueText));
+                }
+            }
+
+            inputs.ExceptWith(memberNames);
+            string[] inputNames = [.. inputs.Order(StringComparer.Ordinal)];
             foreach (var member in typeDecl.Members)
             {
                 switch (member)
@@ -470,11 +520,17 @@ internal static class WorkspaceCache
                 Add($"R:{typeKey}", typeSimpleName);
             }
 
+            return digest;
+
             void Add(string baseKey, string name)
             {
                 var key = UniqueKey(baseKey, counts);
                 declarations[key] = digest;
                 simpleNames[key] = name;
+                if (inputNames.Length > 0)
+                {
+                    constantInputs[key] = inputNames;
+                }
             }
         }
 

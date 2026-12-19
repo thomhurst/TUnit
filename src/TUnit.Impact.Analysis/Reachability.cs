@@ -2815,9 +2815,12 @@ internal sealed class Reachability
                     return literal;
                 }
 
-                if (firstArg is TypeOfExpressionSyntax typeOf && semantic.GetTypeInfo(typeOf.Type, token).Type is { } resourceSource)
+                if (firstArg is TypeOfExpressionSyntax typeOf && semantic.GetTypeInfo(typeOf.Type, token).Type is INamedTypeSymbol { TypeKind: not TypeKind.Error } resourceSource)
                 {
-                    return resourceSource.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+                    // ResourceManager(Type) uses Type.Namespace + "." + Type.Name: the namespace and the metadata name, so a nested
+                    // type drops its containing types and a generic type keeps its arity suffix (Box`1).
+                    var ns = resourceSource.ContainingNamespace is { IsGlobalNamespace: false } containing ? containing.ToDisplayString() + "." : "";
+                    return ns + resourceSource.MetadataName;
                 }
 
                 return null;

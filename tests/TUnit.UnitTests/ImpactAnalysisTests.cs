@@ -2232,6 +2232,47 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("a constructor assignment")]
+    [Arguments("a constant in another file")]
+    public async Task Retargeting_A_Manager_Without_Changing_Its_Declaration_Rebinds_Readers(string scenario)
+    {
+        // The surface hashes here are the ones production computes: declaration tokens without bodies. A manager whose base name
+        // changes in a constructor body, or through a constant declared elsewhere, must still rebind the files that read it.
+        var constructor = scenario == "a constructor assignment";
+        var holderBefore = constructor
+            ? "using System.Resources; namespace Lib; public static class Holder { public static readonly ResourceManager Manager; static Holder() { Manager = new(\"Lib.One\", typeof(Holder).Assembly); } }"
+            : "using System.Resources; namespace Lib; public static class Holder { public static readonly ResourceManager Manager = new(Keys.ResourceBase, typeof(Holder).Assembly); }";
+        var holderAfter = constructor ? holderBefore.Replace("Lib.One", "Lib.Two") : holderBefore;
+        var keysBefore = "namespace Lib; public static class Keys { public const string ResourceBase = \"Lib.One\"; }";
+        var keysAfter = constructor ? keysBefore : keysBefore.Replace("Lib.One", "Lib.Two");
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }", path: "Reader.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        SyntaxTree[] before = [CSharpSyntaxTree.ParseText(holderBefore, path: "Holder.cs"), CSharpSyntaxTree.ParseText(keysBefore, path: "Keys.cs"), reader, unrelated];
+        SyntaxTree[] after = [CSharpSyntaxTree.ParseText(holderAfter, path: "Holder.cs"), CSharpSyntaxTree.ParseText(keysAfter, path: "Keys.cs"), reader, unrelated];
+        var previous = before.ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t)));
+        var current = after.ToDictionary(t => t.FilePath, Surface);
+
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, current), current.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Manager");
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", before, ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(before[0], after[0]).ReplaceSyntaxTree(before[1], after[1]);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]).Because(scenario);
+
+        static WorkspaceCache.FileSurface Surface(SyntaxTree tree) =>
+            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default);
+
+        static string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files["Reader.cs"].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
     public async Task A_Field_Initializer_Edit_In_A_Type_Without_Resource_Managers_Changes_No_Name()
     {
         var diff = WorkspaceCache.DiffSurfaces(

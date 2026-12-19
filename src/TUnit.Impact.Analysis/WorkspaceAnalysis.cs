@@ -100,7 +100,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
     // Hashes the tokens and directives of a file. Some generators, such as LoggerMessage, emit the same
     // top-level declarations in a different order on each run. That order cannot change how code binds.
-    private static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token)
+    internal static byte[] Digest(SyntaxTree tree, bool bodies, CancellationToken token)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
