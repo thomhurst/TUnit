@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -834,6 +835,15 @@ internal sealed class Reachability
         .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
         .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
 
+    /// <summary>Whether code of the file leaves out an argument that the compiler fills in from where the call is, such as a line number.</summary>
+    /// The code that can make a call, as SourceImpact.ResolveCallerLines finds it in source files, including the calls that C# makes without
+    /// naming them: the Add of a collection, the appends of an interpolated string handler and the methods of a query.
+    internal static bool PassesCallerInfo(SemanticModel model, CancellationToken token) => model.SyntaxTree.GetRoot(token).DescendantNodes()
+        .Where(node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax
+            or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax or AttributeSyntax or CollectionExpressionSyntax or ImplicitElementAccessSyntax
+            or InterpolatedStringExpressionSyntax or QueryExpressionSyntax)
+        .Any(node => model.GetOperation(node, token) is { } operation && Walker.PassesCallerInfo(operation));
+
     /// <summary>
     /// The types that generated code declares. Their declarations can depend on something else too, such as the values
     /// of an enum, an attribute or a base list.
@@ -1234,8 +1244,72 @@ internal sealed class Reachability
                 }
             }
 
-            AddCode(member, syntax);
+            AddCode(member, syntax, dispatcher: key);
         }
+
+        // An argument that the compiler fills in from where the call is, such as a [CallerLineNumber] one: the comparison of the text of
+        // code with that of the merge base cannot see it change.
+        internal static bool PassesCallerInfo(IOperation operation) => operation.DescendantsAndSelf().Any(nested =>
+            (nested switch
+            {
+                IInvocationOperation invocation => invocation.Arguments,
+                IObjectCreationOperation creation => creation.Arguments,
+                IPropertyReferenceOperation indexer => indexer.Arguments,
+                _ => []
+            }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter is { } parameter && TakesCallerInfo(parameter)) ||
+            nested is ICollectionExpressionOperation collection && CollectsWithCallerInfo(collection));
+
+        // A collection expression calls its builder, or its constructor and Add, without arguments of its own, so any such parameter is
+        // left out. An Add that no type of the hierarchy declares is an extension method, which the operation does not name.
+        private static bool CollectsWithCallerInfo(ICollectionExpressionOperation collection)
+        {
+            if (collection.ConstructMethod is not IMethodSymbol construct)
+            {
+                // An array, a span, an interface or a type parameter, which C# fills without calling code of the repository.
+                return false;
+            }
+
+            if (construct.Parameters.Any(TakesCallerInfo) || construct.MethodKind != MethodKind.Constructor)
+            {
+                return construct.Parameters.Any(TakesCallerInfo);
+            }
+
+            if (collection.SemanticModel is not { } model)
+            {
+                return true;
+            }
+
+            // Only an Add that the code of the collection expression can call: a private one leaves the element to an extension Add.
+            var within = model.GetEnclosingSymbol(collection.Syntax.SpanStart) is { } enclosing
+                ? enclosing as INamedTypeSymbol ?? enclosing.ContainingType ?? (ISymbol)model.Compilation.Assembly
+                : model.Compilation.Assembly;
+            var adds = new List<IMethodSymbol>();
+            for (var type = collection.Type as INamedTypeSymbol; type != null; type = type.BaseType)
+            {
+                adds.AddRange(type.GetMembers("Add").OfType<IMethodSymbol>().Where(add => !add.IsStatic &&
+                    model.Compilation.IsSymbolAccessibleWithin(add, within, collection.Type)));
+            }
+
+            // An instance Add that cannot take an element leaves it to an extension Add. A ref or out parameter takes no value, and a value
+            // converts as an expression: 1 fills a List<byte> and null a List<string>.
+            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo)) ||
+                collection.Elements.Any(element => !adds.Any(add => add.Parameters.Length > 0 && add.Parameters[0].RefKind is RefKind.None or RefKind.In &&
+                    add.Parameters.Skip(1).All(parameter => parameter.IsOptional) && Takes(model, element, add.Parameters[0].Type)));
+
+            static bool Takes(SemanticModel model, IOperation element, ITypeSymbol parameter) => element switch
+            {
+                ISpreadOperation { ElementType: { } type } => model.Compilation.HasImplicitConversion(type, parameter),
+                ISpreadOperation => false,
+                _ => (element is IConversionOperation { IsImplicit: true } conversion ? conversion.Operand : element).Syntax is ExpressionSyntax value &&
+                    model.ClassifyConversion(value, parameter).IsImplicit
+            };
+        }
+
+        private static bool TakesCallerInfo(IParameterSymbol parameter) => parameter.GetAttributes().Any(attribute =>
+            IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
+            IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute") ||
+            // A #line directive around it can change the file, which the comparison of statements does not see.
+            IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerFilePathAttribute"));
 
         /// <summary>
         /// The types that a call registers code for, when it only hands a library that code to keep for later: a library method named
@@ -1452,25 +1526,19 @@ internal sealed class Reachability
         }
 
         // The registrations of a module initializer get members of their own, keyed by the initializer.
-        private void AddRegistration(Member initializer, string key, InvocationExpressionSyntax call, string[] types)
+        // A registration is a call, or a branch of a method that dispatches on a type.
+        private void AddRegistration(Member initializer, string key, SyntaxNode code, string[] types)
         {
-            var registration = key + "#" + call.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var registration = key + "#" + code.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var member = part.Member(registration);
             // Also a call, creation or indexer in a callback that the registration hands over, which runs later with the value of now.
-            member.Positional |= model.GetOperation(call, token) is { } operation && operation.DescendantsAndSelf().Any(nested =>
-                (nested switch
-                {
-                    IInvocationOperation invocation => invocation.Arguments,
-                    IObjectCreationOperation creation => creation.Arguments,
-                    IPropertyReferenceOperation indexer => indexer.Arguments,
-                    _ => []
-                }).Any(argument => argument.ArgumentKind == ArgumentKind.DefaultValue && argument.Parameter?.GetAttributes().Any(attribute =>
-                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerLineNumberAttribute") ||
-                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute") ||
-                    // A #line directive around it can change the file, which the comparison of statements does not see.
-                    IsNamed(attribute.AttributeClass, "System.Runtime.CompilerServices.CallerFilePathAttribute")) == true));
-            AddExpression(member, call);
-            AddCode(member, call);
+            member.Positional |= model.GetOperation(code, token) is { } operation && PassesCallerInfo(operation);
+            if (code is ExpressionSyntax expression)
+            {
+                AddExpression(member, expression);
+            }
+
+            AddCode(member, code);
             foreach (var type in types)
             {
                 if (!initializer.Registers.TryGetValue(type, out var members))
@@ -1481,6 +1549,73 @@ internal sealed class Reachability
                 members.Add(registration);
             }
         }
+
+        /// <summary>
+        /// The branches of a method that only picks what to return by the type it is given, such as the formatter factory that
+        /// MessagePack generates: if (type == typeof(Summary)) return new SummaryFormatter(); for each type, then return null. A branch
+        /// runs only for code that asks for its type, as a registration does. By the if statement, the types of its typeof. Null for
+        /// any other method.
+        /// </summary>
+        private Dictionary<SyntaxNode, string[]>? Dispatches(SyntaxNode code)
+        {
+            if (code is not BaseMethodDeclarationSyntax { Body.Statements: { Count: > 1 } statements } || !ReturnsNothing(statements[^1]))
+            {
+                return null;
+            }
+
+            var branches = new Dictionary<SyntaxNode, string[]>();
+            foreach (var statement in statements.Take(statements.Count - 1))
+            {
+                if (statement is not IfStatementSyntax { Else: null, Condition: BinaryExpressionSyntax { RawKind: (int)SyntaxKind.EqualsExpression } condition } branch ||
+                    (branch.Statement is BlockSyntax { Statements: [var only] } ? only : branch.Statement) is not ReturnStatementSyntax { Expression: not null } ||
+                    (condition.Left, condition.Right) switch
+                    {
+                        (TypeOfExpressionSyntax typeOf, var other) => (typeOf, other),
+                        (var other, TypeOfExpressionSyntax typeOf) => (typeOf, other),
+                        _ => default
+                    } is not ({ } dispatched, { } given) ||
+                    model.GetSymbolInfo(given, token).Symbol is not IParameterSymbol { Type: var parameter } || !IsNamed(parameter, "System.Type") ||
+                    model.GetSymbolInfo(condition, token).Symbol is not IMethodSymbol { Name: "op_Equality", ContainingType: var equality } || !IsNamed(equality, "System.Type") ||
+                    model.GetTypeInfo(dispatched.Type, token).Type is not { } type || DispatchKeys(type) is not { Length: > 0 } keys)
+                {
+                    return null;
+                }
+
+                branches.Add(branch, keys);
+            }
+
+            return branches;
+
+            // The types of the repository that it holds, or else the key of the type of libraries.
+            string[]? DispatchKeys(ITypeSymbol type)
+            {
+                var own = OwnTypes(type).Select(TypeKey).Distinct(StringComparer.Ordinal).ToArray();
+                return own.Length > 0 ? own : LibraryKey(type) is { } key && key != AnyLibraryType ? [key] : null;
+            }
+
+            IEnumerable<INamedTypeSymbol> OwnTypes(ITypeSymbol type) => type switch
+            {
+                IArrayTypeSymbol array => OwnTypes(array.ElementType),
+                INamedTypeSymbol named when InSource(named) => [named],
+                INamedTypeSymbol named => AllTypeArguments(named).SelectMany(OwnTypes),
+                _ => []
+            };
+        }
+
+        // return null; or return default;, which runs no code: unless a user-defined conversion turns the value into the return type.
+        private bool ReturnsNothing(SyntaxNode statement) => statement is ReturnStatementSyntax { Expression: { } value } && IsNothing(value);
+
+        private bool IsNothing(ExpressionSyntax value) =>
+            value is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression or (int)SyntaxKind.DefaultLiteralExpression } &&
+            model.GetConversion(value, token).MethodSymbol == null;
+
+        // A declaration whose only code returns null, such as an overload that leaves every type to another one, has no code of its own.
+        private bool RunsNothing(SyntaxNode code) => code switch
+        {
+            BaseMethodDeclarationSyntax { Body.Statements: [var only] } => ReturnsNothing(only),
+            BaseMethodDeclarationSyntax { ExpressionBody.Expression: var value } => IsNothing(value),
+            _ => false
+        };
 
         // List<string?> and List<string> are the same type to a library, and so are (int X, int Y) and (int, int), also inside
         // other types: write tuples as ValueTuple, without element names.
@@ -1531,11 +1666,15 @@ internal sealed class Reachability
             IDynamicTypeSymbol => model.Compilation.GetSpecialType(SpecialType.System_Object),
             IArrayTypeSymbol array => model.Compilation.CreateArrayTypeSymbol(WithoutDynamic(array.ElementType), array.Rank),
             INamedTypeSymbol { IsGenericType: true } named when AllTypeArguments(named).Any(argument => argument is IDynamicTypeSymbol or IArrayTypeSymbol or INamedTypeSymbol { IsGenericType: true }) =>
-                named.ContainingType is { } outer && AllTypeArguments(outer).Any()
-                    ? ((INamedTypeSymbol)WithoutDynamic(outer)).GetTypeMembers(named.Name, named.Arity).First().Construct([.. named.TypeArguments.Select(WithoutDynamic)])
-                    : named.ConstructedFrom.Construct([.. named.TypeArguments.Select(WithoutDynamic)]),
+                Rebuilt(named.ContainingType is { } outer && AllTypeArguments(outer).Any()
+                    ? ((INamedTypeSymbol)WithoutDynamic(outer)).GetTypeMembers(named.Name, named.Arity).First()
+                    : named.ConstructedFrom, named),
             _ => type
         };
+
+        // A type nested in a generic type, such as Dictionary<string, List<int>>.Enumerator, has no type arguments of its own.
+        private ITypeSymbol Rebuilt(INamedTypeSymbol definition, INamedTypeSymbol named) =>
+            named.Arity == 0 ? definition : definition.Construct([.. named.TypeArguments.Select(WithoutDynamic)]);
 
         private IEnumerable<string> LibraryTypes(InvocationExpressionSyntax call) =>
             model.GetSymbolInfo(call, token).Symbol is IMethodSymbol method
@@ -1692,7 +1831,8 @@ internal sealed class Reachability
         }
 
         /// <param name="initializer">The key of the member when it is a module initializer, whose registrations count only for their types.</param>
-        private void AddCode(Member member, SyntaxNode code, string? initializer = null)
+        /// <param name="dispatcher">The key of another member, whose branches count only for their types when it dispatches on a type.</param>
+        private void AddCode(Member member, SyntaxNode code, string? initializer = null, string? dispatcher = null)
         {
             _eager = initializer == null ? null : new(StringComparer.Ordinal);
             var registrations = initializer == null ? null : Registrations(code);
@@ -1710,12 +1850,18 @@ internal sealed class Reachability
                     : method.Body?.Statements.Select(statement => (statement as ExpressionStatementSyntax)?.Expression) ?? [];
                 onlyRegisters = statements.All(expression => expression != null && registrations.ContainsKey(expression));
             }
+            else if (dispatcher != null && Dispatches(code) is { } branches)
+            {
+                registrations = branches;
+                initializer = dispatcher;
+                onlyRegisters = true;
+            }
 
             if (onlyRegisters)
             {
                 member.OnlyRegisters = true;
             }
-            else
+            else if (dispatcher == null || !RunsNothing(code))
             {
                 member.Ordinary = true;
             }
@@ -1723,7 +1869,7 @@ internal sealed class Reachability
             {
                 if (registrations != null && registrations.TryGetValue(node, out var types))
                 {
-                    AddRegistration(member, initializer!, (InvocationExpressionSyntax)node, types);
+                    AddRegistration(member, initializer!, node, types);
                     continue;
                 }
 
@@ -1825,6 +1971,8 @@ internal sealed class Reachability
                 if (target.SpecialType == SpecialType.System_Object)
                 {
                     AddNames(member.Names, [hidden]);
+                    // Code that gets the value, such as a serializer, can ask a library for its type, which a dispatch on the type answers.
+                    AddAsks(member, [hidden]);
                 }
 
                 // An interface such as ICustomAttributeProvider hides the assembly as well as object does.
@@ -1838,6 +1986,20 @@ internal sealed class Reachability
             {
                 // The compiler creates the target, or an instance of a value type that interfaces can call.
                 AddNames(member.Names, new[] { conversion.IsBoxing ? info.Type : info.ConvertedType }.OfType<ITypeSymbol>());
+                if (conversion.IsBoxing && info.Type is { } boxed)
+                {
+                    // Code that gets the boxed value, such as a serializer, can ask a library for its type, as for a reference above.
+                    AddAsks(member, [Unwrapped(boxed)]);
+                }
+            }
+
+            // (object)value and value as object hand on the value as an implicit conversion does.
+            if ((expression is CastExpressionSyntax || expression is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression }) &&
+                model.GetOperation(expression, token) is IConversionOperation { Operand.Type: { } operand, Type: { } converted } explicitly &&
+                (explicitly.GetConversion().IsBoxing || explicitly.GetConversion().IsReference && converted.SpecialType == SpecialType.System_Object))
+            {
+                AddNames(member.Names, [operand]);
+                AddAsks(member, [Unwrapped(operand)]);
             }
 
             if (expression is AwaitExpressionSyntax awaited)
@@ -1894,10 +2056,43 @@ internal sealed class Reachability
                     return;
                 }
 
-                if (expression is InvocationExpressionSyntax && symbol.Symbol is IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
+                if (expression is InvocationExpressionSyntax call && symbol.Symbol is IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
                     !OnlyIdentifiesType(expression, model, token))
                 {
                     member.FindsMembers = true;
+                    // The type it hands on can be asked for, such as by a method that dispatches on it: the type of the receiver when that
+                    // is exact, else any type of libraries. A type that derives from one of the repository is of the repository too.
+                    // value?.GetType() binds to the receiver of the conditional access. GetType() alone is of this type, of the repository.
+                    var owner = call.Expression switch
+                    {
+                        MemberAccessExpressionSyntax typed => typed.Expression,
+                        MemberBindingExpressionSyntax => call.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+                            .FirstOrDefault(access => access.WhenNotNull.Span.Contains(call.Span))?.Expression,
+                        _ => null
+                    };
+                    if (owner == null && call.Expression is not SimpleNameSyntax)
+                    {
+                        (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
+                    }
+                    else if (owner != null && Unwrapped(model.GetTypeInfo(owner, token).Type) is { } instance && LibraryKey(instance) != null)
+                    {
+                        if (Exact(instance))
+                        {
+                            AddAsks(member, [instance]);
+                        }
+                        else
+                        {
+                            (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
+                        }
+                    }
+                }
+                else if (symbol.Symbol is IMethodSymbol or IPropertySymbol or IFieldSymbol && !InSource(symbol.Symbol) && HandsOnTypes(symbol.Symbol) &&
+                    symbol.Symbol is not IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
+                    !OnlyIdentifiesType(Whole(expression), model, token))
+                {
+                    // A type that a library works out, such as GetElementType, BaseType or MakeGenericType, or Type.GetType with a name
+                    // that is not a constant, can be any type of libraries.
+                    (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
                 }
 
                 if (symbol.Symbol != null && InvokesMembers(symbol.Symbol))
@@ -1947,20 +2142,72 @@ internal sealed class Reachability
 
             var parts = name.Split(',', 2);
             // A platform assembly cannot declare a type of this repository, even if this target cannot resolve it.
+            // The type is asked for as typeof asks for it, such as by a method that dispatches on it.
+            var found = model.Compilation.GetTypeByMetadataName(parts[0].Trim());
             if (parts.Length == 2 && parts[1].Trim().Split(',')[0] is var assembly &&
                 (assembly.StartsWith("System.", StringComparison.Ordinal) || assembly is "System" or "mscorlib" or "netstandard"))
             {
+                if (found != null)
+                {
+                    AddAsks(member, [found]);
+                }
+
                 return true;
             }
 
-            if (model.Compilation.GetTypeByMetadataName(parts[0].Trim()) is not { } type)
+            if (found is not { } type)
             {
                 return false;
             }
 
             AddNames(member.Names, [type]);
+            AddAsks(member, [type]);
             return true;
         }
+
+        // The expression that a member's name stands for: x.BaseType for BaseType, and x.GetElementType() for GetElementType.
+        private static ExpressionSyntax Whole(ExpressionSyntax expression)
+        {
+            if (expression.Parent is MemberAccessExpressionSyntax access && access.Name == expression ||
+                expression.Parent is MemberBindingExpressionSyntax binding && binding.Name == expression)
+            {
+                expression = (ExpressionSyntax)expression.Parent;
+            }
+
+            if (expression.Parent is InvocationExpressionSyntax call && call.Expression == expression)
+            {
+                expression = call;
+            }
+
+            // x.BaseType!.Name and (x.BaseType).Name read the name as x.BaseType.Name does.
+            while (expression.Parent is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+            {
+                expression = (ExpressionSyntax)expression.Parent;
+            }
+
+            return expression;
+        }
+
+        // The type of a value at run time: a boxed int? is an int, so its GetType is typeof(int).
+        [return: NotNullIfNotNull(nameof(type))]
+        private static ITypeSymbol? Unwrapped(ITypeSymbol? type) =>
+            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] } ? underlying : type;
+
+        // A value whose type is all that it can have at run time: a value type, a sealed type, or an array of such, since arrays are covariant.
+        private static bool Exact(ITypeSymbol type) => type is IArrayTypeSymbol array ? Exact(array.ElementType) : type.IsValueType || type.IsSealed;
+
+        // A member that hands on types, as a Type or a sequence of them.
+        private static bool HandsOnTypes(ISymbol symbol) => (symbol switch
+        {
+            IMethodSymbol method => method.ReturnType,
+            IPropertySymbol property => property.Type,
+            IFieldSymbol field => field.Type,
+            _ => null
+        }) is { } type && (IsType(type) || type is IArrayTypeSymbol { ElementType: var element } && IsType(element) ||
+            type.AllInterfaces.Append(type).OfType<INamedTypeSymbol>().Any(sequence =>
+                IsNamed(sequence, "System.Collections.Generic.IEnumerable") && sequence.TypeArguments is [var item] && IsType(item)));
+
+        private static bool IsType(ITypeSymbol type) => IsNamed(type, "System.Type") || IsNamed(type, "System.Reflection.TypeInfo");
 
         // Reading the name of a run-time type or comparing it cannot run its members. Any other use can.
         private static bool OnlyIdentifiesType(ExpressionSyntax expression, SemanticModel model, CancellationToken token) => expression.Parent switch

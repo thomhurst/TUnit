@@ -232,7 +232,18 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         {
             // Without a changed type, nothing else made the change type-level, and the members below count only at that level.
             source.GeneratedChanged();
-            source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
+            var model = compilation.GetSemanticModel(tree);
+            // Only the declarations that differ, such as the factory of MessagePack when an added message type only adds a branch
+            // to one method. A call that passes the line it is on can pass another one now, which the comparison does not see.
+            if (source.TakeGeneratedChanges(tree.FilePath) is { } changes && !Reachability.PassesCallerInfo(model, token))
+            {
+                source.Touched.Members.UnionWith(Reachability.DeclaredMembers(model, token).Where(key =>
+                    changes.Members.Contains(key) || changes.Types.Contains(key[..key.IndexOf("::", StringComparison.Ordinal)])));
+                source.Touched.Types.UnionWith(changes.Types);
+                continue;
+            }
+
+            source.Touched.Members.UnionWith(Reachability.DeclaredMembers(model, token));
             source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
         }
     }
@@ -327,6 +338,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                     // New output can declare a constructor of a partial type that existed already.
                     source.RecordInitialization(earlier?.GetRoot(token) ?? CSharpSyntaxTree.ParseText("").GetRoot(token), tree.GetRoot(token));
+                    source.CompareGenerated(tree.FilePath, earlier, tree, token);
                 }
             }
 
@@ -874,7 +886,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 IReadOnlySet<string>? visible = byFullPath.TryGetValue(project.FilePath!, out var info) ? changes.Relevant(info) : null;
                 foreach (var (path, part) in index.Files)
                 {
-                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], visible, generated.Contains(path) ? path : null);
+                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], visible, generated.Contains(path) ? path : null, compilation);
                 }
 
                 if (source.PendingRebinds is { Count: > 0 } pending)

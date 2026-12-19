@@ -61,6 +61,11 @@ internal sealed class TypeChanges
     internal HashSet<string> Members { get; } = new(StringComparer.Ordinal);
     // Names that unchanged code elsewhere can bind differently now.
     internal HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+    // Those of the names that only static members other than extension methods have, with the metadata names of their types. Such
+    // a member only binds through its type: by a name of the type or of a type derived from it, inside one of those, or through a
+    // using static directive or an alias, which name the type too.
+    internal Dictionary<string, HashSet<string>> Scopes { get; } = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unscoped = new(StringComparer.Ordinal);
     // Each changed or removed member, with the current members of the same signature.
     internal List<(SyntaxNode Before, SyntaxNode[] After)> Edits { get; } = [];
     // The base types that a type no longer lists, including those of a removed type.
@@ -170,7 +175,7 @@ internal sealed class TypeChanges
         if (before.Length == 0 || after.Length == 0)
         {
             // A name can bind to an added type, or to another type of that name after a removal.
-            Names.Add(Name(before.Concat(after).First()));
+            AddName(Name(before.Concat(after).First()));
             Members.Add(key + "::*");
         }
 
@@ -250,9 +255,19 @@ internal sealed class TypeChanges
                 {
                     NestedTypes.UnionWith(before.Concat(after).SelectMany(part => part.DescendantNodes().Where(IsType)).Select(Key));
                 }
+                else if (IsScoped(member, before.Concat(after).First()))
+                {
+                    foreach (var name in UnqualifiedNames(member))
+                    {
+                        AddName(name, MetadataName(before.Concat(after).First()));
+                    }
+                }
                 else
                 {
-                    Names.UnionWith(UnqualifiedNames(member));
+                    foreach (var name in UnqualifiedNames(member))
+                    {
+                        AddName(name);
+                    }
                 }
             }
         }
@@ -527,6 +542,37 @@ internal sealed class TypeChanges
                 return Enumerable.Range(0, prefixes.Length + 1).Reverse().Select(length => string.Join(".", prefixes.Take(length).Append(target))).ToArray();
             }).ToArray();
     }
+
+    private void AddName(string name, string? type = null)
+    {
+        Names.Add(name);
+        if (type == null)
+        {
+            _unscoped.Add(name);
+            Scopes.Remove(name);
+        }
+        else if (!_unscoped.Contains(name))
+        {
+            if (!Scopes.TryGetValue(name, out var types))
+            {
+                Scopes.Add(name, types = new(StringComparer.Ordinal));
+            }
+
+            types.Add(type);
+        }
+    }
+
+    // A static member of a class, struct, record or enum that is not an extension method. A static member of an interface can bind
+    // through a type parameter that the interface constrains, which need not name it in the same file.
+    private static bool IsScoped(SyntaxNode member, SyntaxNode type) =>
+        type is ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax or EnumDeclarationSyntax &&
+        member switch
+        {
+            EnumMemberDeclarationSyntax => true,
+            MethodDeclarationSyntax method => !method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) ?? true,
+            PropertyDeclarationSyntax or EventDeclarationSyntax or BaseFieldDeclarationSyntax => true,
+            _ => false
+        };
 
     private static IEnumerable<string> UnqualifiedNames(SyntaxNode member) => member switch
     {

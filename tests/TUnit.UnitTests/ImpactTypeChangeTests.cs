@@ -74,7 +74,7 @@ public class ImpactTypeChangeTests
         var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
         foreach (var part in index.Files.Values)
         {
-            source.MergeFile("Fixture", part.Index, part.Reach ?? []);
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
         }
 
         WorkspaceAnalysis.ResolveChanges(source, compilation, new HashSet<string>(), default);
@@ -740,7 +740,8 @@ public class ImpactTypeChangeTests
     [Arguments("renamed", "private static int Create(int a) => a;", "private static int Make(int a) => a;", "Size() => Create(1)", "Size() => Make(1)", "WidgetSize")]
     [Arguments("new signature", "private static int Create(int a) => a;", "private static int Create(long a) => (int)a;", "", "", "WidgetSize")]
     [Arguments("removed", "private static int Create(int a) => a;", "", "Size() => Create(1)", "Size() => 1", "WidgetSize")]
-    [Arguments("public", "public static int Create(int a) => a;", "public static int Make(int a) => a;", "Size() => Create(1)", "Size() => Make(1)", "GadgetSize,WidgetSize")]
+    // Gadget names neither Widget nor a type derived from it, so its own Create cannot bind to a public one of Widget either.
+    [Arguments("public", "public static int Create(int a) => a;", "public static int Make(int a) => a;", "Size() => Create(1)", "Size() => Make(1)", "WidgetSize")]
     [Arguments("removed extension block", "private static int Create(int a) => a; extension(string text) { public static int Create() => 3; }", "private static int Create(int a) => a;", "", "", "GadgetSize,WidgetSize")]
     [Arguments("used by a nested type", "private static int Create(int a) => a;", "private static int Make(int a) => a; static class Inner { public static int Get() => Make(1); }",
         "Size() => Create(1)", "Size() => Inner.Get()", "WidgetSize")]
@@ -760,6 +761,71 @@ public class ImpactTypeChangeTests
         }
 
         await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("only its own type names it", "", "", "Reports")]
+    [Arguments("a type derived from it names it", "SuiteExtra.cs", "using Lib; using TUnit.Core; public class ExtraTests { [Test] public void Extra() => Derived.Report(2); }", "Extra,Reports")]
+    [Arguments("a using static directive names it", "SuiteExtra.cs", "using static Lib.Reporter; using TUnit.Core; public class ExtraTests { [Test] public void Extra() => Report(2); }", "Extra,Reports")]
+    [Arguments("a local alias names it", "SuiteExtra.cs", "using R = Lib.Reporter; using TUnit.Core; public class ExtraTests { [Test] public void Extra() => R.Report(2); }", "Extra,Reports")]
+    [Arguments("a global using static directive in another file", "SuiteGlobal.cs", "global using static Lib.Reporter;", "Progresses,Reports")]
+    [Arguments("a global alias in another file", "SuiteGlobal.cs", "global using R = Lib.Reporter; public static class Aliased { public static int Get() => R.Report(2); }", "Progresses,Reports")]
+    [Arguments("a type nested in a derived type in another file", "SuiteNested.cs", "public partial class Holder { public static class Inner { public static int Get() => Report(2); } }", "Extra,Reports")]
+    public async Task A_Changed_Static_Member_Only_Rebinds_Files_That_Can_Name_Its_Type(string scenario, string file, string text, string expected)
+    {
+        // progress.Report on another type, such as a generated mock of IProgress<T>, cannot bind to Reporter.Report (#8186).
+        var files = new Dictionary<string, string>
+        {
+            ["Reporter.cs"] = "namespace Lib; public class Reporter { public static int Report(int value) => value * 2; } public class Derived : Reporter { }",
+            ["Progress.cs"] = "namespace Lib; public sealed class Progress { public int Report(int value) => value; }",
+            ["SuiteReporter.cs"] = "using Lib; using TUnit.Core; public class ReporterTests { [Test] public void Reports() => Reporter.Report(2); }",
+            ["SuiteProgress.cs"] = "using Lib; using TUnit.Core; public class ProgressTests { [Test] public void Progresses() => new Progress().Report(2); }",
+            ["SuiteOther.cs"] = "using TUnit.Core; public class OtherTests { [Test] public void Other() { } }"
+        };
+        if (file == "SuiteNested.cs")
+        {
+            files["SuiteHolder.cs"] = "public partial class Holder : Lib.Derived { }";
+            files["SuiteExtra.cs"] = "using TUnit.Core; public class ExtraTests { [Test] public void Extra() => Holder.Inner.Get(); }";
+        }
+
+        if (file.Length > 0)
+        {
+            files[file] = text;
+        }
+
+        var edited = Edit(files, ("Reporter.cs", "Report(int value) => value * 2", "Report(long value) => (int)(value * 2)"));
+        await Assert.That(Select(files, edited)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Changed_Static_Member_Rebinds_Files_That_Name_A_Type_Derived_From_Its_Type_In_Another_Assembly()
+    {
+        // Leaf : Middle : Owner, each in an assembly of its own. Leaf.Report() binds to Owner.Report although Leaf names neither.
+        const string owner = "namespace Root; public class Owner { public static int Report(int value) => value; }";
+        var root = Emit("Root", owner);
+        var middle = Emit("Middle", "namespace Mid; public class Middle : Root.Owner { }", root);
+        var leaf = Emit("Leaf", "namespace Top; public class Leaf : Mid.Middle { }", middle, root);
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Root/Owner.cs", owner, owner.Replace("Report(int value)", "Report(long value)").Replace("=> value;", "=> (int)value;"), true);
+        var compilation = CSharpCompilation.Create("Suite",
+            [CSharpSyntaxTree.ParseText("using TUnit.Core; public class LeafTests { [Test] public void Reports() => Top.Leaf.Report(2); }", path: Path.GetFullPath("Suite/LeafTests.cs"))],
+            [.. ImpactReachabilityTests.References, leaf, middle, root], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Suite", part.Index, part.Reach ?? [], compilation: compilation);
+        }
+
+        await Assert.That(source.Touched.Types).Contains("LeafTests");
+
+        static MetadataReference Emit(string name, string code, params MetadataReference[] references)
+        {
+            using var stream = new MemoryStream();
+            var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(code)], [.. ImpactReachabilityTests.References, .. references],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(stream);
+            return result.Success ? MetadataReference.CreateFromImage(stream.ToArray()) : throw new InvalidOperationException(string.Join("\n", result.Diagnostics));
+        }
     }
 
     [Test]
