@@ -2052,8 +2052,19 @@ internal sealed class Reachability
                     member.FindsMembers = true;
                     // The type it hands on can be asked for, such as by a method that dispatches on it: the type of the receiver when that
                     // is exact, else any type of libraries. A type that derives from one of the repository is of the repository too.
-                    if (call.Expression is MemberAccessExpressionSyntax typed && model.GetTypeInfo(typed.Expression, token).Type is { } instance &&
-                        LibraryKey(instance) != null)
+                    // value?.GetType() binds to the receiver of the conditional access. GetType() alone is of this type, of the repository.
+                    var owner = call.Expression switch
+                    {
+                        MemberAccessExpressionSyntax typed => typed.Expression,
+                        MemberBindingExpressionSyntax => call.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+                            .FirstOrDefault(access => access.WhenNotNull.Span.Contains(call.Span))?.Expression,
+                        _ => null
+                    };
+                    if (owner == null && call.Expression is not SimpleNameSyntax)
+                    {
+                        (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
+                    }
+                    else if (owner != null && model.GetTypeInfo(owner, token).Type is { } instance && LibraryKey(instance) != null)
                     {
                         if (Exact(instance))
                         {

@@ -1623,6 +1623,8 @@ public class ImpactReachabilityTests
     [Arguments("NamesByString", "long")]
     [Arguments("HandsOnTheTypeOfAString", "string")]
     [Arguments("HandsOnTheTypeOfAnObject", "*")]
+    [Arguments("HandsOnTheTypeOfAStringThatMayBeNull", "string")]
+    [Arguments("HandsOnTheTypeOfAnObjectThatMayBeNull", "*")]
     [Arguments("HandsOnTheTypeOfACovariantArray", "*")]
     [Arguments("HandsOnTheTypeOfAnArrayOfValues", "int[]")]
     [Arguments("HandsOnAnElementType", "*")]
@@ -1640,6 +1642,8 @@ public class ImpactReachabilityTests
                 void NamesByString() => Library.Use(Type.GetType("System.Int64")!);
                 void HandsOnTheTypeOfAString() => Library.Use("hello".GetType());
                 void HandsOnTheTypeOfAnObject(object value) => Library.Use(value.GetType());
+                void HandsOnTheTypeOfAStringThatMayBeNull() => Library.Use("hello"?.GetType()!);
+                void HandsOnTheTypeOfAnObjectThatMayBeNull(object? value) => Library.Use(value?.GetType()!);
                 void HandsOnTheTypeOfACovariantArray(object[] values) => Library.Use(values.GetType());
                 void HandsOnTheTypeOfAnArrayOfValues(int[] values) => Library.Use(values.GetType());
                 void HandsOnAnElementType() => Library.Use(typeof(int[]).GetElementType()!);
@@ -1660,6 +1664,7 @@ public class ImpactReachabilityTests
     [Arguments("ComparesTheTypeOfAString")]
     [Arguments("ReadsTheNameOfABaseType")]
     [Arguments("ComparesAnElementType")]
+    [Arguments("HandsOnTheTypeOfAStringThatMayBeNull")]
     public async Task Code_That_Hands_On_An_Exact_Type_Or_Only_Reads_A_Type_Asks_For_No_Type_Of_Libraries(string method)
     {
         // Only a type that can be any type of libraries asks for all of them, which would select tests for every registration (#8187 review).
@@ -1671,6 +1676,7 @@ public class ImpactReachabilityTests
                 bool ComparesTheTypeOfAString(Type type) => "hello".GetType() == type;
                 string ReadsTheNameOfABaseType(Type type) => type.BaseType!.Name;
                 bool ComparesAnElementType(Type type) => type.GetElementType() == typeof(int);
+                void HandsOnTheTypeOfAStringThatMayBeNull() => Library.Use("hello"?.GetType()!);
             }
             """;
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
