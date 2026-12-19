@@ -421,4 +421,162 @@ public class ImpactGeneratorTests
             Directory.Delete(root, true);
         }
     }
+
+    // Mimics MessagePack 4's source generator: emits one formatter per class (with a [MethodImpl]-attributed
+    // non-nullable validation helper only when the class has a string property) plus a registration initializer
+    // and factory dispatching on every class (#8206).
+    private sealed class MessagePackLike : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var types = context.SyntaxProvider.CreateSyntaxProvider(
+                (node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax decl &&
+                    decl.Modifiers.Any(m => m.ValueText == "sealed"),
+                (syntax, _) =>
+                {
+                    var decl = (Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax)syntax.Node;
+                    var hasString = decl.Members.OfType<Microsoft.CodeAnalysis.CSharp.Syntax.PropertyDeclarationSyntax>()
+                        .Any(p => p.Type.ToString() == "string");
+                    return (Name: decl.Identifier.ValueText, HasString: hasString);
+                }).Collect();
+
+            context.RegisterSourceOutput(types, (output, items) =>
+            {
+                var ordered = items.OrderBy(i => i.Name, StringComparer.Ordinal).ToArray();
+                foreach (var (name, hasString) in ordered)
+                {
+                    var helper = hasString
+                        ? "\n    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n    static void ThrowNull(string member) => throw new System.Exception(member);"
+                        : "";
+                    output.AddSource($"{name}Formatter.g.cs",
+                        $"public sealed class {name}Formatter {{ public void Write({name} value) {{ }}{helper}\n}}");
+                }
+
+                var branches = string.Concat(ordered.Select(i => $"        if (type == typeof({i.Name})) return new {i.Name}Formatter();\n"));
+                var regs = string.Concat(ordered.Select(i => $"        MessagePack.SourceGeneratedFormatterFactory.Instance.Register<{i.Name}>(GeneratedFactory.Instance);\n"));
+                output.AddSource("GeneratedFactory.g.cs",
+                    $$"""
+                    public sealed class GeneratedFactory : MessagePack.MessagePackFormatterFactory
+                    {
+                        public static readonly GeneratedFactory Instance = new();
+                        GeneratedFactory() { }
+                        public override object? CreateFormatter(System.Type type)
+                        {
+                    {{branches}}        return null;
+                        }
+                    }
+                    public static class GeneratedRegistration
+                    {
+                        [System.Runtime.CompilerServices.ModuleInitializer]
+                        internal static void Register()
+                        {
+                    {{regs}}    }
+                    }
+                    """);
+            });
+        }
+    }
+
+    // Emits a [ModuleInitializer] method via a global alias when a class named OldInit exists, and renames it otherwise.
+    private sealed class AliasedInitializer : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var hasOld = context.SyntaxProvider.CreateSyntaxProvider(
+                (node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "OldInit" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(hasOld, (output, found) =>
+            {
+                var method = found.Length > 0 ? "OldRegister" : "NewRegister";
+                output.AddSource("Init.g.cs", $"public static class AliasedStartup {{ [Init] internal static void {method}() {{ }} }}");
+            });
+        }
+    }
+
+    [Test]
+    public async Task Removing_A_Helper_Method_From_A_Generated_Formatter_During_Rename_And_Reuse_Keeps_Only_Affected_Users()
+    {
+        const string beforeMessages = """
+            public sealed class Summary { public int Total { get; set; } }
+            public sealed class Updated { public int Id { get; set; } public string Title { get; set; } = ""; }
+            """;
+        const string afterMessages = """
+            public sealed class Summary { public int Total { get; set; } }
+            public sealed class Changed { public int Id { get; set; } public string Title { get; set; } = ""; }
+            public sealed class Updated { public int Id { get; set; } }
+            """;
+        const string testsCode = """
+            using TUnit.Core;
+            using MessagePack;
+            public static class Adder { public static int Add(int a, int b) => a + b; }
+            public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); }
+            public class SummaryTests { [Test] public void WritesSummary() => MessagePackSerializer.Serialize(new Summary()); }
+            public class UpdatedTests { [Test] public void WritesUpdated() => MessagePackSerializer.Serialize(new Updated()); }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        var messagesPath = Path.GetFullPath("Messages.cs");
+        var testsPath = Path.GetFullPath("Tests.cs");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new MessagePackLike())]));
+        project = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Messages.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From(afterMessages), VersionStamp.Default)), filePath: messagesPath)).Project;
+        project = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Tests.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From(testsCode), VersionStamp.Default)), filePath: testsPath)).Project;
+
+        var compilation = (await project.GetCompilationAsync())!;
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        var generated = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in await project.GetSourceGeneratedDocumentsAsync())
+        {
+            generated.Add((await file.GetSyntaxTreeAsync())!.FilePath);
+        }
+
+        var source = new SourceImpact();
+        source.Read("Messages.cs", beforeMessages, afterMessages, types: true);
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true, generated: generated);
+        foreach (var (path, part) in index.Files)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], generated: generated.Contains(path) ? path : null, compilation: compilation);
+        }
+
+        var old = WorkspaceAnalysis.Before(project.Solution, new Dictionary<string, string?> { ["Messages.cs"] = beforeMessages }, []);
+        source.ResolveRebinds(await WorkspaceAnalysis.GeneratedReferencesAsync(project, old, source.PendingRebinds, default));
+        var changedGenerated = await WorkspaceAnalysis.ChangedGeneratedAsync(source, project, old, generated, default);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, changedGenerated, default);
+
+        await Assert.That(source.Touched.MayHaveDropped).IsFalse();
+        await Assert.That(source.CanFollowTests).IsTrue();
+        await Assert.That(source.Reach!.Follow("AdderTests", "Adds", ["Fixture"], source.Changed, source.Touched)).IsEqualTo((null, null));
+        await Assert.That(source.Reach!.Follow("SummaryTests", "WritesSummary", ["Fixture"], source.Changed, source.Touched)).IsEqualTo((null, null));
+        await Assert.That(source.Reach!.Follow("UpdatedTests", "WritesUpdated", ["Fixture"], source.Changed, source.Touched).Hit).IsEqualTo("Updated");
+    }
+
+    [Test]
+    public async Task Removing_A_Globally_Aliased_Generated_ModuleInitializer_Still_Marks_MayHaveDropped()
+    {
+        using var workspace = new AdhocWorkspace();
+        var aliasPath = Path.GetFullPath("Aliases.cs");
+        var codePath = Path.GetFullPath("Code.cs");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new AliasedInitializer())]));
+        project = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Aliases.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From("global using Init = System.Runtime.CompilerServices.ModuleInitializerAttribute;"), VersionStamp.Default)), filePath: aliasPath)).Project;
+        project = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From("public class NewInit { }"), VersionStamp.Default)), filePath: codePath)).Project;
+
+        var generated = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in await project.GetSourceGeneratedDocumentsAsync())
+        {
+            generated.Add((await file.GetSyntaxTreeAsync())!.FilePath);
+        }
+
+        var old = WorkspaceAnalysis.Before(project.Solution, new Dictionary<string, string?> { ["Code.cs"] = "public class OldInit { }" }, []);
+        var source = new SourceImpact();
+        await WorkspaceAnalysis.ChangedGeneratedAsync(source, project, old, generated, default);
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+    }
 }

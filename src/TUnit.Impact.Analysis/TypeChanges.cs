@@ -63,6 +63,8 @@ internal sealed class TypeChanges
     internal HashSet<string> ChangedMembers { get; } = new(StringComparer.Ordinal);
     // Methods whose body is the only change in their type.
     internal List<(MethodDeclarationSyntax Before, MethodDeclarationSyntax After)> Bodies { get; } = [];
+    // Top-level statements that changed between two versions of an executable entry point file (#8207).
+    internal (GlobalStatementSyntax[] Before, GlobalStatementSyntax[] After)? TopLevelStatements { get; private set; }
     // Changed members of the changed types. "Type::*" means every member.
     internal HashSet<string> Members { get; } = new(StringComparer.Ordinal);
     // Names that unchanged code elsewhere can bind differently now.
@@ -95,10 +97,12 @@ internal sealed class TypeChanges
     /// <inheritdoc cref="Compare(CompilationUnitSyntax, CompilationUnitSyntax)"/>
     internal static TypeChanges? Compare(CompilationUnitSyntax before, CompilationUnitSyntax after, out string? reason)
     {
+        var beforeGlobals = before.Members.OfType<GlobalStatementSyntax>().ToArray();
+        var afterGlobals = after.Members.OfType<GlobalStatementSyntax>().ToArray();
         reason = !Same(before.AttributeLists, after.AttributeLists) ? "an assembly or module attribute changed"
             : !Same(before.Externs, after.Externs) ? "an extern alias changed"
             : !Same(GlobalUsings(before), GlobalUsings(after)) ? "a global using directive changed"
-            : !Same(before.Members.OfType<GlobalStatementSyntax>(), after.Members.OfType<GlobalStatementSyntax>()) ? "a top-level statement changed"
+            : (beforeGlobals.Length == 0) != (afterGlobals.Length == 0) ? "top-level statements were added or removed"
             : null;
         if (reason != null)
         {
@@ -106,6 +110,11 @@ internal sealed class TypeChanges
         }
 
         var result = new TypeChanges();
+        if (beforeGlobals.Length > 0 && !Same(beforeGlobals, afterGlobals))
+        {
+            result.TopLevelStatements = (beforeGlobals, afterGlobals);
+        }
+
         var oldTypes = Declarations(before);
         var types = Declarations(after);
         foreach (var (key, parts) in oldTypes)
@@ -126,8 +135,8 @@ internal sealed class TypeChanges
             }
         }
 
-        // Imports of an added or deleted file only affect its own types, which all count as changed.
-        if (oldTypes.Count > 0 && types.Count > 0)
+        // Imports of an added or deleted file only affect its own types and top-level statements, which all count as changed.
+        if ((oldTypes.Count > 0 || beforeGlobals.Length > 0) && (types.Count > 0 || afterGlobals.Length > 0))
         {
             // Nothing tells which block of a repeated namespace lost or gained a directive.
             if ((HasRepeatedNamespace(before) || HasRepeatedNamespace(after)) && !Same(Usings(before), Usings(after)))
@@ -140,11 +149,6 @@ internal sealed class TypeChanges
             var imports = Imports(after);
             result.AddedImports.AddRange(imports.Except(oldImports));
             result.RemovedImports.AddRange(oldImports.Except(imports));
-            if (result.AddedImports.Count + result.RemovedImports.Count > 0 && after.Members.Any(SyntaxKind.GlobalStatement))
-            {
-                reason = "a using directive changed in a file with top-level statements";
-                return null;
-            }
         }
 
         return result;
@@ -938,6 +942,8 @@ internal sealed class TypeChanges
         compilation.SyntaxTrees.Select(tree => tree.GetRoot(token)).OfType<CompilationUnitSyntax>().SelectMany(unit => unit.Usings)
             .Any(directive => directive.GlobalKeyword.RawKind != 0 && directive.Alias == null && directive.StaticKeyword.RawKind == 0 &&
                 Text(directive.NamespaceOrType).Replace(" ", "").Replace("global::", "") == name) ||
-        root.DescendantNodes().Where(IsType).All(type => Key(type).StartsWith(name + ".", StringComparison.Ordinal) &&
+        !root.Members.Any(SyntaxKind.GlobalStatement) &&
+        root.DescendantNodes().Where(IsType).ToArray() is { Length: > 0 } declared &&
+        declared.All(type => Key(type).StartsWith(name + ".", StringComparison.Ordinal) &&
             type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Any());
 }

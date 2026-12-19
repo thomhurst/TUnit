@@ -1420,13 +1420,45 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything()
+    [Arguments("[System.Runtime.CompilerServices.ModuleInitializer]", true)]
+    [Arguments("[System.Runtime.CompilerServices.ModuleInitializerAttribute]", true)]
+    [Arguments("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]", false)]
+    [Arguments("", false)]
+    public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything(string attribute, bool mayHaveDropped)
     {
-        // What the old Initialize registered cannot be matched with what Register registers now.
+        // Only a renamed or removed [ModuleInitializer] can have dropped startup registrations that another
+        // initializer cannot match. Removing a helper method (like MessagePack's ThrowNullValueForNonNullableMember
+        // when a renamed type's old name is reused for a slimmer type) must not poison unrelated initializers (#8206).
         var source = new SourceImpact();
-        source.RecordDropped(CSharpSyntaxTree.ParseText("static class Startup { internal static void Initialize() { Registry.Register<Widget>(F); Registry.Register<Gadget>(F); } }").GetRoot(),
-            CSharpSyntaxTree.ParseText("static class Startup { internal static void Register() { Registry.Register<Widget>(F); } }").GetRoot());
-        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+        source.RecordDropped(
+            CSharpSyntaxTree.ParseText($"static class Startup {{ {attribute} internal static void Initialize() {{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }} }}").GetRoot(),
+            CSharpSyntaxTree.ParseText($"static class Startup {{ {attribute} internal static void Register() {{ Registry.Register<Widget>(F); }} }}").GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsEqualTo(mayHaveDropped);
+        // The removed method's own key is still marked dropped so another overload or partial declaration with that key cannot narrow.
+        await Assert.That(source.Touched.Dropped).Contains("Startup::Initialize");
+    }
+
+    [Test]
+    public async Task A_Removed_Overload_Of_A_Generated_Dispatcher_Marks_Its_Key_Dropped_Without_Poisoning_Other_Initializers()
+    {
+        var source = new SourceImpact();
+        source.RecordDropped(
+            CSharpSyntaxTree.ParseText("""
+                static class Factory
+                {
+                    public static object? Create(System.Type type) { if (type == typeof(Widget)) return new Widget(); return null; }
+                    public static object? Create(System.Type type, int extra) { if (type == typeof(Gadget)) return new Gadget(); return null; }
+                }
+                """).GetRoot(),
+            CSharpSyntaxTree.ParseText("""
+                static class Factory
+                {
+                    public static object? Create(System.Type type) { if (type == typeof(Widget)) return new Widget(); return null; }
+                }
+                """).GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsFalse();
+        await Assert.That(source.Touched.Dropped).Contains("Factory::Create");
+        await Assert.That(source.Touched.Kept["Factory::Create"]).IsEmpty();
     }
 
     [Test]

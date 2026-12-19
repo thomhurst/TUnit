@@ -1242,10 +1242,15 @@ internal sealed class Reachability
             // Top-level statements form the entry point.
             if (unit.Members.Any(SyntaxKind.GlobalStatement) && model.GetDeclaredSymbol(unit, token) is { ContainingType: { } program } main)
             {
-                part.Type(TypeKey(program)).Members.Add(Key(main));
+                var mainKey = Key(main);
+                var programKey = TypeKey(program);
+                part.Type(programKey).Members.Add(mainKey);
+                var mainMember = part.Member(mainKey);
+                AddUses(mainMember.Uses, program);
+                mainMember.Calls.Add(programKey + "::.cctor");
                 foreach (var statement in unit.Members.OfType<GlobalStatementSyntax>())
                 {
-                    AddCode(part.Member(Key(main)), statement);
+                    AddCode(mainMember, statement);
                 }
             }
 
@@ -2242,9 +2247,27 @@ internal sealed class Reachability
                     continue;
                 }
 
-                if (node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+                if (node is LocalFunctionStatementSyntax local)
                 {
-                    AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);
+                    if (model.GetDeclaredSymbol(local, token) is IMethodSymbol localMethod)
+                    {
+                        AddBuilder(member, localMethod);
+                        AddAttributes(member, localMethod.GetAttributes()
+                            .Concat(localMethod.GetReturnTypeAttributes())
+                            .Concat(localMethod.TypeParameters.SelectMany(parameter => parameter.GetAttributes()))
+                            .Concat(localMethod.Parameters.SelectMany(parameter => parameter.GetAttributes())), localMethod.ContainingType);
+                    }
+
+                    foreach (var attributes in local.AttributeLists
+                                 .Concat(local.ParameterList.Parameters.SelectMany(parameter => parameter.AttributeLists))
+                                 .Concat(local.TypeParameterList?.Parameters.SelectMany(parameter => parameter.AttributeLists) ?? []))
+                    {
+                        AddUses(member.Uses, attributes);
+                    }
+                }
+                else if (node is AnonymousFunctionExpressionSyntax)
+                {
+                    AddBuilder(member, model.GetSymbolInfo(node, token).Symbol as IMethodSymbol);
                 }
 
                 switch (node)

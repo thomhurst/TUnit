@@ -518,6 +518,19 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 }
             }
 
+            Compilation? oldCompilation = null;
+            var oldCompilationLoaded = false;
+            async ValueTask<Compilation?> GetOldCompilationAsync()
+            {
+                if (!oldCompilationLoaded)
+                {
+                    oldCompilationLoaded = true;
+                    oldCompilation = await old.GetCompilationAsync(token);
+                }
+
+                return oldCompilation;
+            }
+
             var changed = new HashSet<string>(StringComparer.Ordinal);
             var current = new HashSet<string>(StringComparer.Ordinal);
             foreach (var document in await project.GetSourceGeneratedDocumentsAsync(token))
@@ -534,10 +547,26 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                         !earlier.GetText(token).ContentEquals(tree.GetText(token))))
                 {
                     changed.Add(tree.FilePath);
-                    source.RecordDropped(earlier?.GetRoot(token) ?? CSharpSyntaxTree.ParseText("").GetRoot(token), tree.GetRoot(token));
+                    var earlierRoot = earlier?.GetRoot(token) ?? CSharpSyntaxTree.ParseText("").GetRoot(token);
+                    var currentRoot = tree.GetRoot(token);
+                    SemanticModel? earlierModel = null;
+                    if (earlier != null && SourceImpact.HasRemovedAttributedMethod(earlierRoot, currentRoot))
+                    {
+                        if (await GetOldCompilationAsync() is { } priorCompilation && priorCompilation.ContainsSyntaxTree(earlier))
+                        {
+                            earlierModel = priorCompilation.GetSemanticModel(earlier);
+                        }
+                        else
+                        {
+                            // Cannot resolve whether a removed attributed method was a [ModuleInitializer] (for example via a global alias).
+                            source.Touched.MayHaveDropped = true;
+                        }
+                    }
+
+                    source.RecordDropped(earlierRoot, currentRoot, earlierModel, token);
 
                     // New output can declare a constructor of a partial type that existed already.
-                    source.RecordInitialization(earlier?.GetRoot(token) ?? CSharpSyntaxTree.ParseText("").GetRoot(token), tree.GetRoot(token));
+                    source.RecordInitialization(earlierRoot, currentRoot);
                     source.CompareGenerated(tree.FilePath, earlier, tree, token);
                 }
             }
@@ -555,7 +584,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 source.RecordInitialization(tree.GetRoot(token), CSharpSyntaxTree.ParseText("").GetRoot(token));
             }
 
-            if (removed.Length > 0 && await old.GetCompilationAsync(token) is { } compilation)
+            if (removed.Length > 0 && await GetOldCompilationAsync() is { } compilation)
             {
                 foreach (var (_, tree) in removed)
                 {
