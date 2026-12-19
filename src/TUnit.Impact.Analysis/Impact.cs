@@ -63,6 +63,9 @@ internal sealed record ProjectInfo
     // Source files whose contents decide an evaluated value, such as the C# file that names a dependent .resx. A content edit
     // to one changes the evaluation, so the graph cache re-evaluates the project when one changes.
     public HashSet<string> NamingInputs { get; } = new(Repository.PathsComparer);
+    // The SHA-256 of each naming input's bytes as evaluation read them, so the graph cache stores the digest of the text that
+    // decided the name, not of a later edit.
+    public Dictionary<string, string> NamingDigests { get; } = new(Repository.PathsComparer);
 }
 
 internal sealed record Component

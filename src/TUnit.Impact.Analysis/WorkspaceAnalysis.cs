@@ -987,6 +987,37 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    /// <summary>
+    /// Whether the cached generated trees still describe the project's generator output. Token hashes, which the generated-input
+    /// key uses, ignore comments and formatting that a generator can read, so changed bytes in a project with generators always
+    /// count, and a project whose source bytes are unchanged can still skip its generators.
+    /// </summary>
+    internal static bool GeneratorInputsUnchanged(bool compilationKeyMatches, bool hasCachedGenerated, bool hasAnyGenerator,
+        bool ownBytesChanged, bool generatedInputKeyMatches, bool ownInputsChanged, bool hasTypeCollector, bool dependencyInvalidatesAnyFile) =>
+        compilationKeyMatches && hasCachedGenerated &&
+        !(hasAnyGenerator && ownBytesChanged) &&
+        (generatedInputKeyMatches || (!ownInputsChanged && !hasTypeCollector && !dependencyInvalidatesAnyFile));
+
+    /// <summary>
+    /// The SHA-256 of each source file's bytes, by normalized path, for the files that still hold the text the compilation indexed.
+    /// The next run reuses a file's index without parsing it when the hash matches, so an edit since the text was read must leave
+    /// the hash unset rather than pair new bytes with an old index.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, string>> IndexedRawHashesAsync(Compilation compilation, IReadOnlySet<string> generated,
+        string root, CancellationToken token)
+    {
+        var hashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        await Parallel.ForEachAsync(compilation.SyntaxTrees.Where(t => !string.IsNullOrEmpty(t.FilePath) && !generated.Contains(t.FilePath)),
+            new ParallelOptions { CancellationToken = token }, async (tree, ct) =>
+            {
+                if (WorkspaceCache.RawFileSha256IfMatches(tree.FilePath, await tree.GetTextAsync(ct)) is { } raw)
+                {
+                    hashes[WorkspaceCache.NormalizePath(tree.FilePath, root)] = raw;
+                }
+            });
+        return hashes;
+    }
+
     private static string ComputeGeneratedInputKey(string compilationKey, IEnumerable<(string NormalizedPath, string FileHash)> sourceFileHashes,
         IEnumerable<string> dependencySurfaceDigests)
     {
@@ -1339,6 +1370,9 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 var changedSourceFiles = new List<string>();
                 var currentSurfaces = new Dictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
                 var sourceTokenHashes = new List<(string NormalizedPath, string FileHash)>(spec.SourceFiles.Length);
+                // Token hashes ignore comments and formatting, which generators can read. Any file whose bytes differ from the ones the
+                // cached index recorded may give generators other input, even when its tokens are the same.
+                var ownBytesChanged = false;
 
                 if (compilationKeyMatches)
                 {
@@ -1352,6 +1386,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                         }
                         else
                         {
+                            ownBytesChanged = true;
                             var full = WorkspaceCache.ResolvePath(src, root);
                             var text = await File.ReadAllTextAsync(full, token);
                             var tree = CSharpSyntaxTree.ParseText(text, parseOptions, full, Encoding.UTF8, token);
@@ -1395,12 +1430,13 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 // When the project has no type-collecting generators (such as MessagePack/OpenAPI) and its own inputs did not change,
                 // symbol-level changes in dependencies that no file in this project mentions cannot alter its generated output.
                 var ownInputsChanged = !compilationKeyMatches || changedSourceFiles.Count > 0 ||
-                    spec.SourceFiles.Length != cached!.Files.Count(kv => !kv.Value.IsGenerated);
+                    spec.SourceFiles.Length != cached!.Files.Count(kv => !kv.Value.IsGenerated) ||
+                    spec.HasAnyGenerator && ownBytesChanged;
                 var depInvalidatesAnyFile = compilationKeyMatches && effectiveDiff.HasChanges &&
                     (effectiveDiff.ProjectWide || cached!.Files.Values.Any(f => NeedsRebindForSurface(f, effectiveDiff.ChangedNames, effectiveDiff.ChangedBaseTypes)));
-                var generatorInputsUnchanged = compilationKeyMatches && cached!.GeneratedSources != null &&
-                    (cached.GeneratedInputKey == generatedInputKey ||
-                     (!ownInputsChanged && !spec.HasTypeCollectorGenerator && !depInvalidatesAnyFile));
+                var generatorInputsUnchanged = GeneratorInputsUnchanged(compilationKeyMatches, cached?.GeneratedSources != null,
+                    spec.HasAnyGenerator, ownBytesChanged, cached?.GeneratedInputKey == generatedInputKey, ownInputsChanged,
+                    spec.HasTypeCollectorGenerator, depInvalidatesAnyFile);
 
                 IReadOnlySet<string>? visible = byFullPath.TryGetValue(fullProjectPath, out var info) ? changes.Relevant(info) : null;
                 var needsGeneratorDiff = source.ComparesGenerated && visible is not { Count: 0 } &&
@@ -1543,13 +1579,17 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     spec.SourceFiles.Select(s => (s, hashes.GetValueOrDefault(WorkspaceCache.ResolvePath(s, root)) ?? rawHashes.GetValueOrDefault(s, ""))),
                     depSurfaceDigests);
 
+                // The raw hash lets the next run reuse a file's index without parsing it, so it must describe the text that this
+                // compilation indexed, not the earlier disk read above: an edit in between leaves the hash unset and the next run parses.
+                var indexedRawHashes = await IndexedRawHashesAsync(compilation, generated, root, token);
+
                 var externalSet = spec.ExternalAssemblyNames.ToHashSet(StringComparer.Ordinal);
                 var bindTimer = Stopwatch.StartNew();
                 // Always index Reachability so --semantic, index --semantic, benchmark, and --reachable share one cache (#8200).
                 var (index, bound) = Refresh(compilation, compilationKeyMatches ? cached : null, hashes, token,
                     reachable: true, generated: generated, external: externalSet, root: root,
                     invalidatedNames: effectiveDiff.ChangedNames, invalidatedBaseTypes: effectiveDiff.ChangedBaseTypes,
-                    forceRebindAll: forceFullRebind, rawHashes: rawHashes, surfaces: allSurfaces,
+                    forceRebindAll: forceFullRebind, rawHashes: indexedRawHashes, surfaces: allSurfaces,
                     compilationKey: compilationKey, generatedInputKey: finalGenInputKey, generatedSources: generatedSources,
                     generatedPathMap: generatedPathMap);
                 bindTimer.Stop();

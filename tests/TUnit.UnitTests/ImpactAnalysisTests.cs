@@ -2376,6 +2376,47 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task Redeclaring_A_Static_Base_Member_Rebinds_Derived_Implementers_Of_A_Static_Abstract_Slot()
+    {
+        // GrandBase.Run fills the static abstract IContract.Run for Derived until Base hides it with its own static Run.
+        const string Before = "namespace Lib; public class Base : GrandBase { }";
+        const string After = "namespace Lib; public class Base : GrandBase { public new static void Run() { } }";
+        var beforeTree = CSharpSyntaxTree.ParseText(Before, path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(After, path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public static void Run() { } }", path: "GrandBase.cs");
+        var contract = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { static abstract void Run(); }", path: "IContract.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace Lib; public class Derived : Base, IContract { }", path: "Derived.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { grand, contract, derived, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Run", "Base", "Derived"]);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.StartsWith("Lib.Base::", StringComparison.Ordinal)))).IsTrue();
+        await Assert.That(refreshed.Files["Other.cs"]).IsSameReferenceAs(initial.Files["Other.cs"]);
+    }
+
+    [Test]
     public async Task A_Raw_Hash_Describes_Only_The_Text_That_Was_Indexed()
     {
         var temp = Directory.CreateTempSubdirectory("impact-raw-hash-");
@@ -2522,7 +2563,12 @@ public class ImpactAnalysisTests
             await File.WriteAllTextAsync(source, "namespace Old; class Labels { }");
             await File.WriteAllTextAsync(build, "<Project />");
             var project = new ProjectInfo(build) { Sources = { source }, Inputs = { source } };
+            // Evaluation reads the name and the digest of the same bytes.
+            await Assert.That(ResxImpact.DependentTypeName(Path.Combine(temp.FullName, "Labels.resx"), null, useConvention: true, out var read, out var digest))
+                .IsEqualTo("Old.Labels");
+            await Assert.That(read).IsEqualTo(source);
             project.NamingInputs.Add(source);
+            project.NamingDigests[source] = digest!;
             var other = new ProjectInfo(Path.Combine(temp.FullName, "Other.csproj"));
             var snapshot = GraphStore.CreateSnapshot("key", [project, other]);
             await Assert.That(snapshot.Naming!.Keys).Contains(source);
@@ -2542,6 +2588,65 @@ public class ImpactAnalysisTests
             // Only the naming role matters: a project that merely compiles a changed file keeps its evaluation.
             var compiles = new ProjectInfo(Path.Combine(temp.FullName, "Compiles.csproj")) { Sources = { source } };
             await Assert.That(GraphStore.CanReuse(compiles, compiles.Path, changed)).IsTrue();
+
+            // An edit between evaluation's read and the snapshot: the snapshot keeps the digest of what was read, not of the edit,
+            // so the next run still sees the file as changed instead of pairing the new text with the old name.
+            var raced = GraphStore.CreateSnapshot("key", [project]);
+            var racedChanged = new HashSet<string>(StringComparer.Ordinal);
+            GraphStore.CollectChanged(raced, racedChanged, CancellationToken.None);
+            await Assert.That(racedChanged).Contains(source);
+
+            // A naming input without a recorded digest is never trusted.
+            var unread = new ProjectInfo(build);
+            unread.NamingInputs.Add(source);
+            var unreadChanged = new HashSet<string>(StringComparer.Ordinal);
+            GraphStore.CollectChanged(GraphStore.CreateSnapshot("key", [unread]), unreadChanged, CancellationToken.None);
+            await Assert.That(unreadChanged).Contains(source);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    // compilationKeyMatches, hasCachedGenerated, hasAnyGenerator, ownBytesChanged, keyMatches, ownInputsChanged, typeCollector, depInvalidates
+    [Arguments("a comment edit in a project with generators", true, true, true, true, true, false, false, false, false)]
+    [Arguments("a comment edit in a project without generators", true, true, false, true, true, false, false, false, true)]
+    [Arguments("unchanged source bytes", true, true, true, false, true, false, false, false, true)]
+    [Arguments("unchanged bytes and an unrelated dependency change", true, true, true, false, false, false, false, false, true)]
+    [Arguments("a changed compilation", false, true, true, false, true, false, false, false, false)]
+    public async Task Generators_Rerun_When_Their_Source_Bytes_Change_Though_Tokens_Do_Not(string scenario, bool compilationKeyMatches,
+        bool hasCachedGenerated, bool hasAnyGenerator, bool ownBytesChanged, bool keyMatches, bool ownInputsChanged, bool typeCollector,
+        bool depInvalidates, bool expected)
+    {
+        // The generated-input key hashes tokens, so a generator that reads a marker comment sees new input under the same key.
+        await Assert.That(WorkspaceAnalysis.GeneratorInputsUnchanged(compilationKeyMatches, hasCachedGenerated, hasAnyGenerator, ownBytesChanged,
+            keyMatches, ownInputsChanged, typeCollector, depInvalidates)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task Raw_Hashes_Describe_Only_The_Text_The_Compilation_Indexed()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-indexed-raw-");
+        try
+        {
+            var stable = Path.Combine(temp.FullName, "Stable.cs");
+            var edited = Path.Combine(temp.FullName, "Edited.cs");
+            await File.WriteAllTextAsync(stable, "namespace Lib; class Stable { }");
+            await File.WriteAllTextAsync(edited, "namespace Lib; class Edited { }");
+            var trees = new[] { stable, edited }.Select(path => CSharpSyntaxTree.ParseText(Microsoft.CodeAnalysis.Text.SourceText.From(File.ReadAllBytes(path), (int)new FileInfo(path).Length), path: path))
+                .Append(CSharpSyntaxTree.ParseText("class Generated { }", path: Path.Combine(temp.FullName, "obj", "Generated.g.cs")))
+                .ToArray();
+            var compilation = CSharpCompilation.Create("Lib", trees, ImpactReachabilityTests.References);
+
+            // The file changes on disk after the compilation read it, as when an editor saves during a warm run.
+            await File.WriteAllTextAsync(edited, "namespace Lib; class Edited { int Changed; }");
+            var hashes = await WorkspaceAnalysis.IndexedRawHashesAsync(compilation, new HashSet<string>([trees[2].FilePath]), temp.FullName, CancellationToken.None);
+
+            await Assert.That(hashes[WorkspaceCache.NormalizePath(stable, temp.FullName)]).IsEqualTo(WorkspaceCache.RawFileSha256(stable));
+            await Assert.That(hashes.ContainsKey(WorkspaceCache.NormalizePath(edited, temp.FullName))).IsFalse();
+            await Assert.That(hashes.Count).IsEqualTo(1);
         }
         finally
         {

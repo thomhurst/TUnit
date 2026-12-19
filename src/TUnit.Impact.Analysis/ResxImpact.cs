@@ -74,13 +74,20 @@ internal static class ResxImpact
     /// file or class, where MSBuild uses the path-derived name.
     /// </summary>
     internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention) =>
-        DependentTypeName(resxFullPath, dependentUpon, useConvention, out _);
+        DependentTypeName(resxFullPath, dependentUpon, useConvention, out _, out _);
+
+    /// <inheritdoc cref="DependentTypeName(string, string?, bool)"/>
+    internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention, out string? sourcePath) =>
+        DependentTypeName(resxFullPath, dependentUpon, useConvention, out sourcePath, out _);
 
     /// <inheritdoc cref="DependentTypeName(string, string?, bool)"/>
     /// <param name="sourcePath">The existing C# file the name was read from, or <c>null</c>.</param>
-    internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention, out string? sourcePath)
+    /// <param name="sourceDigest">The SHA-256 of the bytes the name was read from, or <c>null</c> when they could not be read.</param>
+    internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention, out string? sourcePath,
+        out string? sourceDigest)
     {
         sourcePath = null;
+        sourceDigest = null;
         string source;
         var directory = Path.GetDirectoryName(resxFullPath) ?? "";
         if (!string.IsNullOrWhiteSpace(dependentUpon))
@@ -106,7 +113,11 @@ internal static class ResxImpact
         string text;
         try
         {
-            text = File.ReadAllText(source);
+            // Hash the bytes that are parsed, so the digest describes exactly the text that decided the name.
+            var bytes = File.ReadAllBytes(source);
+            sourceDigest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+            using var reader = new StreamReader(new MemoryStream(bytes), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            text = reader.ReadToEnd();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

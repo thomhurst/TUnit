@@ -166,7 +166,7 @@ internal static class ProjectReader
                                     if (string.IsNullOrWhiteSpace(manifestResourceName) && string.IsNullOrWhiteSpace(logicalName))
                                     {
                                         if (ResxImpact.DependentTypeName(fullItemPath, item.GetMetadataValue("DependentUpon"),
-                                                IsTrue("EmbeddedResourceUseDependentUponConvention"), out var dependentSource) is { } dependentName)
+                                                IsTrue("EmbeddedResourceUseDependentUponConvention"), out var dependentSource, out var dependentDigest) is { } dependentName)
                                         {
                                             baseNames.Add(dependentName);
                                         }
@@ -174,7 +174,11 @@ internal static class ProjectReader
                                         if (dependentSource != null)
                                         {
                                             // The name comes from the C# file's contents, which the graph cache must watch.
-                                            info.NamingInputs.Add(Relative(dependentSource));
+                                            var naming = Relative(dependentSource);
+                                            info.NamingInputs.Add(naming);
+                                            // A file read twice with different contents, or not read, gets a digest no file has.
+                                            info.NamingDigests[naming] = dependentDigest == null ||
+                                                info.NamingDigests.TryGetValue(naming, out var seen) && seen != dependentDigest ? "" : dependentDigest;
                                         }
                                     }
                                 }

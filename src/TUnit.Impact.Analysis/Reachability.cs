@@ -279,6 +279,41 @@ internal sealed class Reachability
     internal bool MembersChangedOf(string type, Touched touched) => (_graph ??= new Graph(_all)).MembersChangedOf(type, touched);
 
     /// <summary>
+    /// Whether the type, or a type it derives from, has a changed member with this <c>::Name</c> suffix. True for a type outside
+    /// the index, which can derive from anything.
+    /// </summary>
+    internal bool InheritsChanged(string type, string member, Touched touched)
+    {
+        if (!_all.Types.ContainsKey(type))
+        {
+            return true;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>();
+        pending.Push(type);
+        while (pending.TryPop(out var current))
+        {
+            if (!seen.Add(current))
+            {
+                continue;
+            }
+
+            if (touched.Members.Contains(current + member))
+            {
+                return true;
+            }
+
+            foreach (var parent in _all.Types.GetValueOrDefault(current)?.Bases ?? [])
+            {
+                pending.Push(parent);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Whether the test can run a changed member or use a changed type. <c>Hit</c> is that member or type. <c>Unknown</c>
     /// says why the answer is not certain. The change cannot affect the test when both are null.
     /// </summary>

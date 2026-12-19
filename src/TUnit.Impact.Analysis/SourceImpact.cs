@@ -203,9 +203,11 @@ internal sealed class SourceImpact
             }
 
             // Derived::Extra names a member that Derived inherits when its base type gained or changed Base::Extra. Only a member of
-            // that name matches, so an added member does not match every member of the derived type.
+            // that name, declared by the linked type or one it derives from, matches: an added member does not match every member of
+            // the derived type, nor a same-named member of an unrelated type.
             var member = name[name.IndexOf("::", StringComparison.Ordinal)..];
-            if (Touched.MembersChanged.Count > 0 && Touched.Members.Any(changed => changed.EndsWith(member, StringComparison.Ordinal)) &&
+            if (Touched.MembersChanged.Count > 0 &&
+                (Reach?.InheritsChanged(TypeOf(name), member, Touched) ?? Touched.Members.Any(changed => changed.EndsWith(member, StringComparison.Ordinal))) &&
                 (Reach?.MembersChangedOf(TypeOf(name), Touched) ?? true))
             {
                 return true;
@@ -391,9 +393,11 @@ internal sealed class SourceImpact
     internal static ChangedFileKind Classify(string file, bool types, ProjectInfo[]? projects, HashSet<string>? declaredFiles, out string[]? baseNames)
     {
         baseNames = null;
-        // A C# file that no project compiles, but that analyzers read, such as AdditionalFiles, is an analyzer input.
+        // A C# file that no project compiles, but that analyzers read, such as AdditionalFiles, is an analyzer input. A deleted file
+        // is no longer a current Compile item, so the merge base's membership counts too.
         if (file.EndsWith(".cs", StringComparison.Ordinal) &&
-            (projects == null || projects.Any(p => p.Sources.Contains(file)) || !IsAnalyzerOnly(file, projects, declaredFiles)))
+            (projects == null || projects.Any(p => p.Sources.Contains(file) || p.BaselineSources.Contains(file)) ||
+             !IsAnalyzerOnly(file, projects, declaredFiles)))
         {
             return ChangedFileKind.Source;
         }

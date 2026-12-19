@@ -523,6 +523,26 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task A_Member_Link_Matches_Only_A_Change_In_Its_Own_Ancestry()
+    {
+        // A gains Extra and B gains Other. Derived : B inherits an unchanged Extra from Root, so a link to Derived::Extra names no change.
+        const string before = "public class Root { public int Extra { get; set; } } public class A { } public class B : Root { } public class Derived : B { } " +
+            "public class FromA : A { }";
+        var after = before.Replace("public class A { }", "public class A { public int Extra { get; set; } }", StringComparison.Ordinal)
+            .Replace("public class B : Root { }", "public class B : Root { public int Other { get; set; } }", StringComparison.Ordinal);
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        await Assert.That(source.Touched.MembersChanged).Contains("A");
+        await Assert.That(source.Touched.MembersChanged).Contains("B");
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after)], ImpactReachabilityTests.References);
+        source.Reach = new();
+        source.Reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        await Assert.That(source.TouchesLink("Derived::Extra")).IsFalse();
+        await Assert.That(source.TouchesLink("Derived::Other")).IsTrue();
+        await Assert.That(source.TouchesLink("FromA::Extra")).IsTrue();
+    }
+
+    [Test]
     public async Task A_Current_File_That_Cannot_Be_Read_Is_Unknown_Not_Deleted()
     {
         var path = Path.Combine(Path.GetTempPath(), "tunit-impact-" + Guid.NewGuid().ToString("N") + ".resx");
@@ -1689,6 +1709,7 @@ public class ImpactTypeChangeTests
     [Arguments("a compiled C# file", "Rules.cs", "Source")]
     [Arguments("a C# file only read by analyzers", "Rules.cs", "AnalyzerInput")]
     [Arguments("a C# file both compiled and read by analyzers", "Rules.cs", "Source")]
+    [Arguments("a deleted C# file the merge base compiled and analyzers read", "Rules.cs", "Source")]
     [Arguments("an embedded resource", "Messages.resx", "EmbeddedResx")]
     [Arguments("an embedded resource also copied as content", "Messages.resx", "Opaque")]
     public async Task A_Changed_File_Is_Compared_By_Every_Role_A_Project_Gives_It(string scenario, string file, string expected)
@@ -1704,6 +1725,11 @@ public class ImpactTypeChangeTests
                 break;
             case "a C# file both compiled and read by analyzers":
                 library.Sources.Add(file);
+                library.AnalyzerInputs.Add(file);
+                break;
+            case "a deleted C# file the merge base compiled and analyzers read":
+                // The current evaluation no longer lists it under Compile; the merge base did.
+                library.BaselineSources.Add(file);
                 library.AnalyzerInputs.Add(file);
                 break;
             default:

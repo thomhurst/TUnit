@@ -62,8 +62,19 @@ internal sealed class GraphStore(string root, Repository repository, string conf
     {
         var imports = projects.SelectMany(p => p.Imports.Append(p.Path)).Distinct(Repository.PathsComparer)
             .ToDictionary(f => f, HashFile, Repository.PathsComparer);
-        var naming = projects.SelectMany(p => p.NamingInputs).Distinct(Repository.PathsComparer)
-            .ToDictionary(f => f, HashFile, Repository.PathsComparer);
+        // A naming input keeps the digest of the bytes that evaluation read: hashing it again here could pair a later edit with the
+        // name read before it. Projects that read one file at different contents, or a file without a recorded digest, store a digest
+        // that no file has, so the next run re-evaluates them.
+        var naming = new Dictionary<string, string>(Repository.PathsComparer);
+        foreach (var project in projects)
+        {
+            foreach (var file in project.NamingInputs)
+            {
+                var digest = project.NamingDigests.GetValueOrDefault(file) ?? "";
+                naming[file] = naming.TryGetValue(file, out var seen) && seen != digest ? "" : digest;
+            }
+        }
+
         return new Snapshot(key, projects, imports, EnvironmentDigest.Compute(imports.Keys), naming);
     }
 
