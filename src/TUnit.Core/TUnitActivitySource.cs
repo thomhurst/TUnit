@@ -1,11 +1,13 @@
 #if NET
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace TUnit.Core;
 
 public static partial class TUnitActivitySource
 {
+    private static readonly ConcurrentDictionary<Type, string> ReadableTypeNames = new();
     private static readonly string Version =
         typeof(TUnitActivitySource).Assembly.GetName().Version?.ToString() ?? "0.0.0";
 
@@ -58,6 +60,13 @@ public static partial class TUnitActivitySource
     /// generic arity suffixes (MySource`1 → MySource&lt;T&gt;).
     /// </summary>
     internal static string GetReadableTypeName(Type type)
+    {
+        return type.IsCollectible
+            ? FormatReadableTypeName(type)
+            : ReadableTypeNames.GetOrAdd(type, static t => FormatReadableTypeName(t));
+    }
+
+    private static string FormatReadableTypeName(Type type)
     {
         var name = type.FullName ?? type.Name;
 

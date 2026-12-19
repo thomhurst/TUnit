@@ -560,8 +560,16 @@ internal sealed class TestCoordinator : ITestCoordinator
     /// Parented under the test case activity when available so cleanup stays in the same
     /// per-test trace seen by external backends and the HTML report.
     /// </summary>
-    private Task DisposeTestInstanceWithSpanAsync(AbstractExecutableTest test)
+    internal Task DisposeTestInstanceWithSpanAsync(AbstractExecutableTest test)
     {
+        if (test.Context.Metadata.TestDetails.ClassInstance is not (IDisposable or IAsyncDisposable))
+        {
+            // Custom executors still own the disposal callback even for plain instances.
+            return test.Context.InternalDiscoveredTest?.TestExecutor is ITestInstanceExecutor
+                ? DisposeTestInstanceCoreAsync(test)
+                : Task.CompletedTask;
+        }
+
 #if NET
         // When no OTEL listener is attached, skip the RunWithSpanAsync wrapper — it would
         // otherwise allocate a Func<Task> closure and a state machine per test for nothing.
