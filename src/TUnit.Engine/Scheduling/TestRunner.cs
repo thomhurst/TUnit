@@ -44,7 +44,14 @@ public sealed class TestRunner
         _parallelLimitLockProvider = parallelLimitLockProvider;
         _notInParallelLock = notInParallelLock;
         _maxParallelismLimiter = maxParallelismLimiter;
+        ConstraintKeyGate = new ConstraintKeyGate(maxParallelismLimiter);
+        _isRegistered = test => _executingTests.ContainsKey(test.TestId);
     }
+
+    /// <summary>
+    /// The session's <c>[NotInParallel("key")]</c> keys, shared with the keyed scheduler.
+    /// </summary>
+    internal ConstraintKeyGate ConstraintKeyGate { get; }
 
     // Dedup ledger for tests involved in dependency relationships. Entries are intentionally
     // retained for the session: a late dependency lookup must still observe the in-flight or
@@ -53,6 +60,10 @@ public sealed class TestRunner
     private Exception? _firstFailFastException;
 
     internal int ExecutingTestsCount => _executingTests.Count;
+
+    // Whether a flow has registered the test in the ledger: it then holds the test's keys,
+    // or has finished.
+    private readonly Func<AbstractExecutableTest, bool> _isRegistered;
 
     public ValueTask ExecuteTestAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
         => ExecuteTestAsync(test, slotOwner: null, cancellationToken);
@@ -66,7 +77,11 @@ public sealed class TestRunner
     /// </param>
     /// <param name="cancellationToken">Stops the run.</param>
     /// <param name="observeSlotWait">Records a queued reacquisition while this call still holds constraint keys.</param>
-    internal ValueTask ExecuteTestAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait = null)
+    /// <param name="heldKeys">
+    /// The constraint keys this flow already holds for the test and its dependencies, or
+    /// <c>null</c>. A keyed test reached without them takes them before it runs.
+    /// </param>
+    internal ValueTask ExecuteTestAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait = null, IReadOnlyList<string>? heldKeys = null)
     {
         if (test is DeferredEnumerationExecutableTest { ExpansionCompletedWithoutChildren: true })
         {
@@ -80,26 +95,196 @@ public sealed class TestRunner
                 return AwaitRunningTestAsync(executionTask, slotOwner, cancellationToken, observeSlotWait);
             }
 
-            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait);
+            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys, lease: null);
         }
 
-        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken, observeSlotWait);
+        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys);
     }
 
     internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, CancellationToken cancellationToken)
         => ExecuteTestWithoutExecutionTaskAsync(test, slotOwner: null, cancellationToken);
 
-    internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait = null)
+    internal ValueTask ExecuteTestWithoutExecutionTaskAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait = null, IReadOnlyList<string>? heldKeys = null)
     {
         if (!test.RequiresExecutionDedup)
         {
-            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait);
+            return ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys, lease: null);
         }
 
-        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken, observeSlotWait);
+        return ExecuteTestWithDependenciesAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys);
     }
 
-    private ValueTask ExecuteTestWithDependenciesAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
+    private ValueTask ExecuteTestWithDependenciesAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait, IReadOnlyList<string>? heldKeys)
+    {
+        if (_executingTests.TryGetValue(test.TestId, out var existingTcs))
+        {
+            return AwaitRunningTestAsync(existingTcs.Task, slotOwner, cancellationToken, observeSlotWait);
+        }
+
+        // A keyed test reached here as a dependency bypassed the keyed scheduler, so it takes
+        // its keys now: those of its whole dependency subtree, before it is registered below.
+        // A flow that holds keys then never waits for more, and a flow waiting for keys owns
+        // no ledger entry another flow could be waiting on, so neither can deadlock.
+        var missingKeys = GetMissingKeys(test, heldKeys);
+        if (missingKeys is not null)
+        {
+            return TakeKeysThenExecuteAsync(test, missingKeys, slotOwner, cancellationToken, observeSlotWait, heldKeys);
+        }
+
+        return RegisterAndExecuteAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys, lease: null);
+    }
+
+    /// <summary>
+    /// The keys of <paramref name="test"/> and of the dependencies a flow running it would
+    /// still run inline: not those of a dependency another flow has already started.
+    /// </summary>
+    internal IReadOnlyList<string> GetUnstartedSubtreeKeys(AbstractExecutableTest test)
+        => ConstraintKeyGate.GetUnstartedSubtreeKeys(test, _isRegistered);
+
+    private IReadOnlyList<string>? GetMissingKeys(AbstractExecutableTest test, IReadOnlyList<string>? heldKeys)
+    {
+        var subtreeKeys = ConstraintKeyGate.GetSubtreeKeys(test);
+        if (subtreeKeys.Count == 0 || ContainsAll(heldKeys, subtreeKeys))
+        {
+            return null;
+        }
+
+        // A dependency that another flow already started (or finished) is awaited, not run
+        // here, so its keys are not needed: an unkeyed test must not wait behind a keyed
+        // test for the key of a dependency that has already passed.
+        var neededKeys = GetUnstartedSubtreeKeys(test);
+
+        List<string>? missing = null;
+        foreach (var key in neededKeys)
+        {
+            if (heldKeys is null || !Contains(heldKeys, key))
+            {
+                (missing ??= []).Add(key);
+            }
+        }
+
+        return missing;
+    }
+
+    private static bool ContainsAll(IReadOnlyList<string>? heldKeys, IReadOnlyList<string> keys)
+    {
+        if (heldKeys is null || heldKeys.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var key in keys)
+        {
+            if (!Contains(heldKeys, key))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool Contains(IReadOnlyList<string> keys, string key)
+    {
+        for (var i = 0; i < keys.Count; i++)
+        {
+            if (string.Equals(keys[i], key, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private async ValueTask TakeKeysThenExecuteAsync(AbstractExecutableTest test, IReadOnlyList<string> keys, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait, IReadOnlyList<string>? heldKeys)
+    {
+        try
+        {
+            await TakeKeysAsync(test, keys, slotOwner, cancellationToken, observeSlotWait).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // As in ExecuteTestInternalAsync: a test the cancelled run never started is not a
+            // failure, and the scheduler reports it once the run winds down (#7119).
+            if (!test.HasStartedExecution)
+            {
+                await CleanupUnstartedTestAsync(test).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        var lease = new ConstraintKeyLease(ConstraintKeyGate, keys);
+        try
+        {
+            await RegisterAndExecuteAsync(test, slotOwner, cancellationToken, observeSlotWait, Concat(heldKeys, keys), lease).ConfigureAwait(false);
+        }
+        finally
+        {
+            lease.Release();
+        }
+    }
+
+    private async ValueTask TakeKeysAsync(AbstractExecutableTest test, IReadOnlyList<string> keys, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
+    {
+        var taking = ConstraintKeyGate.TakeAsync(test.TestId, keys, priority: 0, cancellationToken);
+        if (!taking.IsCompleted)
+        {
+            // Keys are taken before a slot, as the keyed scheduler takes them: a slot holder
+            // must never wait for keys, so the slot is given back for the wait.
+            var gaveSlotBack = TryGiveSlotBack(slotOwner);
+            if (gaveSlotBack)
+            {
+                _maxParallelismLimiter.BeginDependencyWait();
+            }
+
+            try
+            {
+                await taking.ConfigureAwait(false);
+            }
+            finally
+            {
+                if (gaveSlotBack)
+                {
+                    _maxParallelismLimiter.EndDependencyWait();
+                }
+            }
+
+            if (gaveSlotBack)
+            {
+                // The keys are released if this throws: the caller has not leased them yet.
+                try
+                {
+                    await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                }
+                catch
+                {
+                    ConstraintKeyGate.Release(keys);
+                    throw;
+                }
+            }
+        }
+        else
+        {
+            await taking.ConfigureAwait(false);
+        }
+    }
+
+    private static IReadOnlyList<string> Concat(IReadOnlyList<string>? first, IReadOnlyList<string> second)
+    {
+        if (first is null || first.Count == 0)
+        {
+            return second;
+        }
+
+        var all = new string[first.Count + second.Count];
+        for (var i = 0; i < first.Count; i++) all[i] = first[i];
+        for (var i = 0; i < second.Count; i++) all[first.Count + i] = second[i];
+        return all;
+    }
+
+    private ValueTask RegisterAndExecuteAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait, IReadOnlyList<string>? heldKeys, ConstraintKeyLease? lease)
     {
         if (_executingTests.TryGetValue(test.TestId, out var existingTcs))
         {
@@ -119,7 +304,7 @@ public sealed class TestRunner
         // inner ValueTask, fast-path synchronous completion into the TCS, and otherwise fall
         // back to a minimal async helper that mirrors the outcome onto the TCS without
         // allocating a Task via AsTask().
-        var innerTask = ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait);
+        var innerTask = ExecuteTestInternalAsync(test, slotOwner, cancellationToken, observeSlotWait, heldKeys, lease);
 
         if (innerTask.IsCompletedSuccessfully)
         {
@@ -209,7 +394,7 @@ public sealed class TestRunner
         }
     }
 
-    private async ValueTask ExecuteTestInternalAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait)
+    private async ValueTask ExecuteTestInternalAsync(AbstractExecutableTest test, AbstractExecutableTest? slotOwner, CancellationToken cancellationToken, Func<IDisposable>? observeSlotWait, IReadOnlyList<string>? heldKeys, ConstraintKeyLease? lease)
     {
         try
         {
@@ -217,7 +402,7 @@ public sealed class TestRunner
             // semaphore — avoids deadlocks in dependency chains sharing a limiter).
             foreach (var dependency in test.Dependencies)
             {
-                await ExecuteTestAsync(dependency.Test, slotOwner, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                await ExecuteTestAsync(dependency.Test, slotOwner, cancellationToken, observeSlotWait, heldKeys).ConfigureAwait(false);
 
                 if (dependency.Test.State != TestState.Passed && !dependency.ProceedOnFailure)
                 {
@@ -230,6 +415,9 @@ public sealed class TestRunner
                     break;
                 }
             }
+
+            // The dependencies are done, so only this test's own keys are still needed.
+            lease?.KeepOnly(test.ConstraintKeys);
 
             // Acquired here (not in the scheduler) so the limit is enforced
             // regardless of entry point — scheduler or dependency recursion.
