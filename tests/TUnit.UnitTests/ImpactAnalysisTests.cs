@@ -2411,9 +2411,62 @@ public class ImpactAnalysisTests
         await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.StartsWith("Lib.Base::", StringComparison.Ordinal)))).IsTrue();
         await Assert.That(refreshed.Files["Other.cs"]).IsSameReferenceAs(initial.Files["Other.cs"]);
 
-        // A static helper cannot implement an interface member or override one, so adding it keeps derived indexes.
+        // A public static member can fill a static abstract slot of an interface in any project, so adding one marks its class.
         var helper = DiffOneFile("namespace Lib; public class Base { }", "namespace Lib; public class Base { public static int Twice(int a) => a * 2; }");
-        await Assert.That(helper.ChangedNames).IsEquivalentTo(["Twice"]);
+        await Assert.That(helper.ChangedNames).IsEquivalentTo(["Twice", "Base"]);
+        // A private static helper cannot fill a slot, so it keeps derived indexes.
+        var hidden = DiffOneFile("namespace Lib; public class Base { }", "namespace Lib; public class Base { private static int Twice(int a) => a * 2; }");
+        await Assert.That(hidden.ChangedNames).IsEquivalentTo(["Twice"]);
+    }
+
+    [Test]
+    public async Task Redeclaring_A_Static_Base_Member_Rebinds_Implementers_Of_A_Slot_Declared_In_Another_Project()
+    {
+        // Library project: GrandBase.Run fills the slot until Base hides it. Consumer project: the static abstract IContract.Run and Derived.
+        const string Before = "namespace Lib; public class Base : GrandBase { }";
+        const string After = "namespace Lib; public class Base : GrandBase { public new static void Run() { } }";
+        var beforeTree = CSharpSyntaxTree.ParseText(Before, path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(After, path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public static void Run() { } }", path: "GrandBase.cs");
+        var contract = CSharpSyntaxTree.ParseText("namespace App; public interface IContract { static abstract void Run(); }", path: "IContract.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace App; public class Derived : Lib.Base, IContract { }", path: "Derived.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace App; public class Other { public void Go() { } }", path: "Other.cs");
+
+        // The library's own diff knows no static slot, yet must still name Base.
+        var libraryDiff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default)),
+                ["GrandBase.cs"] = new("h", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(grand, "g", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default),
+                ["GrandBase.cs"] = WorkspaceCache.ExtractSurface(grand, "g", default)
+            });
+        await Assert.That(libraryDiff.ProjectWide).IsFalse();
+        await Assert.That(libraryDiff.ChangedNames).Contains("Base");
+
+        // The consumer expands the incoming names over its own surfaces, as the warm path does.
+        var consumerDiff = WorkspaceCache.Expand(libraryDiff, [
+            WorkspaceCache.ExtractSurface(contract, "c", default),
+            WorkspaceCache.ExtractSurface(derived, "d", default),
+            WorkspaceCache.ExtractSurface(unrelated, "o", default)]);
+        await Assert.That(consumerDiff.ChangedNames).Contains("Derived");
+
+        var references = ImpactReachabilityTests.References;
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var libraryBefore = CSharpCompilation.Create("Lib", [beforeTree, grand], references, options);
+        var libraryAfter = libraryBefore.ReplaceSyntaxTree(beforeTree, afterTree);
+        var consumerBefore = CSharpCompilation.Create("App", [contract, derived, unrelated], [.. references, libraryBefore.ToMetadataReference()], options);
+        var consumerAfter = consumerBefore.ReplaceReference(consumerBefore.References.Last(), libraryAfter.ToMetadataReference());
+        var (initial, _) = WorkspaceAnalysis.Refresh(consumerBefore, null, WorkspaceAnalysis.HashFiles(consumerBefore, default), default, reachable: true);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(consumerAfter, initial, WorkspaceAnalysis.HashFiles(consumerAfter, default), default,
+            reachable: true, invalidatedNames: consumerDiff.ChangedNames, invalidatedBaseTypes: consumerDiff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "App.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.StartsWith("Lib.Base::", StringComparison.Ordinal)))).IsTrue();
+        await Assert.That(refreshed.Files["Other.cs"]).IsSameReferenceAs(initial.Files["Other.cs"]);
     }
 
     [Test]

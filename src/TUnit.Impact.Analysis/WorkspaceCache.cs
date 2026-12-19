@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 10;
+    internal const int IndexSchemaVersion = 11;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -415,8 +415,9 @@ internal static class WorkspaceCache
                         continue;
                     }
 
+                    // A static class can neither be a base type nor implement an interface, so its static members fill no slot.
                     AddMemberSurface(typeKey, imports, member, declarations, simpleNames, unscoped, counts, constantInputs,
-                        isClass ? instanceMembers : null, isClass ? staticMembers : null);
+                        isClass ? instanceMembers : null, isClass && !typeDecl.Modifiers.Any(SyntaxKind.StaticKeyword) ? staticMembers : null);
                 }
 
                 if (AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, declarations, simpleNames, counts, constantInputs) is { } managerDigest)
@@ -747,9 +748,6 @@ internal static class WorkspaceCache
         var changedNames = new HashSet<string>(StringComparer.Ordinal);
         var changedBaseTypes = new HashSet<string>(StringComparer.Ordinal);
         var changedInterfaces = new HashSet<string>(StringComparer.Ordinal);
-        // Static abstract or virtual interface members of either revision: a static class member of such a name can fill the slot.
-        var staticSlots = current.Values.Concat(previous.Values.Select(file => file.Surface).OfType<FileSurface>())
-            .SelectMany(surface => surface.StaticSlots ?? []).ToHashSet(StringComparer.Ordinal);
 
         // Removed files
         foreach (var (path, prevFile) in previous)
@@ -861,7 +859,7 @@ internal static class WorkspaceCache
                         changedNames.Add(name);
                     }
 
-                    AddChangedInterface(key, oldSurface, newSurface, changedInterfaces, staticSlots);
+                    AddChangedInterface(key, oldSurface, newSurface, changedInterfaces);
                 }
             }
 
@@ -879,7 +877,7 @@ internal static class WorkspaceCache
                         changedNames.Add(name);
                     }
 
-                    AddChangedInterface(key, oldSurface, newSurface, changedInterfaces, staticSlots);
+                    AddChangedInterface(key, oldSurface, newSurface, changedInterfaces);
                 }
             }
         }
@@ -893,7 +891,7 @@ internal static class WorkspaceCache
         return Expand(new SurfaceDiff(false, changedNames, changedBaseTypes),
             current.Values.Concat(previous.Values.Select(file => file.Surface).OfType<FileSurface>()));
 
-        static void AddChangedInterface(string memberKey, FileSurface before, FileSurface after, HashSet<string> changed, HashSet<string> staticSlots)
+        static void AddChangedInterface(string memberKey, FileSurface before, FileSurface after, HashSet<string> changed)
         {
             // Member keys are "<kind>:<type key>::<member>".
             var start = memberKey.IndexOf(':') + 1;
@@ -907,11 +905,11 @@ internal static class WorkspaceCache
             foreach (var surface in (ReadOnlySpan<FileSurface>)[before, after])
             {
                 // A class only when the member can implement an interface member or be overridden: an instance method, property or event,
-                // or a static one that a static abstract interface member of its name can bind to.
+                // or a public or explicitly implemented static one, which can fill a static abstract interface slot. The slot can be
+                // declared in another project (#8203), so any such static member counts, not only names of slots this project declares.
                 var affectsDerived = surface.InterfaceBases?.ContainsKey(typeKey) == true ||
                     surface.ClassBases?.ContainsKey(typeKey) == true &&
-                    (surface.InstanceMembers?.Contains(memberKey) == true ||
-                     surface.StaticMembers?.Contains(memberKey) == true && surface.SimpleNames.TryGetValue(memberKey, out var member) && staticSlots.Contains(member));
+                    (surface.InstanceMembers?.Contains(memberKey) == true || surface.StaticMembers?.Contains(memberKey) == true);
                 if (affectsDerived && surface.SimpleNames.TryGetValue(typeKey, out var name) && name.Length > 0)
                 {
                     changed.Add(name);
