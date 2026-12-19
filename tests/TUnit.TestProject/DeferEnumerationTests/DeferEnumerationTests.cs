@@ -7,9 +7,12 @@ public class DeferEnumerationTests
     public static IEnumerable<int> TenValues() => Enumerable.Range(0, 10);
 
     [Test]
+    [NotInParallel]
     [MethodDataSource(nameof(TenValues), DeferEnumeration = true)]
     public async Task Deferred(int value)
     {
+        var constraint = TestContext.Current!.Parallelism.Constraints.OfType<NotInParallelConstraint>().Single();
+        await Assert.That(constraint.NotInParallelConstraintKeys).IsEmpty();
         await Assert.That(value).IsGreaterThanOrEqualTo(0);
     }
 

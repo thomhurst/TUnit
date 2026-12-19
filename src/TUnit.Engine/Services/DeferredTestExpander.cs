@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using TUnit.Core;
 using TUnit.Core.Enums;
-using TUnit.Core.Tracking;
 using TUnit.Engine.Building;
 
 namespace TUnit.Engine.Services;
@@ -16,20 +15,15 @@ namespace TUnit.Engine.Services;
 internal sealed class DeferredTestExpander
 {
     private readonly TestBuilderPipeline _testBuilderPipeline;
-    private readonly TestFilterService _testFilterService;
-    private readonly ObjectTracker _objectTracker;
 
-    public DeferredTestExpander(TestBuilderPipeline testBuilderPipeline, TestFilterService testFilterService, ObjectTracker objectTracker)
+    public DeferredTestExpander(TestBuilderPipeline testBuilderPipeline)
     {
         _testBuilderPipeline = testBuilderPipeline;
-        _testFilterService = testFilterService;
-        _objectTracker = objectTracker;
     }
 
     /// <summary>
-    /// Builds the real test cases for a deferred placeholder, registers them for execution (event
-    /// receivers + argument/reference tracking), and returns them. Each child is parented to the
-    /// placeholder so reporters can nest them underneath it.
+    /// Builds the real test cases for a deferred placeholder. The session registers the children
+    /// after resolving dependencies between expanded rows.
     /// </summary>
     [RequiresUnreferencedCode("Building tests in reflection mode uses generic type resolution which requires unreferenced code")]
     public async Task<IReadOnlyList<AbstractExecutableTest>> ExpandAsync(
@@ -41,30 +35,20 @@ internal sealed class DeferredTestExpander
         // children must not be re-filtered (they have different ids than the placeholder, like dynamic tests).
         // IsForExecution: false matches the runtime-built-test precedent (TestRegistry / BuildTestsAsync);
         // in the build path it only gates a pre-filter optimisation that is a no-op when Filter is null.
-        // Execution registration is done explicitly below via RegisterTestsAsync(isForExecution: true).
         var buildingContext = new TestBuildingContext(IsForExecution: false, Filter: null, IgnoreDeferral: true);
 
-        // Other tests may be running, so hold the shared instances the children fetch until
-        // registration has counted them (#7263).
-        await using (_objectTracker.BeginRegistrationScope().ConfigureAwait(false))
+        var built = await _testBuilderPipeline
+            .BuildTestsFromMetadataAsync([placeholder.Metadata], buildingContext, cancellationToken)
+            .ConfigureAwait(false);
+
+        var children = built as IReadOnlyList<AbstractExecutableTest> ?? built.ToList();
+
+        foreach (var child in children)
         {
-            var built = await _testBuilderPipeline
-                .BuildTestsFromMetadataAsync([placeholder.Metadata], buildingContext, cancellationToken)
-                .ConfigureAwait(false);
-
-            var children = built as IReadOnlyList<AbstractExecutableTest> ?? built.ToList();
-
-            foreach (var child in children)
-            {
-                child.Context.ParentTestId = placeholder.TestId;
-                child.Context.Relationship = TestRelationship.Generated;
-            }
-
-            // Children bypassed the discovery pipeline's post-filter registration (they didn't exist then),
-            // so register them here before they are scheduled - mirrors TestRegistry's dynamic-test path.
-            await _testFilterService.RegisterTestsAsync(children, isForExecution: true).ConfigureAwait(false);
-
-            return children;
+            child.Context.ParentTestId = placeholder.TestId;
+            child.Context.Relationship = TestRelationship.Generated;
         }
+
+        return children;
     }
 }
