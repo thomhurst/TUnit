@@ -2043,12 +2043,13 @@ public class ImpactAnalysisTests
                 ["Forward.cs"] = forwardSurface
             });
         await Assert.That(diff.ProjectWide).IsFalse();
-        await Assert.That(diff.ChangedNames).IsEquivalentTo(["ResourceKey", "ForwardedKey", "Suffixed", "First"]);
+        // Second is First plus one.
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["ResourceKey", "ForwardedKey", "Suffixed", "First", "Second"]);
 
         // From a dependency: the incoming name expands over this project's surfaces, and the result is what flows downstream.
         var incoming = new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "ResourceKey" }, new(StringComparer.Ordinal));
         var expanded = WorkspaceCache.Expand(incoming, [forwardSurface]);
-        await Assert.That(expanded.ChangedNames).IsEquivalentTo(["ResourceKey", "ForwardedKey", "Suffixed", "First"]);
+        await Assert.That(expanded.ChangedNames).IsEquivalentTo(["ResourceKey", "ForwardedKey", "Suffixed", "First", "Second"]);
         await Assert.That(WorkspaceCache.Expand(new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "Elsewhere" }, new(StringComparer.Ordinal)),
             [forwardSurface]).ChangedNames).IsEquivalentTo(["Elsewhere"]);
 
@@ -2103,6 +2104,126 @@ public class ImpactAnalysisTests
             var implements = refreshed.Files[file].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == type).SelectMany(pair => pair.Value.Implements).ToArray();
             await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.Contains("Base")))).IsTrue();
         }
+    }
+
+    [Test]
+    public async Task An_Interface_That_Extends_A_Changed_One_Through_An_Alias_Rebinds_Its_Implementers()
+    {
+        // IChild names IContract only through a local alias; Worker implements the new Run with the one it inherits from Base.
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { }", path: "IContract.cs");
+        var afterTree = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { void Run(); }", path: "IContract.cs");
+        var child = CSharpSyntaxTree.ParseText("using Parent = Lib.IContract; namespace Lib; public interface IChild : Parent { }", path: "IChild.cs");
+        var baseTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Base { public void Run() { } }", path: "Base.cs");
+        var worker = CSharpSyntaxTree.ParseText("namespace Lib; public class Worker : Base, IChild { }", path: "Worker.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { child, baseTree, worker, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["IContract.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["IContract.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        // Worker too: a class that derives from a changed interface.
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Run", "IContract", "Parent", "IChild", "Worker"]);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, rebound) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // IContract.cs (edited), IChild.cs (names IContract) and Worker.cs (names IChild); Base.cs declares Run, Other.cs nothing.
+        await Assert.That(rebound).IsEqualTo(3);
+        var implements = refreshed.Files["Worker.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Worker")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.Contains("Base")))).IsTrue();
+    }
+
+    [Test]
+    [Arguments("public enum Kind { First = 254, Second, Third = 7 }", "public enum Kind { First = 255, Second, Third = 7 }", new[] { "First", "Second" })]
+    [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { First, Inserted, Second, Third }", new[] { "Inserted", "Second", "Third" })]
+    [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { Second, First, Third }", new[] { "First", "Second", "Third" })]
+    [Arguments("public enum Kind { First, Second, Third = 9, Fourth }", "public enum Kind { First, Second = 4, Third = 9, Fourth }", new[] { "Second" })]
+    public async Task An_Implicit_Enum_Value_Changes_With_Its_Predecessor(string before, string after, string[] expected)
+    {
+        // Pick((int)Kind.Second) can bind to another overload when Second's implicit value moves past a type's range.
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Kind.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; " + before), "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Kind.cs"] = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; " + after), "new", default)
+            });
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task A_Constant_That_Reads_An_Implicit_Enum_Value_Changes_When_The_Enum_Starts_Elsewhere()
+    {
+        // Key keeps its tokens when Kind starts at 1, but (int)Kind.Second is then 2 and Key's inlined value changes.
+        var kindBefore = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; public enum Kind { First = 0, Second }"), "old", default);
+        var kindAfter = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; public enum Kind { First = 1, Second }"), "new", default);
+        var keys = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText(
+            "namespace Lib; public static class Keys { public const string Key = (int)Kind.Second == 1 ? \"Greeting\" : \"Farewell\"; }"), "keys", default);
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Kind.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: kindBefore),
+                ["Keys.cs"] = new("h2", new SourceImpact().Snapshot(), Surface: keys)
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface> { ["Kind.cs"] = kindAfter, ["Keys.cs"] = keys });
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["First", "Second", "Key"]);
+    }
+
+    [Test]
+    public async Task A_File_Compared_As_A_Whole_Still_Expands_A_Scoped_Diff()
+    {
+        // Forward.cs is unchanged. A nullable context does not make it project-wide; a conditional block does, but its
+        // forwarding constants are still known, so the dependency's changed Key reaches readers of KeyForReader either way.
+        var incoming = new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "Key" }, new(StringComparer.Ordinal));
+        var nullable = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("""
+            #nullable enable
+            namespace Lib;
+            public static class Forward { public const string KeyForReader = Keys.Key; public static string? Maybe() => null; }
+            """), "nullable", default);
+        await Assert.That(nullable.ProjectWide).IsFalse();
+        await Assert.That(WorkspaceCache.Expand(incoming, [nullable]).ChangedNames).IsEquivalentTo(["Key", "KeyForReader"]);
+
+        var conditional = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("""
+            namespace Lib;
+            public static class Forward
+            {
+            #if DEBUG
+                public static int Debug => 1;
+            #endif
+                public const string KeyForReader = Keys.Key;
+            }
+            """), "conditional", default);
+        await Assert.That(conditional.ProjectWide).IsTrue();
+        await Assert.That(WorkspaceCache.Expand(incoming, [conditional]).ChangedNames).IsEquivalentTo(["Key", "KeyForReader"]);
+
+        // A file that the compilation holds as several trees keeps the maps of each.
+        var linked = WorkspaceCache.ExtractSurface([
+            CSharpSyntaxTree.ParseText("namespace Lib; public static partial class Forward { public const string KeyForReader = Keys.Key; }"),
+            CSharpSyntaxTree.ParseText("namespace Lib; public static partial class Forward { public const string Other = \"x\"; }")], "linked", default);
+        await Assert.That(linked.ProjectWide).IsTrue();
+        await Assert.That(WorkspaceCache.Expand(incoming, [linked]).ChangedNames).IsEquivalentTo(["Key", "KeyForReader"]);
+
+        // A surface saved without its maps cannot say what else changes, so a non-empty diff rebinds everything; an empty one does not.
+        var unknown = new WorkspaceCache.FileSurface("old", true, [], [], [], []);
+        await Assert.That(WorkspaceCache.Expand(incoming, [unknown]).ProjectWide).IsTrue();
+        await Assert.That(WorkspaceCache.Expand(WorkspaceCache.SurfaceDiff.Empty, [unknown]).ProjectWide).IsFalse();
     }
 
     [Test]

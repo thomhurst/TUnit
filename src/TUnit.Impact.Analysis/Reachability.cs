@@ -2767,7 +2767,10 @@ internal sealed class Reachability
                     return null;
                 }
 
-                if (creation.ArgumentList?.Arguments.FirstOrDefault()?.Expression is not { } firstArg)
+                // Every constructor takes the base name, or the type that names it, as its first parameter. Named arguments can
+                // come in any order, so the argument is found by the parameter it binds to.
+                if (creation.ArgumentList is not { Arguments: { Count: > 0 } arguments } ||
+                    FirstParameterArgument(arguments, semantic.GetSymbolInfo(creation, token).Symbol as IMethodSymbol) is not { } firstArg)
                 {
                     return null;
                 }
@@ -2780,6 +2783,30 @@ internal sealed class Reachability
                 if (firstArg is TypeOfExpressionSyntax typeOf && semantic.GetTypeInfo(typeOf.Type, token).Type is { } resourceSource)
                 {
                     return resourceSource.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+                }
+
+                return null;
+            }
+
+            static ExpressionSyntax? FirstParameterArgument(SeparatedSyntaxList<ArgumentSyntax> arguments, IMethodSymbol? constructor)
+            {
+                for (var i = 0; i < arguments.Count; i++)
+                {
+                    var argument = arguments[i];
+                    if (argument.NameColon is { } nameColon)
+                    {
+                        var name = nameColon.Name.Identifier.ValueText;
+                        // Without the bound constructor, only the names its first parameter has in some overload.
+                        if (constructor is { Parameters.Length: > 0 } ? constructor.Parameters[0].Name == name : name is "baseName" or "resourceSource")
+                        {
+                            return argument.Expression;
+                        }
+                    }
+                    else if (i == 0)
+                    {
+                        // A positional argument binds to the parameter at its position, also before named ones.
+                        return argument.Expression;
+                    }
                 }
 
                 return null;

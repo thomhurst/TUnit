@@ -244,11 +244,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             if (surface == null && root != null)
             {
-                var firstTree = file.First();
                 var surfHash = string.Join(",", file.Select(tree => Convert.ToHexString(Digest(tree, false, token))).Order(StringComparer.Ordinal));
-                surface = file.Count() == 1
-                    ? WorkspaceCache.ExtractSurface(firstTree, surfHash, token)
-                    : new WorkspaceCache.FileSurface(surfHash, true, [], [], [], []);
+                surface = WorkspaceCache.ExtractSurface(file.ToArray(), surfHash, token);
             }
 
             files[key] = new FileIndex(hash, part.Snapshot(),
@@ -424,7 +421,12 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                         solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
                     }
 
-                    if (analyzerInput)
+                    if (analyzerInput && isConfig)
+                    {
+                        // A C#-named file that a project lists in GlobalAnalyzerConfigFiles: its options reach generators only as a config.
+                        solution = solution.AddAnalyzerConfigDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                    }
+                    else if (analyzerInput)
                     {
                         solution = solution.AddAdditionalDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
                     }
@@ -1505,9 +1507,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     else
                     {
                         var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
-                        allSurfaces[normKey] = fileGroup.Count() == 1
-                            ? WorkspaceCache.ExtractSurface(fileGroup.First(), surfHash, token)
-                            : new WorkspaceCache.FileSurface(surfHash, true, [], [], [], []);
+                        allSurfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token);
                     }
                 }
 
@@ -1899,9 +1899,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     ? mappedGen
                     : WorkspaceCache.NormalizePath(fileGroup.Key, root);
                 var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
-                surfaces[normKey] = fileGroup.Count() == 1
-                    ? WorkspaceCache.ExtractSurface(fileGroup.First(), surfHash, token)
-                    : new WorkspaceCache.FileSurface(surfHash, true, [], [], [], []);
+                surfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token);
             });
 
             var incomingDiff = DependencyDiff(cached, compilationKeyMatches, priorDependencyKey, dependencyKey,

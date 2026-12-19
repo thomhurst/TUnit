@@ -249,6 +249,31 @@ public class ImpactGeneratorTests
     }
 
     [Test]
+    public async Task A_Deleted_CSharp_Named_Global_Config_Is_Restored_As_An_Analyzer_Config()
+    {
+        // A project can list a file under any name in GlobalAnalyzerConfigFiles; its options reach generators only as a config.
+        using var workspace = new AdhocWorkspace();
+        var projectPath = Path.GetFullPath("Fixture/Fixture.csproj");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: projectPath));
+        var info = new ImpactProject(projectPath)
+        {
+            Inputs = { "Fixture/Rules.cs", "Fixture/Text.cs" },
+            AnalyzerInputs = { "Fixture/Rules.cs", "Fixture/Text.cs" }
+        };
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Rules.cs"] = "is_global = true\nbuild_property.EmitRegistry = true",
+            ["Fixture/Text.cs"] = "class Template { }"
+        }, [info]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+        await Assert.That(restored.AnalyzerConfigDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Rules.cs" });
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Text.cs" });
+        await Assert.That(restored.Documents).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Deleted_File_That_Was_Compiled_And_An_Analyzer_Input_Is_Restored_In_Both_Roles()
     {
         // After the deletion the current evaluation no longer lists the wildcard file at all; the merge base says it was compiled

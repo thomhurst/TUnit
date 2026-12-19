@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 6;
+    internal const int IndexSchemaVersion = 7;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -203,7 +203,17 @@ internal static class WorkspaceCache
         // properties and events. Adding, removing or redeclaring one can change which member a derived class uses to implement
         // an interface or override, without changing any name that the derived class references but the class's own.
         Dictionary<string, string[]>? ClassBases = null,
-        HashSet<string>? InstanceMembers = null);
+        HashSet<string>? InstanceMembers = null,
+        // Using aliases declared in the file, local or global, by alias name, with the simple name of the type they name. A base
+        // list or initializer can name a changed type through an alias.
+        Dictionary<string, string[]>? Aliases = null)
+    {
+        /// <summary>
+        /// Whether the file's dependency maps were recorded. A surface without them cannot say which of its declarations change
+        /// with a changed name that they do not spell, so a non-empty diff rebinds the whole project.
+        /// </summary>
+        internal bool HasDependencyMaps => ConstantInputs != null && InterfaceBases != null && ClassBases != null && Aliases != null;
+    }
 
     internal sealed record SurfaceDiff(bool ProjectWide, HashSet<string> ChangedNames, HashSet<string> ChangedBaseTypes)
     {
@@ -211,6 +221,42 @@ internal static class WorkspaceCache
         internal static readonly SurfaceDiff Full = new(true, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
 
         internal bool HasChanges => ProjectWide || ChangedNames.Count > 0 || ChangedBaseTypes.Count > 0;
+    }
+
+    /// <summary>
+    /// Extracts the surface of a file that the compilation holds as one or more trees. Several trees for one path are compared
+    /// as a whole (any change rebinds the project), but their dependency maps are kept so that an unchanged file still expands
+    /// a scoped diff.
+    /// </summary>
+    internal static FileSurface ExtractSurface(IReadOnlyList<SyntaxTree> trees, string surfaceHash, CancellationToken token)
+    {
+        if (trees.Count == 1)
+        {
+            return ExtractSurface(trees[0], surfaceHash, token);
+        }
+
+        var parts = trees.Select(tree => ExtractSurface(tree, surfaceHash, token)).ToArray();
+        // Expand names a dependent declaration by its simple name.
+        var simpleNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, name) in parts.SelectMany(p => p.SimpleNames))
+        {
+            simpleNames.TryAdd(key, name);
+        }
+
+        return new FileSurface(surfaceHash, true, [], simpleNames, [], [],
+            Merge(parts.Select(p => p.InterfaceBases!)), Merge(parts.Select(p => p.ConstantInputs!)), Merge(parts.Select(p => p.ClassBases!)),
+            [], Merge(parts.Select(p => p.Aliases!)));
+
+        static Dictionary<string, string[]> Merge(IEnumerable<Dictionary<string, string[]>> maps)
+        {
+            var merged = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (var (key, values) in maps.SelectMany(map => map))
+            {
+                merged[key] = merged.TryGetValue(key, out var known) ? [.. known.Concat(values).Distinct(StringComparer.Ordinal)] : values;
+            }
+
+            return merged;
+        }
     }
 
     /// <summary>
@@ -233,10 +279,12 @@ internal static class WorkspaceCache
         {
             foreach (var trivia in root.DescendantTrivia())
             {
+                // A nullable context changes annotations and warnings, never what a name binds to.
                 if (trivia.IsDirective &&
                     !trivia.IsKind(SyntaxKind.RegionDirectiveTrivia) &&
                     !trivia.IsKind(SyntaxKind.EndRegionDirectiveTrivia) &&
-                    !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia))
+                    !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia) &&
+                    !trivia.IsKind(SyntaxKind.NullableDirectiveTrivia))
                 {
                     projectWide = true;
                     break;
@@ -255,9 +303,18 @@ internal static class WorkspaceCache
             }
         }
 
-        if (projectWide)
+        // A project-wide file still records its dependency maps: when it is unchanged, a scoped diff from elsewhere can still
+        // reach declarations in it whose own tokens do not spell the changed name. The maps describe the tree that was bound.
+        var aliases = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var directive in root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                     .OfType<UsingDirectiveSyntax>())
         {
-            return new FileSurface(surfaceHash, true, declarations, simpleNames, typeHeaders, unscoped);
+            if (directive.Alias is { } alias && directive.NamespaceOrType is { } target &&
+                TypeChanges.BaseName(target).Split('`')[0] is { Length: > 0 } targetName)
+            {
+                var name = alias.Name.Identifier.ValueText;
+                aliases[name] = aliases.TryGetValue(name, out var known) ? [.. known.Append(targetName).Distinct(StringComparer.Ordinal)] : [targetName];
+            }
         }
 
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -300,12 +357,29 @@ internal static class WorkspaceCache
 
             if (node is EnumDeclarationSyntax enumDecl)
             {
+                string? predecessor = null;
                 foreach (var enumMember in enumDecl.Members)
                 {
                     var key = UniqueKey($"M:{typeKey}::{enumMember.Identifier.ValueText}", counts);
-                    declarations[key] = CacheFile.Digest(imports + Tokens(enumMember))[..16];
+                    var text = Tokens(enumMember);
+                    if (enumMember.EqualsValue == null)
+                    {
+                        // An implicit value is its predecessor's plus one: it changes with the predecessor's value, and with which
+                        // member precedes it, when a member is inserted, removed or moved before it. An initializer starts a new chain.
+                        text += predecessor == null ? "\0first" : "\0after " + predecessor;
+                        if (predecessor != null)
+                        {
+                            constantInputs[key] = [predecessor];
+                        }
+                    }
+                    else
+                    {
+                        AddConstantInputs(key, enumMember.EqualsValue, constantInputs);
+                    }
+
+                    declarations[key] = CacheFile.Digest(imports + text)[..16];
                     simpleNames[key] = enumMember.Identifier.ValueText;
-                    AddConstantInputs(key, enumMember.EqualsValue, constantInputs);
+                    predecessor = enumMember.Identifier.ValueText;
                 }
 
                 continue;
@@ -326,8 +400,8 @@ internal static class WorkspaceCache
             }
         }
 
-        return new FileSurface(surfaceHash, false, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs,
-            classBases, instanceMembers);
+        return new FileSurface(surfaceHash, projectWide, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs,
+            classBases, instanceMembers, aliases);
 
         static string UniqueKey(string baseKey, Dictionary<string, int> counts)
         {
@@ -695,6 +769,17 @@ internal static class WorkspaceCache
         var candidates = new List<(string Name, string[] Inputs)>();
         foreach (var surface in surfaces)
         {
+            if (!surface.HasDependencyMaps)
+            {
+                // A surface recorded without its maps (an older cache entry) cannot say what else changes with these names.
+                return SurfaceDiff.Full;
+            }
+
+            foreach (var (alias, targets) in surface.Aliases!)
+            {
+                candidates.Add((alias, targets));
+            }
+
             foreach (var map in (ReadOnlySpan<Dictionary<string, string[]>?>)[surface.ConstantInputs, surface.InterfaceBases, surface.ClassBases])
             {
                 foreach (var (key, inputs) in map ?? [])

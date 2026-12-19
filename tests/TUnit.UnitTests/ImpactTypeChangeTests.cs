@@ -1589,6 +1589,8 @@ public class ImpactTypeChangeTests
     [Arguments("a local manager reassigned from a field", "Lib.Two", true)]
     [Arguments("a local manager copied from a field", "Lib.Two", true)]
     [Arguments("a local manager copied from a field", "Lib.One", false)]
+    [Arguments("a manager built with reordered named arguments", "Lib.Messages", true)]
+    [Arguments("a manager built with reordered named arguments", "Lib.Other", false)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Other", false)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Messages", true)]
     public async Task A_Resource_Read_Matches_Every_Base_Name_The_Reader_Can_Use(string scenario, string changedBase, bool kept)
@@ -1615,6 +1617,9 @@ public class ImpactTypeChangeTests
             "a local manager copied from a field" =>
                 "public static class Reader { private static readonly ResourceManager Other = new(\"Lib.Two\", typeof(Reader).Assembly); " +
                 "public static string Read() { var rm = Other; return rm.GetString(\"Greeting\")!; } }",
+            "a manager built with reordered named arguments" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(usingResourceSet: typeof(ResourceSet), " +
+                "baseName: \"Lib.Messages\", assembly: typeof(Reader).Assembly); return rm.GetString(\"Greeting\")!; } }",
             "a manager property that other types can set" =>
                 "public static class Reader { public static ResourceManager Manager { get; set; } = new(\"Lib.One\", typeof(Reader).Assembly); " +
                 "public static string Read() => Manager.GetString(\"Greeting\")!; }",
