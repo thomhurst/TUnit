@@ -593,6 +593,11 @@ internal sealed class ActivityCollector : IDisposable
 
     private static string FormatArray(Array items, int depth)
     {
+        if (items.Length == 0)
+        {
+            return "[]";
+        }
+
         var sb = new StringBuilder("[");
         var first = true;
         foreach (var item in items)
