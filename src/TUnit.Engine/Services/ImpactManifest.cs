@@ -5,7 +5,7 @@ namespace TUnit.Engine.ImpactData;
 
 internal sealed record ImpactTest(string Id, string Class, string Method, Dictionary<string, List<string>> Links);
 
-internal sealed record ImpactManifest(string Assembly, ImpactTest[] Tests, [property: JsonRequired] int Version = 1);
+internal sealed record ImpactManifest(string Assembly, ImpactTest[] Tests, [property: JsonRequired] int Version = 1, string? Framework = null);
 
 internal sealed record ImpactOutcome(string Id, bool Failed, bool Excluded, double Milliseconds, bool Skipped = false);
 

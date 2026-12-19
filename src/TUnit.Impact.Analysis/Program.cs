@@ -10,7 +10,9 @@ var command = request.Action;
 var baseline = request.Value("base") ?? "origin/main";
 var format = request.Has("json") ? "json" : request.Has("html") ? "html" : request.Value("format") ?? "text";
 var manifest = request.Manifest;
-var project = request.Value("project");
+var requestedProjects = (request.Options.GetValueOrDefault("project") ?? []).Distinct(Repository.PathsComparer).ToArray();
+var project = requestedProjects.Length == 1 ? requestedProjects[0] : null;
+var requestedProjectSet = requestedProjects.Length > 0 ? requestedProjects.ToHashSet(Repository.PathsComparer) : null;
 var cacheCommand = request.Value("cache");
 var why = request.Value("why");
 var open = request.Has("open");
@@ -43,10 +45,18 @@ Repository.Token = token;
 try
 {
     var solution = FullPath("solution");
+    var impactExport = FullPath("impact-export");
     var exchange = FullPath("archive");
     var report = FullPath("report");
     var signingKey = FullPath("signing-key");
     TestIndex.NoBuild = request.Has("no-build");
+    if (shadow && requestedProjects.Length > 1)
+    {
+        // Validation history has one entry per project and one for the whole repository. A run of several projects
+        // would otherwise be recorded as repository-wide verification of projects it never ran.
+        throw new InvalidDataException("--shadow validates one --project or the whole repository. Run it once per project.");
+    }
+
     if (command == "watch")
     {
         return await Tooling.WatchAsync(request, token);
@@ -131,7 +141,7 @@ try
     var packageConsumers = inspect ? null : await BuildInputs.PackageConsumersAsync(repository, projects);
     // Deleted files no longer appear in evaluated wildcards. Analysis only bounds those the merged baseline lists as inputs.
     var deleted = inspect ? null : repository.Changes.Where(p => !File.Exists(p)).ToArray();
-    var scope = projects.Where(p => project == null || p.Path == project).ToArray();
+    var scope = projects.Where(p => requestedProjectSet == null || requestedProjectSet.Contains(p.Path)).ToArray();
     if (shadow)
     {
         await history.BeginAsync(repository);
@@ -179,9 +189,17 @@ try
         }
     }
 
-    if (project != null && !projects.Any(p => p.Path == project && p.IsTest))
+    foreach (var requested in requestedProjects)
     {
-        throw new InvalidDataException($"Unknown test project '{project}'.");
+        if (!projects.Any(p => Repository.PathsComparer.Equals(p.Path, requested) && p.IsTest))
+        {
+            throw new InvalidDataException($"Unknown test project '{requested}'.");
+        }
+    }
+
+    if (command == "benchmark" && requestedProjects.Length != 1)
+    {
+        throw new InvalidDataException("Benchmark requires a single --project.");
     }
 
     if (command == "doctor")
@@ -242,6 +260,25 @@ try
             }
         }
 
+        // Prime the semantic call index (and reachability graph) even on a clean tree (#8200).
+        if (command == "index" && semantic)
+        {
+            var candidates = WorkspaceAnalysis.ProjectsInScope(projects, scope, [], []);
+            timer.Restart();
+            var workspace = new WorkspaceAnalysis(reachable: true);
+            if (verbose)
+            {
+                Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} {candidates.Length} of {projects.Length} projects in scope.");
+            }
+
+            await workspace.LoadAsync(new SourceImpact(), candidates, projects, configuration, runtime, dataRoot, token, verbose);
+            if (verbose || timer.Elapsed.TotalSeconds >= 30)
+            {
+                Console.Error.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}, files indexed {workspace.FilesIndexed}, {timer.Elapsed.TotalSeconds:F1} s (workspace {workspace.WorkspaceLoadMs / 1000:F2} s, compilation {workspace.CompilationMs / 1000:F2} s, generators {workspace.GeneratorMs / 1000:F2} s, binding {workspace.BindingMs / 1000:F2} s)."));
+            }
+        }
+
         return 0;
     }
 
@@ -260,7 +297,7 @@ try
     var pruneSemantic = semantic || mode == "aggressive";
     semantic |= mode is "balanced" or "aggressive";
     coverage |= mode == "aggressive";
-    var source = full || upstream.Length > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes, reachable);
+    var source = full || upstream.Length > 0 ? new SourceImpact() : await SourceImpact.ReadAsync(repository, inspect ? null : changes, reachable, projects, declaredFiles);
     if (benchmark || semantic || coverage)
     {
         // A project that uses a file outside the analysis keeps all its tests, so do not load it.
@@ -269,7 +306,7 @@ try
         var analyzed = judged;
         // Without a current index there are no tests to select, so analysis could not change the plan.
         // An application edit makes the index of every dependent test project stale.
-        if (!benchmark && source.CanNarrow && native == null && !Runner.Discovers(command, scope.Length))
+        if (!benchmark && source.CanNarrow && native == null && !Runner.Discovers(command, scope.Length, impactExport != null))
         {
             var indexed = new List<ProjectInfo>();
             foreach (var test in judged.Where(p => p.IsTest))
@@ -313,7 +350,7 @@ try
         if (progress || timer.Elapsed.TotalSeconds >= 30)
         {
             Console.Error.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                $"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}, files indexed {workspace.FilesIndexed}, {timer.Elapsed.TotalSeconds:F1} s."));
+                $"{ImpactRequest.SemanticProgress} workspace loads {workspace.WorkspaceLoads}, cache hits {workspace.CacheHits}, cache misses {workspace.CacheMisses}, files indexed {workspace.FilesIndexed}, {timer.Elapsed.TotalSeconds:F1} s (workspace {workspace.WorkspaceLoadMs / 1000:F2} s, compilation {workspace.CompilationMs / 1000:F2} s, generators {workspace.GeneratorMs / 1000:F2} s, binding {workspace.BindingMs / 1000:F2} s)."));
         }
 
         if (benchmark)
@@ -322,16 +359,55 @@ try
             var symbols = source.Snapshot().Calls.Count;
             Console.WriteLine(JsonSerializer.Serialize(new { Version = 1, project, configuration, runtime,
                 Projects = projects.Length, ScopedProjects = candidates.Length, workspace.WorkspaceLoads, discovered, symbols,
-                graphMs, discoveryMs, semanticMs, workspace.CacheHits, workspace.CacheMisses, workspace.FilesIndexed }, options));
+                graphMs, discoveryMs, semanticMs, workspace.WorkspaceLoadMs, workspace.CompilationMs, workspace.GeneratorMs, workspace.BindingMs,
+                workspace.CacheHits, workspace.CacheMisses, workspace.FilesIndexed }, options));
             return symbols > 0 && discovered > 0 ? 0 : 1;
         }
     }
 
+    var selectionTimer = System.Diagnostics.Stopwatch.StartNew();
     var planner = new TestPlanner(projects, config, build, active, changes, source, coverage, pruneSemantic,
         full ? null : await ContractSignals.ReadAsync(repository, config.DiscoverServices), semantic);
     var runner = new Runner(scope, index, planner,
-        build.Where(p => project == null || p.Project == project).ToArray(), repository.MergeBase);
-    var selected = await runner.SelectAsync(command, semantic, coverage, manifest, native, shadow);
+        build.Where(p => requestedProjectSet == null || requestedProjectSet.Contains(p.Project)).ToArray(), repository.MergeBase);
+    var selected = await runner.SelectAsync(command, semantic, coverage, manifest, native, shadow, exportPlans: impactExport != null);
+    selectionTimer.Stop();
+    if (verbose)
+    {
+        Console.Error.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{ImpactRequest.SemanticProgress} timing: msbuild evaluation {graphMs / 1000:F2} s, reachability/selection {selectionTimer.Elapsed.TotalSeconds:F2} s."));
+    }
+
+    if (impactExport != null)
+    {
+        var exported = await PlanExporter.ExportAsync(impactExport, scope, selected, runner, index, full, pruneSemantic, coverage, token);
+        if (format == "json")
+        {
+            Console.WriteLine(JsonSerializer.Serialize(exported, options));
+        }
+        else
+        {
+            foreach (var item in exported)
+            {
+                var target = item.Framework != null ? $" [{item.Framework}]" : "";
+                if (item.Plan != null)
+                {
+                    var status = item.Empty ? $"empty, 0/{item.TotalTests} tests" : $"{item.SelectedTests}/{item.TotalTests} tests";
+                    Console.WriteLine($"{item.Project}{target} -> {item.Plan} ({status})");
+                }
+                else if (item.Empty)
+                {
+                    Console.WriteLine($"{item.Project}{target} -> empty ({item.Reason})");
+                }
+                else
+                {
+                    Console.WriteLine($"{item.Project}{target} -> (no plan: {item.Reason})");
+                }
+            }
+        }
+
+        return 0;
+    }
     if (command == "select")
     {
         if (manifest != null && explainSelection)

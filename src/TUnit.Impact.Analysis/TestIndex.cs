@@ -141,6 +141,35 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
 
     public async Task<ImpactTest[]?> LoadAsync(ProjectInfo project, bool discover, bool refresh)
     {
+        var loaded = await LoadEntryAsync(project, discover, refresh, requireManifests: false);
+        return loaded?.Tests;
+    }
+
+    public async Task<ImpactManifest[]?> LoadManifestsAsync(ProjectInfo project, bool discover, bool refresh)
+    {
+        var loaded = await LoadEntryAsync(project, discover, refresh, requireManifests: true);
+        if (loaded == null)
+        {
+            return null;
+        }
+
+        if (loaded.Manifests is { Length: > 0 } manifests)
+        {
+            return manifests;
+        }
+
+        // Single-target cache written by an older version without per-target Manifests: reconstruct if unambiguous.
+        if (project.Outputs.Count == 1 && project.Assemblies.Count == 1)
+        {
+            var output = project.Outputs.First();
+            return [new ImpactManifest(project.Assemblies.First(), loaded.Tests, 1, project.OutputFrameworks.GetValueOrDefault(output))];
+        }
+
+        return null;
+    }
+
+    private async Task<Cache?> LoadEntryAsync(ProjectInfo project, bool discover, bool refresh, bool requireManifests)
+    {
         var directory = DirectoryFor(project);
         var file = Path.Combine(directory, "manifest.bin");
         if (!discover && !File.Exists(file))
@@ -156,20 +185,42 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
             {
                 _unreadable.Add(project.Path);
             }
-            else if (cache.Fingerprint == fingerprint)
+            else if (cache.Fingerprint == fingerprint && (!requireManifests || cache.Manifests is { Length: > 0 } || project.Outputs.Count <= 1))
             {
                 if (cache.Tests.Length == 0)
                 {
                     _withoutTests.Add(project.Path);
                 }
 
-                return cache.Tests;
+                return cache;
             }
         }
 
         if (!discover)
         {
             return null;
+        }
+
+        // This process already discovered the host and it produced no Impact metadata (xUnit, MSTest). Listing it
+        // again repeats the build and discovery only to reach the same project-level fallback.
+        if (!refresh && WithoutMetadata.Contains(project.Path))
+        {
+            return null;
+        }
+
+        using var _ = await CacheFile.AcquireLockAsync(file + ".lock", Token);
+        if (!refresh && File.Exists(file))
+        {
+            var cache = await CacheFile.ReadAsync<Cache>(file, Token);
+            if (cache != null && cache.Fingerprint == fingerprint && (!requireManifests || cache.Manifests is { Length: > 0 } || project.Outputs.Count <= 1))
+            {
+                if (cache.Tests.Length == 0)
+                {
+                    _withoutTests.Add(project.Path);
+                }
+
+                return cache;
+            }
         }
 
         // An interrupted or unsupported refresh must never revive the old manifest.
@@ -193,8 +244,9 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
             }
 
             var tests = manifests.SelectMany(m => m.Tests).ToArray();
-            await CacheFile.WriteAsync(file, new Cache(fingerprint, tests), Token);
-            return tests;
+            var entry = new Cache(fingerprint, tests, manifests);
+            await CacheFile.WriteAsync(file, entry, Token);
+            return entry;
         }
         finally
         {
@@ -265,5 +317,5 @@ internal sealed class TestIndex(string root, ProjectInfo[] graph)
         return process.ExitCode;
     }
 
-    private sealed record Cache(string Fingerprint, ImpactTest[] Tests);
+    private sealed record Cache(string Fingerprint, ImpactTest[] Tests, ImpactManifest[]? Manifests = null);
 }

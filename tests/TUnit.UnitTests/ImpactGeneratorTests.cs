@@ -142,12 +142,46 @@ public class ImpactGeneratorTests
         await Assert.That(changed).IsEmpty();
         await Assert.That(source.Touched.Types).Contains("Catalog");
         await Assert.That(source.Touched.Members.Any(member => member.Contains("ItemCount", StringComparison.Ordinal))).IsTrue();
-        // The removed output may have registered types, or declared a constructor or field of a partial type that lives on.
-        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+        // A removed generated file without [ModuleInitializer] does not mark MayHaveDropped (#8190),
+        // while still marking Initialized for the partial type it declared a field in.
+        await Assert.That(source.Touched.MayHaveDropped).IsFalse();
         await Assert.That(source.Touched.Initialized).Contains("Catalog");
         // The output differs from the merge base, so selection works at the level of types, not of the members that changed.
         await Assert.That(source.Precise).IsFalse();
         await Assert.That(source.CanNarrow).IsTrue();
+    }
+
+    private sealed class WhileInitializer : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var items = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Item" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(items, (output, found) =>
+            {
+                if (found.Length > 0)
+                {
+                    output.AddSource("Init.g.cs", "public static class GeneratedInit { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { } }");
+                }
+            });
+        }
+    }
+
+    [Test]
+    public async Task Removed_Generated_ModuleInitializer_Marks_MayHaveDropped()
+    {
+        using var workspace = new AdhocWorkspace();
+        var path = Path.GetFullPath("Generated/Code.cs");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new WhileInitializer())]));
+        var document = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From("public class Other { }"), VersionStamp.Default)), filePath: path));
+        var current = document.Project;
+        var old = WorkspaceAnalysis.Before(current.Solution, new Dictionary<string, string?> { ["Generated/Code.cs"] = Code }, []);
+        var source = new SourceImpact();
+        await WorkspaceAnalysis.ChangedGeneratedAsync(source, current, old, new HashSet<string>(), default);
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
     }
 
     [Test]
@@ -186,6 +220,121 @@ public class ImpactGeneratorTests
         await Assert.That(before).IsNotNull();
         await Assert.That(before!.GetDocumentIdsWithFilePath(added)).IsEmpty();
         await Assert.That(workspace.CurrentSolution.GetDocumentIdsWithFilePath(added)).IsNotEmpty();
+    }
+
+    [Test]
+    public async Task A_Deleted_CSharp_File_Is_Restored_In_The_Role_Its_Project_Gave_It()
+    {
+        using var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: Path.GetFullPath("Fixture/Fixture.csproj")));
+        var info = new ImpactProject(Path.GetFullPath("Fixture/Fixture.csproj"))
+        {
+            Inputs = { "Fixture/Rules.cs", "Fixture/Code.cs", "Fixture/Both.cs" },
+            AnalyzerInputs = { "Fixture/Rules.cs", "Fixture/Both.cs" },
+            Sources = { "Fixture/Code.cs", "Fixture/Both.cs" }
+        };
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Rules.cs"] = "rule",
+            ["Fixture/Code.cs"] = "class Code { }",
+            ["Fixture/Both.cs"] = "class Both { }"
+        }, [info]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+
+        // A C# file that is only an AdditionalFiles input is restored for generators to read, not compiled.
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Rules.cs", "Both.cs" });
+        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Code.cs", "Both.cs" });
+    }
+
+    [Test]
+    public async Task A_Deleted_CSharp_Named_Global_Config_Is_Restored_As_An_Analyzer_Config()
+    {
+        // A project can list a file under any name in GlobalAnalyzerConfigFiles; its options reach generators only as a config.
+        using var workspace = new AdhocWorkspace();
+        var projectPath = Path.GetFullPath("Fixture/Fixture.csproj");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: projectPath));
+        var info = new ImpactProject(projectPath)
+        {
+            Inputs = { "Fixture/Rules.cs", "Fixture/Text.cs" },
+            AnalyzerInputs = { "Fixture/Rules.cs", "Fixture/Text.cs" }
+        };
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Rules.cs"] = "is_global = true\nbuild_property.EmitRegistry = true",
+            ["Fixture/Text.cs"] = "class Template { }"
+        }, [info]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+        await Assert.That(restored.AnalyzerConfigDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Rules.cs" });
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Text.cs" });
+        await Assert.That(restored.Documents).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Deleted_Analyzer_Input_Is_Restored_In_The_Item_Roles_The_Evaluation_Recorded()
+    {
+        // An AdditionalFiles entry can hold config text; a generator reads it through AdditionalTextsProvider, so its contents
+        // do not decide its role. A file listed both as AdditionalFiles and as a global config is restored as both.
+        using var workspace = new AdhocWorkspace();
+        var projectPath = Path.GetFullPath("Fixture/Fixture.csproj");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: projectPath));
+        var current = new ImpactProject(projectPath);
+        var previous = new ImpactProject(projectPath)
+        {
+            Inputs = { "Fixture/Text.cs", "Fixture/Options.txt", "Fixture/Both.cs", "Fixture/Plain.ini" },
+            AnalyzerInputs = { "Fixture/Text.cs", "Fixture/Options.txt", "Fixture/Both.cs", "Fixture/Plain.ini" },
+            AdditionalFiles = { "Fixture/Text.cs", "Fixture/Options.txt", "Fixture/Both.cs" },
+            AnalyzerConfigs = { "Fixture/Both.cs", "Fixture/Plain.ini" }
+        };
+        GraphStore.MergeBaseline([current], [previous]);
+
+        const string config = "is_global = true\nbuild_property.EmitRegistry = true";
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Text.cs"] = config,
+            ["Fixture/Options.txt"] = config,
+            ["Fixture/Both.cs"] = config,
+            // A global config listed under a name and with contents that do not say so.
+            ["Fixture/Plain.ini"] = "build_property.EmitRegistry = true"
+        }, [current]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Text.cs", "Options.txt", "Both.cs" });
+        await Assert.That(restored.AnalyzerConfigDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Both.cs", "Plain.ini" });
+        await Assert.That(restored.Documents).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Deleted_File_That_Was_Compiled_And_An_Analyzer_Input_Is_Restored_In_Both_Roles()
+    {
+        // After the deletion the current evaluation no longer lists the wildcard file at all; the merge base says it was compiled
+        // and read by generators.
+        using var workspace = new AdhocWorkspace();
+        var projectPath = Path.GetFullPath("Fixture/Fixture.csproj");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: projectPath));
+        var current = new ImpactProject(projectPath);
+        var previous = new ImpactProject(projectPath)
+        {
+            Inputs = { "Fixture/Both.cs", "Fixture/Rules.cs" },
+            AnalyzerInputs = { "Fixture/Both.cs", "Fixture/Rules.cs" },
+            Sources = { "Fixture/Both.cs" }
+        };
+        GraphStore.MergeBaseline([current], [previous]);
+
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Both.cs"] = "class Both { }",
+            ["Fixture/Rules.cs"] = "rule"
+        }, [current]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Both.cs" });
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Both.cs", "Rules.cs" });
     }
 
     [Test]

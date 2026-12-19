@@ -12,7 +12,7 @@ internal static class ImpactOptions
     [
         new("action", $"Repository operation (default list). Choose from {Actions}", ImpactArity.ZeroOrOne),
         new("base", "Git revision (default origin/main)", ImpactArity.ZeroOrOne),
-        new("project", "Repository-relative test project", ImpactArity.ZeroOrOne),
+        new("project", "Repository-relative test project(s)", ImpactArity.ZeroOrMore),
         new("configuration", "MSBuild configuration (default Debug)", ImpactArity.ZeroOrOne),
         new("runtime", "Runtime identifier", ImpactArity.ZeroOrOne),
         new("mode", "conservative, balanced or aggressive", ImpactArity.ZeroOrOne),
@@ -29,7 +29,8 @@ internal static class ImpactOptions
         new("why", "Filter explanations by test or project name", ImpactArity.ZeroOrOne),
         new("shadow", "Run all tests and validate selection", ImpactArity.Zero),
         new("parallel", "Concurrent test projects for run (1-32)", ImpactArity.ZeroOrOne),
-        new("no-build", "Reuse existing test binaries for run", ImpactArity.Zero),
+        new("no-build", "Reuse existing test binaries for run, index, or list --impact-export", ImpactArity.Zero),
+        new("impact-export", "Write one replayable --impact-plan file per test project into a directory (for list)", ImpactArity.ZeroOrOne),
         new("treenode-filter", "Restrict run to a test filter", ImpactArity.ZeroOrOne),
         new("report", "Shadow report or explorer output path", ImpactArity.ZeroOrOne),
         new("open", "Open explorer output in a browser", ImpactArity.Zero),
@@ -77,8 +78,10 @@ internal static class ImpactOptions
             return "Use --cache stats|clear or --cache import|export --archive <file>.";
         }
 
-        if ((Has("shadow") || Has("parallel") || Has("no-build") || Has("treenode-filter")) && action != "run" ||
-            (Has("format") || Has("solution")) && action != "list" ||
+        if ((Has("shadow") || Has("parallel") || Has("treenode-filter")) && action != "run" ||
+            Has("no-build") && action != "run" && action != "index" && !(action == "list" && Has("impact-export")) ||
+            (Has("format") || Has("solution") || Has("impact-export")) && action != "list" ||
+            Has("impact-export") && (Has("format") || Has("solution")) ||
             Has("json") && action is not ("list" or "explain" or "deploy") ||
             Has("why") && action != "explain" || Has("html") && action != "graph" ||
             Has("report") && action != "explore" && !Has("shadow") ||

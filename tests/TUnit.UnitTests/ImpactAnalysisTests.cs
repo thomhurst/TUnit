@@ -1965,4 +1965,1483 @@ public class ImpactAnalysisTests
         await Assert.That(WorkspaceAnalysis.ReferenceKeys(references.AsEnumerable().Reverse()).SequenceEqual(keys)).IsTrue();
         await Assert.That(WorkspaceAnalysis.ReferenceKeys([("a", [], false), ("b", [], false)]).SequenceEqual(keys)).IsFalse();
     }
+
+    [Test]
+    public async Task Symbol_Level_Surface_Diff_Only_Rebinds_Files_Mentioning_Changed_Declaration()
+    {
+        // Issue #8201: adding a new public static method to a shared helper should only invalidate files mentioning the new name.
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public static class Helper { public static int Add(int a, int b) => a + b; }", path: "Helper.cs");
+        var afterTree = CSharpSyntaxTree.ParseText("namespace Lib; public static class Helper { public static int Add(int a, int b) => a + b; public static int Twice(int a) => a * 2; }", path: "Helper.cs");
+        var consumerA = CSharpSyntaxTree.ParseText("namespace App; public static class ConsumerA { public static int Run() => Lib.Helper.Add(1, 2); }", path: "ConsumerA.cs");
+        var consumerB = CSharpSyntaxTree.ParseText("namespace App; public static class ConsumerB { public static int Run() => Lib.Helper.Twice(2); }", path: "ConsumerB.cs");
+
+        var oldSurface = WorkspaceCache.ExtractSurface(beforeTree, "old-surf", default);
+        var newSurface = WorkspaceCache.ExtractSurface(afterTree, "new-surf", default);
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Helper.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: oldSurface)
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Helper.cs"] = newSurface
+            });
+
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Twice"]);
+        await Assert.That(diff.ChangedBaseTypes).IsEmpty();
+
+        // Index ConsumerA and ConsumerB in a compilation, then refresh with invalidatedNames = {"Twice"}.
+        var compilation = CSharpCompilation.Create("App", [afterTree, consumerA, consumerB], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var hashes = WorkspaceAnalysis.HashFiles(compilation, default);
+        var (initial, initialBound) = WorkspaceAnalysis.Refresh(compilation, null, hashes, default, reachable: true);
+        await Assert.That(initialBound).IsEqualTo(3);
+
+        var (_, rebound) = WorkspaceAnalysis.Refresh(compilation, initial, hashes, default, reachable: true,
+            invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // Only ConsumerB.cs mentions Twice; ConsumerA.cs (which calls Helper.Add) is reused without rebinding.
+        await Assert.That(rebound).IsEqualTo(1);
+
+        // When Helper.cs itself is also edited (different hash), Helper.cs + ConsumerB.cs rebind (2), ConsumerA.cs stays cached.
+        var editedHashes = new Dictionary<string, string>(hashes) { ["Helper.cs"] = "changed-hash" };
+        var (_, reboundWithEdit) = WorkspaceAnalysis.Refresh(compilation, initial, editedHashes, default, reachable: true,
+            invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(reboundWithEdit).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Changed_Constant_Invalidates_Constants_And_Enum_Values_That_Forward_It()
+    {
+        // ForwardedKey keeps its tokens when ResourceKey's value changes, but callers inline the new value.
+        var keysBefore = CSharpSyntaxTree.ParseText("namespace Lib; public static class Keys { public const string ResourceKey = \"Greeting\"; }", path: "Keys.cs");
+        var keysAfter = CSharpSyntaxTree.ParseText("namespace Lib; public static class Keys { public const string ResourceKey = \"Farewell\"; }", path: "Keys.cs");
+        var forward = CSharpSyntaxTree.ParseText("""
+            namespace Lib;
+            public static class Forward
+            {
+                public const string ForwardedKey = Keys.ResourceKey;
+                public const string Suffixed = ForwardedKey + "!";
+                public const int Unrelated = 1;
+            }
+            public enum Kind { First = Forward.Suffixed == "Greeting!" ? 1 : 2, Second }
+            """, path: "Forward.cs");
+        var consumer = CSharpSyntaxTree.ParseText("namespace Lib; public static class Consumer { public static string Read() => Forward.Suffixed; }", path: "Consumer.cs");
+        var other = CSharpSyntaxTree.ParseText("namespace Lib; public static class Other { public static int Read() => Forward.Unrelated; }", path: "Other.cs");
+
+        // In the same project: the local diff names the forwarding constants and the enum value too.
+        var forwardSurface = WorkspaceCache.ExtractSurface(forward, "forward", default);
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Keys.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(keysBefore, "old", default)),
+                ["Forward.cs"] = new("h2", new SourceImpact().Snapshot(), Surface: forwardSurface)
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Keys.cs"] = WorkspaceCache.ExtractSurface(keysAfter, "new", default),
+                ["Forward.cs"] = forwardSurface
+            });
+        await Assert.That(diff.ProjectWide).IsFalse();
+        // Second is First plus one.
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["ResourceKey", "ForwardedKey", "Suffixed", "First", "Second"]);
+
+        // From a dependency: the incoming name expands over this project's surfaces, and the result is what flows downstream.
+        var incoming = new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "ResourceKey" }, new(StringComparer.Ordinal));
+        var expanded = WorkspaceCache.Expand(incoming, [forwardSurface]);
+        await Assert.That(expanded.ChangedNames).IsEquivalentTo(["ResourceKey", "ForwardedKey", "Suffixed", "First", "Second"]);
+        await Assert.That(WorkspaceCache.Expand(new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "Elsewhere" }, new(StringComparer.Ordinal)),
+            [forwardSurface]).ChangedNames).IsEquivalentTo(["Elsewhere"]);
+
+        // A file that names only the forwarding constant rebinds; one that names an unrelated constant stays cached.
+        var beforeCompilation = CSharpCompilation.Create("Lib", [keysBefore, forward, consumer, other], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        // Both fixture compilations must be valid, so the rebind count reflects binding rather than an error in the enum initializer.
+        await Assert.That(beforeCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(keysBefore, keysAfter);
+        await Assert.That(afterCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var (_, rebound) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // Keys.cs (edited), Forward.cs (names ResourceKey) and Consumer.cs (names Suffixed); not Other.cs.
+        await Assert.That(rebound).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Adding_An_Interface_Member_Rebinds_Implementers_That_Do_Not_Name_It()
+    {
+        // Derived implements the new IContract.Run with the Run it inherits from Base, without naming Run.
+        const string Before = "namespace Lib; public interface IContract { } public interface IChild : IContract { }";
+        const string After = "namespace Lib; public interface IContract { void Run(); } public interface IChild : IContract { }";
+        var beforeTree = CSharpSyntaxTree.ParseText(Before, path: "IContract.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(After, path: "IContract.cs");
+        var baseTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Base { public void Run() { } }", path: "Base.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace Lib; public class Derived : Base, IContract { }", path: "Derived.cs");
+        var child = CSharpSyntaxTree.ParseText("namespace Lib; public class Child : Base, IChild { }", path: "Child.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["IContract.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["IContract.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default)
+            });
+        await Assert.That(diff.ProjectWide).IsFalse();
+        // The interface and the interface that extends it, so implementers of either rebind.
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Run", "IContract", "IChild"]);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, baseTree, derived, child, unrelated], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, rebound) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // IContract.cs (edited), Derived.cs and Child.cs. Base.cs only declares Run, and Other.cs names nothing that changed.
+        await Assert.That(rebound).IsEqualTo(3);
+        foreach (var (file, type) in new[] { ("Derived.cs", "Lib.Derived"), ("Child.cs", "Lib.Child") })
+        {
+            var implements = refreshed.Files[file].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == type).SelectMany(pair => pair.Value.Implements).ToArray();
+            await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.Contains("Base")))).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task An_Interface_That_Extends_A_Changed_One_Through_An_Alias_Rebinds_Its_Implementers()
+    {
+        // IChild names IContract only through a local alias; Worker implements the new Run with the one it inherits from Base.
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { }", path: "IContract.cs");
+        var afterTree = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { void Run(); }", path: "IContract.cs");
+        var child = CSharpSyntaxTree.ParseText("using Parent = Lib.IContract; namespace Lib; public interface IChild : Parent { }", path: "IChild.cs");
+        var baseTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Base { public void Run() { } }", path: "Base.cs");
+        var worker = CSharpSyntaxTree.ParseText("namespace Lib; public class Worker : Base, IChild { }", path: "Worker.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { child, baseTree, worker, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["IContract.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["IContract.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        // Worker too: a class that derives from a changed interface.
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Run", "IContract", "Parent", "IChild", "Worker"]);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, rebound) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // IContract.cs (edited), IChild.cs (names IContract) and Worker.cs (names IChild); Base.cs declares Run, Other.cs nothing.
+        await Assert.That(rebound).IsEqualTo(3);
+        var implements = refreshed.Files["Worker.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Worker")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.Contains("Base")))).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Class_That_Derives_From_A_Changed_One_Through_An_Alias_Rebinds_Its_Implementers()
+    {
+        // Middle names Base only through a local alias; Derived inherits Run from GrandBase until Base redeclares it.
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Base : GrandBase { }", path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Base : GrandBase { public new void Run() { } }", path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public void Run() { } } public interface IContract { void Run(); }", path: "GrandBase.cs");
+        var middle = CSharpSyntaxTree.ParseText("using Parent = Lib.Base; namespace Lib; public class Middle : Parent { }", path: "Middle.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace Lib; public class Derived : Middle, IContract { }", path: "Derived.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { grand, middle, derived, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Parent");
+        await Assert.That(diff.ChangedNames).Contains("Middle");
+        await Assert.That(diff.ChangedNames).Contains("Derived");
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.Contains("Lib.Base")))).IsTrue();
+    }
+
+    [Test]
+    [Arguments("public static readonly ResourceManager Manager = new(\"Lib.{0}\", typeof(Holder).Assembly);")]
+    [Arguments("public static ResourceManager Manager { get; } = new ResourceManager(\"Lib.{0}\", typeof(Holder).Assembly);")]
+    [Arguments("private static ResourceManager? _manager; public static ResourceManager Manager => _manager ??= new(\"Lib.{0}\", typeof(Holder).Assembly);")]
+    public async Task Retargeting_A_Resource_Manager_Rebinds_Readers_In_Other_Files(string member)
+    {
+        // A reader records the base name that the manager's construction gives, which no declaration token of the member spells.
+        const string header = "using System.Resources; namespace Lib; public static class Holder { ";
+        var beforeTree = CSharpSyntaxTree.ParseText(header + member.Replace("{0}", "One") + " }", path: "Holder.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(header + member.Replace("{0}", "Two") + " }", path: "Holder.cs");
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }", path: "Reader.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { reader, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Holder.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Holder.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Manager");
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, rebound) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // Holder.cs (edited) and Reader.cs (names Manager); Other.cs is reused.
+        await Assert.That(rebound).IsEqualTo(2);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]);
+
+        static string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files["Reader.cs"].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
+    [Arguments("a constructor assignment")]
+    [Arguments("a constant in another file")]
+    public async Task Retargeting_A_Manager_Without_Changing_Its_Declaration_Rebinds_Readers(string scenario)
+    {
+        // The surface hashes here are the ones production computes: declaration tokens without bodies. A manager whose base name
+        // changes in a constructor body, or through a constant declared elsewhere, must still rebind the files that read it.
+        var constructor = scenario == "a constructor assignment";
+        var holderBefore = constructor
+            ? "using System.Resources; namespace Lib; public static class Holder { public static readonly ResourceManager Manager; static Holder() { Manager = new(\"Lib.One\", typeof(Holder).Assembly); } }"
+            : "using System.Resources; namespace Lib; public static class Holder { public static readonly ResourceManager Manager = new(Keys.ResourceBase, typeof(Holder).Assembly); }";
+        var holderAfter = constructor ? holderBefore.Replace("Lib.One", "Lib.Two") : holderBefore;
+        var keysBefore = "namespace Lib; public static class Keys { public const string ResourceBase = \"Lib.One\"; }";
+        var keysAfter = constructor ? keysBefore : keysBefore.Replace("Lib.One", "Lib.Two");
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }", path: "Reader.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        SyntaxTree[] before = [CSharpSyntaxTree.ParseText(holderBefore, path: "Holder.cs"), CSharpSyntaxTree.ParseText(keysBefore, path: "Keys.cs"), reader, unrelated];
+        SyntaxTree[] after = [CSharpSyntaxTree.ParseText(holderAfter, path: "Holder.cs"), CSharpSyntaxTree.ParseText(keysAfter, path: "Keys.cs"), reader, unrelated];
+        var previous = before.ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t)));
+        var current = after.ToDictionary(t => t.FilePath, Surface);
+
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, current), current.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Manager");
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", before, ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(before[0], after[0]).ReplaceSyntaxTree(before[1], after[1]);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]).Because(scenario);
+
+        static WorkspaceCache.FileSurface Surface(SyntaxTree tree) =>
+            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default);
+
+        static string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files["Reader.cs"].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
+    public async Task Published_Surfaces_Describe_The_Text_The_Compilation_Indexed()
+    {
+        // The warm path reads each file's surface before the compilation reads the file again. An edit in between must not publish
+        // the earlier surface beside the new text's hash and bindings.
+        var root = Path.Combine(Path.GetTempPath(), "impact-surfaces-root");
+        var path = Path.Combine(root, "Code.cs");
+        var readTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Code { public int Get() => 1; }", path: path);
+        var compiledTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Code { public int Get() => 1; public int Added() => 2; }", path: path);
+        var key = WorkspaceCache.NormalizePath(path, root);
+        var readSurface = WorkspaceCache.ExtractSurface(readTree, Convert.ToHexString(WorkspaceAnalysis.Digest(readTree, false, default)), default);
+        var readHashes = new Dictionary<string, string> { [key] = Convert.ToHexString(WorkspaceAnalysis.Digest(readTree, true, default)) };
+        var readSurfaces = new Dictionary<string, WorkspaceCache.FileSurface> { [key] = readSurface };
+
+        var edited = CSharpCompilation.Create("Lib", [compiledTree], ImpactReachabilityTests.References);
+        var editedSurfaces = WorkspaceAnalysis.SurfacesForCompilation(edited, WorkspaceAnalysis.HashFiles(edited, default), readSurfaces, readHashes,
+            new HashSet<string>(), new Dictionary<string, string>(), root, default);
+        await Assert.That(ReferenceEquals(editedSurfaces[key], readSurface)).IsFalse();
+        await Assert.That(editedSurfaces[key].SimpleNames.Values).Contains("Added");
+
+        // Unchanged text keeps the surface already read.
+        var same = CSharpCompilation.Create("Lib", [readTree], ImpactReachabilityTests.References);
+        var sameSurfaces = WorkspaceAnalysis.SurfacesForCompilation(same, WorkspaceAnalysis.HashFiles(same, default), readSurfaces, readHashes,
+            new HashSet<string>(), new Dictionary<string, string>(), root, default);
+        await Assert.That(ReferenceEquals(sameSurfaces[key], readSurface)).IsTrue();
+    }
+
+    [Test]
+    public async Task Retargeting_A_Manager_In_Another_Partial_Part_Rebinds_Readers()
+    {
+        // HolderInit.cs assigns the manager that Holder.cs declares, with a target-typed construction that never spells ResourceManager.
+        const string declaration = "using System.Resources; namespace Lib; public static partial class Holder { public static readonly ResourceManager Manager; }";
+        const string initBefore = "namespace Lib; public static partial class Holder { static Holder() { Manager = new(\"Lib.One\", typeof(Holder).Assembly); } }";
+        var initAfter = initBefore.Replace("Lib.One", "Lib.Two");
+        var holder = CSharpSyntaxTree.ParseText(declaration, path: "Holder.cs");
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }", path: "Reader.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var before = CSharpSyntaxTree.ParseText(initBefore, path: "HolderInit.cs");
+        var after = CSharpSyntaxTree.ParseText(initAfter, path: "HolderInit.cs");
+        SyntaxTree[] unchanged = [holder, reader, unrelated];
+        // Holder.cs declares the manager, so every part of Holder, in any file, is one that may retarget it.
+        var holders = WorkspaceCache.ProjectManagerHolders([.. unchanged, after], new HashSet<string>(), default);
+        await Assert.That(holders).Count().IsEqualTo(1);
+        var previous = unchanged.Append(before).ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t, holders)));
+        var current = unchanged.Append(after).ToDictionary(t => t.FilePath, t => Surface(t, holders));
+
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, current), current.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Holder");
+        // The warm path learns the holders from the reused surfaces.
+        await Assert.That(WorkspaceCache.ProjectManagerHolders(current.Values)).IsEquivalentTo(holders);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [.. unchanged, before], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(before, after);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]);
+        await Assert.That(ReferenceEquals(refreshed.Files["Other.cs"], initial.Files["Other.cs"])).IsTrue();
+
+        static WorkspaceCache.FileSurface Surface(SyntaxTree tree, HashSet<string> holders) =>
+            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default, null, holders);
+
+        static string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files["Reader.cs"].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
+    public async Task A_Partial_Type_Without_Resource_Managers_Keeps_Body_Edits_Narrow()
+    {
+        // ServiceInit.cs assigns a target-typed construction to a field of a partial type that no part gives a ResourceManager.
+        const string declaration = "namespace Lib; public sealed class Client { public Client(int retries) { } } public partial class Service { private Client _client; public void Call() { } }";
+        const string initBefore = "namespace Lib; public partial class Service { public Service() { _client = new(1); } }";
+        var trees = new[]
+        {
+            CSharpSyntaxTree.ParseText(declaration, path: "Service.cs"),
+            CSharpSyntaxTree.ParseText("namespace Lib; public static class Caller { public static void Run() => new Service().Call(); }", path: "Caller.cs")
+        };
+        var before = CSharpSyntaxTree.ParseText(initBefore, path: "ServiceInit.cs");
+        var after = CSharpSyntaxTree.ParseText(initBefore.Replace("new(1)", "new(2)"), path: "ServiceInit.cs");
+        var compilation = CSharpCompilation.Create("Lib", [.. trees, after], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        var holders = WorkspaceCache.ProjectManagerHolders([.. trees, after], new HashSet<string>(), default);
+        await Assert.That(holders).IsEmpty();
+        var previous = trees.Append(before).ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t, holders)));
+        var current = trees.Append(after).ToDictionary(t => t.FilePath, t => Surface(t, holders));
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, current), current.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEmpty();
+
+        static WorkspaceCache.FileSurface Surface(SyntaxTree tree, HashSet<string> holders) =>
+            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default, null, holders);
+    }
+
+    [Test]
+    public async Task Retargeting_A_Manager_Declared_Through_A_Global_Alias_In_Another_File_Rebinds_Readers()
+    {
+        // GlobalUsings.cs names ResourceManager RM for the whole project; Holder.cs never spells ResourceManager.
+        var root = Path.Combine(Path.GetTempPath(), "impact-global-alias-root");
+        const string holderBefore = "namespace Lib; public static class Holder { public static readonly RM Manager = new(\"Lib.One\", typeof(Holder).Assembly); }";
+        var globals = CSharpSyntaxTree.ParseText("global using RM = System.Resources.ResourceManager;", path: Path.Combine(root, "GlobalUsings.cs"));
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }",
+            path: Path.Combine(root, "Reader.cs"));
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: Path.Combine(root, "Other.cs"));
+        var before = CSharpSyntaxTree.ParseText(holderBefore, path: Path.Combine(root, "Holder.cs"));
+        var after = CSharpSyntaxTree.ParseText(holderBefore.Replace("Lib.One", "Lib.Two"), path: Path.Combine(root, "Holder.cs"));
+        SyntaxTree[] unchanged = [globals, reader, unrelated];
+        var beforeCompilation = CSharpCompilation.Create("Lib", [.. unchanged, before], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(before, after);
+        await Assert.That(afterCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        // The surfaces production extracts from each compilation.
+        var beforeSurfaces = Surfaces(beforeCompilation);
+        var afterSurfaces = Surfaces(afterCompilation);
+        var holderKey = WorkspaceCache.NormalizePath(after.FilePath, root);
+        var previous = beforeSurfaces.ToDictionary(pair => pair.Key, pair => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: pair.Value));
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, afterSurfaces), afterSurfaces.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Manager");
+
+        // The warm path extracts the edited file alone, with the aliases that the reused surfaces recorded: the same surface.
+        var warmAliases = WorkspaceCache.ProjectManagerAliases(beforeSurfaces.Where(pair => pair.Key != holderKey).Select(pair => pair.Value));
+        await Assert.That(warmAliases).IsEquivalentTo(["RM"]);
+        var warm = WorkspaceCache.ExtractSurface(after, Convert.ToHexString(WorkspaceAnalysis.Digest(after, false, default)), default, warmAliases);
+        await Assert.That(warm.SurfaceHash).IsEqualTo(afterSurfaces[holderKey].SurfaceHash);
+
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]);
+        await Assert.That(ReferenceEquals(refreshed.Files[unrelated.FilePath], initial.Files[unrelated.FilePath])).IsTrue();
+
+        Dictionary<string, WorkspaceCache.FileSurface> Surfaces(Compilation compilation) => WorkspaceAnalysis.SurfacesForCompilation(compilation,
+            WorkspaceAnalysis.HashFiles(compilation, default), new Dictionary<string, WorkspaceCache.FileSurface>(), new Dictionary<string, string>(),
+            new HashSet<string>(), new Dictionary<string, string>(), root, default);
+
+        string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files[reader.FilePath].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
+    public async Task A_Field_Initializer_Edit_In_A_Type_Without_Resource_Managers_Changes_No_Name()
+    {
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Box.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(
+                    CSharpSyntaxTree.ParseText("namespace Lib; public static class Box { public static readonly string Name = \"One\"; static void M() { } }"), "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Box.cs"] = WorkspaceCache.ExtractSurface(
+                    CSharpSyntaxTree.ParseText("namespace Lib; public static class Box { public static readonly string Name = \"Two\"; static void M() { var x = 1; } }"), "new", default)
+            });
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("public enum Kind { First = 254, Second, Third = 7 }", "public enum Kind { First = 255, Second, Third = 7 }", new[] { "First", "Second" })]
+    [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { First, Inserted, Second, Third }", new[] { "Inserted", "Second", "Third" })]
+    [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { Second, First, Third }", new[] { "First", "Second", "Third" })]
+    [Arguments("public enum Kind { First, Second, Third = 9, Fourth }", "public enum Kind { First, Second = 4, Third = 9, Fourth }", new[] { "Second" })]
+    public async Task An_Implicit_Enum_Value_Changes_With_Its_Predecessor(string before, string after, string[] expected)
+    {
+        // Pick((int)Kind.Second) can bind to another overload when Second's implicit value moves past a type's range.
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Kind.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; " + before), "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Kind.cs"] = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; " + after), "new", default)
+            });
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(expected);
+    }
+
+    [Test]
+    public async Task A_Constant_That_Reads_An_Implicit_Enum_Value_Changes_When_The_Enum_Starts_Elsewhere()
+    {
+        // Key keeps its tokens when Kind starts at 1, but (int)Kind.Second is then 2 and Key's inlined value changes.
+        var kindBefore = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; public enum Kind { First = 0, Second }"), "old", default);
+        var kindAfter = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("namespace Lib; public enum Kind { First = 1, Second }"), "new", default);
+        var keys = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText(
+            "namespace Lib; public static class Keys { public const string Key = (int)Kind.Second == 1 ? \"Greeting\" : \"Farewell\"; }"), "keys", default);
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Kind.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: kindBefore),
+                ["Keys.cs"] = new("h2", new SourceImpact().Snapshot(), Surface: keys)
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface> { ["Kind.cs"] = kindAfter, ["Keys.cs"] = keys });
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["First", "Second", "Key"]);
+    }
+
+    [Test]
+    public async Task A_File_Compared_As_A_Whole_Still_Expands_A_Scoped_Diff()
+    {
+        // Forward.cs is unchanged. A nullable context does not make it project-wide; a conditional block does, but its
+        // forwarding constants are still known, so the dependency's changed Key reaches readers of KeyForReader either way.
+        var incoming = new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "Key" }, new(StringComparer.Ordinal));
+        var nullable = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("""
+            #nullable enable
+            namespace Lib;
+            public static class Forward { public const string KeyForReader = Keys.Key; public static string? Maybe() => null; }
+            """), "nullable", default);
+        await Assert.That(nullable.ProjectWide).IsFalse();
+        await Assert.That(WorkspaceCache.Expand(incoming, [nullable]).ChangedNames).IsEquivalentTo(["Key", "KeyForReader"]);
+
+        var conditional = WorkspaceCache.ExtractSurface(CSharpSyntaxTree.ParseText("""
+            namespace Lib;
+            public static class Forward
+            {
+            #if DEBUG
+                public static int Debug => 1;
+            #endif
+                public const string KeyForReader = Keys.Key;
+            }
+            """), "conditional", default);
+        await Assert.That(conditional.ProjectWide).IsTrue();
+        await Assert.That(WorkspaceCache.Expand(incoming, [conditional]).ChangedNames).IsEquivalentTo(["Key", "KeyForReader"]);
+
+        // A file that the compilation holds as several trees keeps the maps of each.
+        var linked = WorkspaceCache.ExtractSurface([
+            CSharpSyntaxTree.ParseText("namespace Lib; public static partial class Forward { public const string KeyForReader = Keys.Key; }"),
+            CSharpSyntaxTree.ParseText("namespace Lib; public static partial class Forward { public const string Other = \"x\"; }")], "linked", default);
+        await Assert.That(linked.ProjectWide).IsTrue();
+        await Assert.That(WorkspaceCache.Expand(incoming, [linked]).ChangedNames).IsEquivalentTo(["Key", "KeyForReader"]);
+
+        // A surface saved without its maps cannot say what else changes, so a non-empty diff rebinds everything; an empty one does not.
+        var unknown = new WorkspaceCache.FileSurface("old", true, [], [], [], []);
+        await Assert.That(WorkspaceCache.Expand(incoming, [unknown]).ProjectWide).IsTrue();
+        await Assert.That(WorkspaceCache.Expand(WorkspaceCache.SurfaceDiff.Empty, [unknown]).ProjectWide).IsFalse();
+    }
+
+    [Test]
+    public async Task Redeclaring_A_Base_Member_Rebinds_Derived_Implementers_That_Do_Not_Name_It()
+    {
+        // Derived implements IContract.Run with GrandBase.Run until Base hides it with its own Run. Derived names neither Run nor
+        // GrandBase, and Further derives from Derived without naming Base.
+        const string Before = "namespace Lib; public class Base : GrandBase { }";
+        const string After = "namespace Lib; public class Base : GrandBase { public new void Run() { } }";
+        var beforeTree = CSharpSyntaxTree.ParseText(Before, path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(After, path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public void Run() { } }", path: "GrandBase.cs");
+        var contract = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { void Run(); }", path: "IContract.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace Lib; public class Derived : Base, IContract { }", path: "Derived.cs");
+        var further = CSharpSyntaxTree.ParseText("namespace Lib; public class Further : Derived { }", path: "Further.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { grand, contract, derived, further, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Run", "Base", "Derived", "Further"]);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.StartsWith("Lib.Base::", StringComparison.Ordinal)))).IsTrue();
+        await Assert.That(refreshed.Files["Other.cs"]).IsSameReferenceAs(initial.Files["Other.cs"]);
+
+        // A public static member can fill a static abstract slot of an interface in any project, so adding one marks its class.
+        var helper = DiffOneFile("namespace Lib; public class Base { }", "namespace Lib; public class Base { public static int Twice(int a) => a * 2; }");
+        await Assert.That(helper.ChangedNames).IsEquivalentTo(["Twice", "Base"]);
+        // A private static helper cannot fill a slot, so it keeps derived indexes.
+        var hidden = DiffOneFile("namespace Lib; public class Base { }", "namespace Lib; public class Base { private static int Twice(int a) => a * 2; }");
+        await Assert.That(hidden.ChangedNames).IsEquivalentTo(["Twice"]);
+    }
+
+    [Test]
+    public async Task Redeclaring_A_Static_Base_Member_Rebinds_Implementers_Of_A_Slot_Declared_In_Another_Project()
+    {
+        // Library project: GrandBase.Run fills the slot until Base hides it. Consumer project: the static abstract IContract.Run and Derived.
+        const string Before = "namespace Lib; public class Base : GrandBase { }";
+        const string After = "namespace Lib; public class Base : GrandBase { public new static void Run() { } }";
+        var beforeTree = CSharpSyntaxTree.ParseText(Before, path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(After, path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public static void Run() { } }", path: "GrandBase.cs");
+        var contract = CSharpSyntaxTree.ParseText("namespace App; public interface IContract { static abstract void Run(); }", path: "IContract.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace App; public class Derived : Lib.Base, IContract { }", path: "Derived.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace App; public class Other { public void Go() { } }", path: "Other.cs");
+
+        // The library's own diff knows no static slot, yet must still name Base.
+        var libraryDiff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default)),
+                ["GrandBase.cs"] = new("h", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(grand, "g", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default),
+                ["GrandBase.cs"] = WorkspaceCache.ExtractSurface(grand, "g", default)
+            });
+        await Assert.That(libraryDiff.ProjectWide).IsFalse();
+        await Assert.That(libraryDiff.ChangedNames).Contains("Base");
+
+        // The consumer expands the incoming names over its own surfaces, as the warm path does.
+        var consumerDiff = WorkspaceCache.Expand(libraryDiff, [
+            WorkspaceCache.ExtractSurface(contract, "c", default),
+            WorkspaceCache.ExtractSurface(derived, "d", default),
+            WorkspaceCache.ExtractSurface(unrelated, "o", default)]);
+        await Assert.That(consumerDiff.ChangedNames).Contains("Derived");
+
+        var references = ImpactReachabilityTests.References;
+        var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+        var libraryBefore = CSharpCompilation.Create("Lib", [beforeTree, grand], references, options);
+        var libraryAfter = libraryBefore.ReplaceSyntaxTree(beforeTree, afterTree);
+        var consumerBefore = CSharpCompilation.Create("App", [contract, derived, unrelated], [.. references, libraryBefore.ToMetadataReference()], options);
+        var consumerAfter = consumerBefore.ReplaceReference(consumerBefore.References.Last(), libraryAfter.ToMetadataReference());
+        var (initial, _) = WorkspaceAnalysis.Refresh(consumerBefore, null, WorkspaceAnalysis.HashFiles(consumerBefore, default), default, reachable: true);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(consumerAfter, initial, WorkspaceAnalysis.HashFiles(consumerAfter, default), default,
+            reachable: true, invalidatedNames: consumerDiff.ChangedNames, invalidatedBaseTypes: consumerDiff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "App.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.StartsWith("Lib.Base::", StringComparison.Ordinal)))).IsTrue();
+        await Assert.That(refreshed.Files["Other.cs"]).IsSameReferenceAs(initial.Files["Other.cs"]);
+    }
+
+    [Test]
+    public async Task Redeclaring_A_Static_Base_Member_Rebinds_Derived_Implementers_Of_A_Static_Abstract_Slot()
+    {
+        // GrandBase.Run fills the static abstract IContract.Run for Derived until Base hides it with its own static Run.
+        const string Before = "namespace Lib; public class Base : GrandBase { }";
+        const string After = "namespace Lib; public class Base : GrandBase { public new static void Run() { } }";
+        var beforeTree = CSharpSyntaxTree.ParseText(Before, path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(After, path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public static void Run() { } }", path: "GrandBase.cs");
+        var contract = CSharpSyntaxTree.ParseText("namespace Lib; public interface IContract { static abstract void Run(); }", path: "IContract.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace Lib; public class Derived : Base, IContract { }", path: "Derived.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { grand, contract, derived, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Run", "Base", "Derived"]);
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.StartsWith("Lib.Base::", StringComparison.Ordinal)))).IsTrue();
+        await Assert.That(refreshed.Files["Other.cs"]).IsSameReferenceAs(initial.Files["Other.cs"]);
+    }
+
+    [Test]
+    public async Task A_Raw_Hash_Describes_Only_The_Text_That_Was_Indexed()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-raw-hash-");
+        try
+        {
+            var file = Path.Combine(temp.FullName, "Code.cs");
+            await File.WriteAllTextAsync(file, "class Code { }");
+            var indexed = Microsoft.CodeAnalysis.Text.SourceText.From(await File.ReadAllTextAsync(file), System.Text.Encoding.UTF8);
+            await Assert.That(WorkspaceCache.RawFileSha256IfMatches(file, indexed)).IsEqualTo(WorkspaceCache.RawFileSha256(file));
+
+            // Edited after MSBuild read it: the hash would describe text that the index does not.
+            await File.WriteAllTextAsync(file, "class Code { int Value; }");
+            await Assert.That(WorkspaceCache.RawFileSha256IfMatches(file, indexed)).IsNull();
+            File.Delete(file);
+            await Assert.That(WorkspaceCache.RawFileSha256IfMatches(file, indexed)).IsNull();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    [Arguments("global using System.Linq; namespace Lib; public class A { }", true)]
+    [Arguments("[assembly: System.CLSCompliant(false)]\nnamespace Lib; public class A { }", true)]
+    [Arguments("namespace Lib; public class A { public static implicit operator int(A a) => 0; }", true)]
+    [Arguments("namespace Lib; public class A { public static int Twice(int a) => a * 2; }", false)]
+    public async Task Project_Wide_Surface_Changes_Fall_Back_To_Full_Reindex(string afterCode, bool expectsProjectWide)
+    {
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public class A { }", path: "A.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(afterCode, path: "A.cs");
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["A.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["A.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default)
+            });
+        await Assert.That(diff.ProjectWide).IsEqualTo(expectsProjectWide);
+    }
+
+    private static WorkspaceCache.SurfaceDiff DiffOneFile(string before, string after)
+    {
+        var beforeTree = CSharpSyntaxTree.ParseText(before, path: "A.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(after, path: "A.cs");
+        return WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["A.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["A.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default)
+            });
+    }
+
+    [Test]
+    [Arguments("using Result = A.Result; namespace Lib; public static class Factory { public static Result Make() => new(); }",
+        "using Result = B.Result; namespace Lib; public static class Factory { public static Result Make() => new(); }", "Make")]
+    [Arguments("namespace Lib { using Base = A.Base; public class Derived : Base { } }",
+        "namespace Lib { using Base = B.Base; public class Derived : Base { } }", "Derived")]
+    [Arguments("using A; namespace Lib; public static class Factory { public static Result Make() => new(); }",
+        "using B; namespace Lib; public static class Factory { public static Result Make() => new(); }", "Make")]
+    public async Task Changing_A_Local_Import_Invalidates_The_Declarations_It_Retargets(string before, string after, string name)
+    {
+        // The declaration tokens stay the same, but the alias or import makes them name another type.
+        var diff = DiffOneFile(before, after);
+        await Assert.That(diff.ProjectWide || diff.ChangedNames.Contains(name)).IsTrue();
+        if (name == "Derived")
+        {
+            await Assert.That(diff.ProjectWide || diff.ChangedBaseTypes.Contains("Lib.Derived")).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Body_Edit_With_Unchanged_Imports_Changes_No_Declaration()
+    {
+        var diff = DiffOneFile(
+            "using Result = A.Result; namespace Lib; public static class Factory { public static Result Make() => new(); }",
+            "using Result = A.Result; namespace Lib; public static class Factory { public static Result Make() { return new(); } }");
+        await Assert.That(diff.HasChanges).IsFalse();
+    }
+
+    [Test]
+    public async Task Adding_A_Constructor_To_A_Generic_Type_Invalidates_Callers_By_Type_Name()
+    {
+        // new Box<string>(1) binds to the added Box(int) overload; the caller names Box, not the type parameter.
+        var diff = DiffOneFile(
+            "namespace Lib; public class Box<T> { public Box(long value) { } }",
+            "namespace Lib; public class Box<T> { public Box(long value) { } public Box(int value) { } }");
+        await Assert.That(diff.ChangedNames).Contains("Box");
+        await Assert.That(diff.ChangedNames).DoesNotContain("T>");
+    }
+
+    [Test]
+    public async Task Dependency_Diff_Applies_Only_To_Indexes_Bound_Against_Its_Starting_Point()
+    {
+        // A scoped run can refresh a shared library without rebinding this project; its diff then starts after this index.
+        var diff = new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "Make" }, new(StringComparer.Ordinal));
+        var prior = WorkspaceAnalysis.DependencySurfaceKey(["lib-v2"]);
+        var current = WorkspaceAnalysis.DependencySurfaceKey(["lib-v3"]);
+        WorkspaceAnalysis.ProjectIndex Bound(string key) => new([], DependencySurfaceKey: key);
+
+        await Assert.That(WorkspaceAnalysis.DependencyDiff(Bound(prior), true, prior, current, diff)).IsSameReferenceAs(diff);
+        await Assert.That(WorkspaceAnalysis.DependencyDiff(Bound(current), true, prior, current, diff)).IsSameReferenceAs(diff);
+        var stale = WorkspaceAnalysis.DependencyDiff(Bound(WorkspaceAnalysis.DependencySurfaceKey(["lib-v1"])), true, prior, current, diff);
+        await Assert.That(stale.ProjectWide).IsTrue();
+        await Assert.That(WorkspaceAnalysis.DependencyDiff(null, false, prior, current, diff)).IsSameReferenceAs(diff);
+        // The order in which dependencies are listed does not matter.
+        await Assert.That(WorkspaceAnalysis.DependencySurfaceKey(["a", "b"])).IsEqualTo(WorkspaceAnalysis.DependencySurfaceKey(["b", "a"]));
+        await Assert.That(WorkspaceAnalysis.DependencySurfaceKey([])).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task A_Dependency_Compilation_Change_Reaches_Consumers_That_A_Scoped_Run_Skipped()
+    {
+        // Retargeting a reference alias changes no declaration token, only the compilation key. A consumer bound against the old
+        // key must not see an unchanged dependency surface in a later run.
+        var empty = new SourceImpact.CallIndex([], [], [], [], [], []);
+        var files = new Dictionary<string, WorkspaceAnalysis.FileIndex> { ["Lib/Facade.cs"] = new("hash", empty) };
+        var before = WorkspaceAnalysis.ComputeProjectSurfaceDigest("key-with-alias-A", files);
+        var after = WorkspaceAnalysis.ComputeProjectSurfaceDigest("key-with-alias-B", files);
+        await Assert.That(after).IsNotEqualTo(before);
+        await Assert.That(WorkspaceAnalysis.ComputeProjectSurfaceDigest("key-with-alias-B", files)).IsEqualTo(after);
+
+        // Run 1 rewrote the facade with the new key; the consumer was skipped and still records the old one. In run 2 the facade's
+        // prior and current digests agree, so only the consumer's record shows that nothing says what changed.
+        var consumer = new WorkspaceAnalysis.ProjectIndex([], DependencySurfaceKey: WorkspaceAnalysis.DependencySurfaceKey([before]));
+        var current = WorkspaceAnalysis.DependencySurfaceKey([after]);
+        var diff = WorkspaceAnalysis.DependencyDiff(consumer, true, current, current, WorkspaceCache.SurfaceDiff.Empty);
+        await Assert.That(diff.ProjectWide).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Content_Edit_To_A_File_That_Names_A_Resource_Re_Evaluates_Its_Project()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-naming-");
+        try
+        {
+            var source = Path.Combine(temp.FullName, "Labels.cs");
+            var build = Path.Combine(temp.FullName, "Lib.csproj");
+            await File.WriteAllTextAsync(source, "namespace Old; class Labels { }");
+            await File.WriteAllTextAsync(build, "<Project />");
+            var project = new ProjectInfo(build) { Sources = { source }, Inputs = { source } };
+            // Evaluation reads the name and the digest of the same bytes.
+            await Assert.That(ResxImpact.DependentTypeName(Path.Combine(temp.FullName, "Labels.resx"), null, useConvention: true, out var read, out var digest))
+                .IsEqualTo("Old.Labels");
+            await Assert.That(read).IsEqualTo(source);
+            project.NamingInputs.Add(source);
+            project.NamingDigests[source] = digest!;
+            var other = new ProjectInfo(Path.Combine(temp.FullName, "Other.csproj"));
+            var snapshot = GraphStore.CreateSnapshot("key", [project, other]);
+            await Assert.That(snapshot.Naming!.Keys).Contains(source);
+            await Assert.That(snapshot.Imports.Keys).DoesNotContain(source);
+
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            GraphStore.CollectChanged(snapshot, changed, CancellationToken.None);
+            await Assert.That(changed).IsEmpty();
+
+            // The first class moves to another namespace: the .resx manifest name changes with it.
+            await File.WriteAllTextAsync(source, "namespace New; class Labels { }");
+            GraphStore.CollectChanged(snapshot, changed, CancellationToken.None);
+            await Assert.That(changed).Contains(source);
+            await Assert.That(GraphStore.CanReuse(project, project.Path, changed)).IsFalse();
+            await Assert.That(GraphStore.CanReuse(other, other.Path, changed)).IsTrue();
+
+            // Only the naming role matters: a project that merely compiles a changed file keeps its evaluation.
+            var compiles = new ProjectInfo(Path.Combine(temp.FullName, "Compiles.csproj")) { Sources = { source } };
+            await Assert.That(GraphStore.CanReuse(compiles, compiles.Path, changed)).IsTrue();
+
+            // An edit between evaluation's read and the snapshot: the snapshot keeps the digest of what was read, not of the edit,
+            // so the next run still sees the file as changed instead of pairing the new text with the old name.
+            var raced = GraphStore.CreateSnapshot("key", [project]);
+            var racedChanged = new HashSet<string>(StringComparer.Ordinal);
+            GraphStore.CollectChanged(raced, racedChanged, CancellationToken.None);
+            await Assert.That(racedChanged).Contains(source);
+
+            // A naming input without a recorded digest is never trusted.
+            var unread = new ProjectInfo(build);
+            unread.NamingInputs.Add(source);
+            var unreadChanged = new HashSet<string>(StringComparer.Ordinal);
+            GraphStore.CollectChanged(GraphStore.CreateSnapshot("key", [unread]), unreadChanged, CancellationToken.None);
+            await Assert.That(unreadChanged).Contains(source);
+
+            // A naming input that exists but cannot be opened re-evaluates its project instead of failing the graph read.
+            project.NamingDigests[source] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(source)));
+            var locked = GraphStore.CreateSnapshot("key", [project]);
+            var lockedChanged = new HashSet<string>(StringComparer.Ordinal);
+            using (new FileStream(source, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                GraphStore.CollectChanged(locked, lockedChanged, CancellationToken.None);
+            }
+
+            await Assert.That(lockedChanged).Contains(source);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    // compilationKeyMatches, hasCachedGenerated, hasAnyGenerator, ownBytesChanged, keyMatches, ownInputsChanged, typeCollector, depInvalidates
+    [Arguments("a comment edit in a project with generators", true, true, true, true, true, false, false, false, false)]
+    [Arguments("a comment edit in a project without generators", true, true, false, true, true, false, false, false, true)]
+    [Arguments("unchanged source bytes", true, true, true, false, true, false, false, false, true)]
+    [Arguments("unchanged bytes and an unrelated dependency change", true, true, true, false, false, false, false, false, true)]
+    [Arguments("a changed compilation", false, true, true, false, true, false, false, false, false)]
+    public async Task Generators_Rerun_When_Their_Source_Bytes_Change_Though_Tokens_Do_Not(string scenario, bool compilationKeyMatches,
+        bool hasCachedGenerated, bool hasAnyGenerator, bool ownBytesChanged, bool keyMatches, bool ownInputsChanged, bool typeCollector,
+        bool depInvalidates, bool expected)
+    {
+        // The generated-input key hashes tokens, so a generator that reads a marker comment sees new input under the same key.
+        await Assert.That(WorkspaceAnalysis.GeneratorInputsUnchanged(compilationKeyMatches, hasCachedGenerated, hasAnyGenerator, ownBytesChanged,
+            keyMatches, ownInputsChanged, typeCollector, depInvalidates)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Refresh_That_Only_Updates_Raw_Hashes_Is_Published()
+    {
+        // A formatting-only edit rebinds nothing but changes the raw hash; unless it is written, every later warm run sees the same
+        // byte change and reruns the project's generators.
+        var tree = CSharpSyntaxTree.ParseText("namespace Lib; public class Code { public int Get() => 1; }", path: "Code.cs");
+        var compilation = CSharpCompilation.Create("Lib", [tree], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var hashes = WorkspaceAnalysis.HashFiles(compilation, default);
+        var (cached, _) = WorkspaceAnalysis.Refresh(compilation, null, hashes, default, reachable: true,
+            rawHashes: new Dictionary<string, string> { ["Code.cs"] = "OLD" }, compilationKey: "key", generatedInputKey: "gen");
+
+        var (same, sameBound) = WorkspaceAnalysis.Refresh(compilation, cached, hashes, default, reachable: true,
+            rawHashes: new Dictionary<string, string> { ["Code.cs"] = "OLD" }, compilationKey: "key", generatedInputKey: "gen");
+        await Assert.That(sameBound).IsEqualTo(0);
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(cached, same, sameBound)).IsFalse();
+
+        var (reformatted, reformattedBound) = WorkspaceAnalysis.Refresh(compilation, cached, hashes, default, reachable: true,
+            rawHashes: new Dictionary<string, string> { ["Code.cs"] = "NEW" }, compilationKey: "key", generatedInputKey: "gen");
+        await Assert.That(reformattedBound).IsEqualTo(0);
+        await Assert.That(reformatted.Files["Code.cs"].RawSha256).IsEqualTo("NEW");
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(cached, reformatted, reformattedBound)).IsTrue();
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(null, reformatted, 0)).IsTrue();
+
+        // Rerun generators that emit the same tokens with a different comment still leave new text to publish.
+        var withGenerated = same with { GeneratedSources = new() { ["obj/Gen.g.cs"] = "// v1\nclass Gen { }" } };
+        var regenerated = same with { GeneratedSources = new() { ["obj/Gen.g.cs"] = "// v2\nclass Gen { }" } };
+        var unchangedGenerated = same with { GeneratedSources = new() { ["obj/Gen.g.cs"] = "// v1\nclass Gen { }" } };
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(withGenerated, regenerated, 0)).IsTrue();
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(withGenerated, unchangedGenerated, 0)).IsFalse();
+    }
+
+    [Test]
+    public async Task Raw_Hashes_Describe_Only_The_Text_The_Compilation_Indexed()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-indexed-raw-");
+        try
+        {
+            var stable = Path.Combine(temp.FullName, "Stable.cs");
+            var edited = Path.Combine(temp.FullName, "Edited.cs");
+            await File.WriteAllTextAsync(stable, "namespace Lib; class Stable { }");
+            await File.WriteAllTextAsync(edited, "namespace Lib; class Edited { }");
+            var trees = new[] { stable, edited }.Select(path => CSharpSyntaxTree.ParseText(Microsoft.CodeAnalysis.Text.SourceText.From(File.ReadAllBytes(path), (int)new FileInfo(path).Length), path: path))
+                .Append(CSharpSyntaxTree.ParseText("class Generated { }", path: Path.Combine(temp.FullName, "obj", "Generated.g.cs")))
+                .ToArray();
+            var compilation = CSharpCompilation.Create("Lib", trees, ImpactReachabilityTests.References);
+
+            // The file changes on disk after the compilation read it, as when an editor saves during a warm run.
+            await File.WriteAllTextAsync(edited, "namespace Lib; class Edited { int Changed; }");
+            var hashes = await WorkspaceAnalysis.IndexedRawHashesAsync(compilation, new HashSet<string>([trees[2].FilePath]), temp.FullName, CancellationToken.None);
+
+            await Assert.That(hashes[WorkspaceCache.NormalizePath(stable, temp.FullName)]).IsEqualTo(WorkspaceCache.RawFileSha256(stable));
+            await Assert.That(hashes.ContainsKey(WorkspaceCache.NormalizePath(edited, temp.FullName))).IsFalse();
+            await Assert.That(hashes.Count).IsEqualTo(1);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task An_Unusable_Graph_Lock_Lets_Evaluation_Continue_Without_Caching()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-graph-lock-");
+        try
+        {
+            var lockPath = Path.Combine(temp.FullName, "graph-x.bin.lock");
+            Directory.CreateDirectory(lockPath);
+            await Assert.That(await GraphStore.TryLockAsync(lockPath, CancellationToken.None)).IsNull();
+
+            var usable = Path.Combine(temp.FullName, "graph-y.bin.lock");
+            using var held = await GraphStore.TryLockAsync(usable, CancellationToken.None);
+            await Assert.That(held).IsNotNull();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Importing_A_Semantic_Index_Never_Replaces_A_Local_One()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-import-");
+        try
+        {
+            var local = Path.Combine(temp.FullName, "symbols-AA.bin");
+            var archived = Path.Combine(temp.FullName, "archived.bin");
+            await CacheFile.WriteAsync(local, "local");
+            await CacheFile.WriteAsync(archived, "archived");
+            var bytes = await File.ReadAllBytesAsync(archived);
+
+            // The destination already exists, as when a worker publishes it between import's check and its write.
+            await Assert.That(await CacheFile.WriteRawAsync(local, bytes, overwrite: false)).IsFalse();
+            await Assert.That(await CacheFile.ReadAsync<string>(local)).IsEqualTo("local");
+            await Assert.That(Directory.GetFiles(temp.FullName).Select(f => Path.GetFileName(f))).IsEquivalentTo(new[] { "symbols-AA.bin", "archived.bin" });
+
+            var absent = Path.Combine(temp.FullName, "symbols-BB.bin");
+            await Assert.That(await CacheFile.WriteRawAsync(absent, bytes, overwrite: false)).IsTrue();
+            await Assert.That(await CacheFile.ReadAsync<string>(absent)).IsEqualTo("archived");
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    [Arguments(".editorconfig", "root = true", true)]
+    [Arguments(".globalconfig", "", true)]
+    [Arguments("Rules.globalconfig", "dotnet_diagnostic.CA1000.severity = none", true)]
+    [Arguments("Rules.ini", "# rules\nis_global = true\nbuild_property.Flag = on", true)]
+    [Arguments("Rules.ini", "[*.cs]\nis_global = true", false)]
+    [Arguments("Banned.txt", "M:System.Console.Beep", false)]
+    public async Task Deleted_Analyzer_Configs_Are_Restored_As_Analyzer_Configs(string name, string text, bool expected)
+    {
+        // A project can list a global config under any name in GlobalAnalyzerConfigFiles.
+        await Assert.That(WorkspaceAnalysis.IsAnalyzerConfig(Path.Combine("repo", "Lib", name), text)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Warm_Compilation_Keeps_The_Signing_Key_For_InternalsVisibleTo()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-signing-");
+        try
+        {
+            var project = Path.Combine(temp.FullName, "Lib", "Lib.csproj");
+            await Assert.That(WorkspaceCache.SigningKeyPath("key.snk", project)).IsEqualTo(Path.Combine(temp.FullName, "Lib", "key.snk"));
+            var key = Path.Combine(temp.FullName, "key.snk");
+            await Assert.That(WorkspaceCache.SigningKeyPath(key, project)).IsEqualTo(key);
+
+            await File.WriteAllBytesAsync(key, [1, 2, 3]);
+            var first = WorkspaceCache.SigningKeyEntry(key, temp.FullName);
+            await File.WriteAllBytesAsync(key, [4, 5, 6]);
+            var second = WorkspaceCache.SigningKeyEntry(key, temp.FullName);
+            // Another key gives another public key, so the cached compilation no longer matches.
+            await Assert.That(second.NormalizedPath).IsEqualTo(first.NormalizedPath);
+            await Assert.That(second.ContentHash).IsNotEqualTo(first.ContentHash);
+
+            // The warm path compiles with the key, so the assembly has the public key that InternalsVisibleTo names.
+            using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(2048))
+            {
+                await File.WriteAllBytesAsync(key, rsa.ExportCspBlob(true));
+            }
+
+            var source = Path.Combine(temp.FullName, "Lib", "Code.cs");
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            await File.WriteAllTextAsync(source, "namespace Lib; public static class Code { }");
+            var references = ImpactReachabilityTests.References.OfType<PortableExecutableReference>()
+                .Select(r => new WorkspaceCache.MetadataRefSpec(r.FilePath!, [], false)).ToArray();
+            var spec = new WorkspaceCache.ProjectSpec("lib", "Lib/Lib.csproj", false, "Lib", "Lib", "net10.0", "", (int)LanguageVersion.Preview, [],
+                (int)DocumentationMode.Parse, (int)SourceCodeKind.Regular, new(), (int)OutputKind.DynamicallyLinkedLibrary, 0, 4, 0, false, false, 0, 0,
+                new(), true, null, 0, ["Lib/Code.cs"], [], [], references, [], [], [], CryptoKeyFile: "key.snk", PublicSign: true);
+            using var workspace = new AdhocWorkspace();
+            var id = WorkspaceCache.EnsureAdhocProject(workspace, spec, new Dictionary<string, WorkspaceCache.ProjectSpec> { ["lib"] = spec },
+                new(), temp.FullName, false, null, new WorkspaceCache.CachedAnalyzerAssemblyLoader());
+            var compilation = (await workspace.CurrentSolution.GetProject(id)!.GetCompilationAsync())!;
+            await Assert.That(compilation.Assembly.Identity.PublicKey.IsEmpty).IsFalse();
+            await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    [Timeout(300_000)] // Bounds a hang only; a healthy run finishes in well under a second.
+    public async Task Single_Flight_Cache_Lock_Serializes_Concurrent_Writers(CancellationToken testToken)
+    {
+        // Issue #8197: concurrent workers sharing a cache serialize per-project cache population. Ordering is asserted with signals,
+        // never with elapsed time; the token only stops work that hangs.
+        var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        var lockPath = Path.Combine(temp.FullName, "symbols-test.bin.lock");
+        var active = 0;
+        var maxActive = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? first = null;
+        Task<IDisposable>? secondAcquire = null;
+        try
+        {
+            first = Task.Run(async () =>
+            {
+                using var _ = await CacheFile.AcquireLockAsync(lockPath, stop.Token);
+                var current = Interlocked.Increment(ref active);
+                maxActive = Math.Max(maxActive, current);
+                entered.SetResult();
+                await release.Task.WaitAsync(stop.Token);
+                Interlocked.Decrement(ref active);
+            }, stop.Token);
+
+            await entered.Task.WaitAsync(stop.Token);
+
+            // The first holder is paused inside the lock: a second acquisition started now must stay pending until it is released.
+            secondAcquire = CacheFile.AcquireLockAsync(lockPath, stop.Token);
+            await Assert.That(secondAcquire.IsCompleted).IsFalse();
+            release.TrySetResult();
+
+            using (await secondAcquire)
+            {
+                var current = Interlocked.Increment(ref active);
+                maxActive = Math.Max(maxActive, current);
+                Interlocked.Decrement(ref active);
+            }
+
+            await first;
+            await Assert.That(maxActive).IsEqualTo(1);
+        }
+        finally
+        {
+            await StopAndDeleteAsync(temp, stop, release, first, secondAcquire);
+        }
+    }
+
+    [Test]
+    [Timeout(300_000)] // Bounds a hang only; a healthy run finishes in well under a second.
+    public async Task Cache_Lock_Classifies_A_Held_Lock_File_As_Contention(CancellationToken testToken)
+    {
+        // A lock held by another process must be waited for, not reported as a permanent failure.
+        var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        var lockPath = Path.Combine(temp.FullName, "held.lock");
+        var holder = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        Task<IDisposable>? acquire = null;
+        try
+        {
+            IOException? contention = null;
+            try
+            {
+                using var second = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException error)
+            {
+                contention = error;
+            }
+
+            await Assert.That(contention).IsNotNull();
+            await Assert.That(CacheFile.IsContention(contention!, lockPath))
+                .IsTrue().Because($"HResult 0x{contention!.HResult:X8}: {contention.Message}");
+
+            // Held by the file stream: the acquisition waits, and is granted once the holder lets go.
+            acquire = CacheFile.AcquireLockAsync(lockPath, stop.Token);
+            await Assert.That(acquire.IsCompleted).IsFalse();
+            holder.Dispose();
+            (await acquire).Dispose();
+        }
+        finally
+        {
+            holder.Dispose();
+            await StopAndDeleteAsync(temp, stop, null, null, acquire);
+        }
+    }
+
+    [Test]
+    [Timeout(300_000)] // Bounds a hang only; a healthy run finishes in well under a second.
+    public async Task Cache_Lock_Fails_Instead_Of_Waiting_When_A_Directory_Occupies_The_Lock_Path(CancellationToken testToken)
+    {
+        // A directory at the lock path never clears: acquisition must fail so the caller's fallback runs. The failure is asserted
+        // directly; a wait that never ends is stopped by the test's token, not inferred from a deadline.
+        var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        Task<IDisposable>? retry = null;
+        try
+        {
+            var lockPath = Path.Combine(temp.FullName, "blocked.lock");
+            Directory.CreateDirectory(lockPath);
+            Exception? failure = null;
+            try
+            {
+                (await CacheFile.AcquireLockAsync(lockPath, stop.Token)).Dispose();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                failure = error;
+            }
+
+            await Assert.That(failure).IsNotNull();
+            if (failure is IOException io)
+            {
+                await Assert.That(CacheFile.IsContention(io, lockPath)).IsFalse();
+            }
+
+            // The in-process gate is released after the failure.
+            Directory.Delete(lockPath);
+            retry = CacheFile.AcquireLockAsync(lockPath, stop.Token);
+            (await retry).Dispose();
+        }
+        finally
+        {
+            await StopAndDeleteAsync(temp, stop, null, null, retry);
+        }
+    }
+
+    // Releases a paused holder, cancels whatever is still waiting, awaits every started task and disposes any lease one of them was
+    // granted, so nothing touches the fixture directory after it is deleted.
+    private static async Task StopAndDeleteAsync(DirectoryInfo temp, CancellationTokenSource stop, TaskCompletionSource? release,
+        Task? holder, params Task<IDisposable>?[] acquisitions)
+    {
+        release?.TrySetResult();
+        await stop.CancelAsync();
+        foreach (var task in acquisitions)
+        {
+            if (task == null)
+            {
+                continue;
+            }
+
+            try
+            {
+                (await task).Dispose();
+            }
+            catch (Exception error) when (error is OperationCanceledException or IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        if (holder != null)
+        {
+            try
+            {
+                await holder;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        temp.Delete(true);
+    }
+
+    [Test]
+    public async Task Cache_Export_And_Import_Include_Portable_Semantic_Call_Indexes()
+    {
+        // Issue #8200: cache export/import carries portable symbols-*.bin call indexes across checkouts.
+        var temp = Directory.CreateTempSubdirectory("impact-exchange-");
+        try
+        {
+            var sourceCache = Path.Combine(temp.FullName, "src-cache");
+            var destCache = Path.Combine(temp.FullName, "dst-cache");
+            var archive = Path.Combine(temp.FullName, "calls.br");
+            var symbolFile = WorkspaceCache.ProjectSymbolFile(sourceCache, "src/Lib/Lib.csproj", "Lib", "net10.0", "Release", null);
+            var index = new WorkspaceAnalysis.ProjectIndex(
+                new Dictionary<string, WorkspaceAnalysis.FileIndex>(StringComparer.Ordinal)
+                {
+                    ["src/Lib/Lib.cs"] = new("hash1", new SourceImpact().Snapshot(), RawSha256: "raw1")
+                },
+                CompilationKey: "comp-key");
+            await CacheFile.WriteAsync(symbolFile, index);
+
+            await Tooling.CacheAsync("export", archive, new TestIndex(sourceCache, []), sourceCache, [], default);
+            await Assert.That(File.Exists(archive)).IsTrue();
+
+            await Tooling.CacheAsync("import", archive, new TestIndex(destCache, []), destCache, [], default);
+            var importedPath = WorkspaceCache.ProjectSymbolFile(destCache, "src/Lib/Lib.csproj", "Lib", "net10.0", "Release", null);
+            var imported = await CacheFile.ReadAsync<WorkspaceAnalysis.ProjectIndex>(importedPath);
+            await Assert.That(imported).IsNotNull();
+            await Assert.That(imported!.CompilationKey).IsEqualTo("comp-key");
+            await Assert.That(imported.Files.ContainsKey("src/Lib/Lib.cs")).IsTrue();
+
+            // Verify config text normalization strips checkout root paths.
+            var normA = WorkspaceCache.NormalizeConfigText("build_property.projectdir = /repoA/src/Lib/", "/repoA");
+            var normB = WorkspaceCache.NormalizeConfigText("build_property.projectdir = /repoB/src/Lib/", "/repoB");
+            await Assert.That(normA).IsEqualTo(normB);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Plan_Exporter_Writes_Replayable_Plans_And_Reports_Verified_Empty_Selections()
+    {
+        // Issue #8195: export per-project ImpactPlan JSON files from one analysis and identify verified empty selections.
+        var temp = Directory.CreateTempSubdirectory("impact-export-");
+        try
+        {
+            var exportDir = Path.Combine(temp.FullName, "plans");
+            var cacheDir = Path.Combine(temp.FullName, "cache");
+            var dllA = Path.Combine(temp.FullName, "SuiteA.dll");
+            var dllB = Path.Combine(temp.FullName, "SuiteB.dll");
+            await File.WriteAllBytesAsync(dllA, [1, 2, 3, 4]);
+            await File.WriteAllBytesAsync(dllB, [5, 6, 7, 8]);
+
+            var projA = new ProjectInfo("tests/SuiteA/SuiteA.csproj")
+            {
+                IsTest = true,
+                Assemblies = { "SuiteA" },
+                Outputs = { dllA },
+                OutputFrameworks = { [dllA] = "net10.0" }
+            };
+            var projB = new ProjectInfo("tests/SuiteB/SuiteB.csproj")
+            {
+                IsTest = true,
+                Assemblies = { "SuiteB" },
+                Outputs = { dllB },
+                OutputFrameworks = { [dllB] = "net10.0" }
+            };
+            ProjectInfo[] projects = [projA, projB];
+            var index = new TestIndex(cacheDir, projects);
+
+            // Seed cached per-target manifests matching both projects' fingerprints.
+            var testsA = new[]
+            {
+                // An AlwaysRun link makes the planner keep Hit; nothing changed, so it excludes Skip.
+                new ImpactTest("SuiteA.Tests.Hit", "SuiteA.Tests", "Hit", new() { ["Always"] = [] }),
+                new ImpactTest("SuiteA.Tests.Skip", "SuiteA.Tests", "Skip", [])
+            };
+            var testsB = new[]
+            {
+                new ImpactTest("SuiteB.Tests.Other", "SuiteB.Tests", "Other", [])
+            };
+            await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(projA), "manifest.bin"),
+                new { Fingerprint = index.ManifestFingerprint(projA), Tests = testsA, Manifests = new[] { new analysis::TUnit.Engine.ImpactData.ImpactManifest("SuiteA", testsA, 1, "net10.0") } });
+            await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(projB), "manifest.bin"),
+                new { Fingerprint = index.ManifestFingerprint(projB), Tests = testsB, Manifests = new[] { new analysis::TUnit.Engine.ImpactData.ImpactManifest("SuiteB", testsB, 1, "net10.0") } });
+
+            var source = new SourceImpact();
+            var planner = new TestPlanner(projects, new(), [], [], [], source, false, true);
+            var runner = new Runner(projects, index, planner, [new Selection(projA.Path, true, "Changed", [])], "base");
+            // The runner's own selection decides what each plan excludes, as `export` does.
+            var selections = await runner.SelectAsync("list", semantic: false, coverage: false, manifest: null, native: null, shadow: false, exportPlans: true);
+            await Assert.That(runner.Excluded[projA.Path]).IsEquivalentTo(["SuiteA.Tests.Skip"]);
+            var exported = await PlanExporter.ExportAsync(exportDir, projects, selections, runner, index, full: false, pruneSemantic: true, coverage: false, default);
+
+            await Assert.That(exported).Count().IsEqualTo(2);
+            var planA = exported.Single(e => e.Project == projA.Path);
+            var planB = exported.Single(e => e.Project == projB.Path);
+            await Assert.That(planA.Plan).IsEqualTo(Path.Combine(exportDir, "SuiteA.json"));
+            await Assert.That(planA.Empty).IsFalse();
+            await Assert.That(planA.SelectedTests).IsEqualTo(1);
+            await Assert.That(planA.PlanSha256).IsNotNull();
+
+            await Assert.That(planB.Plan).IsEqualTo(Path.Combine(exportDir, "SuiteB.json"));
+            await Assert.That(planB.Empty).IsTrue();
+            await Assert.That(planB.SelectedTests).IsEqualTo(0);
+            await Assert.That(planB.TotalTests).IsEqualTo(1);
+
+            // Read each file the way the engine replays it, against that host's hash and test inventory, and check what it skips.
+            var replayA = await Expected("SuiteA", dllA, testsA).ReadAsync(planA.Plan!, default);
+            await Assert.That(replayA.Excluded).IsEquivalentTo(["SuiteA.Tests.Skip"]);
+            await Assert.That(replayA.Digest).IsEqualTo(planA.PlanSha256);
+            var replayB = await Expected("SuiteB", dllB, testsB).ReadAsync(planB.Plan!, default);
+            await Assert.That(replayB.Excluded).IsEquivalentTo(["SuiteB.Tests.Other"]);
+            await Assert.That(replayB.Digest).IsEqualTo(planB.PlanSha256);
+
+            static analysis::TUnit.Engine.Services.ImpactPlan Expected(string assembly, string host, ImpactTest[] tests) =>
+                new(1, assembly, "net10.0", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(host))),
+                    tests.Select(t => t.Id).Order(StringComparer.Ordinal).ToArray(), []);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Plan_Exporter_Gives_Every_Host_Its_Own_Plan_File_When_Flattened_Names_Collide()
+    {
+        // a/Tests.csproj flattens to a.Tests, the same name as the uniquely named c/a.Tests.csproj.
+        var temp = Directory.CreateTempSubdirectory("impact-export-");
+        try
+        {
+            var exportDir = Path.Combine(temp.FullName, "plans");
+            var index = new TestIndex(Path.Combine(temp.FullName, "cache"), []);
+            var projects = new List<ProjectInfo>();
+            foreach (var (path, assembly) in new[] { ("a/Tests.csproj", "TestsA"), ("b/Tests.csproj", "TestsB"), ("c/a.Tests.csproj", "TestsC") })
+            {
+                var dll = Path.Combine(temp.FullName, assembly + ".dll");
+                await File.WriteAllBytesAsync(dll, System.Text.Encoding.UTF8.GetBytes(assembly));
+                projects.Add(new ProjectInfo(path)
+                {
+                    IsTest = true,
+                    Assemblies = { assembly },
+                    Outputs = { dll },
+                    OutputFrameworks = { [dll] = "net10.0" }
+                });
+            }
+
+            index = new TestIndex(Path.Combine(temp.FullName, "cache"), projects.ToArray());
+            foreach (var project in projects)
+            {
+                var assembly = project.Assemblies.Single();
+                var tests = new[] { new ImpactTest($"{assembly}.Tests.Run", $"{assembly}.Tests", "Run", []) };
+                await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(project), "manifest.bin"),
+                    new { Fingerprint = index.ManifestFingerprint(project), Tests = tests, Manifests = new[] { new analysis::TUnit.Engine.ImpactData.ImpactManifest(assembly, tests, 1, "net10.0") } });
+            }
+
+            var all = projects.ToArray();
+            var selections = all.Select(p => new Selection(p.Path, true, "Changed", [])).ToArray();
+            var runner = new Runner(all, index, new TestPlanner(all, new(), [], [], [], new SourceImpact(), false, true), selections, "base");
+            var exported = await PlanExporter.ExportAsync(exportDir, all, selections, runner, index, full: false, pruneSemantic: true, coverage: false, default);
+
+            await Assert.That(exported).Count().IsEqualTo(3);
+            await Assert.That(exported.Select(e => e.Plan).Distinct(StringComparer.OrdinalIgnoreCase).Count()).IsEqualTo(3);
+            foreach (var item in exported)
+            {
+                // Each reported file still holds that host's plan and digest.
+                var bytes = await File.ReadAllBytesAsync(item.Plan!);
+                await Assert.That(analysis::TUnit.Engine.Services.ImpactPlan.Digest(bytes)).IsEqualTo(item.PlanSha256);
+                using var document = System.Text.Json.JsonDocument.Parse(bytes);
+                await Assert.That(document.RootElement.GetProperty("Assembly").GetString()).IsEqualTo(item.Assembly);
+            }
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Plan_Exporter_Reuses_A_Discovery_That_Found_No_Impact_Metadata()
+    {
+        // A selected xUnit or MSTest host was already listed by selection and produced no metadata. Export must not
+        // start the host a second time; the path does not exist, so a second discovery would fail the export.
+        var temp = Directory.CreateTempSubdirectory("impact-export-");
+        try
+        {
+            var dll = Path.Combine(temp.FullName, "Legacy.dll");
+            await File.WriteAllBytesAsync(dll, [1, 2, 3, 4]);
+            var project = new ProjectInfo(Path.Combine(temp.FullName, "missing", "Legacy.Tests.csproj"))
+            {
+                IsTest = true,
+                Assemblies = { "Legacy" },
+                Outputs = { dll },
+                OutputFrameworks = { [dll] = "net10.0" }
+            };
+            ProjectInfo[] projects = [project];
+            var index = new TestIndex(Path.Combine(temp.FullName, "cache"), projects);
+            index.WithoutMetadata.Add(project.Path);
+            var selections = new[] { new Selection(project.Path, true, "Changed", []) };
+            var runner = new Runner(projects, index, new TestPlanner(projects, new(), [], [], [], new SourceImpact(), false, true), selections, "base");
+
+            var exported = await PlanExporter.ExportAsync(Path.Combine(temp.FullName, "plans"), projects, selections, runner, index,
+                full: false, pruneSemantic: false, coverage: false, default);
+
+            var result = exported.Single();
+            await Assert.That(result.Plan).IsNull();
+            await Assert.That(result.Empty).IsFalse();
+            await Assert.That(await index.LoadManifestsAsync(project, discover: true, refresh: false)).IsNull();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Plan_Exporter_File_Names_Stay_Unique_Across_Framework_Suffixes()
+    {
+        // A multi-targeted Foo.csproj and a single-targeted Foo.net10.0.csproj both produce Foo.net10.0.
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var first = PlanExporter.ReserveFileName(used, "Foo.net10.0", "Foo.csproj\0net10.0");
+        var second = PlanExporter.ReserveFileName(used, "Foo.net10.0", "Foo.net10.0.csproj\0");
+        var third = PlanExporter.ReserveFileName(used, "foo.NET10.0", "other");
+
+        await Assert.That(first).IsEqualTo("Foo.net10.0.json");
+        await Assert.That(second).IsNotEqualTo(first);
+        await Assert.That(second).StartsWith("Foo.net10.0.");
+        await Assert.That(third).IsNotEqualTo(first);
+        await Assert.That(third).IsNotEqualTo(second);
+    }
 }

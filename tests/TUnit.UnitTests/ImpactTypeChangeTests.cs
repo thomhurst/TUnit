@@ -500,6 +500,116 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task Links_Match_Members_That_A_Base_Type_Gained()
+    {
+        // Adding Base.Extra changes only Base's member list. A link to Derived, or to the Extra it inherits, still names that change.
+        const string before = "public class Base { public int A() => 1; } public class Derived : Base { } public class Alone { }";
+        var after = before.Replace("public int A() => 1;", "public int A() => 1; public int Extra { get; set; }", StringComparison.Ordinal);
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        await Assert.That(source.Touched.Types).IsEmpty();
+        await Assert.That(source.Touched.MembersChanged).Contains("Base");
+        // Without an index, nothing says what derives from Base.
+        await Assert.That(source.TouchesLink("Derived")).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after)], ImpactReachabilityTests.References);
+        source.Reach = new();
+        source.Reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        await Assert.That(source.TouchesLink("Base")).IsTrue();
+        await Assert.That(source.TouchesLink("Derived")).IsTrue();
+        await Assert.That(source.TouchesLink("Derived::Extra")).IsTrue();
+        await Assert.That(source.TouchesLink("Derived::A")).IsFalse();
+        await Assert.That(source.TouchesLink("Alone")).IsFalse();
+        await Assert.That(source.TouchesLink("Alone::Extra")).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Member_Link_Matches_Only_A_Change_In_Its_Own_Ancestry()
+    {
+        // A gains Extra and B gains Other. Derived : B inherits an unchanged Extra from Root, so a link to Derived::Extra names no change.
+        const string before = "public class Root { public int Extra { get; set; } } public class A { } public class B : Root { } public class Derived : B { } " +
+            "public class FromA : A { }";
+        var after = before.Replace("public class A { }", "public class A { public int Extra { get; set; } }", StringComparison.Ordinal)
+            .Replace("public class B : Root { }", "public class B : Root { public int Other { get; set; } }", StringComparison.Ordinal);
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        await Assert.That(source.Touched.MembersChanged).Contains("A");
+        await Assert.That(source.Touched.MembersChanged).Contains("B");
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after)], ImpactReachabilityTests.References);
+        source.Reach = new();
+        source.Reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        await Assert.That(source.TouchesLink("Derived::Extra")).IsFalse();
+        await Assert.That(source.TouchesLink("Derived::Other")).IsTrue();
+        await Assert.That(source.TouchesLink("FromA::Extra")).IsTrue();
+    }
+
+    [Test]
+    [Arguments("public interface IBase { int A(); }", "public interface IBase { int A(); int Extra { get; } }")]
+    [Arguments("public interface IBase { int A(); int Extra { get; } }", "public interface IBase { int A(); long Extra { get; } }")]
+    [Arguments("public interface IBase { int A(); }", "public interface IBase { int A(); int Extra => 1; }")]
+    public async Task A_Member_Link_Matches_A_Change_In_An_Inherited_Interface(string before, string after)
+    {
+        // IDerived extends IBase unchanged; a link to IDerived::Extra names the Extra that IBase gained or changed.
+        const string rest = " public interface IDerived : IBase { } public interface IAlone { int Extra { get; } }";
+        var source = new SourceImpact();
+        source.Read("Code.cs", before + rest, after + rest, true);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after + rest)], ImpactReachabilityTests.References);
+        source.Reach = new();
+        source.Reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        await Assert.That(source.TouchesLink("IDerived::Extra")).IsTrue();
+        await Assert.That(source.TouchesLink("IDerived::A")).IsFalse();
+        await Assert.That(source.TouchesLink("IAlone::Extra")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("My-Folder/Messages.resx", "Lib.My_Folder.Messages")]
+    [Arguments("My Folder/Sub.Dir/Messages.resx", "Lib.My_Folder.Sub.Dir.Messages")]
+    [Arguments("1st/Messages.resx", "Lib._1st.Messages")]
+    [Arguments("-/Messages.resx", "Lib.__.Messages")]
+    [Arguments("Plain/Messages.fr.resx", "Lib.Plain.Messages")]
+    public async Task Resource_Directories_Are_Named_As_MSBuild_Names_Them(string relative, string expected)
+    {
+        // CreateCSharpManifestResourceName makes each directory a valid identifier.
+        await Assert.That(ResxImpact.BaseName("/repo/src/Lib", "/repo/src/Lib/" + relative, "Lib", null, null, null)).IsEqualTo(expected);
+        await Assert.That(ResxImpact.BaseName("/repo/src/Lib", "/elsewhere/Messages.resx", "Lib", null, null, relative)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("Messages.en.resx", null, null, "Lib.Messages")]
+    [Arguments("Messages.en.resx", "false", null, "Lib.Messages.en")]
+    [Arguments("Messages.en.resx", "False", null, "Lib.Messages.en")]
+    [Arguments("Messages.fr.resx", "true", null, "Lib.Messages")]
+    [Arguments("Messages.en.fr.resx", null, "en", "Lib.Messages.fr")]
+    [Arguments("Messages.fr.resx", null, "de", "Lib.Messages.fr")]
+    public async Task A_Resource_Keeps_A_Culture_Suffix_Its_Metadata_Marks_As_Neutral(string file, string? withCulture, string? culture, string expected)
+    {
+        await Assert.That(ResxImpact.BaseName("/repo/src/Lib", "/repo/src/Lib/" + file, "Lib", null, null, null, withCulture, culture)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task A_Current_File_That_Cannot_Be_Read_Is_Unknown_Not_Deleted()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "tunit-impact-" + Guid.NewGuid().ToString("N") + ".resx");
+        await Assert.That(await SourceImpact.ReadCurrentAsync(path)).IsEqualTo((true, (string?)null, (string?)null));
+        await File.WriteAllTextAsync(path, "<root />");
+        try
+        {
+            await Assert.That((await SourceImpact.ReadCurrentAsync(path)).Text).IsEqualTo("<root />");
+            // An editor that holds the file open without sharing it.
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var (ok, text, error) = await SourceImpact.ReadCurrentAsync(path);
+                await Assert.That(ok).IsFalse();
+                await Assert.That(text).IsNull();
+                await Assert.That(error).IsNotNull();
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
     public async Task A_Changed_Alias_Keeps_No_Registration_Of_An_Initializer_That_Also_Changed()
     {
         // The Widget registration reads the same, but its callback calls FactoryB.Create now.
@@ -1206,5 +1316,585 @@ public class ImpactTypeChangeTests
         var planner = new TestPlanner([library, suite], new(), build, [], ["Code.cs"], source, false, true);
         var reason = planner.Reason(suite, new ImpactTest("Adds", "Suite.AdderTests", "Adds", []), []);
         await Assert.That(reason).Contains("Code.cs cannot be compared: Lib.Hooks::Setup has an attribute that may be a hook (BeforeEvery)");
+    }
+
+    [Test]
+    [Arguments("added static method", "public static int Add(int a, int b) => a + b;", "public static int Add(int a, int b) => a + b; public static int Twice(int a) => a * 2;", "")]
+    [Arguments("added instance method", "public int Ping() => 1;", "public int Ping() => 1; public int Pong() => 2;", "")]
+    [Arguments("added constant", "public const string NotFound = \"NOT_FOUND\";", "public const string NotFound = \"NOT_FOUND\"; public const string Gone = \"GONE\";", "")]
+    [Arguments("added property without initializer", "public int Ping() => 1;", "public int Ping() => 1; public string? Tag { get; set; }", "")]
+    [Arguments("added auto-property with initializer", "public int Ping() => 1;", "public int Ping() => 1; public int Count { get; set; } = 1;", "Pings")]
+    [Arguments("added event without initializer", "public int Ping() => 1;", "public int Ping() => 1; public event System.Action? Pinged;", "")]
+    [Arguments("added static method in file with generic type", "public static int Add(int a, int b) => a + b;", "public static int Add(int a, int b) => a + b; public static int Twice(int a) => a * 2;", "")]
+    public async Task Adding_Unused_Member_Or_Constant_Does_Not_Keep_Unrelated_Users(string scenario, string old, string replacement, string expected)
+    {
+        // Issue #8198: adding a method, property, event or const must not mark the whole type as changed.
+        var extraGeneric = scenario.Contains("generic") ? "\npublic class Box<T> { }" : "";
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public static class Adder { public static int Add(int a, int b) => a + b; }
+                public sealed class MyHub { public int Ping() => 1; }
+                public static class Codes { public const string NotFound = "NOT_FOUND"; }
+                public static class Lookup { public static string Find(bool found) => found ? "ok" : Codes.NotFound; }
+                """ + extraGeneric,
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Adds() => _ = Adder.Add(1, 2);
+                    [Test] public void Pings() => _ = new MyHub().Ping();
+                    [Test] public void Finds() => _ = Lookup.Find(false);
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, replacement)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("typeof GetMethods", "typeof(Lib.Adder).GetMethods()", "public static int Add(int a, int b) => a + b;", "public static int Add(int a, int b) => a + b; public static int Twice(int a) => a * 2;")]
+    [Arguments("typeof GetFields for const", "typeof(Lib.Codes).GetFields()", "public const string NotFound = \"NOT_FOUND\";", "public const string NotFound = \"NOT_FOUND\"; public const string Gone = \"GONE\";")]
+    [Arguments("runtime GetType GetFields", "new Lib.MyHub().GetType().GetFields()", "public int Ping() => 1;", "public int Ping() => 1; public const int Max = 5;")]
+    public async Task Adding_Member_Or_Constant_Still_Keeps_Reflecting_Tests(string scenario, string reflection, string old, string replacement)
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public static class Adder { public static int Add(int a, int b) => a + b; }
+                public sealed class MyHub { public int Ping() => 1; }
+                public static class Codes { public const string NotFound = "NOT_FOUND"; }
+                """,
+            ["Suite.cs"] = """
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Reflects() => _ = REFLECT.Length;
+                    [Test] public void Calls() => _ = Lib.Adder.Add(1, 2) + new Lib.MyHub().Ping();
+                }
+                """.Replace("REFLECT", reflection)
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, replacement)))).IsEqualTo("Reflects").Because(scenario);
+    }
+
+    [Test]
+    [Arguments("record class auto-property", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public int Count { get; init; } }", "Compares,Hashes,Prints")]
+    [Arguments("record class field", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public int Count; }", "Compares,Hashes,Prints")]
+    [Arguments("record struct auto-property", "public record struct R { public int Ping() => 1; }", "public record struct R { public int Ping() => 1; public int Count { get; init; } }", "Compares,Hashes,Prints")]
+    [Arguments("record constant", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public const int Max = 5; }", "")]
+    [Arguments("record method", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public int Pong() => 2; }", "")]
+    public async Task Adding_State_To_Record_Keeps_Users_Of_Synthesized_Members(string scenario, string old, string replacement, string expected)
+    {
+        // The compiler-written ToString, Equals and GetHashCode of a record read every instance field and property, which
+        // reachability follows from a call to them to the added member.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib;\n" + old + "\n",
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Prints() => _ = new R().ToString();
+                    [Test] public void Compares() => _ = new R().Equals(new R());
+                    [Test] public void Hashes() => _ = new R().GetHashCode();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, replacement)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task Reordering_Retained_Field_Initializers_Keeps_Users()
+    {
+        // A reads B before or after B is initialized, so moving A changes what Read returns.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public static class Box
+                {
+                    public static readonly int A = Box.B;
+                    public static readonly int B = 1;
+                    public static int Read() => A;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Reads() => _ = Box.Read();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        var after = Edit(files, ("Lib.cs", "    public static readonly int A = Box.B;\n    public static readonly int B = 1;", "    public static readonly int B = 1;\n    public static readonly int A = Box.B;"));
+        await Assert.That(Select(files, after)).IsEqualTo("Reads");
+    }
+
+    [Test]
+    public async Task Reordering_Retained_Interface_Field_Initializers_Keeps_Users()
+    {
+        // Interfaces narrow member edits too; a static field moved past the one it reads still changes Read.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public interface Flags
+                {
+                    static readonly int A = Flags.B;
+                    static readonly int B = 1;
+                    static int Read() => A;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Reads() => _ = Flags.Read();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        var after = Edit(files, ("Lib.cs", "    static readonly int A = Flags.B;\n    static readonly int B = 1;", "    static readonly int B = 1;\n    static readonly int A = Flags.B;"));
+        await Assert.That(Select(files, after)).IsEqualTo("Reads");
+    }
+
+    [Test]
+    public async Task Adding_Field_To_Struct_Or_StructLayout_Still_Keeps_Users()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                using System.Runtime.InteropServices;
+                namespace Lib;
+                public struct Point { public int X; public int Read() => X; }
+                [StructLayout(LayoutKind.Sequential)]
+                public sealed class LayoutBox { public int X; public int Read() => X; }
+                """,
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void UsesPoint() => _ = default(Point).Read();
+                    [Test] public void UsesBox() => _ = new LayoutBox().Read();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "public sealed class LayoutBox { public int X;", "public sealed class LayoutBox { public int X; public int Y;")))).IsEqualTo("UsesBox");
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "public struct Point { public int X;", "public struct Point { public int X; public int Y;")))).IsEqualTo("UsesPoint");
+    }
+
+    [Test]
+    [Arguments("edited interface method signature", "void B(int y);", "void B(long y);", "")]
+    [Arguments("added interface method", "void B(int y);", "void B(int y); void C();", "")]
+    [Arguments("edited interface method with caller", "void B(int y);", "void B(long y);", "CallsB")]
+    [Arguments("changed base type argument", "HubBase<IClient>", "HubBase<IOtherClient>", "Pings")]
+    public async Task Changing_Interface_Member_Does_Not_Keep_Class_Using_Interface_As_Generic_Base_Argument(string scenario, string old, string replacement, string expected)
+    {
+        // Issue #8199: Hub<IClient> must not count as changed when a member of IClient is edited or added.
+        var caller = scenario == "edited interface method with caller"
+            ? "[Test] public void CallsB() => new MyHub().Clients!.B(1);"
+            : "";
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public interface IClient
+                {
+                    void A(string x);
+                    void B(int y);
+                }
+                public interface IOtherClient { }
+                public abstract class HubBase<T> where T : class
+                {
+                    public T? Clients { get; set; }
+                }
+                public sealed class MyHub : HubBase<IClient>
+                {
+                    public int Ping() => 1;
+                }
+                """,
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Pings() => _ = new MyHub().Ping();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                    CALLER
+                }
+                """.Replace("CALLER", caller)
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, replacement)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task Adding_Interface_Member_Still_Keeps_Implementers_Of_The_Interface()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public interface IClient { void A(); }
+                public abstract class HubBase<T> where T : class { public T? Clients { get; set; } }
+                public sealed class MyHub : HubBase<IClient> { public int Ping() => 1; }
+                public sealed class ClientImpl : IClient { public void A() { } }
+                """,
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Pings() => _ = new MyHub().Ping();
+                    [Test] public void UsesImpl() => new ClientImpl().A();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", "void A(); }", "void A(); void C() { } }")))).IsEqualTo("UsesImpl");
+    }
+
+    [Test]
+    [Arguments("value changed", "<value>Hello</value>", "<value>Hi</value>", "Greets")]
+    [Arguments("unrelated key changed", "<value>Bye</value>", "<value>Cya</value>", "")]
+    [Arguments("comment only changed", "<comment>old</comment>", "<comment>new</comment>", "")]
+    [Arguments("entries reordered", "<data name=\"Greeting\"><value>Hello</value><comment>old</comment></data><data name=\"Farewell\"><value>Bye</value></data>",
+        "<data name=\"Farewell\"><value>Bye</value></data><data name=\"Greeting\"><value>Hello</value><comment>old</comment></data>", "")]
+    [Arguments("dynamic key reader kept for changed key", "<value>Bye</value>", "<value>Cya</value>", "Dynamic")]
+    public async Task Editing_A_Resx_Value_Only_Keeps_Tests_Reading_That_Key_Or_Dynamic_Readers(string scenario, string old, string replacement, string expected)
+    {
+        // Issue #8193: compare .resx files by entry and match against ResourceManager / IStringLocalizer readers.
+        const string resx = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <root>
+              <data name="Greeting"><value>Hello</value><comment>old</comment></data><data name="Farewell"><value>Bye</value></data>
+            </root>
+            """;
+        var includeDynamic = scenario == "dynamic key reader kept for changed key";
+        var code = """
+            using System.Resources;
+            namespace Lib;
+            public static class Adder { public static int Add(int a, int b) => a + b; }
+            public static class Greeter
+            {
+                private static readonly ResourceManager Resources = new("Lib.Messages", typeof(Greeter).Assembly);
+                public static string Greet() => Resources.GetString("Greeting")!;
+                public static string ReadDynamic(string k) => Resources.GetString(k)!;
+            }
+            """;
+        var suite = """
+            using Lib;
+            using TUnit.Core;
+            public class Tests
+            {
+                [Test] public void Adds() => _ = Adder.Add(1, 2);
+                [Test] public void Greets() => _ = Greeter.Greet();
+                [Test] public void Unrelated() => _ = 1 + 1;
+                DYNAMIC
+            }
+            """.Replace("DYNAMIC", includeDynamic ? "[Test] public void Dynamic() => _ = Greeter.ReadDynamic(\"x\");" : "");
+        ProjectInfo library = new("Lib.csproj")
+        {
+            Assemblies = { "Fixture" },
+            Inputs = { "Lib.cs", "Messages.resx" },
+            RuntimeInputs = { "Messages.resx" },
+            EmbeddedResources = { ["Messages.resx"] = ["Lib.Messages"] }
+        };
+        ProjectInfo testProject = new("Suite.csproj")
+        {
+            Assemblies = { "Fixture" },
+            IsTest = true,
+            References = { "Lib.csproj" },
+            Inputs = { "Suite.cs" }
+        };
+        var source = new SourceImpact();
+        source.ReadResx("Messages.resx", resx, resx.Replace(old, replacement), ["Lib.Messages"]);
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText(code, path: Path.GetFullPath("Lib.cs")), CSharpSyntaxTree.ParseText(suite, path: Path.GetFullPath("Suite.cs"))],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+        }
+
+        string[] changes = ["Messages.resx"];
+        ProjectInfo[] projects = [library, testProject];
+        var build = Impact.Analyze(projects, new(), changes, []);
+        var planner = new TestPlanner(projects, new(), build, [], changes, source, false, true);
+        var tests = compilation.SyntaxTrees.Select(tree => compilation.GetSemanticModel(tree))
+            .SelectMany(model => model.SyntaxTree.GetRoot().DescendantNodes().Select(node => model.GetDeclaredSymbol(node)).OfType<IMethodSymbol>())
+            .Where(method => method.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == "TestAttribute")).ToArray();
+        var kept = tests.Where(test => planner.Reason(testProject, new ImpactTest(test.Name, test.ContainingType.ToDisplayString(), test.Name, []), []) != null)
+            .Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
+        await Assert.That(string.Join(",", kept)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a localizer whose resources sit in a ResourcesPath folder", "Lib.Resources.Greeter", true)]
+    [Arguments("a localizer of a nested type", "Lib.Outer+Greeter", true)]
+    [Arguments("a localizer of another type", "Lib.Resources.Other", false)]
+    [Arguments("a reassigned local manager", "Lib.Two", true)]
+    [Arguments("a local manager assigned once", "Lib.Two", false)]
+    [Arguments("a manager property that other types can set", "Lib.Two", true)]
+    [Arguments("a manager field assigned from a parameter", "Lib.Two", true)]
+    [Arguments("a local manager replaced through deconstruction", "Lib.Two", true)]
+    [Arguments("a local manager reassigned from a field", "Lib.Two", true)]
+    [Arguments("a local manager copied from a field", "Lib.Two", true)]
+    [Arguments("a local manager copied from a field", "Lib.One", false)]
+    [Arguments("a manager built with reordered named arguments", "Lib.Messages", true)]
+    [Arguments("a manager built with reordered named arguments", "Lib.Other", false)]
+    [Arguments("a manager named by a nested type", "Lib.Messages", true)]
+    [Arguments("a manager named by a nested type", "Lib.Outer.Messages", false)]
+    [Arguments("a manager named by a generic type", "Lib.Box`1", true)]
+    [Arguments("a manager named by a top-level type", "Lib.Reader", true)]
+    [Arguments("a manager method captured as a delegate", "Lib.Messages", true)]
+    [Arguments("a manager method captured as a delegate", "Lib.Other", false)]
+    [Arguments("a manager method passed as a method group", "Lib.Messages", true)]
+    [Arguments("a manifest stream method captured as a delegate", "Lib.Other", true)]
+    [Arguments("a localizer of a type parameter", "Lib.Greeter", true)]
+    [Arguments("a lazily created Designer.cs manager", "Lib.Other", false)]
+    [Arguments("a lazily created Designer.cs manager", "Lib.Messages", true)]
+    public async Task A_Resource_Read_Matches_Every_Base_Name_The_Reader_Can_Use(string scenario, string changedBase, bool kept)
+    {
+        // A read whose base name is not certain must match every resource it can read, or a changed entry skips its readers.
+        var reader = scenario switch
+        {
+            "a localizer whose resources sit in a ResourcesPath folder" or "a localizer of another type" =>
+                "public sealed class Greeter(IStringLocalizer<Greeter> localizer) { public string Read() => localizer[\"Greeting\"]; }",
+            "a localizer of a type parameter" =>
+                "public sealed class Greeter { } public static class Reader { public static string Read<T>(IStringLocalizer<T> localizer) => localizer[\"Greeting\"]; }",
+            "a localizer of a nested type" =>
+                "public static class Outer { public sealed class Greeter(IStringLocalizer<Greeter> localizer) { public string Read() => localizer[\"Greeting\"]; } }",
+            "a reassigned local manager" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); " +
+                "rm = new ResourceManager(\"Lib.Two\", typeof(Reader).Assembly); return rm.GetString(\"Greeting\")!; } }",
+            "a local manager assigned once" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); " +
+                "return rm.GetString(\"Greeting\")!; } }",
+            "a local manager replaced through deconstruction" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); int ignored; " +
+                "(rm, ignored) = (new ResourceManager(\"Lib.Two\", typeof(Reader).Assembly), 0); return rm.GetString(\"Greeting\")!; } }",
+            "a local manager reassigned from a field" =>
+                "public static class Reader { private static readonly ResourceManager Other = new(\"Lib.Two\", typeof(Reader).Assembly); " +
+                "public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); rm = Other; return rm.GetString(\"Greeting\")!; } }",
+            "a local manager copied from a field" =>
+                "public static class Reader { private static readonly ResourceManager Other = new(\"Lib.Two\", typeof(Reader).Assembly); " +
+                "public static string Read() { var rm = Other; return rm.GetString(\"Greeting\")!; } }",
+            "a manager built with reordered named arguments" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(usingResourceSet: typeof(ResourceSet), " +
+                "baseName: \"Lib.Messages\", assembly: typeof(Reader).Assembly); return rm.GetString(\"Greeting\")!; } }",
+            "a manager named by a nested type" =>
+                "public static class Outer { public sealed class Messages { } } " +
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Outer.Messages)); return rm.GetString(\"Greeting\")!; } }",
+            "a manager named by a generic type" =>
+                "public sealed class Box<T> { } " +
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Box<int>)); return rm.GetString(\"Greeting\")!; } }",
+            "a manager named by a top-level type" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Reader)); return rm.GetString(\"Greeting\")!; } }",
+            "a manager method captured as a delegate" =>
+                "public static class Reader { private static readonly ResourceManager Manager = new(\"Lib.Messages\", typeof(Reader).Assembly); " +
+                "public static string Read() { System.Func<string, string?> read = Manager.GetString; return read(\"Greeting\")!; } }",
+            "a manager method passed as a method group" =>
+                "public static class Reader { public static object? Read() { var rm = new ResourceManager(\"Lib.Messages\", typeof(Reader).Assembly); " +
+                "return Apply(rm.GetObject, \"Greeting\"); } private static object? Apply(System.Func<string, object?> f, string key) => f(key); }",
+            "a manifest stream method captured as a delegate" =>
+                "public static class Reader { public static string Read() { System.Func<string, System.IO.Stream?> open = typeof(Reader).Assembly.GetManifestResourceStream; " +
+                "return open(\"Lib.Messages.resources\") is null ? \"\" : \"x\"; } }",
+            "a manager property that other types can set" =>
+                "public static class Reader { public static ResourceManager Manager { get; set; } = new(\"Lib.One\", typeof(Reader).Assembly); " +
+                "public static string Read() => Manager.GetString(\"Greeting\")!; }",
+            "a manager field assigned from a parameter" =>
+                "public static class Reader { private static ResourceManager _manager = new(\"Lib.One\", typeof(Reader).Assembly); " +
+                "public static void Use(ResourceManager manager) => _manager = manager; public static string Read() => _manager.GetString(\"Greeting\")!; }",
+            _ =>
+                "public static class Reader { private static ResourceManager? resourceMan; " +
+                "internal static ResourceManager ResourceManager { get { if (resourceMan is null) { var temp = new ResourceManager(\"Lib.Messages\", typeof(Reader).Assembly); resourceMan = temp; } return resourceMan; } } " +
+                "public static string Read() => ResourceManager.GetString(\"Greeting\")!; }"
+        };
+        var code = """
+            using System.Resources;
+            using Microsoft.Extensions.Localization;
+            namespace Microsoft.Extensions.Localization
+            {
+                public interface IStringLocalizer { string this[string name] { get; } }
+                public interface IStringLocalizer<out T> : IStringLocalizer { }
+            }
+            namespace Lib
+            {
+                READER
+            }
+            """.Replace("READER", reader);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
+        var reads = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])).Members.Values
+            .SelectMany(member => member.Resources ?? []).ToArray();
+        await Assert.That(reads).IsNotEmpty().Because(scenario);
+        await Assert.That(reads.Any(read => ResxImpact.Matches(read, changedBase + "::Greeting"))).IsEqualTo(kept)
+            .Because($"{scenario}: {string.Join(", ", reads)}");
+    }
+
+    [Test]
+    public async Task A_Resx_Beside_A_Same_Named_CSharp_File_Is_Named_After_Its_First_Class()
+    {
+        // MSBuild names Labels.resx beside Labels.cs after the first class that Labels.cs declares, not after the path.
+        var directory = Path.Combine(Path.GetTempPath(), "tunit-impact-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "Labels.cs"), "namespace Widgets { internal record struct S; public partial class Display { class Inner { } } }");
+            var resx = Path.Combine(directory, "Labels.fr.resx");
+            await Assert.That(ResxImpact.DependentTypeName(resx, null, useConvention: true)).IsEqualTo("Widgets.Display");
+            await Assert.That(ResxImpact.DependentTypeName(resx, null, useConvention: false)).IsNull();
+            await Assert.That(ResxImpact.DependentTypeName(resx, "Labels.cs", useConvention: false)).IsEqualTo("Widgets.Display");
+            await Assert.That(ResxImpact.DependentTypeName(Path.Combine(directory, "Other.resx"), null, useConvention: true)).IsNull();
+            await Assert.That(ResxImpact.FirstClassName("namespace A.B; class C { }")).IsEqualTo("A.B.C");
+            // As the SDK names them (checked with dotnet build): a record class counts, a record struct does not, and #if is not
+            // evaluated, so a class in an inactive branch counts.
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets { internal record R; public partial class Display { } }")).IsEqualTo("Widgets.R");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets { internal record class R; class D { } }")).IsEqualTo("Widgets.R");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets { record struct S; class D { } }")).IsEqualTo("Widgets.D");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets\n{\n#if FEATURE\n    class ConditionalLabels { }\n#endif\n    class FallbackLabels { }\n}\n"))
+                .IsEqualTo("Widgets.ConditionalLabels");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets\n{\n#if FEATURE\n    class A { }\n#else\n    class B { }\n#endif\n}\n"))
+                .IsEqualTo("Widgets.A");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments("a compiled C# file", "Rules.cs", "Source")]
+    [Arguments("a C# file only read by analyzers", "Rules.cs", "AnalyzerInput")]
+    [Arguments("a C# file both compiled and read by analyzers", "Rules.cs", "Source")]
+    [Arguments("a deleted C# file the merge base compiled and analyzers read", "Rules.cs", "Source")]
+    [Arguments("an embedded resource", "Messages.resx", "EmbeddedResx")]
+    [Arguments("an embedded resource also copied as content", "Messages.resx", "Opaque")]
+    public async Task A_Changed_File_Is_Compared_By_Every_Role_A_Project_Gives_It(string scenario, string file, string expected)
+    {
+        ProjectInfo library = new("Lib.csproj");
+        switch (scenario)
+        {
+            case "a compiled C# file":
+                library.Sources.Add(file);
+                break;
+            case "a C# file only read by analyzers":
+                library.AnalyzerInputs.Add(file);
+                break;
+            case "a C# file both compiled and read by analyzers":
+                library.Sources.Add(file);
+                library.AnalyzerInputs.Add(file);
+                break;
+            case "a deleted C# file the merge base compiled and analyzers read":
+                // The current evaluation no longer lists it under Compile; the merge base did.
+                library.BaselineSources.Add(file);
+                library.AnalyzerInputs.Add(file);
+                break;
+            default:
+                library.RuntimeInputs.Add(file);
+                library.EmbeddedResources[file] = ["One.Messages", "Two.Messages"];
+                if (scenario == "an embedded resource also copied as content")
+                {
+                    library.NonEmbeddedResx.Add(file);
+                }
+
+                break;
+        }
+
+        var kind = SourceImpact.Classify(file, types: true, [library], null, out var baseNames);
+        await Assert.That(kind.ToString()).IsEqualTo(expected).Because(scenario);
+        if (kind == SourceImpact.ChangedFileKind.EmbeddedResx)
+        {
+            // Target frameworks that name the file differently each keep their name.
+            await Assert.That(baseNames!).IsEquivalentTo(["One.Messages", "Two.Messages"]);
+        }
+    }
+
+    [Test]
+    public async Task The_Merge_Base_Keeps_Every_Resource_Name_And_Use_Of_A_Resx()
+    {
+        ProjectInfo current = new("Lib.csproj") { EmbeddedResources = { ["Messages.resx"] = ["Two.Messages"] } };
+        ProjectInfo previous = new("Lib.csproj") { EmbeddedResources = { ["Messages.resx"] = ["One.Messages"] }, NonEmbeddedResx = { "Messages.resx" } };
+        GraphStore.MergeBaseline([current], [previous]);
+        await Assert.That(current.EmbeddedResources["Messages.resx"]).IsEquivalentTo(["One.Messages", "Two.Messages"]);
+        await Assert.That(current.NonEmbeddedResx).Contains("Messages.resx");
+    }
+
+    [Test]
+    public async Task Culture_Specific_Resx_Maps_To_Neutral_Base_Name()
+    {
+        var baseName = ResxImpact.BaseName("/repo/src/Lib", "/repo/src/Lib/Messages.fr.resx", "Lib", null, null, null);
+        await Assert.That(baseName).IsEqualTo("Lib.Messages");
+        var regional = ResxImpact.BaseName("/repo/src/Lib", "/repo/src/Lib/Sub/Messages.en-US.resx", "Lib", null, null, null);
+        await Assert.That(regional).IsEqualTo("Lib.Sub.Messages");
+    }
+
+    [Test]
+    [Arguments(false, "")]
+    [Arguments(true, "all")]
+    public async Task Analyzer_Only_AdditionalFiles_Selects_No_Tests_Unless_Also_Runtime_Input(bool alsoRuntime, string expected)
+    {
+        // Issue #8194: editing an analyzer-only AdditionalFiles input (like BannedSymbols.txt) selects no tests when no generator output changes.
+        ProjectInfo library = new("Lib.csproj")
+        {
+            Assemblies = { "Fixture" },
+            Inputs = { "Lib.cs", "BannedSymbols.txt" },
+            AnalyzerInputs = { "BannedSymbols.txt" }
+        };
+        if (alsoRuntime)
+        {
+            library.RuntimeInputs.Add("BannedSymbols.txt");
+        }
+
+        ProjectInfo testProject = new("Suite.csproj")
+        {
+            Assemblies = { "Fixture" },
+            IsTest = true,
+            References = { "Lib.csproj" },
+            Inputs = { "Suite.cs" }
+        };
+        var source = new SourceImpact();
+        if (SourceImpact.IsAnalyzerOnly("BannedSymbols.txt", [library, testProject], null))
+        {
+            source.ReadAnalyzerFile("BannedSymbols.txt", "M:System.Console.Beep");
+        }
+        else
+        {
+            source.Read("BannedSymbols.txt", null, null, true);
+        }
+
+        var compilation = CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText(Library, path: Path.GetFullPath("Lib.cs")), CSharpSyntaxTree.ParseText(Suite, path: Path.GetFullPath("Suite.cs"))],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true);
+        foreach (var part in index.Files.Values)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], compilation: compilation);
+        }
+
+        string[] changes = ["BannedSymbols.txt"];
+        ProjectInfo[] projects = [library, testProject];
+        var build = Impact.Analyze(projects, new(), changes, []);
+        var planner = new TestPlanner(projects, new(), build, [], changes, source, false, true);
+        var tests = compilation.SyntaxTrees.Select(tree => compilation.GetSemanticModel(tree))
+            .SelectMany(model => model.SyntaxTree.GetRoot().DescendantNodes().Select(node => model.GetDeclaredSymbol(node)).OfType<IMethodSymbol>())
+            .Where(method => method.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == "TestAttribute")).ToArray();
+        var kept = tests.Where(test => planner.Reason(testProject, new ImpactTest(test.Name, test.ContainingType.ToDisplayString(), test.Name, []), []) != null)
+            .Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
+        var result = kept.Length == tests.Length && tests.Length > 1 ? "all" : string.Join(",", kept);
+        await Assert.That(result).IsEqualTo(expected);
     }
 }

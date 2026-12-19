@@ -8,7 +8,10 @@ internal sealed class GraphStore(string root, Repository repository, string conf
     internal bool BaselineUnavailable { get; private set; }
 
     // Environment is the digest of the variables that the imported build files reference.
-    private sealed record Snapshot(string Key, ProjectInfo[] Projects, Dictionary<string, string> Imports, string Environment = "");
+    // Naming holds the digests of source files whose contents decide an evaluated value (ProjectInfo.NamingInputs). They are kept
+    // apart from Imports, which are build files that the environment digest scans for variable references.
+    internal sealed record Snapshot(string Key, ProjectInfo[] Projects, Dictionary<string, string> Imports, string Environment = "",
+        Dictionary<string, string>? Naming = null);
 
     private readonly string _variant = CacheFile.Digest(string.Join("\n", repository.Root, configuration, runtime, string.Join("\0", inputItems),
         Environment.OSVersion, Environment.Version, typeof(GraphStore).Assembly.ManifestModule.ModuleVersionId,
@@ -25,6 +28,79 @@ internal sealed class GraphStore(string root, Repository repository, string conf
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
+    // A saved evaluation still describes the project unless the project file, an input or a file that decides a name changed.
+    internal static bool CanReuse(ProjectInfo saved, string path, HashSet<string> changed) =>
+        !changed.Contains(path) && !saved.Inputs.Overlaps(changed) && !saved.NamingInputs.Overlaps(changed);
+
+    internal static async Task<IDisposable?> TryLockAsync(string lockPath, CancellationToken token)
+    {
+        try
+        {
+            return await CacheFile.AcquireLockAsync(lockPath, token);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            Console.Error.WriteLine($"Cannot lock the project graph cache. Evaluating without caching. {error.Message}");
+            return null;
+        }
+    }
+
+    internal static void CollectChanged(Snapshot snapshot, HashSet<string> changed, CancellationToken token)
+    {
+        foreach (var (file, digest) in snapshot.Imports)
+        {
+            token.ThrowIfCancellationRequested();
+            if (HashFile(file) != digest)
+            {
+                changed.Add(file);
+            }
+        }
+
+        foreach (var (file, digest) in snapshot.Naming ?? [])
+        {
+            token.ThrowIfCancellationRequested();
+            // Evaluation tolerates an unreadable naming input (it names the resource by path), so an empty digest or a read error
+            // means the file must be evaluated again, not that the graph cannot be read.
+            if (digest.Length == 0 || TryHashFile(file) is not { } current || current != digest)
+            {
+                changed.Add(file);
+            }
+        }
+    }
+
+    private static string? TryHashFile(string file)
+    {
+        try
+        {
+            return HashFile(file);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    internal static Snapshot CreateSnapshot(string key, ProjectInfo[] projects)
+    {
+        var imports = projects.SelectMany(p => p.Imports.Append(p.Path)).Distinct(Repository.PathsComparer)
+            .ToDictionary(f => f, HashFile, Repository.PathsComparer);
+        // A naming input keeps the digest of the bytes that evaluation read: hashing it again here could pair a later edit with the
+        // name read before it. Projects that read one file at different contents, or a file without a recorded digest, store a digest
+        // that no file has, so the next run re-evaluates them.
+        var naming = new Dictionary<string, string>(Repository.PathsComparer);
+        foreach (var project in projects)
+        {
+            foreach (var file in project.NamingInputs)
+            {
+                var digest = project.NamingDigests.GetValueOrDefault(file) ?? "";
+                naming[file] = naming.TryGetValue(file, out var seen) && seen != digest ? "" : digest;
+            }
+        }
+
+        return new Snapshot(key, projects, imports, EnvironmentDigest.Compute(imports.Keys), naming);
+    }
+
     public async Task<ProjectInfo[]> ReadAsync(int workers, CancellationToken token, bool compare = true)
     {
         var graph = Path.Combine(root, $"graph-{_variant}.bin");
@@ -39,14 +115,7 @@ internal sealed class GraphStore(string root, Repository repository, string conf
         var changed = new HashSet<string>(Repository.PathsComparer);
         if (reusable)
         {
-            foreach (var (file, digest) in snapshot!.Imports)
-            {
-                token.ThrowIfCancellationRequested();
-                if (HashFile(file) != digest)
-                {
-                    changed.Add(file);
-                }
-            }
+            CollectChanged(snapshot!, changed, token);
         }
 
         var previous = reusable ? snapshot!.Projects.ToDictionary(p => p.Path, Repository.PathsComparer) : [];
@@ -55,7 +124,7 @@ internal sealed class GraphStore(string root, Repository repository, string conf
         for (var i = 0; i < result.Length; i++)
         {
             var path = repository.Projects[i];
-            if (previous.TryGetValue(path, out var saved) && !changed.Contains(path) && !saved.Inputs.Overlaps(changed))
+            if (previous.TryGetValue(path, out var saved) && CanReuse(saved, path, changed))
             {
                 result[i] = saved;
             }
@@ -67,11 +136,46 @@ internal sealed class GraphStore(string root, Repository repository, string conf
 
         if (pending.Count > 0)
         {
-            ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, inputItems, token);
-            var imports = result.SelectMany(p => p.Imports.Append(p.Path)).Distinct(Repository.PathsComparer)
-                .ToDictionary(f => f, HashFile, Repository.PathsComparer);
-            snapshot = new Snapshot(key, result, imports, EnvironmentDigest.Compute(imports.Keys));
-            await CacheFile.WriteAsync(graph, snapshot, token);
+            // An unusable lock only stops publication: evaluate the current graph without caching it.
+            using var graphLock = await TryLockAsync(graph + ".lock", token);
+            if (graphLock == null)
+            {
+                ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, inputItems, token);
+                snapshot = CreateSnapshot(key, result);
+            }
+            else
+            {
+                // Re-check after acquiring the lock in case a concurrent run already evaluated the graph.
+                snapshot = await CacheFile.ReadAsync<Snapshot>(graph, token);
+                reusable = snapshot?.Key == key && snapshot.Environment == EnvironmentDigest.Compute(snapshot.Imports.Keys);
+                changed.Clear();
+                if (reusable)
+                {
+                    CollectChanged(snapshot!, changed, token);
+                }
+
+                previous = reusable ? snapshot!.Projects.ToDictionary(p => p.Path, Repository.PathsComparer) : [];
+                pending.Clear();
+                for (var i = 0; i < result.Length; i++)
+                {
+                    var path = repository.Projects[i];
+                    if (previous.TryGetValue(path, out var saved) && CanReuse(saved, path, changed))
+                    {
+                        result[i] = saved;
+                    }
+                    else
+                    {
+                        pending.Add(i);
+                    }
+                }
+
+                if (pending.Count > 0)
+                {
+                    ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, inputItems, token);
+                    snapshot = CreateSnapshot(key, result);
+                    await CacheFile.WriteAsync(graph, snapshot, token);
+                }
+            }
         }
 
         // The merge base imports the same SDK, so key it by the current environment digest.
@@ -88,8 +192,14 @@ internal sealed class GraphStore(string root, Repository repository, string conf
             {
                 try
                 {
-                    baseline = await EvaluateBaselineAsync(workers, token);
-                    await CacheFile.WriteAsync(baselinePath, baseline, token);
+                    // The lock is inside the fallback: an unusable lock file selects all projects instead of failing.
+                    using var _ = await CacheFile.AcquireLockAsync(baselinePath + ".lock", token);
+                    baseline = await CacheFile.ReadAsync<Snapshot>(baselinePath, token);
+                    if (baseline == null)
+                    {
+                        baseline = await EvaluateBaselineAsync(workers, token);
+                        await CacheFile.WriteAsync(baselinePath, baseline, token);
+                    }
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
@@ -144,9 +254,28 @@ internal sealed class GraphStore(string root, Repository repository, string conf
                 project.TransitivePinning |= old.TransitivePinning;
                 project.BaselineInputs.UnionWith(old.Inputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal) && !project.Inputs.Contains(f)));
                 project.BaselineReferences.UnionWith(old.References.Where(reference => !project.References.Contains(reference)));
+                project.BaselineSources.UnionWith(old.Sources.Where(f => !f.StartsWith("../", StringComparison.Ordinal) && !project.Sources.Contains(f)));
                 project.Inputs.UnionWith(project.BaselineInputs);
                 project.References.UnionWith(project.BaselineReferences);
                 project.Packages.UnionWith(old.Packages);
+                project.AnalyzerInputs.UnionWith(old.AnalyzerInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                project.AnalyzerConfigs.UnionWith(old.AnalyzerConfigs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                project.AdditionalFiles.UnionWith(old.AdditionalFiles.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                project.RuntimeInputs.UnionWith(old.RuntimeInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                foreach (var (resxPath, baseNames) in old.EmbeddedResources)
+                {
+                    if (!resxPath.StartsWith("../", StringComparison.Ordinal))
+                    {
+                        if (!project.EmbeddedResources.TryGetValue(resxPath, out var names))
+                        {
+                            project.EmbeddedResources.Add(resxPath, names = new(StringComparer.OrdinalIgnoreCase));
+                        }
+
+                        names.UnionWith(baseNames);
+                    }
+                }
+
+                project.NonEmbeddedResx.UnionWith(old.NonEmbeddedResx.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
             }
         }
     }

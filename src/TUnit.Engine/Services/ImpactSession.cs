@@ -196,7 +196,7 @@ internal sealed class ImpactSession : IDisposable
                         var links = d.CustomPropertiesIfCreated?.Where(p => p.Key.StartsWith("TUnit.Impact.", StringComparison.Ordinal))
                             .ToDictionary(p => p.Key.Substring("TUnit.Impact.".Length), p => p.Value) ?? [];
                         return new ImpactTest(d.TestId, d.ClassType.FullName ?? d.ClassType.Name, d.MethodName, links);
-                    }).ToArray());
+                    }).ToArray(), Framework: BuildMetadata("Framework"));
                 var file = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json");
                 await File.WriteAllTextAsync(file, JsonSerializer.Serialize(manifest, ImpactJson.Default.ImpactManifest), token).ConfigureAwait(false);
 

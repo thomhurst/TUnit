@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="../TUnit.Engine/Services/ImpactRequest.cs" Link="ImpactRequest.cs" />
     <Compile Include="../TUnit.Engine/Services/ImpactManifest.cs" Link="ImpactManifest.cs" />
+    <Compile Include="../TUnit.Engine/Services/ImpactPlan.cs" Link="ImpactPlan.cs" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" Publish="true" VersionOverride="5.12.0" />
     <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" PrivateAssets="all" Publish="true" VersionOverride="5.12.0" />
     <PackageReference Include="Microsoft.Build.Framework" PrivateAssets="all" Publish="true" VersionOverride="18.9.6" ExcludeAssets="runtime" />
