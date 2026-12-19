@@ -1583,6 +1583,7 @@ public class ImpactReachabilityTests
     [Arguments("AsksByQualifiedName")]
     [Arguments("AsksForABoxedValue")]
     [Arguments("AsksByTypeOf")]
+    [Arguments("AsksByTheTypeOfAValue")]
     public async Task A_Branch_For_A_Library_Type_Runs_For_Code_That_Asks_For_It_Without_TypeOf(string test)
     {
         // The branch for int runs for whoever hands the factory typeof(int), also by its name or through a boxed value.
@@ -1604,6 +1605,7 @@ public class ImpactReachabilityTests
                 [Test] public void AsksByQualifiedName() => Factory.Pick(Type.GetType("System.Int32, System.Private.CoreLib")!);
                 [Test] public void AsksForABoxedValue() => Serializer.Write(1);
                 [Test] public void AsksByTypeOf() => Factory.Pick(typeof(int));
+                [Test] public void AsksByTheTypeOfAValue() => Factory.Pick(1.GetType());
             }
             """;
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
@@ -1619,6 +1621,8 @@ public class ImpactReachabilityTests
     [Arguments("Boxes", "int")]
     [Arguments("HidesAReference", "System.Collections.Generic.List<int>")]
     [Arguments("NamesByString", "long")]
+    [Arguments("HandsOnTheTypeOfAString", "string")]
+    [Arguments("HandsOnTheTypeOfAnObject", "*")]
     public async Task Code_That_Hands_Over_A_Value_Or_Names_A_Type_Asks_For_Its_Type(string method, string asked)
     {
         // A library that gets the value as object, such as a serializer, asks for its type at run time (#8187 review).
@@ -1628,6 +1632,8 @@ public class ImpactReachabilityTests
                 void Boxes() => Library.Use(1);
                 void HidesAReference() => Library.Use(new List<int>());
                 void NamesByString() => Library.Use(Type.GetType("System.Int64")!);
+                void HandsOnTheTypeOfAString() => Library.Use("hello".GetType());
+                void HandsOnTheTypeOfAnObject(object value) => Library.Use(value.GetType());
             }
             """;
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

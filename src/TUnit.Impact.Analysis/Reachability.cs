@@ -2046,10 +2046,24 @@ internal sealed class Reachability
                     return;
                 }
 
-                if (expression is InvocationExpressionSyntax && symbol.Symbol is IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
+                if (expression is InvocationExpressionSyntax call && symbol.Symbol is IMethodSymbol { Name: "GetType", ContainingType.SpecialType: SpecialType.System_Object } &&
                     !OnlyIdentifiesType(expression, model, token))
                 {
                     member.FindsMembers = true;
+                    // The type it hands on can be asked for, such as by a method that dispatches on it: the type of the receiver when that
+                    // is exact, else any type of libraries. A type that derives from one of the repository is of the repository too.
+                    if (call.Expression is MemberAccessExpressionSyntax typed && model.GetTypeInfo(typed.Expression, token).Type is { } instance &&
+                        LibraryKey(instance) != null)
+                    {
+                        if (instance is IArrayTypeSymbol || instance.IsValueType || instance.IsSealed)
+                        {
+                            AddAsks(member, [instance]);
+                        }
+                        else
+                        {
+                            (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
+                        }
+                    }
                 }
 
                 if (symbol.Symbol != null && InvokesMembers(symbol.Symbol))
