@@ -1273,16 +1273,25 @@ internal sealed class Reachability
                 return construct.Parameters.Any(TakesCallerInfo);
             }
 
+            if (collection.SemanticModel is not { } model)
+            {
+                return true;
+            }
+
+            // Only an Add that the code of the collection expression can call: a private one leaves the element to an extension Add.
+            var within = model.GetEnclosingSymbol(collection.Syntax.SpanStart) is { } enclosing
+                ? enclosing as INamedTypeSymbol ?? enclosing.ContainingType ?? (ISymbol)model.Compilation.Assembly
+                : model.Compilation.Assembly;
             var adds = new List<IMethodSymbol>();
             for (var type = collection.Type as INamedTypeSymbol; type != null; type = type.BaseType)
             {
-                adds.AddRange(type.GetMembers("Add").OfType<IMethodSymbol>().Where(add => !add.IsStatic));
+                adds.AddRange(type.GetMembers("Add").OfType<IMethodSymbol>().Where(add => !add.IsStatic &&
+                    model.Compilation.IsSymbolAccessibleWithin(add, within, collection.Type)));
             }
 
             // An instance Add that cannot take an element leaves it to an extension Add. A ref or out parameter takes no value, and a value
             // converts as an expression: 1 fills a List<byte> and null a List<string>.
-            var model = collection.SemanticModel;
-            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo)) || model == null ||
+            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo)) ||
                 collection.Elements.Any(element => !adds.Any(add => add.Parameters.Length > 0 && add.Parameters[0].RefKind is RefKind.None or RefKind.In &&
                     add.Parameters.Skip(1).All(parameter => parameter.IsOptional) && Takes(model, element, add.Parameters[0].Type)));
 
@@ -1961,6 +1970,8 @@ internal sealed class Reachability
                 if (target.SpecialType == SpecialType.System_Object)
                 {
                     AddNames(member.Names, [hidden]);
+                    // Code that gets the value, such as a serializer, can ask a library for its type, which a dispatch on the type answers.
+                    AddAsks(member, [hidden]);
                 }
 
                 // An interface such as ICustomAttributeProvider hides the assembly as well as object does.
@@ -2083,18 +2094,26 @@ internal sealed class Reachability
 
             var parts = name.Split(',', 2);
             // A platform assembly cannot declare a type of this repository, even if this target cannot resolve it.
+            // The type is asked for as typeof asks for it, such as by a method that dispatches on it.
+            var found = model.Compilation.GetTypeByMetadataName(parts[0].Trim());
             if (parts.Length == 2 && parts[1].Trim().Split(',')[0] is var assembly &&
                 (assembly.StartsWith("System.", StringComparison.Ordinal) || assembly is "System" or "mscorlib" or "netstandard"))
             {
+                if (found != null)
+                {
+                    AddAsks(member, [found]);
+                }
+
                 return true;
             }
 
-            if (model.Compilation.GetTypeByMetadataName(parts[0].Trim()) is not { } type)
+            if (found is not { } type)
             {
                 return false;
             }
 
             AddNames(member.Names, [type]);
+            AddAsks(member, [type]);
             return true;
         }
 

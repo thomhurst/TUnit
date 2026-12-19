@@ -1624,22 +1624,10 @@ internal sealed class SourceImpact
             ? member.DescendantTokens().TakeWhile(candidate => candidate != token).Count()
             : 0;
 
-        static string Declaration(MemberDeclarationSyntax member) => member.Kind() + ":" + member switch
-        {
-            // C and C<T> are other types.
-            BaseTypeDeclarationSyntax type => type.Identifier.ValueText + "`" + ((type as TypeDeclarationSyntax)?.TypeParameterList?.Parameters.Count ?? 0),
-            DelegateDeclarationSyntax callback => callback.Identifier.ValueText + "`" + (callback.TypeParameterList?.Parameters.Count ?? 0) + callback.ParameterList,
-            MethodDeclarationSyntax method => method.Identifier.ValueText + method.TypeParameterList + method.ParameterList,
-            OperatorDeclarationSyntax @operator => @operator.OperatorToken.Text + @operator.ParameterList,
-            ConversionOperatorDeclarationSyntax conversion => conversion.ImplicitOrExplicitKeyword.Text + " " + conversion.Type + conversion.ParameterList,
-            BaseMethodDeclarationSyntax other => other.ParameterList.ToString(),
-            IndexerDeclarationSyntax indexer => "this" + indexer.ParameterList,
-            PropertyDeclarationSyntax property => property.Identifier.ValueText,
-            EventDeclarationSyntax @event => @event.Identifier.ValueText,
-            BaseFieldDeclarationSyntax field => string.Join(",", field.Declaration.Variables.Select(variable => variable.Identifier.ValueText)),
-            BaseNamespaceDeclarationSyntax space => space.Name.ToString(),
-            _ => ""
-        };
+        // A declaration by its header: everything but its code and the declarations inside it, which tells apart overloads, operator checked +,
+        // explicit implementations such as I1.this[int] and I2.this[int], and C from C<T>.
+        static string Declaration(MemberDeclarationSyntax member) => member.Kind() + ":" + string.Join(" ", member.DescendantTokens(node => node == member ||
+            node is not (BlockSyntax or ArrowExpressionClauseSyntax or EqualsValueClauseSyntax or AccessorListSyntax or MemberDeclarationSyntax)).Select(token => token.Text));
     }
 
     /// <summary>

@@ -1467,6 +1467,10 @@ public class ImpactReachabilityTests
         "class C {\npublic string this[int i] => \"\";\n#nullable disable\npublic string this[long i] => \"\"; }", false)]
     [Arguments("a #nullable directive moved to another operator", "class C {\n#nullable disable\npublic static string operator +(C a, C b) => \"\";\npublic static string operator -(C a, C b) => \"\"; }",
         "class C {\npublic static string operator +(C a, C b) => \"\";\n#nullable disable\npublic static string operator -(C a, C b) => \"\"; }", false)]
+    [Arguments("a #nullable directive moved to the checked operator", "class C {\n#nullable disable\npublic static string operator +(C a, C b) => \"\";\npublic static string operator checked +(C a, C b) => \"\"; }",
+        "class C {\npublic static string operator +(C a, C b) => \"\";\n#nullable disable\npublic static string operator checked +(C a, C b) => \"\"; }", false)]
+    [Arguments("a #nullable directive moved to another explicit implementation", "interface I1 { string this[int i] { get; } } interface I2 { string this[int i] { get; } }\nclass C : I1, I2 {\n#nullable disable\nstring I1.this[int i] => \"\";\nstring I2.this[int i] => \"\"; }",
+        "interface I1 { string this[int i] { get; } } interface I2 { string this[int i] { get; } }\nclass C : I1, I2 {\nstring I1.this[int i] => \"\";\n#nullable disable\nstring I2.this[int i] => \"\"; }", false)]
     [Arguments("a changed body under a stable directive", "#nullable enable\nclass C { public static string M() => \"a\"; }",
         "#nullable enable\nclass C { public static string M() => \"b\"; }", true)]
     public async Task Generated_Output_Is_Compared_By_Declaration_Only_When_They_Tell_What_Changed(string scenario, string before, string after, bool precise)
@@ -1494,6 +1498,7 @@ public class ImpactReachabilityTests
     [Arguments("a collection expression of constants that convert", "static List<byte> M() => [1, 2];", false)]
     [Arguments("a collection expression with null", "static List<string?> M() => [null, \"a\"];", false)]
     [Arguments("a collection expression with a spread", "static List<long> M(int[] items) => [..items];", false)]
+    [Arguments("a collection expression whose instance Add is private", "static PrivateBag M() => [1];", true)]
     [Arguments("a collection expression of a list", "static List<int> M() => [1];", false)]
     [Arguments("a collection expression of a span", "static int M() { System.ReadOnlySpan<int> span = [1]; return span.Length; }", false)]
     [Arguments("an indexer given the line", "static int M(Grid grid) => grid[0, 7];", false)]
@@ -1529,8 +1534,15 @@ public class ImpactReachabilityTests
                 public IEnumerator<int> GetEnumerator() => null!;
                 IEnumerator IEnumerable.GetEnumerator() => null!;
             }
+            class PrivateBag : IEnumerable<int>
+            {
+                private void Add(int item) { }
+                public IEnumerator<int> GetEnumerator() => null!;
+                IEnumerator IEnumerable.GetEnumerator() => null!;
+            }
             static class Extensions
             {
+                public static void Add(this PrivateBag bag, int item, [CallerLineNumber] int line = 0) { }
                 public static void Add(this RefBag bag, int item, [CallerLineNumber] int line = 0) { }
                 public static void Add(this ExtensionBag bag, int item, [CallerLineNumber] int line = 0) { }
                 public static void Add(this TextBag bag, int item, [CallerLineNumber] int line = 0) { }
@@ -1564,6 +1576,43 @@ public class ImpactReachabilityTests
         await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var member = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])).Members["Factory::Pick"];
         await Assert.That(member.OnlyRegisters && !member.Ordinary).IsEqualTo(onlyRegisters);
+    }
+
+    [Test]
+    [Arguments("AsksByName")]
+    [Arguments("AsksByQualifiedName")]
+    [Arguments("AsksForABoxedValue")]
+    [Arguments("AsksByTypeOf")]
+    public async Task A_Branch_For_A_Library_Type_Runs_For_Code_That_Asks_For_It_Without_TypeOf(string test)
+    {
+        // The branch for int runs for whoever hands the factory typeof(int), also by its name or through a boxed value.
+        var code = Usings + App + """
+            static class Factory
+            {
+                public static object? Pick(Type type)
+                {
+                    if (type == typeof(int)) return Make();
+                    return null;
+                }
+                static object Make() { App.Changed(); return 1; }
+            }
+            static class Serializer { public static object? Write(object value) => Factory.Pick(value.GetType()); }
+            #nullable enable
+            class Tests
+            {
+                [Test] public void AsksByName() => Factory.Pick(Type.GetType("System.Int32")!);
+                [Test] public void AsksByQualifiedName() => Factory.Pick(Type.GetType("System.Int32, System.Private.CoreLib")!);
+                [Test] public void AsksForABoxedValue() => Serializer.Write(1);
+                [Test] public void AsksByTypeOf() => Factory.Pick(typeof(int));
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        touched.Types.Add("App");
+        await Assert.That(reach.Follow("Tests", test, ["Fixture"], new HashSet<string> { "App::Changed" }, touched).Hit).IsNotNull().Because(test);
     }
 
     [Test]
