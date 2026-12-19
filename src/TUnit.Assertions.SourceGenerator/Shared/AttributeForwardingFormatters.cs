@@ -25,29 +25,31 @@ internal static class AttributeForwardingFormatters
     public static string FormatObsolete(AttributeData attr, string globalQualifier = "")
     {
         var args = new List<string>();
-        if (attr.ConstructorArguments.Length > 0 && attr.ConstructorArguments[0].Value is string message)
+        if (attr.ConstructorArguments.Length > 0)
         {
-            args.Add(SymbolDisplay.FormatLiteral(message, quote: true));
+            args.Add(attr.ConstructorArguments[0].Value is string message
+                ? SymbolDisplay.FormatLiteral(message, quote: true)
+                : "null");
         }
+
         if (attr.ConstructorArguments.Length > 1 && attr.ConstructorArguments[1].Value is bool isError && isError)
         {
             args.Add("true");
         }
 
-        var diagnosticIdPart = "";
-        var urlFormatPart = "";
         foreach (var named in attr.NamedArguments)
         {
             if (named.Key == "DiagnosticId" && named.Value.Value is string id)
             {
-                diagnosticIdPart = $", DiagnosticId = {SymbolDisplay.FormatLiteral(id, quote: true)}";
+                args.Add($"DiagnosticId = {SymbolDisplay.FormatLiteral(id, quote: true)}");
             }
             else if (named.Key == "UrlFormat" && named.Value.Value is string url)
             {
-                urlFormatPart = $", UrlFormat = {SymbolDisplay.FormatLiteral(url, quote: true)}";
+                args.Add($"UrlFormat = {SymbolDisplay.FormatLiteral(url, quote: true)}");
             }
         }
-        return $"[{globalQualifier}System.Obsolete({string.Join(", ", args)}{diagnosticIdPart}{urlFormatPart})]";
+
+        return $"[{globalQualifier}System.Obsolete({string.Join(", ", args)})]";
     }
 
     /// <summary>Formats an <see cref="System.ComponentModel.EditorBrowsableAttribute"/> for the emitted method.</summary>
