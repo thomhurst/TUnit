@@ -1484,7 +1484,60 @@ public class SuiteBTests
         _, log_b = f_b.result()
     if not ("cache hits 1, cache misses 1" in log_a or "cache hits 1, cache misses 1" in log_b):
         raise RuntimeError(f"Expected concurrent run to reuse Lib's index via single-flight lock:\nA: {log_a}\nB: {log_b}")
-    print("Verified priming, portable export/import, warm symbol-level hits, .resx, AdditionalFiles, multi-project plan export and concurrent cache locking.", flush=True)
+
+    # 8. A scoped run that refreshes Lib's index must not consume the change that SuiteB's index was never rebound for.
+    (repo / "Lib/Factory.cs").write_text("""namespace Lib;
+public sealed class OldWorker { public int Run() => 1; }
+public sealed class NewWorker { public int Run() => 2; }
+public static class Factory { public static OldWorker Make() => new(); }
+""")
+    (repo / "SuiteB/Factory.cs").write_text("""using Lib;
+public class SuiteBFactoryTests
+{
+    [Test] public async Task Makes() => await Assert.That(Factory.Make().Run()).IsPositive();
+}""")
+    commit(repo)
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    scoped_cache = temp / "scoped-cache"
+    run_impact(repo, "index", "--semantic", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    factory = repo / "Lib/Factory.cs"
+    factory.write_text(factory.read_text().replace("public static OldWorker Make()", "public static NewWorker Make()"))
+    run_impact(repo, "index", "--semantic", "--project", "SuiteA/SuiteA.csproj", "--configuration", "Release", "--no-build",
+               env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    run(repo, "git", "commit", "-qam", "Make returns NewWorker")
+    factory.write_text(factory.read_text().replace("public int Run() => 2;", "public int Run() => 3;"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    scoped_plan, scoped_log = run_impact(repo, "explain", "--project", "SuiteB/SuiteB.csproj", "--base", "HEAD", "--semantic", "--reachable",
+                                         "--configuration", "Release", "--verbose", env={"TUNIT_IMPACT_CACHE": str(scoped_cache)})
+    if "Makes" not in scoped_plan:
+        raise RuntimeError(f"SuiteB kept a binding to OldWorker.Run after a scoped run refreshed Lib: {scoped_plan}\n{scoped_log}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 9. A formatting-only edit compiles Lib without its generators, so the warm compilation needs the cached GeneratedRegex body.
+    patterns = repo / "Lib/Patterns.cs"
+    patterns.write_text("""using System.Text.RegularExpressions;
+namespace Lib;
+public static partial class Patterns
+{
+    [GeneratedRegex("^a+$")]
+    public static partial Regex Letters();
+    public static bool Matches(string text) => Letters().IsMatch(text);
+}
+""")
+    commit(repo)
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    regex_cache = temp / "regex-cache"
+    run_impact(repo, "index", "--semantic", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(regex_cache)})
+    patterns.write_text(patterns.read_text().replace("    public static bool Matches", "\n    public static bool Matches"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(regex_cache)})
+    _, regex_log = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                              env={"TUNIT_IMPACT_CACHE": str(regex_cache)})
+    if "Cannot resolve" in regex_log or "workspace loads 0," not in regex_log:
+        raise RuntimeError(f"Warm compilation lost Lib's generated regex after a formatting edit: {regex_log}")
+    run(repo, "git", "checkout", "-q", ".")
+    print("Verified priming, portable export/import, warm symbol-level hits, .resx, AdditionalFiles, multi-project plan export, concurrent cache locking, scoped index refreshes and warm generated trees.", flush=True)
 
 
 if __name__ == "__main__":

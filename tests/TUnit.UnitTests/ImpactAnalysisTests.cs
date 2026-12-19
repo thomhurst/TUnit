@@ -2031,6 +2031,137 @@ public class ImpactAnalysisTests
         await Assert.That(diff.ProjectWide).IsEqualTo(expectsProjectWide);
     }
 
+    private static WorkspaceCache.SurfaceDiff DiffOneFile(string before, string after)
+    {
+        var beforeTree = CSharpSyntaxTree.ParseText(before, path: "A.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(after, path: "A.cs");
+        return WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["A.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["A.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default)
+            });
+    }
+
+    [Test]
+    [Arguments("using Result = A.Result; namespace Lib; public static class Factory { public static Result Make() => new(); }",
+        "using Result = B.Result; namespace Lib; public static class Factory { public static Result Make() => new(); }", "Make")]
+    [Arguments("namespace Lib { using Base = A.Base; public class Derived : Base { } }",
+        "namespace Lib { using Base = B.Base; public class Derived : Base { } }", "Derived")]
+    [Arguments("using A; namespace Lib; public static class Factory { public static Result Make() => new(); }",
+        "using B; namespace Lib; public static class Factory { public static Result Make() => new(); }", "Make")]
+    public async Task Changing_A_Local_Import_Invalidates_The_Declarations_It_Retargets(string before, string after, string name)
+    {
+        // The declaration tokens stay the same, but the alias or import makes them name another type.
+        var diff = DiffOneFile(before, after);
+        await Assert.That(diff.ProjectWide || diff.ChangedNames.Contains(name)).IsTrue();
+        if (name == "Derived")
+        {
+            await Assert.That(diff.ProjectWide || diff.ChangedBaseTypes.Contains("Lib.Derived")).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Body_Edit_With_Unchanged_Imports_Changes_No_Declaration()
+    {
+        var diff = DiffOneFile(
+            "using Result = A.Result; namespace Lib; public static class Factory { public static Result Make() => new(); }",
+            "using Result = A.Result; namespace Lib; public static class Factory { public static Result Make() { return new(); } }");
+        await Assert.That(diff.HasChanges).IsFalse();
+    }
+
+    [Test]
+    public async Task Adding_A_Constructor_To_A_Generic_Type_Invalidates_Callers_By_Type_Name()
+    {
+        // new Box<string>(1) binds to the added Box(int) overload; the caller names Box, not the type parameter.
+        var diff = DiffOneFile(
+            "namespace Lib; public class Box<T> { public Box(long value) { } }",
+            "namespace Lib; public class Box<T> { public Box(long value) { } public Box(int value) { } }");
+        await Assert.That(diff.ChangedNames).Contains("Box");
+        await Assert.That(diff.ChangedNames).DoesNotContain("T>");
+    }
+
+    [Test]
+    public async Task Dependency_Diff_Applies_Only_To_Indexes_Bound_Against_Its_Starting_Point()
+    {
+        // A scoped run can refresh a shared library without rebinding this project; its diff then starts after this index.
+        var diff = new WorkspaceCache.SurfaceDiff(false, new(StringComparer.Ordinal) { "Make" }, new(StringComparer.Ordinal));
+        var prior = WorkspaceAnalysis.DependencySurfaceKey(["lib-v2"]);
+        var current = WorkspaceAnalysis.DependencySurfaceKey(["lib-v3"]);
+        WorkspaceAnalysis.ProjectIndex Bound(string key) => new([], DependencySurfaceKey: key);
+
+        await Assert.That(WorkspaceAnalysis.DependencyDiff(Bound(prior), true, prior, current, diff)).IsSameReferenceAs(diff);
+        await Assert.That(WorkspaceAnalysis.DependencyDiff(Bound(current), true, prior, current, diff)).IsSameReferenceAs(diff);
+        var stale = WorkspaceAnalysis.DependencyDiff(Bound(WorkspaceAnalysis.DependencySurfaceKey(["lib-v1"])), true, prior, current, diff);
+        await Assert.That(stale.ProjectWide).IsTrue();
+        await Assert.That(WorkspaceAnalysis.DependencyDiff(null, false, prior, current, diff)).IsSameReferenceAs(diff);
+        // The order in which dependencies are listed does not matter.
+        await Assert.That(WorkspaceAnalysis.DependencySurfaceKey(["a", "b"])).IsEqualTo(WorkspaceAnalysis.DependencySurfaceKey(["b", "a"]));
+        await Assert.That(WorkspaceAnalysis.DependencySurfaceKey([])).IsEqualTo("");
+    }
+
+    [Test]
+    [Arguments(".editorconfig", "root = true", true)]
+    [Arguments(".globalconfig", "", true)]
+    [Arguments("Rules.globalconfig", "dotnet_diagnostic.CA1000.severity = none", true)]
+    [Arguments("Rules.ini", "# rules\nis_global = true\nbuild_property.Flag = on", true)]
+    [Arguments("Rules.ini", "[*.cs]\nis_global = true", false)]
+    [Arguments("Banned.txt", "M:System.Console.Beep", false)]
+    public async Task Deleted_Analyzer_Configs_Are_Restored_As_Analyzer_Configs(string name, string text, bool expected)
+    {
+        // A project can list a global config under any name in GlobalAnalyzerConfigFiles.
+        await Assert.That(WorkspaceAnalysis.IsAnalyzerConfig(Path.Combine("repo", "Lib", name), text)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Warm_Compilation_Keeps_The_Signing_Key_For_InternalsVisibleTo()
+    {
+        var temp = Directory.CreateTempSubdirectory("impact-signing-");
+        try
+        {
+            var project = Path.Combine(temp.FullName, "Lib", "Lib.csproj");
+            await Assert.That(WorkspaceCache.SigningKeyPath("key.snk", project)).IsEqualTo(Path.Combine(temp.FullName, "Lib", "key.snk"));
+            var key = Path.Combine(temp.FullName, "key.snk");
+            await Assert.That(WorkspaceCache.SigningKeyPath(key, project)).IsEqualTo(key);
+
+            await File.WriteAllBytesAsync(key, [1, 2, 3]);
+            var first = WorkspaceCache.SigningKeyEntry(key, temp.FullName);
+            await File.WriteAllBytesAsync(key, [4, 5, 6]);
+            var second = WorkspaceCache.SigningKeyEntry(key, temp.FullName);
+            // Another key gives another public key, so the cached compilation no longer matches.
+            await Assert.That(second.NormalizedPath).IsEqualTo(first.NormalizedPath);
+            await Assert.That(second.ContentHash).IsNotEqualTo(first.ContentHash);
+
+            // The warm path compiles with the key, so the assembly has the public key that InternalsVisibleTo names.
+            using (var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(1024))
+            {
+                await File.WriteAllBytesAsync(key, rsa.ExportCspBlob(true));
+            }
+
+            var source = Path.Combine(temp.FullName, "Lib", "Code.cs");
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            await File.WriteAllTextAsync(source, "namespace Lib; public static class Code { }");
+            var references = ImpactReachabilityTests.References.OfType<PortableExecutableReference>()
+                .Select(r => new WorkspaceCache.MetadataRefSpec(r.FilePath!, [], false)).ToArray();
+            var spec = new WorkspaceCache.ProjectSpec("lib", "Lib/Lib.csproj", false, "Lib", "Lib", "net10.0", "", (int)LanguageVersion.Preview, [],
+                (int)DocumentationMode.Parse, (int)SourceCodeKind.Regular, new(), (int)OutputKind.DynamicallyLinkedLibrary, 0, 4, 0, false, false, 0, 0,
+                new(), true, null, 0, ["Lib/Code.cs"], [], [], references, [], [], [], CryptoKeyFile: "key.snk", PublicSign: true);
+            using var workspace = new AdhocWorkspace();
+            var id = WorkspaceCache.EnsureAdhocProject(workspace, spec, new Dictionary<string, WorkspaceCache.ProjectSpec> { ["lib"] = spec },
+                new(), temp.FullName, false, null, new WorkspaceCache.CachedAnalyzerAssemblyLoader());
+            var compilation = (await workspace.CurrentSolution.GetProject(id)!.GetCompilationAsync())!;
+            await Assert.That(compilation.Assembly.Identity.PublicKey.IsEmpty).IsFalse();
+            await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
     [Test]
     public async Task Single_Flight_Cache_Lock_Serializes_Concurrent_Writers()
     {

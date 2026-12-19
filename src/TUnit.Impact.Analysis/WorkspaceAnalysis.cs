@@ -76,7 +76,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         Dictionary<string, FileIndex> Files,
         string CompilationKey = "",
         string GeneratedInputKey = "",
-        Dictionary<string, string>? GeneratedSources = null);
+        Dictionary<string, string>? GeneratedSources = null,
+        string DependencySurfaceKey = "");
 
     /// <summary>
     /// Hashes what other files can observe: everything except the statements of methods, constructors
@@ -408,7 +409,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
 
             var owners = ownerInfos.Select(project => Path.GetFullPath(project.Path)).ToHashSet(Repository.PathsComparer);
-            var isConfig = Path.GetFileName(path).ToLowerInvariant() is ".editorconfig" or ".globalconfig";
+            var isConfig = IsAnalyzerConfig(path, original);
             foreach (var project in solution.Projects.Where(project => project.FilePath != null && owners.Contains(project.FilePath)))
             {
                 if (file.EndsWith(".cs", StringComparison.Ordinal))
@@ -427,6 +428,43 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         }
 
         return solution;
+    }
+
+    /// <summary>
+    /// Whether a deleted file was an analyzer config: an .editorconfig, or a global config, which a project can list under any
+    /// name in GlobalAnalyzerConfigFiles. A global config names itself with <c>is_global = true</c>.
+    /// </summary>
+    internal static bool IsAnalyzerConfig(string path, string text)
+    {
+        var name = Path.GetFileName(path);
+        if (name.Equals(".editorconfig", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".globalconfig", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        foreach (var line in text.AsSpan().EnumerateLines())
+        {
+            var trimmed = line.Trim();
+            if (trimmed.IsEmpty || trimmed[0] is '#' or ';')
+            {
+                continue;
+            }
+
+            // The key must come before any section.
+            if (trimmed[0] == '[')
+            {
+                return false;
+            }
+
+            var equals = trimmed.IndexOf('=');
+            if (equals > 0 && trimmed[..equals].Trim().Equals("is_global", StringComparison.OrdinalIgnoreCase))
+            {
+                return trimmed[(equals + 1)..].Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -958,6 +996,26 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
+    /// <summary>
+    /// Identifies the declaration surfaces of the in-repository projects that a project transitively references.
+    /// </summary>
+    internal static string DependencySurfaceKey(IEnumerable<string> digests)
+    {
+        var ordered = digests.Order(StringComparer.Ordinal).ToArray();
+        return ordered.Length == 0 ? "" : CacheFile.Digest(string.Join(",", ordered));
+    }
+
+    /// <summary>
+    /// The diff that dependencies bring to a reused index. Each dependency diffs against its own previous cache entry, which a
+    /// scoped run can have updated without rebinding this project, so the diff only applies when the index was bound against
+    /// that previous state (or already against the current one). Otherwise nothing says what changed, and everything rebinds.
+    /// </summary>
+    internal static WorkspaceCache.SurfaceDiff DependencyDiff(ProjectIndex? cached, bool compilationKeyMatches, string priorKey, string currentKey,
+        WorkspaceCache.SurfaceDiff incoming) =>
+        !compilationKeyMatches || cached!.DependencySurfaceKey == priorKey || cached.DependencySurfaceKey == currentKey
+            ? incoming
+            : WorkspaceCache.SurfaceDiff.Full;
+
     private static WorkspaceCache.SurfaceDiff CombineDiffs(IEnumerable<WorkspaceCache.SurfaceDiff> diffs)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -1128,7 +1186,28 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         var resolvedIds = new HashSet<string>(StringComparer.Ordinal);
         var diffsBySpec = new Dictionary<string, WorkspaceCache.SurfaceDiff>(StringComparer.Ordinal);
         var surfaceDigestBySpec = new Dictionary<string, string>(StringComparer.Ordinal);
+        // The surface digest of each in-repository project's cache entry before this run, which its diff starts from.
+        var priorDigestBySpec = new Dictionary<string, string>(StringComparer.Ordinal);
         var cachedGeneratedBySpec = new Dictionary<string, (string FilePath, string Text)[]>(StringComparer.Ordinal);
+
+        string[] TransitiveInternalSpecs(WorkspaceCache.ProjectSpec spec)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Stack<string>(spec.ProjectReferences.Select(r => r.TargetSpecId));
+            while (pending.TryPop(out var id))
+            {
+                if (seen.Add(id) && specsById.TryGetValue(id, out var target))
+                {
+                    foreach (var r in target.ProjectReferences)
+                    {
+                        pending.Push(r.TargetSpecId);
+                    }
+                }
+            }
+
+            // A project outside the repository is referenced by its built assembly, which the compilation key covers.
+            return seen.Where(id => specsById.TryGetValue(id, out var target) && !target.IsExternal).ToArray();
+        }
 
         AdhocWorkspace? adhoc = null;
         var addedAdhocIds = new Dictionary<string, ProjectId>(StringComparer.Ordinal);
@@ -1169,6 +1248,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     extraDocs.Add(("add:" + WorkspaceCache.NormalizePath(full, root), WorkspaceCache.RawFileSha256(full)));
                 }
 
+                if (spec.CryptoKeyFile != null)
+                {
+                    extraDocs.Add(WorkspaceCache.SigningKeyEntry(WorkspaceCache.ResolvePath(spec.CryptoKeyFile, root), root));
+                }
+
                 var compilationKey = ComputePortableCompilationKey(
                     spec.ProjectPath,
                     spec.AssemblyName,
@@ -1202,7 +1286,12 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 var cached = await CacheFile.ReadAsync<ProjectIndex>(symbolFile, token);
 
                 var compilationKeyMatches = cached != null && cached.CompilationKey == compilationKey;
-                var incomingDiff = CombineDiffs(spec.ProjectReferences.Select(r => diffsBySpec.GetValueOrDefault(r.TargetSpecId, WorkspaceCache.SurfaceDiff.Empty)));
+                priorDigestBySpec[spec.SpecId] = compilationKeyMatches ? ComputeProjectSurfaceDigest(cached!.Files) : "";
+                var dependencies = TransitiveInternalSpecs(spec);
+                var priorDependencyKey = DependencySurfaceKey(dependencies.Select(id => priorDigestBySpec.GetValueOrDefault(id, "")));
+                var dependencyKey = DependencySurfaceKey(dependencies.Select(id => surfaceDigestBySpec.GetValueOrDefault(id, "")));
+                var incomingDiff = DependencyDiff(cached, compilationKeyMatches, priorDependencyKey, dependencyKey,
+                    CombineDiffs(spec.ProjectReferences.Select(r => diffsBySpec.GetValueOrDefault(r.TargetSpecId, WorkspaceCache.SurfaceDiff.Empty))));
 
                 // Compute fast raw SHA-256 hashes of source files on disk without invoking Roslyn.
                 var rawHashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
@@ -1302,6 +1391,12 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     resolvedIds.Add(spec.SpecId);
                     diffsBySpec[spec.SpecId] = effectiveDiff;
                     surfaceDigestBySpec[spec.SpecId] = ComputeProjectSurfaceDigest(cached!.Files);
+                    if (cached.DependencySurfaceKey != dependencyKey)
+                    {
+                        // The dependency diff was applied and touched no file, so the index now matches the current dependencies.
+                        await CacheFile.WriteAsync(symbolFile, cached with { DependencySurfaceKey = dependencyKey }, token);
+                    }
+
                     if (cached.GeneratedSources != null)
                     {
                         cachedGeneratedBySpec[spec.SpecId] = cached.GeneratedSources.Select(kv => (kv.Key, kv.Value)).ToArray();
@@ -1319,6 +1414,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 // LAZY ADHOC COMPILATION PATH: compile only this project (and its transitive references) without MSBuild!
                 adhoc ??= new AdhocWorkspace();
                 var attachAnalyzers = !generatorInputsUnchanged || needsGeneratorDiff || spec.HasAnyGenerator && ownInputsChanged;
+                if (!attachAnalyzers && cached!.GeneratedSources is { } cachedGenerated)
+                {
+                    // Without its generators the compilation needs the generated trees of the last run, such as a GeneratedRegex body.
+                    cachedGeneratedBySpec[spec.SpecId] = cachedGenerated.Select(kv => (kv.Key, kv.Value)).ToArray();
+                }
                 var prevAdhocCount = addedAdhocIds.Count;
                 var compTimer = Stopwatch.StartNew();
                 var adhocProjectId = WorkspaceCache.EnsureAdhocProject(adhoc, spec, specsById, addedAdhocIds, root,
@@ -1438,7 +1538,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     CacheHits++;
                 }
 
-                if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != finalGenInputKey)
+                index = index with { DependencySurfaceKey = dependencyKey };
+                if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != finalGenInputKey || cached.DependencySurfaceKey != dependencyKey)
                 {
                     await CacheFile.WriteAsync(symbolFile, index, token);
                 }
@@ -1531,6 +1632,25 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             properties["RuntimeIdentifier"] = runtime;
         }
 
+        // Hash each project's inputs before MSBuild reads them: a project file edited during the run then no longer matches the
+        // spec that this run extracts, so the next run rebuilds it instead of reusing stale symbols.
+        var fileHashCache = new Dictionary<string, string>(Repository.PathsComparer);
+        var inputDigests = new Dictionary<string, string>(Repository.PathsComparer);
+        var digestPending = new Stack<string>(projects.Select(p => p.Path));
+        while (digestPending.TryPop(out var digestPath))
+        {
+            if (inputDigests.ContainsKey(digestPath) || !byPath.TryGetValue(digestPath, out var digestProject))
+            {
+                continue;
+            }
+
+            inputDigests[digestPath] = WorkspaceCache.ComputeProjectInputDigest(digestProject, byPath, root, configuration, runtime, fileHashCache);
+            foreach (var reference in digestProject.References)
+            {
+                digestPending.Push(reference);
+            }
+        }
+
         var wsTimer = Stopwatch.StartNew();
         using var workspace = MSBuildWorkspace.Create(properties);
         workspace.LoadMetadataForReferencedProjects = true;
@@ -1600,6 +1720,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         var resolvedIds = new HashSet<ProjectId>();
         var diffsById = new Dictionary<ProjectId, WorkspaceCache.SurfaceDiff>();
         var surfaceDigestById = new Dictionary<ProjectId, string>();
+        var priorDigestById = new Dictionary<ProjectId, string>();
         var extractedSpecs = new Dictionary<string, List<WorkspaceCache.ProjectSpec>>(Repository.PathsComparer);
         var uncacheableProjects = new HashSet<string>(Repository.PathsComparer);
         Solution? before = null;
@@ -1657,6 +1778,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 extraDocs.Add(("add:" + WorkspaceCache.NormalizePath(doc.FilePath ?? doc.Name, root), Convert.ToHexString(docText.GetChecksum().AsSpan())));
             }
 
+            if (!string.IsNullOrEmpty(compilation.Options.CryptoKeyFile))
+            {
+                extraDocs.Add(WorkspaceCache.SigningKeyEntry(WorkspaceCache.SigningKeyPath(compilation.Options.CryptoKeyFile, project.FilePath), root));
+            }
+
             var inRepoProjectRefs = new List<(string TargetKey, IEnumerable<string> Aliases, bool Embed)>();
             var peRefs = compilation.References.OfType<PortableExecutableReference>()
                 .Where(r => !string.IsNullOrEmpty(r.FilePath))
@@ -1709,6 +1835,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             using var _ = await CacheFile.AcquireLockAsync(symbolFile + ".lock", token);
             var cached = await CacheFile.ReadAsync<ProjectIndex>(symbolFile, token);
             var compilationKeyMatches = cached != null && cached.CompilationKey == compilationKey;
+            priorDigestById[id] = compilationKeyMatches ? ComputeProjectSurfaceDigest(cached!.Files) : "";
+            var dependencies = graph.GetProjectsThatThisProjectTransitivelyDependsOn(id)
+                .Where(reference => solution.GetProject(reference)?.FilePath is not { } path || !IsExternalProject(root, path)).ToArray();
+            var priorDependencyKey = DependencySurfaceKey(dependencies.Select(reference => priorDigestById.GetValueOrDefault(reference, "")));
+            var dependencyKey = DependencySurfaceKey(dependencies.Select(reference => surfaceDigestById.GetValueOrDefault(reference, "")));
 
             var genTimer = Stopwatch.StartNew();
             var generated = new HashSet<string>(StringComparer.Ordinal);
@@ -1752,7 +1883,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     : new WorkspaceCache.FileSurface(surfHash, true, [], [], [], []);
             });
 
-            var incomingDiff = CombineDiffs(project.ProjectReferences.Select(r => diffsById.GetValueOrDefault(r.ProjectId, WorkspaceCache.SurfaceDiff.Empty)));
+            var incomingDiff = DependencyDiff(cached, compilationKeyMatches, priorDependencyKey, dependencyKey,
+                CombineDiffs(project.ProjectReferences.Select(r => diffsById.GetValueOrDefault(r.ProjectId, WorkspaceCache.SurfaceDiff.Empty))));
             var localDiff = compilationKeyMatches
                 ? WorkspaceCache.DiffSurfaces(cached!.Files, surfaces)
                 : WorkspaceCache.SurfaceDiff.Full;
@@ -1821,7 +1953,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 CacheHits++;
             }
 
-            if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != genInputKey)
+            index = index with { DependencySurfaceKey = dependencyKey };
+            if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != genInputKey || cached.DependencySurfaceKey != dependencyKey)
             {
                 await CacheFile.WriteAsync(symbolFile, index, token);
             }
@@ -1893,7 +2026,6 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         // Persist per-project MSBuild design-time specs for cleanly loaded projects so future warm runs skip MSBuild (#8196, #8202).
         if (!anyMissing && extractedSpecs.Count > 0)
         {
-            var fileHashCache = new Dictionary<string, string>(Repository.PathsComparer);
             foreach (var (normPath, targets) in extractedSpecs)
             {
                 if (uncacheableProjects.Contains(normPath) || !byPath.TryGetValue(normPath, out var projInfo))
@@ -1908,7 +2040,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 }
 
                 var specFile = WorkspaceCache.ProjectSpecFile(cache, projInfo.Path, configuration, runtime);
-                var digest = WorkspaceCache.ComputeProjectInputDigest(projInfo, byPath, root, configuration, runtime, fileHashCache);
+                if (!inputDigests.TryGetValue(projInfo.Path, out var digest))
+                {
+                    continue;
+                }
+
                 await CacheFile.WriteAsync(specFile, new WorkspaceCache.ProjectSpecEntry(
                     WorkspaceCache.SnapshotSchemaVersion, digest, targets.ToArray()), token);
             }

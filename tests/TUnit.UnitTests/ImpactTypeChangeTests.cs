@@ -1271,6 +1271,63 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("record class auto-property", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public int Count { get; init; } }", "Compares,Hashes,Prints")]
+    [Arguments("record class field", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public int Count; }", "Compares,Hashes,Prints")]
+    [Arguments("record struct auto-property", "public record struct R { public int Ping() => 1; }", "public record struct R { public int Ping() => 1; public int Count { get; init; } }", "Compares,Hashes,Prints")]
+    [Arguments("record constant", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public const int Max = 5; }", "")]
+    [Arguments("record method", "public record R { public int Ping() => 1; }", "public record R { public int Ping() => 1; public int Pong() => 2; }", "")]
+    public async Task Adding_State_To_Record_Keeps_Users_Of_Synthesized_Members(string scenario, string old, string replacement, string expected)
+    {
+        // The compiler-written ToString, Equals and GetHashCode of a record read every instance field and property, which
+        // reachability follows from a call to them to the added member.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = "namespace Lib;\n" + old + "\n",
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Prints() => _ = new R().ToString();
+                    [Test] public void Compares() => _ = new R().Equals(new R());
+                    [Test] public void Hashes() => _ = new R().GetHashCode();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        await Assert.That(Select(files, Edit(files, ("Lib.cs", old, replacement)))).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    public async Task Reordering_Retained_Field_Initializers_Keeps_Users()
+    {
+        // A reads B before or after B is initialized, so moving A changes what Read returns.
+        var files = new Dictionary<string, string>
+        {
+            ["Lib.cs"] = """
+                namespace Lib;
+                public static class Box
+                {
+                    public static readonly int A = Box.B;
+                    public static readonly int B = 1;
+                    public static int Read() => A;
+                }
+                """.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                public class Tests
+                {
+                    [Test] public void Reads() => _ = Box.Read();
+                    [Test] public void Unrelated() => _ = 1 + 1;
+                }
+                """
+        };
+        var after = Edit(files, ("Lib.cs", "    public static readonly int A = Box.B;\n    public static readonly int B = 1;", "    public static readonly int B = 1;\n    public static readonly int A = Box.B;"));
+        await Assert.That(Select(files, after)).IsEqualTo("Reads");
+    }
+
+    [Test]
     public async Task Adding_Field_To_Struct_Or_StructLayout_Still_Keeps_Users()
     {
         var files = new Dictionary<string, string>

@@ -21,7 +21,7 @@ namespace TUnit.ImpactAnalysis;
 internal static class WorkspaceCache
 {
     internal const int IndexSchemaVersion = 4;
-    internal const int SnapshotSchemaVersion = 1;
+    internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
     private static readonly ConcurrentDictionary<string, Assembly> LoadedAnalyzers = new(Repository.PathsComparer);
@@ -226,8 +226,11 @@ internal static class WorkspaceCache
         }
 
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var importsByScope = new Dictionary<SyntaxNode, string>();
         foreach (var node in root.DescendantNodes().Where(TypeChanges.IsType))
         {
+            // A using alias or import can change what a declaration's unchanged tokens name, so it is part of every surface in its scope.
+            var imports = Imports(node.Parent!, importsByScope);
             var typeKey = TypeChanges.Key(node);
             var typeSimpleName = node is DelegateDeclarationSyntax d ? d.Identifier.ValueText : ((BaseTypeDeclarationSyntax)node).Identifier.ValueText;
             var headerText = node switch
@@ -237,12 +240,12 @@ internal static class WorkspaceCache
                 _ => Tokens(node)
             };
             var typeDeclKey = UniqueKey("T:" + typeKey, counts);
-            typeHeaders[typeDeclKey] = CacheFile.Digest(headerText)[..16];
+            typeHeaders[typeDeclKey] = CacheFile.Digest(imports + headerText)[..16];
             simpleNames[typeDeclKey] = typeSimpleName;
 
             if (node is DelegateDeclarationSyntax)
             {
-                declarations[typeDeclKey] = CacheFile.Digest(Tokens(node))[..16];
+                declarations[typeDeclKey] = CacheFile.Digest(imports + Tokens(node))[..16];
                 continue;
             }
 
@@ -251,7 +254,7 @@ internal static class WorkspaceCache
                 foreach (var enumMember in enumDecl.Members)
                 {
                     var key = UniqueKey($"M:{typeKey}::{enumMember.Identifier.ValueText}", counts);
-                    declarations[key] = CacheFile.Digest(Tokens(enumMember))[..16];
+                    declarations[key] = CacheFile.Digest(imports + Tokens(enumMember))[..16];
                     simpleNames[key] = enumMember.Identifier.ValueText;
                 }
 
@@ -267,7 +270,7 @@ internal static class WorkspaceCache
                         continue;
                     }
 
-                    AddMemberSurface(typeKey, member, declarations, simpleNames, unscoped, counts);
+                    AddMemberSurface(typeKey, imports, member, declarations, simpleNames, unscoped, counts);
                 }
             }
         }
@@ -281,7 +284,34 @@ internal static class WorkspaceCache
             return n == 0 ? baseKey : $"{baseKey}#{n}";
         }
 
-        static void AddMemberSurface(string typeKey, MemberDeclarationSyntax member,
+        static string Imports(SyntaxNode scope, Dictionary<SyntaxNode, string> cache)
+        {
+            // Types nest inside types and namespaces; only namespaces and the compilation unit hold imports.
+            while (scope is not (BaseNamespaceDeclarationSyntax or CompilationUnitSyntax))
+            {
+                scope = scope.Parent!;
+            }
+
+            if (cache.TryGetValue(scope, out var imports))
+            {
+                return imports;
+            }
+
+            var (externs, usings) = scope switch
+            {
+                BaseNamespaceDeclarationSyntax ns => (ns.Externs, ns.Usings),
+                CompilationUnitSyntax cu => (cu.Externs, cu.Usings),
+                _ => default
+            };
+            var outer = scope.Parent is { } parent ? Imports(parent, cache) : "";
+            var own = scope is BaseNamespaceDeclarationSyntax nsName ? "namespace " + nsName.Name + " " : "";
+            own += string.Join(" ", externs.Select(Tokens).Concat(usings.Select(Tokens)));
+            imports = own.Length == 0 ? outer : outer + own + "\0";
+            cache[scope] = imports;
+            return imports;
+        }
+
+        static void AddMemberSurface(string typeKey, string imports, MemberDeclarationSyntax member,
             Dictionary<string, string> declarations, Dictionary<string, string> simpleNames,
             HashSet<string> unscoped, Dictionary<string, int> counts)
         {
@@ -292,7 +322,7 @@ internal static class WorkspaceCache
                     var name = method.Identifier.ValueText;
                     var stripped = method.WithBody(null).WithExpressionBody(null).WithSemicolonToken(default);
                     var key = UniqueKey($"M:{typeKey}::{name}`{method.TypeParameterList?.Parameters.Count ?? 0}({method.ParameterList.Parameters.Count})", counts);
-                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
                     simpleNames[key] = name;
                     if (SourceImpact.PatternMembers.Contains(name))
                     {
@@ -306,8 +336,9 @@ internal static class WorkspaceCache
                     var name = ctor.Modifiers.Any(SyntaxKind.StaticKeyword) ? ".cctor" : ".ctor";
                     var stripped = ctor.WithBody(null).WithExpressionBody(null).WithInitializer(null).WithSemicolonToken(default);
                     var key = UniqueKey($"M:{typeKey}::{name}({ctor.ParameterList.Parameters.Count})", counts);
-                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
-                    simpleNames[key] = typeKey.Split('.', '<')[^1];
+                    declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
+                    // The declaring identifier, which callers name, also for a generic type whose key ends in its parameters.
+                    simpleNames[key] = ctor.Identifier.ValueText;
                     break;
                 }
                 case PropertyDeclarationSyntax prop:
@@ -316,7 +347,7 @@ internal static class WorkspaceCache
                     var stripped = prop.RemoveNodes(prop.DescendantNodes(n => n is not AttributeListSyntax)
                         .Where(n => n is BlockSyntax or ArrowExpressionClauseSyntax), SyntaxRemoveOptions.KeepNoTrivia)!;
                     var key = UniqueKey($"P:{typeKey}::{name}", counts);
-                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
                     simpleNames[key] = name;
                     if (SourceImpact.PatternMembers.Contains(name))
                     {
@@ -331,7 +362,7 @@ internal static class WorkspaceCache
                     var stripped = ev.RemoveNodes(ev.DescendantNodes(n => n is not AttributeListSyntax)
                         .Where(n => n is BlockSyntax or ArrowExpressionClauseSyntax), SyntaxRemoveOptions.KeepNoTrivia)!;
                     var key = UniqueKey($"E:{typeKey}::{name}", counts);
-                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
                     simpleNames[key] = name;
                     break;
                 }
@@ -346,7 +377,7 @@ internal static class WorkspaceCache
                             ? Tokens(field)
                             : Tokens(field.ReplaceNodes(field.Declaration.Variables, static (_, v) => v.WithInitializer(null)));
                         var key = UniqueKey($"F:{typeKey}::{name}", counts);
-                        declarations[key] = CacheFile.Digest(text)[..16];
+                        declarations[key] = CacheFile.Digest(imports + text)[..16];
                         simpleNames[key] = name;
                     }
 
@@ -358,7 +389,7 @@ internal static class WorkspaceCache
                     var key = UniqueKey($"U:{typeKey}::{member.Kind()}", counts);
                     var stripped = member.RemoveNodes(member.DescendantNodes(n => n is not AttributeListSyntax)
                         .Where(n => n is BlockSyntax or ArrowExpressionClauseSyntax), SyntaxRemoveOptions.KeepNoTrivia)!;
-                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    declarations[key] = CacheFile.Digest(imports + Tokens(stripped))[..16];
                     simpleNames[key] = "";
                     unscoped.Add(key);
                     break;
@@ -562,7 +593,11 @@ internal static class WorkspaceCache
         string[] AnalyzerPaths,
         string[] ExternalAssemblyNames,
         bool HasAnyGenerator = false,
-        bool HasTypeCollectorGenerator = false);
+        bool HasTypeCollectorGenerator = false,
+        // Signing gives the assembly the public key that an InternalsVisibleTo with PublicKey= grants access to.
+        string? CryptoKeyFile = null,
+        bool PublicSign = false,
+        bool? DelaySign = null);
 
     internal sealed record ProjectSpecEntry(int Version, string InputDigest, ProjectSpec[] Targets);
 
@@ -825,8 +860,23 @@ internal static class WorkspaceCache
             analyzerPaths,
             externalNames,
             hasAnyGenerator,
-            hasCollector);
+            hasCollector,
+            string.IsNullOrEmpty(opts.CryptoKeyFile) ? null : NormalizePath(SigningKeyPath(opts.CryptoKeyFile, project.FilePath), root),
+            opts.PublicSign,
+            opts.DelaySign);
     }
+
+    /// <summary>
+    /// The full path of a compilation's signing key file, which MSBuild can give relative to the project.
+    /// </summary>
+    internal static string SigningKeyPath(string keyFile, string? projectPath) =>
+        Path.IsPathRooted(keyFile) || projectPath == null ? keyFile : Path.GetFullPath(keyFile, Path.GetDirectoryName(projectPath)!);
+
+    /// <summary>
+    /// The compilation-key entry of a signing key file: its contents decide the public key that InternalsVisibleTo matches.
+    /// </summary>
+    internal static (string NormalizedPath, string ContentHash) SigningKeyEntry(string fullPath, string root) =>
+        ("key:" + NormalizePath(fullPath, root), File.Exists(fullPath) ? RawFileSha256(fullPath) : "missing");
 
     internal static string? ExtractTargetFramework(Project project)
     {
@@ -960,7 +1010,15 @@ internal static class WorkspaceCache
             specificDiagnosticOptions: spec.SpecificDiagnosticOptions.Select(kv => new KeyValuePair<string, ReportDiagnostic>(kv.Key, (ReportDiagnostic)kv.Value)),
             deterministic: spec.Deterministic,
             metadataImportOptions: (MetadataImportOptions)spec.MetadataImportOptions,
-            nullableContextOptions: (NullableContextOptions)spec.NullableContextOptions);
+            nullableContextOptions: (NullableContextOptions)spec.NullableContextOptions,
+            cryptoKeyFile: spec.CryptoKeyFile == null ? null : ResolvePath(spec.CryptoKeyFile, root),
+            delaySign: spec.DelaySign,
+            publicSign: spec.PublicSign);
+        if (spec.CryptoKeyFile != null)
+        {
+            // Roslyn reads the key file through this provider, as MSBuildWorkspace sets up.
+            compilationOptions = compilationOptions.WithStrongNameProvider(new DesktopStrongNameProvider());
+        }
 
         var metadataRefs = spec.MetadataReferences
             .Select(r => MetadataReference.CreateFromFile(r.Path,

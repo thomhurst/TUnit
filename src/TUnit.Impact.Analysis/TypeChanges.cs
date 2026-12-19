@@ -220,11 +220,15 @@ internal sealed class TypeChanges
         var isInterface = headerUnchanged && after.All(part => part is InterfaceDeclarationSyntax);
         var isClassStructRecord = headerUnchanged && after.All(part => part is ClassDeclarationSyntax or RecordDeclarationSyntax or StructDeclarationSyntax);
         var isLayoutSensitive = isClassStructRecord && after.Any(IsLayoutSensitive);
+        // Initializers run in declaration order, and a struct lays out its fields in it, so moving a retained member changes the type.
+        var retainedInOrder = oldMembers.Select(Text).Where(texts.Contains)
+            .SequenceEqual(members.Select(Text).Where(oldTexts.Contains), StringComparer.Ordinal);
         var canNarrowInterface = isInterface &&
             trulyOld.All(IsNarrowableInterfaceMember) &&
             trulyNew.All(IsNarrowableInterfaceMember);
         var canNarrowAdditive = isClassStructRecord &&
             trulyOld.Length == 0 &&
+            retainedInOrder &&
             trulyNew.All(m => IsNarrowableAddedMember(m, isLayoutSensitive));
         var memberLevelOnly = canNarrowInterface || canNarrowAdditive;
 
