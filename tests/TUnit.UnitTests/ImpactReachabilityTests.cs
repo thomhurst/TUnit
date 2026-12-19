@@ -1616,6 +1616,27 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("Boxes", "int")]
+    [Arguments("HidesAReference", "System.Collections.Generic.List<int>")]
+    [Arguments("NamesByString", "long")]
+    public async Task Code_That_Hands_Over_A_Value_Or_Names_A_Type_Asks_For_Its_Type(string method, string asked)
+    {
+        // A library that gets the value as object, such as a serializer, asks for its type at run time (#8187 review).
+        var code = Usings + """
+            class Tests
+            {
+                void Boxes() => Library.Use(1);
+                void HidesAReference() => Library.Use(new List<int>());
+                void NamesByString() => Library.Use(Type.GetType("System.Int64")!);
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var member = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])).Members["Tests::" + method];
+        await Assert.That(member.Asks ?? []).Contains(asked).Because(string.Join(", ", member.Asks ?? []));
+    }
+
+    [Test]
     public async Task An_Overload_Only_Keeps_The_Branches_That_Its_Own_Merge_Base_Had()
     {
         // Pick(Type) gains the branch for int that Pick<T>(Type) had already. The parameter lists alone do not tell them apart.

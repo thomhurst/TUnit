@@ -1985,6 +1985,11 @@ internal sealed class Reachability
             {
                 // The compiler creates the target, or an instance of a value type that interfaces can call.
                 AddNames(member.Names, new[] { conversion.IsBoxing ? info.Type : info.ConvertedType }.OfType<ITypeSymbol>());
+                if (conversion.IsBoxing && info.Type is { } boxed)
+                {
+                    // Code that gets the boxed value, such as a serializer, can ask a library for its type, as for a reference above.
+                    AddAsks(member, [boxed]);
+                }
             }
 
             if (expression is AwaitExpressionSyntax awaited)
