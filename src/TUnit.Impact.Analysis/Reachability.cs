@@ -2055,7 +2055,7 @@ internal sealed class Reachability
                     if (call.Expression is MemberAccessExpressionSyntax typed && model.GetTypeInfo(typed.Expression, token).Type is { } instance &&
                         LibraryKey(instance) != null)
                     {
-                        if (instance is IArrayTypeSymbol || instance.IsValueType || instance.IsSealed)
+                        if (Exact(instance))
                         {
                             AddAsks(member, [instance]);
                         }
@@ -2064,6 +2064,12 @@ internal sealed class Reachability
                             (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
                         }
                     }
+                }
+                else if (symbol.Symbol is IMethodSymbol or IPropertySymbol or IFieldSymbol && !InSource(symbol.Symbol) && HandsOnTypes(symbol.Symbol))
+                {
+                    // A type that a library works out, such as GetElementType, BaseType or MakeGenericType, or Type.GetType with a name
+                    // that is not a constant, can be any type of libraries.
+                    (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
                 }
 
                 if (symbol.Symbol != null && InvokesMembers(symbol.Symbol))
@@ -2135,6 +2141,22 @@ internal sealed class Reachability
             AddAsks(member, [type]);
             return true;
         }
+
+        // A value whose type is all that it can have at run time: a value type, a sealed type, or an array of such, since arrays are covariant.
+        private static bool Exact(ITypeSymbol type) => type is IArrayTypeSymbol array ? Exact(array.ElementType) : type.IsValueType || type.IsSealed;
+
+        // A member that hands on types, as a Type or a sequence of them.
+        private static bool HandsOnTypes(ISymbol symbol) => (symbol switch
+        {
+            IMethodSymbol method => method.ReturnType,
+            IPropertySymbol property => property.Type,
+            IFieldSymbol field => field.Type,
+            _ => null
+        }) is { } type && (IsType(type) || type is IArrayTypeSymbol { ElementType: var element } && IsType(element) ||
+            type.AllInterfaces.Append(type).OfType<INamedTypeSymbol>().Any(sequence =>
+                IsNamed(sequence, "System.Collections.Generic.IEnumerable") && sequence.TypeArguments is [var item] && IsType(item)));
+
+        private static bool IsType(ITypeSymbol type) => IsNamed(type, "System.Type") || IsNamed(type, "System.Reflection.TypeInfo");
 
         // Reading the name of a run-time type or comparing it cannot run its members. Any other use can.
         private static bool OnlyIdentifiesType(ExpressionSyntax expression, SemanticModel model, CancellationToken token) => expression.Parent switch

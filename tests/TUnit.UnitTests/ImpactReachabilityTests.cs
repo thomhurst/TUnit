@@ -1623,6 +1623,12 @@ public class ImpactReachabilityTests
     [Arguments("NamesByString", "long")]
     [Arguments("HandsOnTheTypeOfAString", "string")]
     [Arguments("HandsOnTheTypeOfAnObject", "*")]
+    [Arguments("HandsOnTheTypeOfACovariantArray", "*")]
+    [Arguments("HandsOnTheTypeOfAnArrayOfValues", "int[]")]
+    [Arguments("HandsOnAnElementType", "*")]
+    [Arguments("HandsOnABaseType", "*")]
+    [Arguments("HandsOnGenericArguments", "*")]
+    [Arguments("NamesByAStringThatVaries", "*")]
     public async Task Code_That_Hands_Over_A_Value_Or_Names_A_Type_Asks_For_Its_Type(string method, string asked)
     {
         // A library that gets the value as object, such as a serializer, asks for its type at run time (#8187 review).
@@ -1634,6 +1640,12 @@ public class ImpactReachabilityTests
                 void NamesByString() => Library.Use(Type.GetType("System.Int64")!);
                 void HandsOnTheTypeOfAString() => Library.Use("hello".GetType());
                 void HandsOnTheTypeOfAnObject(object value) => Library.Use(value.GetType());
+                void HandsOnTheTypeOfACovariantArray(object[] values) => Library.Use(values.GetType());
+                void HandsOnTheTypeOfAnArrayOfValues(int[] values) => Library.Use(values.GetType());
+                void HandsOnAnElementType() => Library.Use(typeof(int[]).GetElementType()!);
+                void HandsOnABaseType(Type type) => Library.Use(type.BaseType!);
+                void HandsOnGenericArguments(Type type) => Library.Use(type.GetGenericArguments()[0]);
+                void NamesByAStringThatVaries(string name) => Library.Use(Type.GetType(name)!);
             }
             """;
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
