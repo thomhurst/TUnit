@@ -2508,6 +2508,10 @@ internal sealed class Reachability
             }
         }
 
+        private static bool InNameOf(ExpressionSyntax expression) =>
+            expression.Ancestors().TakeWhile(node => node is not StatementSyntax and not MemberDeclarationSyntax)
+                .Any(node => node is InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } });
+
         private bool IsResourceManagerAssemblyArg(TypeOfExpressionSyntax typeOf) =>
             typeOf.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assembly", Parent: ArgumentSyntax { Parent.Parent: BaseObjectCreationExpressionSyntax creation } } &&
             IsNamed(model.GetTypeInfo(creation, token).Type, "System.Resources.ResourceManager");
@@ -2515,6 +2519,42 @@ internal sealed class Reachability
         // Tracks reads of embedded .resx resources through ResourceManager, IStringLocalizer, or Assembly manifest streams (#8193).
         private void RecordResourceRead(Member member, ExpressionSyntax expression, ISymbol symbol)
         {
+            if (expression is SimpleNameSyntax groupName && symbol is IMethodSymbol groupMethod && groupMethod.ContainingType is { } groupOwner &&
+                (groupName.Parent is MemberAccessExpressionSyntax groupAccess && groupAccess.Name == groupName ? groupAccess :
+                    groupName.Parent is MemberBindingExpressionSyntax groupBinding && groupBinding.Name == groupName ? groupBinding : (ExpressionSyntax)groupName) is var whole &&
+                !(whole.Parent is InvocationExpressionSyntax invoked && invoked.Expression == whole) && !InNameOf(whole))
+            {
+                // A method group such as Func<string, string?> read = rm.GetString reads resources whenever the delegate runs, and the later
+                // call binds to the delegate's Invoke, so record the read here with any key.
+                var receiver = whole switch
+                {
+                    MemberAccessExpressionSyntax access => access.Expression,
+                    MemberBindingExpressionSyntax binding => binding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault()?.Expression,
+                    _ => null
+                };
+                string? groupBase = null;
+                if (IsNamed(groupOwner, "System.Resources.ResourceManager") && groupMethod.Name is "GetString" or "GetObject" or "GetStream" or "GetResourceSet")
+                {
+                    groupBase = ResolveResourceManagerBaseName(receiver);
+                }
+                else if (IsStringLocalizer(groupOwner) && groupMethod.Name is "GetString" or "GetAllStrings")
+                {
+                    var receiverType = receiver != null ? model.GetTypeInfo(receiver, token).Type : groupOwner;
+                    groupBase = ResolveLocalizerBaseName(receiverType ?? groupOwner);
+                }
+                else if (IsNamed(groupOwner, "System.Reflection.Assembly") && groupMethod.Name is "GetManifestResourceStream" or "GetManifestResourceNames")
+                {
+                    groupBase = "*";
+                }
+
+                if (groupBase != null)
+                {
+                    (member.Resources ??= new(StringComparer.Ordinal)).Add(groupBase + "::*");
+                }
+
+                return;
+            }
+
             if (expression is InvocationExpressionSyntax call && symbol is IMethodSymbol method && method.ContainingType is { } owner)
             {
                 if (IsNamed(owner, "System.Resources.ResourceManager"))

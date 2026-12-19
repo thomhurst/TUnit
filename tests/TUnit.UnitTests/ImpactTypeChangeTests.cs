@@ -1658,6 +1658,10 @@ public class ImpactTypeChangeTests
     [Arguments("a manager named by a nested type", "Lib.Outer.Messages", false)]
     [Arguments("a manager named by a generic type", "Lib.Box`1", true)]
     [Arguments("a manager named by a top-level type", "Lib.Reader", true)]
+    [Arguments("a manager method captured as a delegate", "Lib.Messages", true)]
+    [Arguments("a manager method captured as a delegate", "Lib.Other", false)]
+    [Arguments("a manager method passed as a method group", "Lib.Messages", true)]
+    [Arguments("a manifest stream method captured as a delegate", "Lib.Other", true)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Other", false)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Messages", true)]
     public async Task A_Resource_Read_Matches_Every_Base_Name_The_Reader_Can_Use(string scenario, string changedBase, bool kept)
@@ -1695,6 +1699,15 @@ public class ImpactTypeChangeTests
                 "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Box<int>)); return rm.GetString(\"Greeting\")!; } }",
             "a manager named by a top-level type" =>
                 "public static class Reader { public static string Read() { var rm = new ResourceManager(typeof(Reader)); return rm.GetString(\"Greeting\")!; } }",
+            "a manager method captured as a delegate" =>
+                "public static class Reader { private static readonly ResourceManager Manager = new(\"Lib.Messages\", typeof(Reader).Assembly); " +
+                "public static string Read() { System.Func<string, string?> read = Manager.GetString; return read(\"Greeting\")!; } }",
+            "a manager method passed as a method group" =>
+                "public static class Reader { public static object? Read() { var rm = new ResourceManager(\"Lib.Messages\", typeof(Reader).Assembly); " +
+                "return Apply(rm.GetObject, \"Greeting\"); } private static object? Apply(System.Func<string, object?> f, string key) => f(key); }",
+            "a manifest stream method captured as a delegate" =>
+                "public static class Reader { public static string Read() { System.Func<string, System.IO.Stream?> open = typeof(Reader).Assembly.GetManifestResourceStream; " +
+                "return open(\"Lib.Messages.resources\") is null ? \"\" : \"x\"; } }",
             "a manager property that other types can set" =>
                 "public static class Reader { public static ResourceManager Manager { get; set; } = new(\"Lib.One\", typeof(Reader).Assembly); " +
                 "public static string Read() => Manager.GetString(\"Greeting\")!; }",
