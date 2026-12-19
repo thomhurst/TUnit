@@ -7488,10 +7488,10 @@ minimalistic-assert@^1.0.0:
   resolved "https://registry.yarnpkg.com/minimalistic-assert/-/minimalistic-assert-1.0.1.tgz#2e194de044626d4a10e7f7fbc00ce73e83e4d5c7"
   integrity sha512-UtJcAD4yEaGtjPezWuO9wC4nwUnVH/8/Im3yEHQP4b67cXlD/Qr9hdITCU1xDbSEXg2XKNaP8jsReV7vQd00/A==
 
-minimatch@11.0.18, minimatch@3.1.5:
-  version "11.0.18"
-  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.18.tgz#1cb55c25e3d73f05f03852b4b582eeca54679033"
-  integrity sha512-sL8R+gWZvASkF/qbV/71se5RXpyx5SkNvOZbJUVQX5fHHVnuMKJ5nm3l+pAyr+nlaYuKdRJLikWQDD4w324DvA==
+minimatch@11.0.19, minimatch@3.1.5:
+  version "11.0.19"
+  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.19.tgz#6b3ea411288e14e0485f7eed50ac8356f0b1cc40"
+  integrity sha512-k74Kq8GIMPEh/ygepGxIYNv/AMT1lf98ckFRB9HnSAkGdEjyXih2Y+kb/jGLU8myZtadZa2ldDunKROH4rEn6Q==
   dependencies:
     "@isaacs/nonrecursive-glob-match" "^1.1.8"
     brace-expansion "^5.0.12"
