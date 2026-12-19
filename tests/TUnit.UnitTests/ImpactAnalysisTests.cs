@@ -2024,7 +2024,7 @@ public class ImpactAnalysisTests
                 public const string Suffixed = ForwardedKey + "!";
                 public const int Unrelated = 1;
             }
-            public enum Kind { First = Forward.Suffixed.Length, Second }
+            public enum Kind { First = Forward.Suffixed == "Greeting!" ? 1 : 2, Second }
             """, path: "Forward.cs");
         var consumer = CSharpSyntaxTree.ParseText("namespace Lib; public static class Consumer { public static string Read() => Forward.Suffixed; }", path: "Consumer.cs");
         var other = CSharpSyntaxTree.ParseText("namespace Lib; public static class Other { public static int Read() => Forward.Unrelated; }", path: "Other.cs");
@@ -2056,8 +2056,11 @@ public class ImpactAnalysisTests
         // A file that names only the forwarding constant rebinds; one that names an unrelated constant stays cached.
         var beforeCompilation = CSharpCompilation.Create("Lib", [keysBefore, forward, consumer, other], ImpactReachabilityTests.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        // Both fixture compilations must be valid, so the rebind count reflects binding rather than an error in the enum initializer.
+        await Assert.That(beforeCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
         var afterCompilation = beforeCompilation.ReplaceSyntaxTree(keysBefore, keysAfter);
+        await Assert.That(afterCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var (_, rebound) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
             reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
         // Keys.cs (edited), Forward.cs (names ResourceKey) and Consumer.cs (names Suffixed); not Other.cs.
@@ -2264,6 +2267,70 @@ public class ImpactAnalysisTests
         var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
             reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
         await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]).Because(scenario);
+
+        static WorkspaceCache.FileSurface Surface(SyntaxTree tree) =>
+            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default);
+
+        static string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files["Reader.cs"].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
+    public async Task Published_Surfaces_Describe_The_Text_The_Compilation_Indexed()
+    {
+        // The warm path reads each file's surface before the compilation reads the file again. An edit in between must not publish
+        // the earlier surface beside the new text's hash and bindings.
+        var root = Path.Combine(Path.GetTempPath(), "impact-surfaces-root");
+        var path = Path.Combine(root, "Code.cs");
+        var readTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Code { public int Get() => 1; }", path: path);
+        var compiledTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Code { public int Get() => 1; public int Added() => 2; }", path: path);
+        var key = WorkspaceCache.NormalizePath(path, root);
+        var readSurface = WorkspaceCache.ExtractSurface(readTree, Convert.ToHexString(WorkspaceAnalysis.Digest(readTree, false, default)), default);
+        var readHashes = new Dictionary<string, string> { [key] = Convert.ToHexString(WorkspaceAnalysis.Digest(readTree, true, default)) };
+        var readSurfaces = new Dictionary<string, WorkspaceCache.FileSurface> { [key] = readSurface };
+
+        var edited = CSharpCompilation.Create("Lib", [compiledTree], ImpactReachabilityTests.References);
+        var editedSurfaces = WorkspaceAnalysis.SurfacesForCompilation(edited, WorkspaceAnalysis.HashFiles(edited, default), readSurfaces, readHashes,
+            new HashSet<string>(), new Dictionary<string, string>(), root, default);
+        await Assert.That(ReferenceEquals(editedSurfaces[key], readSurface)).IsFalse();
+        await Assert.That(editedSurfaces[key].SimpleNames.Values).Contains("Added");
+
+        // Unchanged text keeps the surface already read.
+        var same = CSharpCompilation.Create("Lib", [readTree], ImpactReachabilityTests.References);
+        var sameSurfaces = WorkspaceAnalysis.SurfacesForCompilation(same, WorkspaceAnalysis.HashFiles(same, default), readSurfaces, readHashes,
+            new HashSet<string>(), new Dictionary<string, string>(), root, default);
+        await Assert.That(ReferenceEquals(sameSurfaces[key], readSurface)).IsTrue();
+    }
+
+    [Test]
+    public async Task Retargeting_A_Manager_In_Another_Partial_Part_Rebinds_Readers()
+    {
+        // HolderInit.cs assigns the manager that Holder.cs declares, with a target-typed construction that never spells ResourceManager.
+        const string declaration = "using System.Resources; namespace Lib; public static partial class Holder { public static readonly ResourceManager Manager; }";
+        const string initBefore = "namespace Lib; public static partial class Holder { static Holder() { Manager = new(\"Lib.One\", typeof(Holder).Assembly); } }";
+        var initAfter = initBefore.Replace("Lib.One", "Lib.Two");
+        var holder = CSharpSyntaxTree.ParseText(declaration, path: "Holder.cs");
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }", path: "Reader.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var before = CSharpSyntaxTree.ParseText(initBefore, path: "HolderInit.cs");
+        var after = CSharpSyntaxTree.ParseText(initAfter, path: "HolderInit.cs");
+        SyntaxTree[] unchanged = [holder, reader, unrelated];
+        var previous = unchanged.Append(before).ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t)));
+        var current = unchanged.Append(after).ToDictionary(t => t.FilePath, Surface);
+
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, current), current.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Holder");
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [.. unchanged, before], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(before, after);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]);
+        await Assert.That(ReferenceEquals(refreshed.Files["Other.cs"], initial.Files["Other.cs"])).IsTrue();
 
         static WorkspaceCache.FileSurface Surface(SyntaxTree tree) =>
             WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default);
@@ -2696,6 +2763,17 @@ public class ImpactAnalysisTests
             var unreadChanged = new HashSet<string>(StringComparer.Ordinal);
             GraphStore.CollectChanged(GraphStore.CreateSnapshot("key", [unread]), unreadChanged, CancellationToken.None);
             await Assert.That(unreadChanged).Contains(source);
+
+            // A naming input that exists but cannot be opened re-evaluates its project instead of failing the graph read.
+            project.NamingDigests[source] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(source)));
+            var locked = GraphStore.CreateSnapshot("key", [project]);
+            var lockedChanged = new HashSet<string>(StringComparer.Ordinal);
+            using (new FileStream(source, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                GraphStore.CollectChanged(locked, lockedChanged, CancellationToken.None);
+            }
+
+            await Assert.That(lockedChanged).Contains(source);
         }
         finally
         {
@@ -2742,6 +2820,13 @@ public class ImpactAnalysisTests
         await Assert.That(reformatted.Files["Code.cs"].RawSha256).IsEqualTo("NEW");
         await Assert.That(WorkspaceAnalysis.NeedsPublish(cached, reformatted, reformattedBound)).IsTrue();
         await Assert.That(WorkspaceAnalysis.NeedsPublish(null, reformatted, 0)).IsTrue();
+
+        // Rerun generators that emit the same tokens with a different comment still leave new text to publish.
+        var withGenerated = same with { GeneratedSources = new() { ["obj/Gen.g.cs"] = "// v1\nclass Gen { }" } };
+        var regenerated = same with { GeneratedSources = new() { ["obj/Gen.g.cs"] = "// v2\nclass Gen { }" } };
+        var unchangedGenerated = same with { GeneratedSources = new() { ["obj/Gen.g.cs"] = "// v1\nclass Gen { }" } };
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(withGenerated, regenerated, 0)).IsTrue();
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(withGenerated, unchangedGenerated, 0)).IsFalse();
     }
 
     [Test]
@@ -2880,67 +2965,67 @@ public class ImpactAnalysisTests
     }
 
     [Test]
-    public async Task Single_Flight_Cache_Lock_Serializes_Concurrent_Writers()
+    [Timeout(300_000)] // Bounds a hang only; a healthy run finishes in well under a second.
+    public async Task Single_Flight_Cache_Lock_Serializes_Concurrent_Writers(CancellationToken testToken)
     {
-        // Issue #8197: concurrent workers sharing a cache serialize per-project cache population.
+        // Issue #8197: concurrent workers sharing a cache serialize per-project cache population. Ordering is asserted with signals,
+        // never with elapsed time; the token only stops work that hangs.
         var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        var lockPath = Path.Combine(temp.FullName, "symbols-test.bin.lock");
+        var active = 0;
+        var maxActive = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? first = null;
+        Task<IDisposable>? secondAcquire = null;
         try
         {
-            var lockPath = Path.Combine(temp.FullName, "symbols-test.bin.lock");
-            var active = 0;
-            var maxActive = 0;
-            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            var first = Task.Run(async () =>
+            first = Task.Run(async () =>
             {
-                using var _ = await CacheFile.AcquireLockAsync(lockPath);
+                using var _ = await CacheFile.AcquireLockAsync(lockPath, stop.Token);
                 var current = Interlocked.Increment(ref active);
                 maxActive = Math.Max(maxActive, current);
                 entered.SetResult();
-                await release.Task;
+                await release.Task.WaitAsync(stop.Token);
                 Interlocked.Decrement(ref active);
-            });
+            }, stop.Token);
 
-            Task<IDisposable>? secondAcquire = null;
-            try
-            {
-                await entered.Task.WaitAsync(TimeSpan.FromMinutes(2));
+            await entered.Task.WaitAsync(stop.Token);
 
-                // Start the second acquisition while the first holder is paused: it must not be granted yet.
-                secondAcquire = CacheFile.AcquireLockAsync(lockPath);
-                await Assert.That(secondAcquire.IsCompleted).IsFalse();
-            }
-            finally
-            {
-                release.TrySetResult();
-            }
+            // The first holder is paused inside the lock: a second acquisition started now must stay pending until it is released.
+            secondAcquire = CacheFile.AcquireLockAsync(lockPath, stop.Token);
+            await Assert.That(secondAcquire.IsCompleted).IsFalse();
+            release.TrySetResult();
 
-            using (await secondAcquire!.WaitAsync(TimeSpan.FromMinutes(2)))
+            using (await secondAcquire)
             {
                 var current = Interlocked.Increment(ref active);
                 maxActive = Math.Max(maxActive, current);
                 Interlocked.Decrement(ref active);
             }
 
-            await first.WaitAsync(TimeSpan.FromMinutes(2));
+            await first;
             await Assert.That(maxActive).IsEqualTo(1);
         }
         finally
         {
-            temp.Delete(true);
+            await StopAndDeleteAsync(temp, stop, release, first, secondAcquire);
         }
     }
 
     [Test]
-    public async Task Cache_Lock_Classifies_A_Held_Lock_File_As_Contention()
+    [Timeout(300_000)] // Bounds a hang only; a healthy run finishes in well under a second.
+    public async Task Cache_Lock_Classifies_A_Held_Lock_File_As_Contention(CancellationToken testToken)
     {
         // A lock held by another process must be waited for, not reported as a permanent failure.
         var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        var lockPath = Path.Combine(temp.FullName, "held.lock");
+        var holder = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        Task<IDisposable>? acquire = null;
         try
         {
-            var lockPath = Path.Combine(temp.FullName, "held.lock");
-            using var holder = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             IOException? contention = null;
             try
             {
@@ -2955,22 +3040,28 @@ public class ImpactAnalysisTests
             await Assert.That(CacheFile.IsContention(contention!, lockPath))
                 .IsTrue().Because($"HResult 0x{contention!.HResult:X8}: {contention.Message}");
 
-            var acquire = CacheFile.AcquireLockAsync(lockPath);
+            // Held by the file stream: the acquisition waits, and is granted once the holder lets go.
+            acquire = CacheFile.AcquireLockAsync(lockPath, stop.Token);
             await Assert.That(acquire.IsCompleted).IsFalse();
             holder.Dispose();
-            using var _ = await acquire.WaitAsync(TimeSpan.FromMinutes(2));
+            (await acquire).Dispose();
         }
         finally
         {
-            temp.Delete(true);
+            holder.Dispose();
+            await StopAndDeleteAsync(temp, stop, null, null, acquire);
         }
     }
 
     [Test]
-    public async Task Cache_Lock_Fails_Instead_Of_Waiting_When_A_Directory_Occupies_The_Lock_Path()
+    [Timeout(300_000)] // Bounds a hang only; a healthy run finishes in well under a second.
+    public async Task Cache_Lock_Fails_Instead_Of_Waiting_When_A_Directory_Occupies_The_Lock_Path(CancellationToken testToken)
     {
-        // A directory at the lock path never clears: acquisition must fail so the caller's fallback runs.
+        // A directory at the lock path never clears: acquisition must fail so the caller's fallback runs. The failure is asserted
+        // directly; a wait that never ends is stopped by the test's token, not inferred from a deadline.
         var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        Task<IDisposable>? retry = null;
         try
         {
             var lockPath = Path.Combine(temp.FullName, "blocked.lock");
@@ -2978,7 +3069,7 @@ public class ImpactAnalysisTests
             Exception? failure = null;
             try
             {
-                using var _ = await CacheFile.AcquireLockAsync(lockPath).WaitAsync(TimeSpan.FromMinutes(2));
+                (await CacheFile.AcquireLockAsync(lockPath, stop.Token)).Dispose();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -2986,15 +3077,57 @@ public class ImpactAnalysisTests
             }
 
             await Assert.That(failure).IsNotNull();
+            if (failure is IOException io)
+            {
+                await Assert.That(CacheFile.IsContention(io, lockPath)).IsFalse();
+            }
 
             // The in-process gate is released after the failure.
             Directory.Delete(lockPath);
-            using var lease = await CacheFile.AcquireLockAsync(lockPath).WaitAsync(TimeSpan.FromMinutes(2));
+            retry = CacheFile.AcquireLockAsync(lockPath, stop.Token);
+            (await retry).Dispose();
         }
         finally
         {
-            temp.Delete(true);
+            await StopAndDeleteAsync(temp, stop, null, null, retry);
         }
+    }
+
+    // Releases a paused holder, cancels whatever is still waiting, awaits every started task and disposes any lease one of them was
+    // granted, so nothing touches the fixture directory after it is deleted.
+    private static async Task StopAndDeleteAsync(DirectoryInfo temp, CancellationTokenSource stop, TaskCompletionSource? release,
+        Task? holder, params Task<IDisposable>?[] acquisitions)
+    {
+        release?.TrySetResult();
+        await stop.CancelAsync();
+        foreach (var task in acquisitions)
+        {
+            if (task == null)
+            {
+                continue;
+            }
+
+            try
+            {
+                (await task).Dispose();
+            }
+            catch (Exception error) when (error is OperationCanceledException or IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        if (holder != null)
+        {
+            try
+            {
+                await holder;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        temp.Delete(true);
     }
 
     [Test]
@@ -3071,7 +3204,8 @@ public class ImpactAnalysisTests
             // Seed cached per-target manifests matching both projects' fingerprints.
             var testsA = new[]
             {
-                new ImpactTest("SuiteA.Tests.Hit", "SuiteA.Tests", "Hit", []),
+                // An AlwaysRun link makes the planner keep Hit; nothing changed, so it excludes Skip.
+                new ImpactTest("SuiteA.Tests.Hit", "SuiteA.Tests", "Hit", new() { ["Always"] = [] }),
                 new ImpactTest("SuiteA.Tests.Skip", "SuiteA.Tests", "Skip", [])
             };
             var testsB = new[]
@@ -3086,33 +3220,35 @@ public class ImpactAnalysisTests
             var source = new SourceImpact();
             var planner = new TestPlanner(projects, new(), [], [], [], source, false, true);
             var runner = new Runner(projects, index, planner, [new Selection(projA.Path, true, "Changed", [])], "base");
-            runner.Included[projA.Path] = new() { ["SuiteA.Tests.Hit"] = "Can run changed Lib.Adder::Add" };
-            // Set excluded via SelectAsync or directly test PlanExporter with runner state:
-            // For SuiteB (not in selected), PlanExporter marks all tests excluded (verified empty).
-            var exported = await PlanExporter.ExportAsync(exportDir, projects,
-                [new Selection(projA.Path, true, "Changed", [])], runner, index, full: false, pruneSemantic: true, coverage: false, default);
+            // The runner's own selection decides what each plan excludes, as `export` does.
+            var selections = await runner.SelectAsync("list", semantic: false, coverage: false, manifest: null, native: null, shadow: false, exportPlans: true);
+            await Assert.That(runner.Excluded[projA.Path]).IsEquivalentTo(["SuiteA.Tests.Skip"]);
+            var exported = await PlanExporter.ExportAsync(exportDir, projects, selections, runner, index, full: false, pruneSemantic: true, coverage: false, default);
 
             await Assert.That(exported).Count().IsEqualTo(2);
             var planA = exported.Single(e => e.Project == projA.Path);
             var planB = exported.Single(e => e.Project == projB.Path);
             await Assert.That(planA.Plan).IsEqualTo(Path.Combine(exportDir, "SuiteA.json"));
-            await Assert.That(File.Exists(planA.Plan!)).IsTrue();
             await Assert.That(planA.Empty).IsFalse();
+            await Assert.That(planA.SelectedTests).IsEqualTo(1);
             await Assert.That(planA.PlanSha256).IsNotNull();
 
             await Assert.That(planB.Plan).IsEqualTo(Path.Combine(exportDir, "SuiteB.json"));
-            await Assert.That(File.Exists(planB.Plan!)).IsTrue();
             await Assert.That(planB.Empty).IsTrue();
             await Assert.That(planB.SelectedTests).IsEqualTo(0);
             await Assert.That(planB.TotalTests).IsEqualTo(1);
 
-            // Verify written JSON conforms to ImpactPlan schema (Version, Assembly, Framework, HostSha256, Tests, Excluded).
-            var jsonB = await File.ReadAllTextAsync(planB.Plan!);
-            using var docB = System.Text.Json.JsonDocument.Parse(jsonB);
-            await Assert.That(docB.RootElement.GetProperty("Version").GetInt32()).IsEqualTo(1);
-            await Assert.That(docB.RootElement.GetProperty("Assembly").GetString()).IsEqualTo("SuiteB");
-            await Assert.That(docB.RootElement.GetProperty("Framework").GetString()).IsEqualTo("net10.0");
-            await Assert.That(docB.RootElement.GetProperty("Excluded").GetArrayLength()).IsEqualTo(1);
+            // Read each file the way the engine replays it, against that host's hash and test inventory, and check what it skips.
+            var replayA = await Expected("SuiteA", dllA, testsA).ReadAsync(planA.Plan!, default);
+            await Assert.That(replayA.Excluded).IsEquivalentTo(["SuiteA.Tests.Skip"]);
+            await Assert.That(replayA.Digest).IsEqualTo(planA.PlanSha256);
+            var replayB = await Expected("SuiteB", dllB, testsB).ReadAsync(planB.Plan!, default);
+            await Assert.That(replayB.Excluded).IsEquivalentTo(["SuiteB.Tests.Other"]);
+            await Assert.That(replayB.Digest).IsEqualTo(planB.PlanSha256);
+
+            static analysis::TUnit.Engine.Services.ImpactPlan Expected(string assembly, string host, ImpactTest[] tests) =>
+                new(1, assembly, "net10.0", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(host))),
+                    tests.Select(t => t.Id).Order(StringComparer.Ordinal).ToArray(), []);
         }
         finally
         {

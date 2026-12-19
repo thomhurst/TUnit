@@ -743,6 +743,38 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     private static readonly int Workers = Math.Clamp(Environment.ProcessorCount, 1, 4);
 
     // Generated files can lack a unique path.
+    /// <summary>
+    /// The surface of every file in <paramref name="compilation"/>. A surface read before the compilation is reused only when it was
+    /// taken from the same tokens the compilation holds: an edit between that read and the compilation's own read would otherwise
+    /// publish a surface, a raw hash and bindings that describe different text.
+    /// </summary>
+    internal static Dictionary<string, WorkspaceCache.FileSurface> SurfacesForCompilation(Compilation compilation,
+        IReadOnlyDictionary<string, string> compiledHashes, IReadOnlyDictionary<string, WorkspaceCache.FileSurface> readSurfaces,
+        IReadOnlyDictionary<string, string> readTokenHashes, IReadOnlySet<string> generated, IReadOnlyDictionary<string, string> generatedPathMap,
+        string root, CancellationToken token)
+    {
+        var surfaces = new Dictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
+        foreach (var fileGroup in Files(compilation))
+        {
+            var normKey = generatedPathMap.TryGetValue(fileGroup.Key, out var mappedGen)
+                ? mappedGen
+                : WorkspaceCache.NormalizePath(fileGroup.Key, root);
+            var sameText = !readTokenHashes.TryGetValue(normKey, out var readHash)
+                || (compiledHashes.TryGetValue(fileGroup.Key, out var compiledHash) && compiledHash == readHash);
+            if (sameText && readSurfaces.TryGetValue(normKey, out var existingSurface) && !generated.Contains(normKey))
+            {
+                surfaces[normKey] = existingSurface;
+            }
+            else
+            {
+                var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
+                surfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token);
+            }
+        }
+
+        return surfaces;
+    }
+
     private static IEnumerable<IGrouping<string, SyntaxTree>> Files(Compilation compilation) =>
         compilation.SyntaxTrees.GroupBy(tree => tree.FilePath, StringComparer.Ordinal);
 
@@ -998,7 +1030,32 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         cached.GeneratedInputKey != index.GeneratedInputKey ||
         cached.DependencySurfaceKey != index.DependencySurfaceKey ||
         cached.Files.Count != index.Files.Count ||
-        index.Files.Any(pair => !cached.Files.TryGetValue(pair.Key, out var previous) || !ReferenceEquals(previous, pair.Value));
+        index.Files.Any(pair => !cached.Files.TryGetValue(pair.Key, out var previous) || !ReferenceEquals(previous, pair.Value)) ||
+        !SameGeneratedSources(cached.GeneratedSources, index.GeneratedSources);
+
+    // Rerun generators can emit text that differs only in comments or formatting, which token hashes and binding counts ignore.
+    private static bool SameGeneratedSources(Dictionary<string, string>? cached, Dictionary<string, string>? current)
+    {
+        if (ReferenceEquals(cached, current))
+        {
+            return true;
+        }
+
+        if (cached == null || current == null || cached.Count != current.Count)
+        {
+            return (cached?.Count ?? 0) == 0 && (current?.Count ?? 0) == 0;
+        }
+
+        foreach (var (path, text) in current)
+        {
+            if (!cached.TryGetValue(path, out var previous) || !string.Equals(previous, text, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Whether the cached generated trees still describe the project's generator output. Token hashes, which the generated-input
@@ -1550,22 +1607,13 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
                 // Recompute hashes and surfaces for all trees (including generated ones).
                 var hashes = HashFiles(compilation, token);
-                var allSurfaces = new Dictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
-                foreach (var fileGroup in Files(compilation))
+                var surfaceTokenHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var (path, tokenHash) in sourceTokenHashes)
                 {
-                    var normKey = generatedPathMap.TryGetValue(fileGroup.Key, out var mappedGen)
-                        ? mappedGen
-                        : WorkspaceCache.NormalizePath(fileGroup.Key, root);
-                    if (currentSurfaces.TryGetValue(normKey, out var existingSurface) && !generated.Contains(normKey))
-                    {
-                        allSurfaces[normKey] = existingSurface;
-                    }
-                    else
-                    {
-                        var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
-                        allSurfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token);
-                    }
+                    surfaceTokenHashes[path] = tokenHash;
                 }
+
+                var allSurfaces = SurfacesForCompilation(compilation, hashes, currentSurfaces, surfaceTokenHashes, generated, generatedPathMap, root, token);
 
                 // Recompute diff including any generated file changes.
                 var fullLocalDiff = compilationKeyMatches

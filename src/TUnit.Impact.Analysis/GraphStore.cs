@@ -48,13 +48,36 @@ internal sealed class GraphStore(string root, Repository repository, string conf
 
     internal static void CollectChanged(Snapshot snapshot, HashSet<string> changed, CancellationToken token)
     {
-        foreach (var (file, digest) in snapshot.Imports.Concat(snapshot.Naming ?? []))
+        foreach (var (file, digest) in snapshot.Imports)
         {
             token.ThrowIfCancellationRequested();
             if (HashFile(file) != digest)
             {
                 changed.Add(file);
             }
+        }
+
+        foreach (var (file, digest) in snapshot.Naming ?? [])
+        {
+            token.ThrowIfCancellationRequested();
+            // Evaluation tolerates an unreadable naming input (it names the resource by path), so an empty digest or a read error
+            // means the file must be evaluated again, not that the graph cannot be read.
+            if (digest.Length == 0 || TryHashFile(file) is not { } current || current != digest)
+            {
+                changed.Add(file);
+            }
+        }
+    }
+
+    private static string? TryHashFile(string file)
+    {
+        try
+        {
+            return HashFile(file);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

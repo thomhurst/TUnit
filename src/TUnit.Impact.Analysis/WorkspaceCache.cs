@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 11;
+    internal const int IndexSchemaVersion = 12;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -456,7 +456,12 @@ internal static class WorkspaceCache
                 }
             }
 
-            if (!typeDecl.DescendantTokens().Any(t => t.IsKind(SyntaxKind.IdentifierToken) && managerNames.Contains(t.ValueText)))
+            // Another part of a partial type can declare the manager while this part assigns it a target-typed construction, such as
+            // Manager = new("Lib.One", ...) in a static constructor, without spelling ResourceManager here. Such a part is treated as
+            // one that may retarget a manager.
+            var mayAssignManager = typeDecl.Modifiers.Any(SyntaxKind.PartialKeyword) && typeDecl.DescendantNodes().OfType<AssignmentExpressionSyntax>()
+                .Any(assignment => assignment.Right is ImplicitObjectCreationExpressionSyntax);
+            if (!mayAssignManager && !typeDecl.DescendantTokens().Any(t => t.IsKind(SyntaxKind.IdentifierToken) && managerNames.Contains(t.ValueText)))
             {
                 return null;
             }

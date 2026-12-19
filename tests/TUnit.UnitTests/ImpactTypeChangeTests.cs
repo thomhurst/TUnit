@@ -545,6 +545,7 @@ public class ImpactTypeChangeTests
     [Test]
     [Arguments("public interface IBase { int A(); }", "public interface IBase { int A(); int Extra { get; } }")]
     [Arguments("public interface IBase { int A(); int Extra { get; } }", "public interface IBase { int A(); long Extra { get; } }")]
+    [Arguments("public interface IBase { int A(); }", "public interface IBase { int A(); int Extra => 1; }")]
     public async Task A_Member_Link_Matches_A_Change_In_An_Inherited_Interface(string before, string after)
     {
         // IDerived extends IBase unchanged; a link to IDerived::Extra names the Extra that IBase gained or changed.
