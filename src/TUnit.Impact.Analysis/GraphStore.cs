@@ -121,22 +121,23 @@ internal sealed class GraphStore(string root, Repository repository, string conf
             var baseline = await CacheFile.ReadAsync<Snapshot>(baselinePath, token);
             if (baseline == null)
             {
-                using var _ = await CacheFile.AcquireLockAsync(baselinePath + ".lock", token);
-                baseline = await CacheFile.ReadAsync<Snapshot>(baselinePath, token);
-                if (baseline == null)
+                try
                 {
-                    try
+                    // The lock is inside the fallback: an unusable lock file selects all projects instead of failing.
+                    using var _ = await CacheFile.AcquireLockAsync(baselinePath + ".lock", token);
+                    baseline = await CacheFile.ReadAsync<Snapshot>(baselinePath, token);
+                    if (baseline == null)
                     {
                         baseline = await EvaluateBaselineAsync(workers, token);
                         await CacheFile.WriteAsync(baselinePath, baseline, token);
                     }
-                    catch (Exception error) when (error is not OperationCanceledException)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        Console.Error.WriteLine($"Cannot evaluate merge base. Selecting all projects. {error.Message}");
-                        BaselineUnavailable = true;
-                        return result;
-                    }
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Console.Error.WriteLine($"Cannot evaluate merge base. Selecting all projects. {error.Message}");
+                    BaselineUnavailable = true;
+                    return result;
                 }
             }
 

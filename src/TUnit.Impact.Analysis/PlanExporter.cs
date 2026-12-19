@@ -49,6 +49,8 @@ internal static class PlanExporter
             .GroupBy(p => Path.GetFileNameWithoutExtension(p.Path), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
+        // Final file names, case-insensitive because the export directory may be on a case-insensitive file system.
+        var usedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var results = new List<ExportedPlan>();
         foreach (var project in testProjects)
         {
@@ -130,9 +132,9 @@ internal static class PlanExporter
                     var bytes = JsonSerializer.SerializeToUtf8Bytes(plan, ImpactPlanJson.Default.ImpactPlan);
                     planSha256 = ImpactPlan.Digest(bytes);
 
-                    var fileName = multiTarget && !string.IsNullOrEmpty(framework)
-                        ? $"{baseFileName}.{framework}.json"
-                        : $"{baseFileName}.json";
+                    var fileName = ReserveFileName(usedFileNames,
+                        multiTarget && !string.IsNullOrEmpty(framework) ? $"{baseFileName}.{framework}" : baseFileName,
+                        project.Path + "\0" + framework + "\0" + manifest.Assembly);
                     planPath = Path.Combine(exportDirectory, fileName);
                     var temp = planPath + "." + Guid.NewGuid().ToString("N");
                     try
@@ -168,6 +170,43 @@ internal static class PlanExporter
         }
 
         return results.ToArray();
+    }
+
+    /// <summary>
+    /// Returns a plan file name no earlier result of this export uses. Flattened paths and framework suffixes can
+    /// produce the same name for different hosts (<c>a/Tests.csproj</c> and <c>a.Tests.csproj</c>, or a multi-targeted
+    /// <c>Foo.csproj</c> and <c>Foo.net10.0.csproj</c>); a later host then gets a digest of its identity appended.
+    /// </summary>
+    internal static string ReserveFileName(HashSet<string> used, string stem, string identity)
+    {
+        var name = stem + ".json";
+        if (used.Add(name))
+        {
+            return name;
+        }
+
+        var digest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
+        for (var length = 8; ; length = Math.Min(length + 8, digest.Length))
+        {
+            name = $"{stem}.{digest[..length]}.json";
+            if (used.Add(name))
+            {
+                return name;
+            }
+
+            if (length == digest.Length)
+            {
+                // Two identical identities cannot both be exported, so a further suffix only guards against misuse.
+                for (var n = 2; ; n++)
+                {
+                    name = $"{stem}.{digest}.{n}.json";
+                    if (used.Add(name))
+                    {
+                        return name;
+                    }
+                }
+            }
+        }
     }
 
     private static string? ResolveHostOutput(ProjectInfo project, ImpactManifest manifest)

@@ -2054,19 +2054,94 @@ public class ImpactAnalysisTests
                 Interlocked.Decrement(ref active);
             });
 
-            await entered.Task;
-            var second = Task.Run(async () =>
+            Task<IDisposable>? secondAcquire = null;
+            try
             {
-                using var _ = await CacheFile.AcquireLockAsync(lockPath);
+                await entered.Task.WaitAsync(TimeSpan.FromMinutes(2));
+
+                // Start the second acquisition while the first holder is paused: it must not be granted yet.
+                secondAcquire = CacheFile.AcquireLockAsync(lockPath);
+                await Assert.That(secondAcquire.IsCompleted).IsFalse();
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            using (await secondAcquire!.WaitAsync(TimeSpan.FromMinutes(2)))
+            {
                 var current = Interlocked.Increment(ref active);
                 maxActive = Math.Max(maxActive, current);
                 Interlocked.Decrement(ref active);
-            });
+            }
 
-            // Wait until second is queued on the lock, then release first.
-            release.SetResult();
-            await Task.WhenAll(first, second);
+            await first.WaitAsync(TimeSpan.FromMinutes(2));
             await Assert.That(maxActive).IsEqualTo(1);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Cache_Lock_Classifies_A_Held_Lock_File_As_Contention()
+    {
+        // A lock held by another process must be waited for, not reported as a permanent failure.
+        var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        try
+        {
+            var lockPath = Path.Combine(temp.FullName, "held.lock");
+            using var holder = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            IOException? contention = null;
+            try
+            {
+                using var second = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException error)
+            {
+                contention = error;
+            }
+
+            await Assert.That(contention).IsNotNull();
+            await Assert.That(CacheFile.IsContention(contention!, lockPath))
+                .IsTrue().Because($"HResult 0x{contention!.HResult:X8}: {contention.Message}");
+
+            var acquire = CacheFile.AcquireLockAsync(lockPath);
+            await Assert.That(acquire.IsCompleted).IsFalse();
+            holder.Dispose();
+            using var _ = await acquire.WaitAsync(TimeSpan.FromMinutes(2));
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Cache_Lock_Fails_Instead_Of_Waiting_When_A_Directory_Occupies_The_Lock_Path()
+    {
+        // A directory at the lock path never clears: acquisition must fail so the caller's fallback runs.
+        var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        try
+        {
+            var lockPath = Path.Combine(temp.FullName, "blocked.lock");
+            Directory.CreateDirectory(lockPath);
+            Exception? failure = null;
+            try
+            {
+                using var _ = await CacheFile.AcquireLockAsync(lockPath).WaitAsync(TimeSpan.FromMinutes(2));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                failure = error;
+            }
+
+            await Assert.That(failure).IsNotNull();
+
+            // The in-process gate is released after the failure.
+            Directory.Delete(lockPath);
+            using var lease = await CacheFile.AcquireLockAsync(lockPath).WaitAsync(TimeSpan.FromMinutes(2));
         }
         finally
         {
@@ -2195,5 +2270,75 @@ public class ImpactAnalysisTests
         {
             temp.Delete(true);
         }
+    }
+
+    [Test]
+    public async Task Plan_Exporter_Gives_Every_Host_Its_Own_Plan_File_When_Flattened_Names_Collide()
+    {
+        // a/Tests.csproj flattens to a.Tests, the same name as the uniquely named c/a.Tests.csproj.
+        var temp = Directory.CreateTempSubdirectory("impact-export-");
+        try
+        {
+            var exportDir = Path.Combine(temp.FullName, "plans");
+            var index = new TestIndex(Path.Combine(temp.FullName, "cache"), []);
+            var projects = new List<ProjectInfo>();
+            foreach (var (path, assembly) in new[] { ("a/Tests.csproj", "TestsA"), ("b/Tests.csproj", "TestsB"), ("c/a.Tests.csproj", "TestsC") })
+            {
+                var dll = Path.Combine(temp.FullName, assembly + ".dll");
+                await File.WriteAllBytesAsync(dll, System.Text.Encoding.UTF8.GetBytes(assembly));
+                projects.Add(new ProjectInfo(path)
+                {
+                    IsTest = true,
+                    Assemblies = { assembly },
+                    Outputs = { dll },
+                    OutputFrameworks = { [dll] = "net10.0" }
+                });
+            }
+
+            index = new TestIndex(Path.Combine(temp.FullName, "cache"), projects.ToArray());
+            foreach (var project in projects)
+            {
+                var assembly = project.Assemblies.Single();
+                var tests = new[] { new ImpactTest($"{assembly}.Tests.Run", $"{assembly}.Tests", "Run", []) };
+                await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(project), "manifest.bin"),
+                    new { Fingerprint = index.ManifestFingerprint(project), Tests = tests, Manifests = new[] { new analysis::TUnit.Engine.ImpactData.ImpactManifest(assembly, tests, 1, "net10.0") } });
+            }
+
+            var all = projects.ToArray();
+            var selections = all.Select(p => new Selection(p.Path, true, "Changed", [])).ToArray();
+            var runner = new Runner(all, index, new TestPlanner(all, new(), [], [], [], new SourceImpact(), false, true), selections, "base");
+            var exported = await PlanExporter.ExportAsync(exportDir, all, selections, runner, index, full: false, pruneSemantic: true, coverage: false, default);
+
+            await Assert.That(exported).Count().IsEqualTo(3);
+            await Assert.That(exported.Select(e => e.Plan).Distinct(StringComparer.OrdinalIgnoreCase).Count()).IsEqualTo(3);
+            foreach (var item in exported)
+            {
+                // Each reported file still holds that host's plan and digest.
+                var bytes = await File.ReadAllBytesAsync(item.Plan!);
+                await Assert.That(analysis::TUnit.Engine.Services.ImpactPlan.Digest(bytes)).IsEqualTo(item.PlanSha256);
+                using var document = System.Text.Json.JsonDocument.Parse(bytes);
+                await Assert.That(document.RootElement.GetProperty("Assembly").GetString()).IsEqualTo(item.Assembly);
+            }
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Plan_Exporter_File_Names_Stay_Unique_Across_Framework_Suffixes()
+    {
+        // A multi-targeted Foo.csproj and a single-targeted Foo.net10.0.csproj both produce Foo.net10.0.
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var first = PlanExporter.ReserveFileName(used, "Foo.net10.0", "Foo.csproj\0net10.0");
+        var second = PlanExporter.ReserveFileName(used, "Foo.net10.0", "Foo.net10.0.csproj\0");
+        var third = PlanExporter.ReserveFileName(used, "foo.NET10.0", "other");
+
+        await Assert.That(first).IsEqualTo("Foo.net10.0.json");
+        await Assert.That(second).IsNotEqualTo(first);
+        await Assert.That(second).StartsWith("Foo.net10.0.");
+        await Assert.That(third).IsNotEqualTo(first);
+        await Assert.That(third).IsNotEqualTo(second);
     }
 }

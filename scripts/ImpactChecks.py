@@ -1417,12 +1417,15 @@ public class SuiteBTests
     # 3. Warm run with added static method (#8196, #8198, #8201, #8202): 0 workspace loads, 1 file bound, 0 tests kept!
     lib_cs.write_text(lib_cs.read_text().replace("a + b;", "a + b; public static int Twice(int x) => x * 2;"))
     run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
-    added_plan, added_log = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
-                                       env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    added_plan, added_log = run_impact(repo, "list", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                                       "--json", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
     if "workspace loads 0," not in added_log or "cache hits 3, cache misses 0" not in added_log or "files indexed 1," not in added_log:
         raise RuntimeError(f"Expected warm symbol-level hit with 0 workspace loads and 1 file bound: {added_log}")
-    if "Adds" in added_plan or "Pings" in added_plan or "ReadsCode" in added_plan:
-        raise RuntimeError(f"Unused added method kept tests: {added_plan}")
+    # No test of either suite may run: a test project is kept only as a build check with no tests.
+    kept = {row["project"]: row["tests"] for row in json.loads(added_plan)
+            if row["isTest"] and not row["buildOnly"] and (row["tests"] is None or len(row["tests"]) > 0)}
+    if kept:
+        raise RuntimeError(f"Unused added method kept tests: {kept}")
     run(repo, "git", "checkout", "-q", ".")
 
     # 4. Analyzer-only AdditionalFiles edit (#8194) keeps 0 tests.
@@ -1459,6 +1462,13 @@ public class SuiteBTests
     replay = run(repo, "dotnet", "SuiteA/bin/Release/net10.0/SuiteA.dll", "--impact-plan", exported["SuiteA/SuiteA.csproj"]["plan"])
     if "Replaying Impact plan SHA-256 " + exported["SuiteA/SuiteA.csproj"]["planSha256"] not in replay or "total: 1" not in replay:
         raise RuntimeError(f"Replaying exported plan did not select 1 test: {replay}")
+
+    # Validation history cannot represent a set of projects, so a shadow run of several projects is refused.
+    refused = subprocess.run(["dotnet", str(HOST), "impact", "--action", "run", "--shadow", "--project", "SuiteA/SuiteA.csproj",
+                              "--project", "SuiteB/SuiteB.csproj", "--configuration", "Release", "--no-build"],
+                             cwd=repo, capture_output=True, text=True, env={**os.environ, "TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if refused.returncode != 1 or "--shadow validates one --project" not in refused.stderr:
+        raise RuntimeError(f"Expected multi-project shadow run to be refused (exit {refused.returncode}): {refused.stdout}{refused.stderr}")
 
     # 7. Concurrent runs sharing a fresh cache (#8197) share Lib's semantic index via single-flight locking.
     con_cache = temp / "concurrent-cache"

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -30,6 +31,7 @@ internal static class CacheFile
         try
         {
             var delayMs = 25;
+            long? unrecognizedSince = null;
             for (; ; )
             {
                 token.ThrowIfCancellationRequested();
@@ -51,8 +53,23 @@ internal static class CacheFile
 
                     return new LockHandle(gate, stream);
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                catch (IOException error) when (IsContention(error, fullPath))
                 {
+                    // Another process holds the lock: wait for it, however long its work takes.
+                    unrecognizedSince = null;
+                    await Task.Delay(delayMs, token);
+                    delayMs = Math.Min(delayMs * 2, 250);
+                }
+                catch (IOException error) when (!IsPermanent(error, fullPath))
+                {
+                    // An error that is neither known contention nor known permanent: retry for a bounded time,
+                    // then surface it so the caller's fallback runs instead of hanging.
+                    unrecognizedSince ??= Stopwatch.GetTimestamp();
+                    if (Stopwatch.GetElapsedTime(unrecognizedSince.Value) >= UnrecognizedErrorRetryWindow)
+                    {
+                        throw;
+                    }
+
                     await Task.Delay(delayMs, token);
                     delayMs = Math.Min(delayMs * 2, 250);
                 }
@@ -64,6 +81,33 @@ internal static class CacheFile
             throw;
         }
     }
+
+    // Bounds the wait on an I/O error that is not recognizably lock contention.
+    internal static TimeSpan UnrecognizedErrorRetryWindow { get; set; } = TimeSpan.FromSeconds(30);
+
+    // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION on Windows; EAGAIN/EWOULDBLOCK from flock on Linux and macOS.
+    internal static bool IsContention(IOException error, string path)
+    {
+        if (IsPermanent(error, path))
+        {
+            return false;
+        }
+
+        var code = error.HResult;
+        if (OperatingSystem.IsWindows())
+        {
+            code &= 0xFFFF;
+            return code is 32 or 33;
+        }
+
+        return code is 11 or 35;
+    }
+
+    // A missing parent, an over-long path, or a directory where the lock file belongs never clears by waiting.
+    // UnauthorizedAccessException is not caught at all, so an unwritable lock file fails at once.
+    private static bool IsPermanent(IOException error, string path) =>
+        error is DirectoryNotFoundException or PathTooLongException or FileNotFoundException or DriveNotFoundException ||
+        Directory.Exists(path);
 
     private sealed class LockHandle(SemaphoreSlim gate, FileStream stream) : IDisposable
     {

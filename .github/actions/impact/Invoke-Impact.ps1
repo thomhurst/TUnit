@@ -46,21 +46,30 @@ $matrix = @{ include = @($plan | Where-Object isTest | ForEach-Object {
 "confidence=$(ConvertTo-Json -InputObject $confidence -Compress)" >> $env:GITHUB_OUTPUT
 "count=$($projects.Count)" >> $env:GITHUB_OUTPUT
 "Impact selected $($projects.Count) test projects. Confidence categories include $($confidence -join ', ')." >> $env:GITHUB_STEP_SUMMARY
-if ($env:IMPACT_OBSERVATIONS) {
-    dotnet @impact cache --cache export --archive $env:IMPACT_OBSERVATIONS @cacheOptions
+function Export-Observations {
+    if ($env:IMPACT_OBSERVATIONS) {
+        $PSNativeCommandUseErrorActionPreference = $true
+        dotnet @impact cache --cache export --archive $env:IMPACT_OBSERVATIONS @cacheOptions
+    }
 }
 if ($env:IMPACT_SHADOW -eq 'true') {
     $report = Join-Path $destination 'validation.json'
     $PSNativeCommandUseErrorActionPreference = $false
     dotnet @impact run --shadow --parallel $env:IMPACT_PARALLEL --report $report @options
     $code = $LASTEXITCODE
-    if (Test-Path -LiteralPath $report) {
-        $result = Get-Content -Raw $report | ConvertFrom-Json
-        "report=$report" >> $env:GITHUB_OUTPUT
-        "execution-wall-ms=$($result.executionWallMs)" >> $env:GITHUB_OUTPUT
-        "estimated-avoidable-wall-ms=$($result.estimatedAvoidableWallMs)" >> $env:GITHUB_OUTPUT
-        "avoided-test-ms=$($result.avoidableTestMs)" >> $env:GITHUB_OUTPUT
-        if (!$result.complete) { throw 'Incomplete Impact validation.' }
+    try {
+        if (Test-Path -LiteralPath $report) {
+            $result = Get-Content -Raw $report | ConvertFrom-Json
+            "report=$report" >> $env:GITHUB_OUTPUT
+            "execution-wall-ms=$($result.executionWallMs)" >> $env:GITHUB_OUTPUT
+            "estimated-avoidable-wall-ms=$($result.estimatedAvoidableWallMs)" >> $env:GITHUB_OUTPUT
+            "avoided-test-ms=$($result.avoidableTestMs)" >> $env:GITHUB_OUTPUT
+            if (!$result.complete) { throw 'Incomplete Impact validation.' }
+        }
+    } finally {
+        # Export after the shadow run so the archive carries the recordings and call indexes it produced.
+        Export-Observations
     }
     exit $code
 }
+Export-Observations

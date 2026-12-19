@@ -154,7 +154,17 @@ internal static class Tooling
                 {
                     foreach (var symbolFile in Directory.EnumerateFiles(root, "symbols-*.bin", SearchOption.TopDirectoryOnly))
                     {
-                        var bytes = await File.ReadAllBytesAsync(symbolFile, token);
+                        byte[] bytes;
+                        try
+                        {
+                            bytes = await File.ReadAllBytesAsync(symbolFile, token);
+                        }
+                        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+                        {
+                            // A concurrent clear or expiry removed the entry after enumeration. Export the rest.
+                            continue;
+                        }
+
                         if (CacheFile.IsValidEnvelope(bytes))
                         {
                             semanticIndexes[Path.GetFileName(symbolFile)] = bytes;

@@ -50,6 +50,13 @@ try
     var report = FullPath("report");
     var signingKey = FullPath("signing-key");
     TestIndex.NoBuild = request.Has("no-build");
+    if (shadow && requestedProjects.Length > 1)
+    {
+        // Validation history has one entry per project and one for the whole repository. A run of several projects
+        // would otherwise be recorded as repository-wide verification of projects it never ran.
+        throw new InvalidDataException("--shadow validates one --project or the whole repository. Run it once per project.");
+    }
+
     if (command == "watch")
     {
         return await Tooling.WatchAsync(request, token);

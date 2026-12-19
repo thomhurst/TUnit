@@ -76,7 +76,15 @@ To analyze once across many test projects without reloading the workspace per pr
 tunit-impact list --base origin/main --configuration Release --no-build --semantic --reachable --impact-export "$RUNNER_TEMP/plans" --json
 ```
 
-This writes one replayable `<project>.json` plan file (or `<project>.<tfm>.json` for multi-targeted projects) per test host in the format `--impact-plan` accepts, and reports projects whose selection is verified empty (`empty: true`, `selectedTests: 0`) so callers can skip launching those hosts altogether.
+This writes one replayable `<project>.json` plan file (or `<project>.<tfm>.json` for multi-targeted projects) per test host in the format `--impact-plan` accepts. When two hosts would get the same file name, a later one gets a short digest of its project path added. Always read each file's path from the `plan` value rather than predicting it.
+
+Each result describes one host:
+
+- `plan` set: copy that file to the runners and replay it. `empty: true` means the plan excludes every test.
+- `plan: null` and `empty: true`: Impact selected no tests from this host, because its project is unaffected or only needs a build check. No file is written. The exporter does not start an unaffected host without a cached test list, so `totalTests` can be 0. Skip that host, as `tunit-impact list` would.
+- `plan: null` and `empty: false`: no plan could be written, for example because the host is not built or its tests could not be discovered. Run that host without a plan; `reason` says why.
+
+Upload only the paths from non-null `plan` values. Do not expect one file per host.
 
 Copy the plan and the same test output together to each runner. For Native AOT, invoke the same published executable in both steps. Replay needs no checkout, Git, SDK or analyzer directory. A framework-dependent host still needs its .NET runtime.
 
