@@ -275,6 +275,9 @@ internal sealed class Reachability
     /// </summary>
     internal bool IsTouched(string type, Touched touched) => (_graph ??= new Graph(_all)).IsTouched(type, touched);
 
+    /// <summary>Whether the member list of the type, or of a type it derives from, changed. True for a type outside the index.</summary>
+    internal bool MembersChangedOf(string type, Touched touched) => (_graph ??= new Graph(_all)).MembersChangedOf(type, touched);
+
     /// <summary>
     /// Whether the test can run a changed member or use a changed type. <c>Hit</c> is that member or type. <c>Unknown</c>
     /// says why the answer is not certain. The change cannot affect the test when both are null.
@@ -576,6 +579,12 @@ internal sealed class Reachability
             return !_source.Types.ContainsKey(type) || _touchedTypes[_types[type]];
         }
 
+        internal bool MembersChangedOf(string type, Touched touched)
+        {
+            Touch(touched);
+            return !_source.Types.ContainsKey(type) || !_types.TryGetValue(type, out var id) || _membersChanged[id];
+        }
+
         private string TypeName(int id) => _types.First(pair => pair.Value == id).Key;
 
         internal (string? Hit, string? Unknown) Follow(string testType, string method, IEnumerable<string> startup, IReadOnlySet<string> changed, Touched touched)
@@ -866,26 +875,23 @@ internal sealed class Reachability
 
         // A syntactic name from the merge base. It may omit an enclosing or imported namespace (Widget, Models.Widget for
         // Lib.Models.Widget), and a closed generic names its declaration with other type arguments (Box<int> for Lib.Box<T>):
-        // both match by the shape of the name, which keeps each type argument list's arity only.
+        // both match by the shape of the name, which keeps each type argument list's arity only. The spelling alone does not say
+        // which of several such types the statement named (a global Box, or Lib.Box inside namespace Lib), so every type it can
+        // name is a candidate.
         private IEnumerable<int> ResolveDroppedTypes(string name)
         {
-            if (_types.TryGetValue(name, out var exact))
-            {
-                yield return exact;
-                yield break;
-            }
-
             var shape = GenericShape(name);
             _typesByShape ??= _types.GroupBy(pair => GenericShape(pair.Key), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.Select(pair => pair.Value).ToArray(), StringComparer.Ordinal);
+            var found = new HashSet<int>();
+            if (_types.TryGetValue(name, out var exact))
+            {
+                found.Add(exact);
+            }
+
             if (_typesByShape.TryGetValue(shape, out var same))
             {
-                foreach (var id in same)
-                {
-                    yield return id;
-                }
-
-                yield break;
+                found.UnionWith(same);
             }
 
             var suffix = "." + shape;
@@ -893,12 +899,11 @@ internal sealed class Reachability
             {
                 if (key.EndsWith(suffix, StringComparison.Ordinal))
                 {
-                    foreach (var id in ids)
-                    {
-                        yield return id;
-                    }
+                    found.UnionWith(ids);
                 }
             }
+
+            return found;
         }
 
         private Dictionary<string, int[]>? _typesByShape;
@@ -913,10 +918,18 @@ internal sealed class Reachability
 
             var builder = new System.Text.StringBuilder(name.Length);
             var depth = 0;
+            // Commas of a tuple, (int, string), or of an array rank, int[,], inside a type argument do not separate type arguments.
+            var nested = 0;
             foreach (var c in name)
             {
                 switch (c)
                 {
+                    case '(' or '[' when depth > 0:
+                        nested++;
+                        break;
+                    case ')' or ']' when depth > 0:
+                        nested--;
+                        break;
                     case '<':
                         if (depth++ == 0)
                         {
@@ -931,7 +944,7 @@ internal sealed class Reachability
                         }
 
                         break;
-                    case ',' when depth == 1:
+                    case ',' when depth == 1 && nested == 0:
                         builder.Append(',');
                         break;
                     case ' ':
@@ -2646,6 +2659,12 @@ internal sealed class Reachability
                                 value = returned;
                                 targetType = semantic.GetDeclaredSymbol(owner, token)?.Type;
                                 break;
+                            case AssignmentExpressionSyntax { Left: TupleExpressionSyntax or DeclarationExpressionSyntax } deconstruction when
+                                deconstruction.Left.DescendantNodesAndSelf().OfType<ExpressionSyntax>()
+                                    .Any(element => element is not (TupleExpressionSyntax or DeclarationExpressionSyntax) &&
+                                                    IsResourceManager(semantic.GetTypeInfo(element, token).Type)):
+                                // A deconstruction, (rm, _) = (new ResourceManager(...), 0), writes a manager that its tuple type hides.
+                                return "*";
                             case AssignmentExpressionSyntax assignment:
                                 value = assignment.Right;
                                 targetType = semantic.GetTypeInfo(assignment.Left, token).Type;
@@ -2696,14 +2715,33 @@ internal sealed class Reachability
                                     return Accepts(nested.Right, type);
                                 default:
                                     // A local or field of this scope holds only the values the scope assigns it, which this loop checks too.
+                                    // A member scans only its own body, so a field that a local reads gets its values from its own scan.
                                     return semantic.GetSymbolInfo(candidate, token).Symbol switch
                                     {
                                         ILocalSymbol => true,
+                                        IFieldSymbol field when symbol is ILocalSymbol => FieldName(field),
                                         IFieldSymbol field => SymbolEqualityComparer.Default.Equals(field.ContainingType, symbol.ContainingType) &&
                                                               !WritableOutside(field),
                                         IPropertySymbol property => SymbolEqualityComparer.Default.Equals(property, symbol),
                                         _ => false
                                     };
+
+                                    bool FieldName(IFieldSymbol field)
+                                    {
+                                        if (!_resourceBaseNames.TryGetValue(field, out var fieldName))
+                                        {
+                                            fieldName = ResolveFromSymbol(field);
+                                            _resourceBaseNames[field] = fieldName;
+                                        }
+
+                                        if (fieldName == "*")
+                                        {
+                                            return false;
+                                        }
+
+                                        names.Add(fieldName);
+                                        return true;
+                                    }
                             }
                         }
                     }

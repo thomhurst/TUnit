@@ -1159,6 +1159,11 @@ public class ImpactReachabilityTests
     [Arguments("a branch that compares the type parameter", "if (type == typeof(Gadget)) return new Gadget();", "Gadget")]
     [Arguments("a branch that compares a call", "if (Mark() == typeof(Gadget)) return new Gadget();", null)]
     [Arguments("a branch that compares a field", "if (Current == typeof(Gadget)) return new Gadget();", null)]
+    [Arguments("a registration of a method group", "Registry.Register<Gadget>(F);", "Gadget")]
+    [Arguments("a registration of a lambda and constants", "Registry.Register<Gadget>(() => new Gadget(), \"name\", 1);", "Gadget")]
+    [Arguments("a registration whose argument creates an object", "Registry.Register<Gadget>(new Gadget());", null)]
+    [Arguments("a registration whose argument calls a method", "Registry.RegisterWhen<Gadget>(Mark(), F);", null)]
+    [Arguments("a registration on a computed receiver", "Registries.Get().Register<Gadget>(F);", null)]
     public async Task A_Dropped_Statement_Records_The_Type_It_Named_Or_Counts_As_Ordinary(string scenario, string droppedStatement, string? expected)
     {
         // A dropped registration or dispatch branch only affects code that uses its type, when the statement names that type
@@ -1199,21 +1204,25 @@ public class ImpactReachabilityTests
 
     [Test]
     [Arguments("a closed generic", "Box<int>", "UsesBox")]
+    [Arguments("a closed generic over a tuple", "Box<(int, string)>", "UsesBox")]
+    [Arguments("a closed generic over a multi-dimensional array", "Box<int[,]>", "UsesBox")]
     [Arguments("another closed generic of the same declaration", "Lib.Box<string>", "UsesBox")]
     [Arguments("a name qualified from an enclosing namespace", "Models.Widget", "UsesWidget")]
     [Arguments("a name with every namespace", "Lib.Models.Widget", "UsesWidget")]
     public async Task A_Dropped_Registration_Reaches_Tests_That_Use_Its_Type_However_It_Was_Named(string scenario, string dropped, string user)
     {
+        // A global Box<T> shares the spelling of Lib.Box<T>, which the registration inside namespace Lib named.
         var code = Usings + App + """
+            public class Box<T> { }
             namespace Lib
             {
                 public class Box<T> { }
                 namespace Models { public class Widget { } }
                 static class Startup
                 {
+                    // The Box registration is the one that was dropped: only the drop can reach tests that use Box.
                     [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
                     {
-                        Registry.Register<Box<int>>(() => new Box<int>());
                         Registry.Register<Models.Widget>(() => new Models.Widget());
                     }
                 }

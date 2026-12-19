@@ -109,14 +109,30 @@ internal static class ResxImpact
         return FirstClassName(text);
     }
 
-    /// <summary>The namespace-qualified name of the first class a C# file declares, as MSBuild finds it, or <c>null</c>.</summary>
+    /// <summary>
+    /// The namespace-qualified name of the first class a C# file declares, as MSBuild finds it, or <c>null</c>. MSBuild reads tokens
+    /// without evaluating <c>#if</c>, so a class in an inactive branch counts, and it counts a <c>record</c> (a record class) but
+    /// not a <c>record struct</c>.
+    /// </summary>
     internal static string? FirstClassName(string text)
     {
-        var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetRoot();
+        // Blank every directive line so that the code of all branches parses, as MSBuild's tokenizer sees it.
+        var lines = text.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].TrimStart().StartsWith('#'))
+            {
+                lines[i] = "";
+            }
+        }
+
+        var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(string.Join('\n', lines)).GetRoot();
         var first = root.DescendantNodes(node => node is Microsoft.CodeAnalysis.CSharp.Syntax.CompilationUnitSyntax or
                 Microsoft.CodeAnalysis.CSharp.Syntax.BaseNamespaceDeclarationSyntax)
-            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>()
-            .FirstOrDefault();
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax>()
+            .FirstOrDefault(type => type is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax ||
+                type is Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax record &&
+                record.ClassOrStructKeyword.RawKind != (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.StructKeyword);
         if (first == null)
         {
             return null;

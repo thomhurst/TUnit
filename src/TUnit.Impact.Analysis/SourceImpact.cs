@@ -201,8 +201,19 @@ internal sealed class SourceImpact
             {
                 return true;
             }
+
+            // Derived::Extra names a member that Derived inherits when its base type gained or changed Base::Extra. Only a member of
+            // that name matches, so an added member does not match every member of the derived type.
+            var member = name[name.IndexOf("::", StringComparison.Ordinal)..];
+            if (Touched.MembersChanged.Count > 0 && Touched.Members.Any(changed => changed.EndsWith(member, StringComparison.Ordinal)) &&
+                (Reach?.MembersChangedOf(TypeOf(name), Touched) ?? true))
+            {
+                return true;
+            }
         }
-        else if (Touched.MembersChanged.Contains(name))
+        else if (Touched.MembersChanged.Contains(name) ||
+                 // The member list of a derived type includes what its base types gained.
+                 Touched.MembersChanged.Count > 0 && (Reach?.MembersChangedOf(name, Touched) ?? true))
         {
             return true;
         }
@@ -339,10 +350,39 @@ internal sealed class SourceImpact
             }
 
             impact.Originals[file] = original;
-            impact.ReadResx(file, original, File.Exists(file) ? await File.ReadAllTextAsync(file) : null, baseNames);
+            var (read, current, error) = await ReadCurrentAsync(file);
+            if (!read)
+            {
+                impact.Opaque(file, "cannot read it: " + error);
+                continue;
+            }
+
+            impact.ReadResx(file, original, current, baseNames);
         }
 
         return impact;
+    }
+
+    /// <summary>
+    /// The current text of a changed file, or <c>null</c> when it is gone. <c>Ok</c> is false when it exists but cannot be read, as
+    /// when an editor replaces or locks it: its content is then unknown, not deleted.
+    /// </summary>
+    internal static async Task<(bool Ok, string? Text, string? Error)> ReadCurrentAsync(string file)
+    {
+        if (!File.Exists(file))
+        {
+            return (true, null, null);
+        }
+
+        try
+        {
+            return (true, await File.ReadAllTextAsync(file), null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Even a file that vanished after the check is not known to be deleted.
+            return (false, null, error.Message);
+        }
     }
 
     internal enum ChangedFileKind { Source, AnalyzerInput, EmbeddedResx, Opaque }
@@ -1802,6 +1842,15 @@ internal sealed class SourceImpact
                     return null;
                 }
 
+                // The merge base has no semantic model, so only a call whose receiver is a name and whose arguments only hand code
+                // over, such as lambdas, method groups, types and constants, ran nothing when the initializer ran. A computed
+                // receiver or argument, such as Announce() or new Config(), ran for every test, so its removal is an ordinary drop.
+                if (call.Expression is MemberAccessExpressionSyntax { Expression: var receiver } && !IsName(receiver) ||
+                    !call.ArgumentList.Arguments.All(argument => argument.RefKindKeyword.IsKind(SyntaxKind.None) && HandsOver(argument.Expression)))
+                {
+                    return null;
+                }
+
                 if (invokedName is GenericNameSyntax generic)
                 {
                     foreach (var arg in generic.TypeArgumentList.Arguments)
@@ -1820,6 +1869,27 @@ internal sealed class SourceImpact
 
             return null;
         }
+
+        static bool IsName(ExpressionSyntax expression) => expression switch
+        {
+            IdentifierNameSyntax or GenericNameSyntax or PredefinedTypeSyntax or QualifiedNameSyntax or AliasQualifiedNameSyntax or ThisExpressionSyntax => true,
+            MemberAccessExpressionSyntax { RawKind: (int)SyntaxKind.SimpleMemberAccessExpression } access => IsName(access.Expression),
+            _ => false
+        };
+
+        static bool HandsOver(ExpressionSyntax expression) => expression switch
+        {
+            ParenthesizedExpressionSyntax inner => HandsOver(inner.Expression),
+            AnonymousFunctionExpressionSyntax or TypeOfExpressionSyntax or LiteralExpressionSyntax or DefaultExpressionSyntax => true,
+            MemberAccessExpressionSyntax { Expression: TypeOfExpressionSyntax, Name.Identifier.ValueText: "Name" or "FullName" or "AssemblyQualifiedName" } => true,
+            InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } => true,
+            ImplicitArrayCreationExpressionSyntax { Initializer: var initializer } => initializer.Expressions.All(HandsOver),
+            ArrayCreationExpressionSyntax { Type.RankSpecifiers: var ranks, Initializer: var initializer } =>
+                ranks.SelectMany(rank => rank.Sizes).All(size => size is OmittedArraySizeExpressionSyntax or LiteralExpressionSyntax) &&
+                initializer?.Expressions.All(HandsOver) != false,
+            // A method group, which the registration keeps for later.
+            _ => IsName(expression)
+        };
 
         bool IsTypeParameter(ExpressionSyntax expression)
         {

@@ -500,6 +500,53 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    public async Task Links_Match_Members_That_A_Base_Type_Gained()
+    {
+        // Adding Base.Extra changes only Base's member list. A link to Derived, or to the Extra it inherits, still names that change.
+        const string before = "public class Base { public int A() => 1; } public class Derived : Base { } public class Alone { }";
+        var after = before.Replace("public int A() => 1;", "public int A() => 1; public int Extra { get; set; }", StringComparison.Ordinal);
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, true);
+        await Assert.That(source.Touched.Types).IsEmpty();
+        await Assert.That(source.Touched.MembersChanged).Contains("Base");
+        // Without an index, nothing says what derives from Base.
+        await Assert.That(source.TouchesLink("Derived")).IsTrue();
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after)], ImpactReachabilityTests.References);
+        source.Reach = new();
+        source.Reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        await Assert.That(source.TouchesLink("Base")).IsTrue();
+        await Assert.That(source.TouchesLink("Derived")).IsTrue();
+        await Assert.That(source.TouchesLink("Derived::Extra")).IsTrue();
+        await Assert.That(source.TouchesLink("Derived::A")).IsFalse();
+        await Assert.That(source.TouchesLink("Alone")).IsFalse();
+        await Assert.That(source.TouchesLink("Alone::Extra")).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Current_File_That_Cannot_Be_Read_Is_Unknown_Not_Deleted()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "tunit-impact-" + Guid.NewGuid().ToString("N") + ".resx");
+        await Assert.That(await SourceImpact.ReadCurrentAsync(path)).IsEqualTo((true, (string?)null, (string?)null));
+        await File.WriteAllTextAsync(path, "<root />");
+        try
+        {
+            await Assert.That((await SourceImpact.ReadCurrentAsync(path)).Text).IsEqualTo("<root />");
+            // An editor that holds the file open without sharing it.
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var (ok, text, error) = await SourceImpact.ReadCurrentAsync(path);
+                await Assert.That(ok).IsFalse();
+                await Assert.That(text).IsNull();
+                await Assert.That(error).IsNotNull();
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
     public async Task A_Changed_Alias_Keeps_No_Registration_Of_An_Initializer_That_Also_Changed()
     {
         // The Widget registration reads the same, but its callback calls FactoryB.Create now.
@@ -1509,6 +1556,10 @@ public class ImpactTypeChangeTests
     [Arguments("a local manager assigned once", "Lib.Two", false)]
     [Arguments("a manager property that other types can set", "Lib.Two", true)]
     [Arguments("a manager field assigned from a parameter", "Lib.Two", true)]
+    [Arguments("a local manager replaced through deconstruction", "Lib.Two", true)]
+    [Arguments("a local manager reassigned from a field", "Lib.Two", true)]
+    [Arguments("a local manager copied from a field", "Lib.Two", true)]
+    [Arguments("a local manager copied from a field", "Lib.One", false)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Other", false)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Messages", true)]
     public async Task A_Resource_Read_Matches_Every_Base_Name_The_Reader_Can_Use(string scenario, string changedBase, bool kept)
@@ -1526,6 +1577,15 @@ public class ImpactTypeChangeTests
             "a local manager assigned once" =>
                 "public static class Reader { public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); " +
                 "return rm.GetString(\"Greeting\")!; } }",
+            "a local manager replaced through deconstruction" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); int ignored; " +
+                "(rm, ignored) = (new ResourceManager(\"Lib.Two\", typeof(Reader).Assembly), 0); return rm.GetString(\"Greeting\")!; } }",
+            "a local manager reassigned from a field" =>
+                "public static class Reader { private static readonly ResourceManager Other = new(\"Lib.Two\", typeof(Reader).Assembly); " +
+                "public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); rm = Other; return rm.GetString(\"Greeting\")!; } }",
+            "a local manager copied from a field" =>
+                "public static class Reader { private static readonly ResourceManager Other = new(\"Lib.Two\", typeof(Reader).Assembly); " +
+                "public static string Read() { var rm = Other; return rm.GetString(\"Greeting\")!; } }",
             "a manager property that other types can set" =>
                 "public static class Reader { public static ResourceManager Manager { get; set; } = new(\"Lib.One\", typeof(Reader).Assembly); " +
                 "public static string Read() => Manager.GetString(\"Greeting\")!; }",
@@ -1568,13 +1628,22 @@ public class ImpactTypeChangeTests
         Directory.CreateDirectory(directory);
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(directory, "Labels.cs"), "namespace Widgets { internal record R; public partial class Display { class Inner { } } }");
+            await File.WriteAllTextAsync(Path.Combine(directory, "Labels.cs"), "namespace Widgets { internal record struct S; public partial class Display { class Inner { } } }");
             var resx = Path.Combine(directory, "Labels.fr.resx");
             await Assert.That(ResxImpact.DependentTypeName(resx, null, useConvention: true)).IsEqualTo("Widgets.Display");
             await Assert.That(ResxImpact.DependentTypeName(resx, null, useConvention: false)).IsNull();
             await Assert.That(ResxImpact.DependentTypeName(resx, "Labels.cs", useConvention: false)).IsEqualTo("Widgets.Display");
             await Assert.That(ResxImpact.DependentTypeName(Path.Combine(directory, "Other.resx"), null, useConvention: true)).IsNull();
             await Assert.That(ResxImpact.FirstClassName("namespace A.B; class C { }")).IsEqualTo("A.B.C");
+            // As the SDK names them (checked with dotnet build): a record class counts, a record struct does not, and #if is not
+            // evaluated, so a class in an inactive branch counts.
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets { internal record R; public partial class Display { } }")).IsEqualTo("Widgets.R");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets { internal record class R; class D { } }")).IsEqualTo("Widgets.R");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets { record struct S; class D { } }")).IsEqualTo("Widgets.D");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets\n{\n#if FEATURE\n    class ConditionalLabels { }\n#endif\n    class FallbackLabels { }\n}\n"))
+                .IsEqualTo("Widgets.ConditionalLabels");
+            await Assert.That(ResxImpact.FirstClassName("namespace Widgets\n{\n#if FEATURE\n    class A { }\n#else\n    class B { }\n#endif\n}\n"))
+                .IsEqualTo("Widgets.A");
         }
         finally
         {
