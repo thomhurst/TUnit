@@ -1625,6 +1625,11 @@ public class ImpactReachabilityTests
     [Arguments("HandsOnTheTypeOfAnObject", "*")]
     [Arguments("HandsOnTheTypeOfAStringThatMayBeNull", "string")]
     [Arguments("HandsOnTheTypeOfAnObjectThatMayBeNull", "*")]
+    [Arguments("HandsOnTheTypeOfANullableValue", "int")]
+    [Arguments("HandsOnTheTypeOfANullableValueThatMayBeNull", "int")]
+    [Arguments("BoxesANullableValue", "int")]
+    [Arguments("CastsAValueToObject", "int")]
+    [Arguments("CastsAListToObject", "System.Collections.Generic.List<int>")]
     [Arguments("HandsOnTheTypeOfACovariantArray", "*")]
     [Arguments("HandsOnTheTypeOfAnArrayOfValues", "int[]")]
     [Arguments("HandsOnAnElementType", "*")]
@@ -1644,6 +1649,11 @@ public class ImpactReachabilityTests
                 void HandsOnTheTypeOfAnObject(object value) => Library.Use(value.GetType());
                 void HandsOnTheTypeOfAStringThatMayBeNull() => Library.Use("hello"?.GetType()!);
                 void HandsOnTheTypeOfAnObjectThatMayBeNull(object? value) => Library.Use(value?.GetType()!);
+                void HandsOnTheTypeOfANullableValue(int? value) => Library.Use(value.GetType());
+                void HandsOnTheTypeOfANullableValueThatMayBeNull(int? value) => Library.Use(value?.GetType()!);
+                void BoxesANullableValue(int? value) => Library.Use(value);
+                void CastsAValueToObject(int value) => Library.Use((object)value);
+                void CastsAListToObject(List<int> value) => Library.Use(value as object);
                 void HandsOnTheTypeOfACovariantArray(object[] values) => Library.Use(values.GetType());
                 void HandsOnTheTypeOfAnArrayOfValues(int[] values) => Library.Use(values.GetType());
                 void HandsOnAnElementType() => Library.Use(typeof(int[]).GetElementType()!);

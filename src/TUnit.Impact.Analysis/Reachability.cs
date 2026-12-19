@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -1988,8 +1989,17 @@ internal sealed class Reachability
                 if (conversion.IsBoxing && info.Type is { } boxed)
                 {
                     // Code that gets the boxed value, such as a serializer, can ask a library for its type, as for a reference above.
-                    AddAsks(member, [boxed]);
+                    AddAsks(member, [Unwrapped(boxed)]);
                 }
+            }
+
+            // (object)value and value as object hand on the value as an implicit conversion does.
+            if ((expression is CastExpressionSyntax || expression is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression }) &&
+                model.GetOperation(expression, token) is IConversionOperation { Operand.Type: { } operand, Type: { } converted } explicitly &&
+                (explicitly.GetConversion().IsBoxing || explicitly.GetConversion().IsReference && converted.SpecialType == SpecialType.System_Object))
+            {
+                AddNames(member.Names, [operand]);
+                AddAsks(member, [Unwrapped(operand)]);
             }
 
             if (expression is AwaitExpressionSyntax awaited)
@@ -2064,7 +2074,7 @@ internal sealed class Reachability
                     {
                         (member.Asks ??= new(StringComparer.Ordinal)).Add(AnyLibraryType);
                     }
-                    else if (owner != null && model.GetTypeInfo(owner, token).Type is { } instance && LibraryKey(instance) != null)
+                    else if (owner != null && Unwrapped(model.GetTypeInfo(owner, token).Type) is { } instance && LibraryKey(instance) != null)
                     {
                         if (Exact(instance))
                         {
@@ -2177,6 +2187,11 @@ internal sealed class Reachability
 
             return expression;
         }
+
+        // The type of a value at run time: a boxed int? is an int, so its GetType is typeof(int).
+        [return: NotNullIfNotNull(nameof(type))]
+        private static ITypeSymbol? Unwrapped(ITypeSymbol? type) =>
+            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] } ? underlying : type;
 
         // A value whose type is all that it can have at run time: a value type, a sealed type, or an array of such, since arrays are covariant.
         private static bool Exact(ITypeSymbol type) => type is IArrayTypeSymbol array ? Exact(array.ElementType) : type.IsValueType || type.IsSealed;
