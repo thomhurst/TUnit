@@ -988,6 +988,19 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     }
 
     /// <summary>
+    /// Whether a refreshed index differs from the cached one and must be written. A refresh that rebinds nothing can still update a
+    /// file's raw hash or surface (a formatting-only edit): without writing it, the next run sees the same byte change again and
+    /// reruns the generators every time.
+    /// </summary>
+    internal static bool NeedsPublish(ProjectIndex? cached, ProjectIndex index, int bound) =>
+        cached == null || bound > 0 ||
+        cached.CompilationKey != index.CompilationKey ||
+        cached.GeneratedInputKey != index.GeneratedInputKey ||
+        cached.DependencySurfaceKey != index.DependencySurfaceKey ||
+        cached.Files.Count != index.Files.Count ||
+        index.Files.Any(pair => !cached.Files.TryGetValue(pair.Key, out var previous) || !ReferenceEquals(previous, pair.Value));
+
+    /// <summary>
     /// Whether the cached generated trees still describe the project's generator output. Token hashes, which the generated-input
     /// key uses, ignore comments and formatting that a generator can read, so changed bytes in a project with generators always
     /// count, and a project whose source bytes are unchanged can still skip its generators.
@@ -1606,7 +1619,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 }
 
                 index = index with { DependencySurfaceKey = dependencyKey };
-                if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != finalGenInputKey || cached.DependencySurfaceKey != dependencyKey)
+                if (NeedsPublish(compilationKeyMatches ? cached : null, index, bound))
                 {
                     await CacheFile.WriteAsync(symbolFile, index, token);
                 }
@@ -2020,7 +2033,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
 
             index = index with { DependencySurfaceKey = dependencyKey };
-            if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != genInputKey || cached.DependencySurfaceKey != dependencyKey)
+            if (NeedsPublish(compilationKeyMatches ? cached : null, index, bound))
             {
                 await CacheFile.WriteAsync(symbolFile, index, token);
             }

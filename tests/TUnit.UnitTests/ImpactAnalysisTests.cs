@@ -2720,6 +2720,31 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task A_Refresh_That_Only_Updates_Raw_Hashes_Is_Published()
+    {
+        // A formatting-only edit rebinds nothing but changes the raw hash; unless it is written, every later warm run sees the same
+        // byte change and reruns the project's generators.
+        var tree = CSharpSyntaxTree.ParseText("namespace Lib; public class Code { public int Get() => 1; }", path: "Code.cs");
+        var compilation = CSharpCompilation.Create("Lib", [tree], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var hashes = WorkspaceAnalysis.HashFiles(compilation, default);
+        var (cached, _) = WorkspaceAnalysis.Refresh(compilation, null, hashes, default, reachable: true,
+            rawHashes: new Dictionary<string, string> { ["Code.cs"] = "OLD" }, compilationKey: "key", generatedInputKey: "gen");
+
+        var (same, sameBound) = WorkspaceAnalysis.Refresh(compilation, cached, hashes, default, reachable: true,
+            rawHashes: new Dictionary<string, string> { ["Code.cs"] = "OLD" }, compilationKey: "key", generatedInputKey: "gen");
+        await Assert.That(sameBound).IsEqualTo(0);
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(cached, same, sameBound)).IsFalse();
+
+        var (reformatted, reformattedBound) = WorkspaceAnalysis.Refresh(compilation, cached, hashes, default, reachable: true,
+            rawHashes: new Dictionary<string, string> { ["Code.cs"] = "NEW" }, compilationKey: "key", generatedInputKey: "gen");
+        await Assert.That(reformattedBound).IsEqualTo(0);
+        await Assert.That(reformatted.Files["Code.cs"].RawSha256).IsEqualTo("NEW");
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(cached, reformatted, reformattedBound)).IsTrue();
+        await Assert.That(WorkspaceAnalysis.NeedsPublish(null, reformatted, 0)).IsTrue();
+    }
+
+    [Test]
     public async Task Raw_Hashes_Describe_Only_The_Text_The_Compilation_Indexed()
     {
         var temp = Directory.CreateTempSubdirectory("impact-indexed-raw-");

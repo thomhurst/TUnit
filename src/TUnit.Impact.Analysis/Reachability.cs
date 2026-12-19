@@ -279,8 +279,8 @@ internal sealed class Reachability
     internal bool MembersChangedOf(string type, Touched touched) => (_graph ??= new Graph(_all)).MembersChangedOf(type, touched);
 
     /// <summary>
-    /// Whether the type, or a type it derives from, has a changed member with this <c>::Name</c> suffix. True for a type outside
-    /// the index, which can derive from anything.
+    /// Whether the type, or a type or interface it derives from, has a changed member with this <c>::Name</c> suffix. True for a
+    /// type outside the index, which can derive from anything.
     /// </summary>
     internal bool InheritsChanged(string type, string member, Touched touched)
     {
@@ -304,7 +304,14 @@ internal sealed class Reachability
                 return true;
             }
 
-            foreach (var parent in _all.Types.GetValueOrDefault(current)?.Bases ?? [])
+            var node = _all.Types.GetValueOrDefault(current);
+            foreach (var parent in node?.Bases ?? [])
+            {
+                pending.Push(parent);
+            }
+
+            // IDerived : IBase names the members IBase gained, as does an implementer that inherits a default implementation.
+            foreach (var parent in node?.Interfaces ?? [])
             {
                 pending.Push(parent);
             }
@@ -584,6 +591,15 @@ internal sealed class Reachability
                     foreach (var child in derived.GetValueOrDefault(key) ?? [])
                     {
                         memberPending.Push(child);
+                    }
+
+                    // An interface's member list includes the members of the interfaces it extends.
+                    foreach (var child in implementers.GetValueOrDefault(key) ?? [])
+                    {
+                        if (_source.Types.TryGetValue(child, out var childType) && childType.IsInterface)
+                        {
+                            memberPending.Push(child);
+                        }
                     }
                 }
             }

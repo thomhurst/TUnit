@@ -159,7 +159,9 @@ internal static class ProjectReader
                                         rootNamespace,
                                         manifestResourceName,
                                         logicalName,
-                                        item.GetMetadataValue("Link")));
+                                        item.GetMetadataValue("Link"),
+                                        item.GetMetadataValue("WithCulture"),
+                                        item.GetMetadataValue("Culture")));
 
                                     // The SDK names a .resx that sits beside a same-named .cs after the first class in that file. It decides
                                     // so when building, not when evaluating, so both names are kept.

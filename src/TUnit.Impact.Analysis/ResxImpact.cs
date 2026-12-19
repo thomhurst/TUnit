@@ -20,17 +20,29 @@ internal static class ResxImpact
     /// <c>.resx</c> file, matching MSBuild's <c>CreateCSharpManifestResourceName</c> rules for a file that depends on no C# file
     /// (see <see cref="DependentTypeName"/>).
     /// </summary>
+    /// <param name="withCulture">The item's <c>WithCulture</c> metadata: <c>false</c> marks a culture-looking suffix as part of a neutral name.</param>
+    /// <param name="culture">The item's <c>Culture</c> metadata: when set, only that culture's suffix is removed.</param>
     internal static string BaseName(string projectDirectory, string fullPath, string? rootNamespace,
-        string? manifestResourceName, string? logicalName, string? link)
+        string? manifestResourceName, string? logicalName, string? link, string? withCulture = null, string? culture = null)
     {
+        var neutral = string.Equals(withCulture?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+        var explicitCulture = string.IsNullOrWhiteSpace(culture) ? null : culture.Trim();
+        string Strip(string name) => neutral ? name : explicitCulture != null ? RemoveCulture(name, explicitCulture) : StripCulture(name);
+
         if (!string.IsNullOrWhiteSpace(logicalName))
         {
-            return StripResourcesAndCulture(logicalName.Trim());
+            var logical = logicalName.Trim();
+            if (logical.EndsWith(".resources", StringComparison.OrdinalIgnoreCase))
+            {
+                logical = logical[..^".resources".Length];
+            }
+
+            return Strip(logical);
         }
 
         if (!string.IsNullOrWhiteSpace(manifestResourceName))
         {
-            return StripCulture(manifestResourceName.Trim());
+            return Strip(manifestResourceName.Trim());
         }
 
         var relative = !string.IsNullOrWhiteSpace(link)
@@ -49,7 +61,7 @@ internal static class ResxImpact
         var slash = relative.LastIndexOf('/');
         var dir = slash >= 0 ? relative[..slash] : "";
         var file = slash >= 0 ? relative[(slash + 1)..] : relative;
-        file = StripCulture(file);
+        file = Strip(file);
 
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(rootNamespace))
@@ -59,7 +71,8 @@ internal static class ResxImpact
 
         if (dir.Length > 0)
         {
-            parts.Add(dir.Replace('/', '.'));
+            // MSBuild turns each directory into a valid identifier (My-Folder becomes My_Folder, 1st becomes _1st).
+            parts.Add(EverettIdentifier(dir));
         }
 
         parts.Add(file);
@@ -177,14 +190,83 @@ internal static class ResxImpact
         return KnownCultures.Value.Contains(suffix) ? name[..dot] : name;
     }
 
-    private static string StripResourcesAndCulture(string name)
+    /// <summary>Removes the last <c>.culture</c> segment, as MSBuild does for an item with explicit <c>Culture</c> metadata.</summary>
+    private static string RemoveCulture(string name, string culture)
     {
-        if (name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase))
+        var suffix = "." + culture;
+        if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
         {
-            name = name[..^".resources".Length];
+            return name[..^suffix.Length];
         }
 
-        return StripCulture(name);
+        var index = name.LastIndexOf(suffix + ".", StringComparison.OrdinalIgnoreCase);
+        return index < 0 ? name : name.Remove(index, suffix.Length);
+    }
+
+    /// <summary>
+    /// A resource directory as MSBuild's <c>CreateManifestResourceName.MakeValidEverettIdentifier</c> writes it into a manifest
+    /// name: each <c>/</c>- or <c>.</c>-separated segment becomes a valid identifier, a lone <c>_</c> becomes <c>__</c>, and the
+    /// segments are joined with dots.
+    /// </summary>
+    internal static string EverettIdentifier(string directory)
+    {
+        var builder = new System.Text.StringBuilder(directory.Length + 4);
+        var folders = directory.Split('/', '\\');
+        for (var f = 0; f < folders.Length; f++)
+        {
+            if (f > 0)
+            {
+                builder.Append('.');
+            }
+
+            var folderStart = builder.Length;
+            var segments = folders[f].Split('.');
+            for (var i = 0; i < segments.Length; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append('.');
+                }
+
+                var segment = segments[i];
+                if (segment.Length == 0)
+                {
+                    continue;
+                }
+
+                if (IsIdentifierStart(segment[0]))
+                {
+                    builder.Append(segment[0]);
+                }
+                else
+                {
+                    builder.Append('_');
+                    if (IsIdentifierPart(segment[0]))
+                    {
+                        builder.Append(segment[0]);
+                    }
+                }
+
+                for (var c = 1; c < segment.Length; c++)
+                {
+                    builder.Append(IsIdentifierPart(segment[c]) ? segment[c] : '_');
+                }
+            }
+
+            if (builder.Length - folderStart == 1 && builder[folderStart] == '_')
+            {
+                builder.Append('_');
+            }
+        }
+
+        return builder.ToString();
+
+        // MSBuild's IsValidEverettIdFirstChar and IsValidEverettIdChar.
+        static bool IsIdentifierStart(char c) => char.IsLetter(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.ConnectorPunctuation;
+
+        static bool IsIdentifierPart(char c) => char.IsLetterOrDigit(c) || CharUnicodeInfo.GetUnicodeCategory(c) is
+            UnicodeCategory.ConnectorPunctuation or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+            or UnicodeCategory.EnclosingMark;
     }
 
     /// <summary>

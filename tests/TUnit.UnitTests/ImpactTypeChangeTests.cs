@@ -543,6 +543,48 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("public interface IBase { int A(); }", "public interface IBase { int A(); int Extra { get; } }")]
+    [Arguments("public interface IBase { int A(); int Extra { get; } }", "public interface IBase { int A(); long Extra { get; } }")]
+    public async Task A_Member_Link_Matches_A_Change_In_An_Inherited_Interface(string before, string after)
+    {
+        // IDerived extends IBase unchanged; a link to IDerived::Extra names the Extra that IBase gained or changed.
+        const string rest = " public interface IDerived : IBase { } public interface IAlone { int Extra { get; } }";
+        var source = new SourceImpact();
+        source.Read("Code.cs", before + rest, after + rest, true);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(after + rest)], ImpactReachabilityTests.References);
+        source.Reach = new();
+        source.Reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        await Assert.That(source.TouchesLink("IDerived::Extra")).IsTrue();
+        await Assert.That(source.TouchesLink("IDerived::A")).IsFalse();
+        await Assert.That(source.TouchesLink("IAlone::Extra")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("My-Folder/Messages.resx", "Lib.My_Folder.Messages")]
+    [Arguments("My Folder/Sub.Dir/Messages.resx", "Lib.My_Folder.Sub.Dir.Messages")]
+    [Arguments("1st/Messages.resx", "Lib._1st.Messages")]
+    [Arguments("-/Messages.resx", "Lib.__.Messages")]
+    [Arguments("Plain/Messages.fr.resx", "Lib.Plain.Messages")]
+    public async Task Resource_Directories_Are_Named_As_MSBuild_Names_Them(string relative, string expected)
+    {
+        // CreateCSharpManifestResourceName makes each directory a valid identifier.
+        await Assert.That(ResxImpact.BaseName("/repo/src/Lib", "/repo/src/Lib/" + relative, "Lib", null, null, null)).IsEqualTo(expected);
+        await Assert.That(ResxImpact.BaseName("/repo/src/Lib", "/elsewhere/Messages.resx", "Lib", null, null, relative)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("Messages.en.resx", null, null, "Lib.Messages")]
+    [Arguments("Messages.en.resx", "false", null, "Lib.Messages.en")]
+    [Arguments("Messages.en.resx", "False", null, "Lib.Messages.en")]
+    [Arguments("Messages.fr.resx", "true", null, "Lib.Messages")]
+    [Arguments("Messages.en.fr.resx", null, "en", "Lib.Messages.fr")]
+    [Arguments("Messages.fr.resx", null, "de", "Lib.Messages.fr")]
+    public async Task A_Resource_Keeps_A_Culture_Suffix_Its_Metadata_Marks_As_Neutral(string file, string? withCulture, string? culture, string expected)
+    {
+        await Assert.That(ResxImpact.BaseName("/repo/src/Lib", "/repo/src/Lib/" + file, "Lib", null, null, null, withCulture, culture)).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task A_Current_File_That_Cannot_Be_Read_Is_Unknown_Not_Deleted()
     {
         var path = Path.Combine(Path.GetTempPath(), "tunit-impact-" + Guid.NewGuid().ToString("N") + ".resx");
