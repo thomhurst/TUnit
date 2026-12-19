@@ -1,0 +1,1071 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
+
+namespace TUnit.ImpactAnalysis;
+
+/// <summary>
+/// Portable path/reference normalization, per-file declaration surface extraction for symbol-level
+/// invalidation (#8201), and cached MSBuild design-time workspace specs for fast warm runs (#8196, #8202).
+/// </summary>
+internal static class WorkspaceCache
+{
+    internal const int IndexSchemaVersion = 3;
+    internal const int SnapshotSchemaVersion = 1;
+
+    private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
+    private static readonly ConcurrentDictionary<string, Assembly> LoadedAnalyzers = new(Repository.PathsComparer);
+
+    /// <summary>
+    /// Converts a file path into a checkout-independent key: repository-relative with forward slashes for files
+    /// under <paramref name="root"/>, or normalized forward-slash paths for generated trees.
+    /// </summary>
+    internal static string NormalizePath(string path, string root)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return "";
+        }
+
+        if (!Path.IsPathRooted(path))
+        {
+            return path.Replace('\\', '/');
+        }
+
+        if (!WorkspaceAnalysis.IsExternalProject(root, path))
+        {
+            return Path.GetRelativePath(root, path).Replace('\\', '/');
+        }
+
+        return path.Replace('\\', '/');
+    }
+
+    internal static string ResolvePath(string normalized, string root) =>
+        Path.IsPathRooted(normalized) ? normalized : Path.GetFullPath(normalized, root);
+
+    /// <summary>
+    /// Normalizes a Roslyn source-generated syntax tree path to its workspace-independent
+    /// <c>&lt;GeneratorAssembly&gt;/&lt;GeneratorType&gt;/&lt;HintName&gt;</c> form so generated trees match
+    /// identically between MSBuildWorkspace (which may prefix <c>obj/&lt;Config&gt;/&lt;TFM&gt;/</c>) and AdhocWorkspace.
+    /// </summary>
+    internal static string NormalizeGeneratedPath(string path, string? hintName, string root)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return "";
+        }
+
+        var normalized = path.Replace('\\', '/');
+        if (!string.IsNullOrEmpty(hintName))
+        {
+            var normHint = hintName.Replace('\\', '/').TrimStart('/');
+            var suffix = "/" + normHint;
+            if (normalized.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                var prefix = normalized[..^suffix.Length].Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (prefix.Length >= 2)
+                {
+                    return $"{prefix[^2]}/{prefix[^1]}/{normHint}";
+                }
+            }
+        }
+
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 3)
+        {
+            return $"{parts[^3]}/{parts[^2]}/{parts[^1]}";
+        }
+
+        return NormalizePath(path, root);
+    }
+
+    /// <summary>
+    /// Computes a checkout-independent, timestamp-independent stamp for an assembly or analyzer file.
+    /// Uses the PE module's MVID + filename so identical NuGet/SDK assemblies on different CI runners hash identically (#8200).
+    /// </summary>
+    internal static string PortableAssemblyStamp(string filePath)
+    {
+        try
+        {
+            var info = new FileInfo(filePath);
+            if (!info.Exists)
+            {
+                return Path.GetFileName(filePath) + "\0missing";
+            }
+
+            var cacheKey = (info.FullName, info.LastWriteTimeUtc.Ticks, info.Length);
+            return ReferenceStampCache.GetOrAdd(cacheKey, static key =>
+            {
+                var fileName = Path.GetFileName(key.Path);
+                try
+                {
+                    using var stream = new FileStream(key.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var pe = new PEReader(stream);
+                    if (pe.HasMetadata)
+                    {
+                        var reader = pe.GetMetadataReader();
+                        var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+                        return $"{fileName}\0{mvid:N}";
+                    }
+                }
+                catch (Exception error) when (error is IOException or BadImageFormatException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    // Fall back to content hash below.
+                }
+
+                try
+                {
+                    using var stream = new FileStream(key.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    return $"{fileName}\0{Convert.ToHexString(SHA256.HashData(stream))}";
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    return $"{fileName}\0{key.Ticks}\0{key.Length}";
+                }
+            });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Path.GetFileName(filePath) + "\0err";
+        }
+    }
+
+    /// <summary>Fast raw content SHA-256 of a file on disk.</summary>
+    internal static string RawFileSha256(string fullPath)
+    {
+        using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    /// <summary>
+    /// Portable stable cache filename for one project compilation (path-relative, checkout-independent).
+    /// </summary>
+    internal static string ProjectSymbolFile(string cacheDir, string normalizedProjectPath, string assemblyName,
+        string? targetFramework, string configuration, string? runtime)
+    {
+        var key = CacheFile.Digest(string.Join("\0",
+            IndexSchemaVersion,
+            normalizedProjectPath,
+            assemblyName,
+            targetFramework ?? "",
+            configuration,
+            runtime ?? ""))[..32];
+        return Path.Combine(cacheDir, $"symbols-{key}.bin");
+    }
+
+    /// <summary>
+    /// Per-file declaration surface summary used for symbol-level invalidation across dependent projects (#8201).
+    /// </summary>
+    internal sealed record FileSurface(
+        string SurfaceHash,
+        bool ProjectWide,
+        Dictionary<string, string> Declarations,
+        Dictionary<string, string> SimpleNames,
+        Dictionary<string, string> TypeHeaders,
+        HashSet<string> UnscopedDeclarations);
+
+    internal sealed record SurfaceDiff(bool ProjectWide, HashSet<string> ChangedNames, HashSet<string> ChangedBaseTypes)
+    {
+        internal static readonly SurfaceDiff Empty = new(false, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+        internal static readonly SurfaceDiff Full = new(true, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+
+        internal bool HasChanges => ProjectWide || ChangedNames.Count > 0 || ChangedBaseTypes.Count > 0;
+    }
+
+    /// <summary>
+    /// Extracts the syntax-only declaration surface of a file (no SemanticModel required).
+    /// </summary>
+    internal static FileSurface ExtractSurface(SyntaxTree tree, string surfaceHash, CancellationToken token)
+    {
+        var root = tree.GetRoot(token);
+        var declarations = new Dictionary<string, string>(StringComparer.Ordinal);
+        var simpleNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var typeHeaders = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unscoped = new HashSet<string>(StringComparer.Ordinal);
+
+        var projectWide = root.ContainsDiagnostics;
+        if (!projectWide && root.ContainsDirectives)
+        {
+            foreach (var trivia in root.DescendantTrivia())
+            {
+                if (trivia.IsDirective &&
+                    !trivia.IsKind(SyntaxKind.RegionDirectiveTrivia) &&
+                    !trivia.IsKind(SyntaxKind.EndRegionDirectiveTrivia) &&
+                    !trivia.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia))
+                {
+                    projectWide = true;
+                    break;
+                }
+            }
+        }
+
+        if (!projectWide && root is CompilationUnitSyntax unit)
+        {
+            if (unit.Externs.Count > 0 ||
+                unit.Usings.Any(u => u.GlobalKeyword.RawKind != 0) ||
+                unit.Members.Any(SyntaxKind.GlobalStatement) ||
+                unit.AttributeLists.Any(list => !IsVersionAttributeList(list)))
+            {
+                projectWide = true;
+            }
+        }
+
+        if (projectWide)
+        {
+            return new FileSurface(surfaceHash, true, declarations, simpleNames, typeHeaders, unscoped);
+        }
+
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var node in root.DescendantNodes().Where(TypeChanges.IsType))
+        {
+            var typeKey = TypeChanges.Key(node);
+            var typeSimpleName = node is DelegateDeclarationSyntax d ? d.Identifier.ValueText : ((BaseTypeDeclarationSyntax)node).Identifier.ValueText;
+            var headerText = node switch
+            {
+                TypeDeclarationSyntax t => Tokens(t.WithMembers(default)),
+                EnumDeclarationSyntax e => Tokens(e.WithMembers(default)),
+                _ => Tokens(node)
+            };
+            var typeDeclKey = UniqueKey("T:" + typeKey, counts);
+            typeHeaders[typeDeclKey] = CacheFile.Digest(headerText)[..16];
+            simpleNames[typeDeclKey] = typeSimpleName;
+
+            if (node is DelegateDeclarationSyntax)
+            {
+                declarations[typeDeclKey] = CacheFile.Digest(Tokens(node))[..16];
+                continue;
+            }
+
+            if (node is EnumDeclarationSyntax enumDecl)
+            {
+                foreach (var enumMember in enumDecl.Members)
+                {
+                    var key = UniqueKey($"M:{typeKey}::{enumMember.Identifier.ValueText}", counts);
+                    declarations[key] = CacheFile.Digest(Tokens(enumMember))[..16];
+                    simpleNames[key] = enumMember.Identifier.ValueText;
+                }
+
+                continue;
+            }
+
+            if (node is TypeDeclarationSyntax typeDecl)
+            {
+                foreach (var member in typeDecl.Members)
+                {
+                    if (TypeChanges.IsType(member))
+                    {
+                        continue;
+                    }
+
+                    AddMemberSurface(typeKey, member, declarations, simpleNames, unscoped, counts);
+                }
+            }
+        }
+
+        return new FileSurface(surfaceHash, false, declarations, simpleNames, typeHeaders, unscoped);
+
+        static string UniqueKey(string baseKey, Dictionary<string, int> counts)
+        {
+            var n = counts.GetValueOrDefault(baseKey);
+            counts[baseKey] = n + 1;
+            return n == 0 ? baseKey : $"{baseKey}#{n}";
+        }
+
+        static void AddMemberSurface(string typeKey, MemberDeclarationSyntax member,
+            Dictionary<string, string> declarations, Dictionary<string, string> simpleNames,
+            HashSet<string> unscoped, Dictionary<string, int> counts)
+        {
+            switch (member)
+            {
+                case MethodDeclarationSyntax method:
+                {
+                    var name = method.Identifier.ValueText;
+                    var stripped = method.WithBody(null).WithExpressionBody(null).WithSemicolonToken(default);
+                    var key = UniqueKey($"M:{typeKey}::{name}`{method.TypeParameterList?.Parameters.Count ?? 0}({method.ParameterList.Parameters.Count})", counts);
+                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    simpleNames[key] = name;
+                    if (SourceImpact.PatternMembers.Contains(name))
+                    {
+                        unscoped.Add(key);
+                    }
+
+                    break;
+                }
+                case ConstructorDeclarationSyntax ctor:
+                {
+                    var name = ctor.Modifiers.Any(SyntaxKind.StaticKeyword) ? ".cctor" : ".ctor";
+                    var stripped = ctor.WithBody(null).WithExpressionBody(null).WithInitializer(null).WithSemicolonToken(default);
+                    var key = UniqueKey($"M:{typeKey}::{name}({ctor.ParameterList.Parameters.Count})", counts);
+                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    simpleNames[key] = typeKey.Split('.', '<')[^1];
+                    break;
+                }
+                case PropertyDeclarationSyntax prop:
+                {
+                    var name = prop.Identifier.ValueText;
+                    var stripped = prop.RemoveNodes(prop.DescendantNodes(n => n is not AttributeListSyntax)
+                        .Where(n => n is BlockSyntax or ArrowExpressionClauseSyntax), SyntaxRemoveOptions.KeepNoTrivia)!;
+                    var key = UniqueKey($"P:{typeKey}::{name}", counts);
+                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    simpleNames[key] = name;
+                    if (SourceImpact.PatternMembers.Contains(name))
+                    {
+                        unscoped.Add(key);
+                    }
+
+                    break;
+                }
+                case EventDeclarationSyntax ev:
+                {
+                    var name = ev.Identifier.ValueText;
+                    var stripped = ev.RemoveNodes(ev.DescendantNodes(n => n is not AttributeListSyntax)
+                        .Where(n => n is BlockSyntax or ArrowExpressionClauseSyntax), SyntaxRemoveOptions.KeepNoTrivia)!;
+                    var key = UniqueKey($"E:{typeKey}::{name}", counts);
+                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    simpleNames[key] = name;
+                    break;
+                }
+                case BaseFieldDeclarationSyntax field:
+                {
+                    var isConst = field.Modifiers.Any(SyntaxKind.ConstKeyword);
+                    foreach (var variable in field.Declaration.Variables)
+                    {
+                        var name = variable.Identifier.ValueText;
+                        // For const fields include initializer value (inlined into callers); for non-const fields omit initializer body.
+                        var text = isConst
+                            ? Tokens(field)
+                            : Tokens(field.ReplaceNodes(field.Declaration.Variables, static (_, v) => v.WithInitializer(null)));
+                        var key = UniqueKey($"F:{typeKey}::{name}", counts);
+                        declarations[key] = CacheFile.Digest(text)[..16];
+                        simpleNames[key] = name;
+                    }
+
+                    break;
+                }
+                case OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or IndexerDeclarationSyntax
+                    or DestructorDeclarationSyntax or ExtensionBlockDeclarationSyntax:
+                {
+                    var key = UniqueKey($"U:{typeKey}::{member.Kind()}", counts);
+                    var stripped = member.RemoveNodes(member.DescendantNodes(n => n is not AttributeListSyntax)
+                        .Where(n => n is BlockSyntax or ArrowExpressionClauseSyntax), SyntaxRemoveOptions.KeepNoTrivia)!;
+                    declarations[key] = CacheFile.Digest(Tokens(stripped))[..16];
+                    simpleNames[key] = "";
+                    unscoped.Add(key);
+                    break;
+                }
+            }
+        }
+
+        static string Tokens(SyntaxNode node) => string.Join(" ", node.DescendantTokens().Select(t => t.Text));
+
+        static bool IsVersionAttributeList(AttributeListSyntax list) =>
+            list.Target?.Identifier.IsKind(SyntaxKind.AssemblyKeyword) == true &&
+            list.Attributes.All(attribute => attribute.Name.DescendantTokens().Last().ValueText is
+                "AssemblyInformationalVersionAttribute" or "AssemblyInformationalVersion" or
+                "AssemblyFileVersionAttribute" or "AssemblyFileVersion" or
+                "AssemblyVersionAttribute" or "AssemblyVersion" &&
+                attribute.ArgumentList?.Arguments.All(argument => argument.Expression.IsKind(SyntaxKind.StringLiteralExpression)) == true);
+    }
+
+    /// <summary>
+    /// Computes which symbol names and base-changed types changed between a project's cached file surfaces
+    /// and its current file surfaces (#8201). Returns <see cref="SurfaceDiff.Full"/> when project-wide reindexing is needed.
+    /// </summary>
+    internal static SurfaceDiff DiffSurfaces(
+        IReadOnlyDictionary<string, WorkspaceAnalysis.FileIndex> previous,
+        IReadOnlyDictionary<string, FileSurface> current)
+    {
+        var changedNames = new HashSet<string>(StringComparer.Ordinal);
+        var changedBaseTypes = new HashSet<string>(StringComparer.Ordinal);
+
+        // Removed files
+        foreach (var (path, prevFile) in previous)
+        {
+            if (current.ContainsKey(path))
+            {
+                continue;
+            }
+
+            if (prevFile.Surface is not { } oldSurface || oldSurface.ProjectWide || oldSurface.UnscopedDeclarations.Count > 0)
+            {
+                return SurfaceDiff.Full;
+            }
+
+            foreach (var (k, name) in oldSurface.SimpleNames)
+            {
+                if (name.Length > 0)
+                {
+                    changedNames.Add(name);
+                }
+
+                if (k.StartsWith("T:", StringComparison.Ordinal))
+                {
+                    changedBaseTypes.Add(StripUniqueSuffix(k[2..]));
+                }
+            }
+        }
+
+        // Added or modified files
+        foreach (var (path, newSurface) in current)
+        {
+            if (!previous.TryGetValue(path, out var prevFile))
+            {
+                if (newSurface.ProjectWide || newSurface.UnscopedDeclarations.Count > 0)
+                {
+                    return SurfaceDiff.Full;
+                }
+
+                foreach (var (k, name) in newSurface.SimpleNames)
+                {
+                    if (name.Length > 0)
+                    {
+                        changedNames.Add(name);
+                    }
+
+                    if (k.StartsWith("T:", StringComparison.Ordinal))
+                    {
+                        changedBaseTypes.Add(StripUniqueSuffix(k[2..]));
+                    }
+                }
+
+                continue;
+            }
+
+            if (prevFile.Surface is not { } oldSurface)
+            {
+                return SurfaceDiff.Full;
+            }
+
+            if (oldSurface.SurfaceHash == newSurface.SurfaceHash)
+            {
+                continue;
+            }
+
+            if (oldSurface.ProjectWide || newSurface.ProjectWide)
+            {
+                return SurfaceDiff.Full;
+            }
+
+            // Diff type headers (base list, constraints, modifiers, attributes, generic parameters)
+            foreach (var (key, oldHash) in oldSurface.TypeHeaders)
+            {
+                if (!newSurface.TypeHeaders.TryGetValue(key, out var newHash) || newHash != oldHash)
+                {
+                    if (oldSurface.SimpleNames.TryGetValue(key, out var name) && name.Length > 0)
+                    {
+                        changedNames.Add(name);
+                    }
+
+                    changedBaseTypes.Add(StripUniqueSuffix(key[2..]));
+                }
+            }
+
+            foreach (var (key, _) in newSurface.TypeHeaders)
+            {
+                if (!oldSurface.TypeHeaders.ContainsKey(key))
+                {
+                    if (newSurface.SimpleNames.TryGetValue(key, out var name) && name.Length > 0)
+                    {
+                        changedNames.Add(name);
+                    }
+
+                    changedBaseTypes.Add(StripUniqueSuffix(key[2..]));
+                }
+            }
+
+            // Diff member declarations
+            foreach (var (key, oldHash) in oldSurface.Declarations)
+            {
+                if (!newSurface.Declarations.TryGetValue(key, out var newHash) || newHash != oldHash)
+                {
+                    if (oldSurface.UnscopedDeclarations.Contains(key) || newSurface.UnscopedDeclarations.Contains(key))
+                    {
+                        return SurfaceDiff.Full;
+                    }
+
+                    if (oldSurface.SimpleNames.TryGetValue(key, out var name) && name.Length > 0)
+                    {
+                        changedNames.Add(name);
+                    }
+                }
+            }
+
+            foreach (var (key, _) in newSurface.Declarations)
+            {
+                if (!oldSurface.Declarations.ContainsKey(key))
+                {
+                    if (newSurface.UnscopedDeclarations.Contains(key))
+                    {
+                        return SurfaceDiff.Full;
+                    }
+
+                    if (newSurface.SimpleNames.TryGetValue(key, out var name) && name.Length > 0)
+                    {
+                        changedNames.Add(name);
+                    }
+                }
+            }
+        }
+
+        return new SurfaceDiff(false, changedNames, changedBaseTypes);
+
+        static string StripUniqueSuffix(string key)
+        {
+            var hash = key.IndexOf('#');
+            return hash >= 0 ? key[..hash] : key;
+        }
+    }
+
+    internal sealed record MetadataRefSpec(string Path, string[] Aliases, bool EmbedInteropTypes);
+    internal sealed record ProjectRefSpec(string TargetSpecId, string[] Aliases, bool EmbedInteropTypes);
+
+    internal sealed record ProjectSpec(
+        string SpecId,
+        string ProjectPath,
+        bool IsExternal,
+        string Name,
+        string AssemblyName,
+        string? TargetFramework,
+        string OutputFilePath,
+        int LanguageVersion,
+        string[] PreprocessorSymbols,
+        int DocumentationMode,
+        int SourceCodeKind,
+        Dictionary<string, string> ParseFeatures,
+        int OutputKind,
+        int OptimizationLevel,
+        int WarningLevel,
+        int NullableContextOptions,
+        bool AllowUnsafe,
+        bool CheckOverflow,
+        int Platform,
+        int GeneralDiagnosticOption,
+        Dictionary<string, int> SpecificDiagnosticOptions,
+        bool Deterministic,
+        string? ModuleName,
+        int MetadataImportOptions,
+        string[] SourceFiles,
+        string[] AdditionalFiles,
+        string[] AnalyzerConfigFiles,
+        MetadataRefSpec[] MetadataReferences,
+        ProjectRefSpec[] ProjectReferences,
+        string[] AnalyzerPaths,
+        string[] ExternalAssemblyNames,
+        bool HasAnyGenerator = false,
+        bool HasTypeCollectorGenerator = false);
+
+    internal sealed record ProjectSpecEntry(int Version, string InputDigest, ProjectSpec[] Targets);
+
+    internal sealed record WorkspaceSnapshot(int Version, string InputDigest, ProjectSpec[] Projects);
+
+    internal static string ProjectSpecFile(string cacheDir, string projectPath, string configuration, string? runtime)
+    {
+        var key = CacheFile.Digest(string.Join("\0", SnapshotSchemaVersion, projectPath, configuration, runtime ?? ""))[..24];
+        return Path.Combine(cacheDir, $"spec-{key}.bin");
+    }
+
+    internal static string ComputeProjectInputDigest(ProjectInfo project, IReadOnlyDictionary<string, ProjectInfo> byPath,
+        string root, string configuration, string? runtime, Dictionary<string, string> fileHashCache)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
+        Add(SnapshotSchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
+        Add(root);
+        Add(configuration);
+        Add(runtime ?? "");
+        Add(Environment.Version.ToString());
+
+        var closure = new SortedSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>([project.Path]);
+        while (pending.TryPop(out var path))
+        {
+            if (!closure.Add(path) || !byPath.TryGetValue(path, out var current))
+            {
+                continue;
+            }
+
+            foreach (var r in current.References)
+            {
+                pending.Push(r);
+            }
+        }
+
+        var importFiles = new SortedSet<string>(StringComparer.Ordinal);
+        var assetFiles = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var path in closure)
+        {
+            Add(path);
+            if (!byPath.TryGetValue(path, out var current))
+            {
+                continue;
+            }
+
+            importFiles.Add(path);
+            importFiles.UnionWith(current.Imports);
+            assetFiles.UnionWith(current.RestoreAssets);
+            foreach (var s in current.Sources.Order(StringComparer.Ordinal))
+            {
+                Add("S:" + s);
+            }
+
+            foreach (var a in current.AnalyzerInputs.Order(StringComparer.Ordinal))
+            {
+                Add("A:" + a);
+            }
+
+            foreach (var r in current.References.Order(StringComparer.Ordinal))
+            {
+                Add("R:" + r);
+            }
+        }
+
+        Add("ENV:" + EnvironmentDigest.Compute(importFiles));
+        foreach (var file in importFiles.Concat(assetFiles))
+        {
+            Add("F:" + file);
+            if (!fileHashCache.TryGetValue(file, out var digest))
+            {
+                var full = Path.GetFullPath(file, root);
+                digest = File.Exists(full) ? RawFileSha256(full) : "-";
+                fileHashCache[file] = digest;
+            }
+
+            Add(digest);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    internal static string NormalizeConfigText(string text, string root)
+    {
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        var forward = root.Replace('\\', '/').TrimEnd('/');
+        var backward = root.Replace('/', '\\').TrimEnd('\\');
+        var result = text.Replace(forward, "<REPO>", Repository.PathComparison);
+        if (backward != forward)
+        {
+            result = result.Replace(backward, "<REPO>", Repository.PathComparison);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Computes a fast digest of all MSBuild inputs that determine design-time build results
+    /// (project files, imports, restore assets, environment variables, and file membership — NOT C# file contents).
+    /// </summary>
+    internal static string ComputeWorkspaceInputDigest(ProjectInfo[] candidates, ProjectInfo[] repository, string root,
+        string configuration, string? runtime)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
+        Add(SnapshotSchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
+        Add(root);
+        Add(configuration);
+        Add(runtime ?? "");
+        Add(Environment.Version.ToString());
+
+        var byPath = repository.ToDictionary(p => p.Path, Repository.PathsComparer);
+        var closure = new SortedSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>(candidates.Select(p => p.Path));
+        while (pending.TryPop(out var path))
+        {
+            if (!closure.Add(path) || !byPath.TryGetValue(path, out var proj))
+            {
+                continue;
+            }
+
+            foreach (var r in proj.References)
+            {
+                pending.Push(r);
+            }
+        }
+
+        var importFiles = new SortedSet<string>(StringComparer.Ordinal);
+        var assetFiles = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var path in closure)
+        {
+            Add(path);
+            if (!byPath.TryGetValue(path, out var proj))
+            {
+                continue;
+            }
+
+            importFiles.Add(path);
+            importFiles.UnionWith(proj.Imports);
+            assetFiles.UnionWith(proj.RestoreAssets);
+            foreach (var s in proj.Sources.Order(StringComparer.Ordinal))
+            {
+                Add("S:" + s);
+            }
+
+            foreach (var a in proj.AnalyzerInputs.Order(StringComparer.Ordinal))
+            {
+                Add("A:" + a);
+            }
+
+            foreach (var r in proj.References.Order(StringComparer.Ordinal))
+            {
+                Add("R:" + r);
+            }
+        }
+
+        Add("ENV:" + EnvironmentDigest.Compute(importFiles));
+        foreach (var file in importFiles.Concat(assetFiles))
+        {
+            Add("F:" + file);
+            var full = Path.GetFullPath(file, root);
+            if (File.Exists(full))
+            {
+                hash.AppendData(SHA256.HashData(File.ReadAllBytes(full)));
+            }
+            else
+            {
+                Add("-");
+            }
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    internal static ProjectSpec ExtractProjectSpec(Project project, CSharpCompilation compilation,
+        Solution solution, ProjectDependencyGraph graph, string root, Dictionary<ProjectId, string> specIds)
+    {
+        var parse = (CSharpParseOptions)project.ParseOptions!;
+        var opts = compilation.Options;
+        var externalNames = graph.GetProjectsThatThisProjectTransitivelyDependsOn(project.Id)
+            .Select(solution.GetProject)
+            .Where(reference => reference?.FilePath is { } path && WorkspaceAnalysis.IsExternalProject(root, path))
+            .Select(reference => reference!.AssemblyName)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        var relProjPath = NormalizePath(project.FilePath ?? project.Name, root);
+        var tfm = ExtractTargetFramework(project);
+
+        var metadataRefs = project.MetadataReferences.OfType<PortableExecutableReference>()
+            .Where(r => !string.IsNullOrEmpty(r.FilePath))
+            .Select(r => new MetadataRefSpec(r.FilePath!, r.Properties.Aliases.ToArray(), r.Properties.EmbedInteropTypes))
+            .ToList();
+
+        var projectRefs = new List<ProjectRefSpec>();
+        foreach (var r in project.ProjectReferences)
+        {
+            var target = solution.GetProject(r.ProjectId);
+            if (target?.FilePath is { } targetPath && WorkspaceAnalysis.IsExternalProject(root, targetPath))
+            {
+                if (!string.IsNullOrEmpty(target.OutputFilePath) && File.Exists(target.OutputFilePath))
+                {
+                    metadataRefs.Add(new MetadataRefSpec(target.OutputFilePath, r.Aliases.ToArray(), r.EmbedInteropTypes));
+                }
+            }
+            else if (specIds.ContainsKey(r.ProjectId))
+            {
+                projectRefs.Add(new ProjectRefSpec(specIds[r.ProjectId], r.Aliases.ToArray(), r.EmbedInteropTypes));
+            }
+        }
+
+        var analyzerPaths = project.AnalyzerReferences
+            .Select(a => a.FullPath)
+            .Where(p => !string.IsNullOrEmpty(p))
+            .Cast<string>()
+            .ToArray();
+
+        var hasAnyGenerator = project.AnalyzerReferences.Any(r => r.GetGenerators(LanguageNames.CSharp).Length > 0);
+        var hasCollector = project.AnalyzerReferences.Any(r => r.GetGenerators(LanguageNames.CSharp).Length > 0 &&
+            !Reachability.NamesItsInputs(Path.Combine(r.FullPath is { } p ? Path.GetFileNameWithoutExtension(p) : r.Display, "Generator", "File.g.cs")));
+
+        return new ProjectSpec(
+            specIds[project.Id],
+            relProjPath,
+            project.FilePath is { } loc && WorkspaceAnalysis.IsExternalProject(root, loc),
+            project.Name,
+            compilation.AssemblyName ?? project.AssemblyName,
+            tfm,
+            NormalizePath(project.OutputFilePath ?? "", root),
+            (int)parse.LanguageVersion,
+            parse.PreprocessorSymbolNames.Order(StringComparer.Ordinal).ToArray(),
+            (int)parse.DocumentationMode,
+            (int)parse.Kind,
+            parse.Features.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal),
+            (int)opts.OutputKind,
+            (int)opts.OptimizationLevel,
+            opts.WarningLevel,
+            (int)opts.NullableContextOptions,
+            opts.AllowUnsafe,
+            opts.CheckOverflow,
+            (int)opts.Platform,
+            (int)opts.GeneralDiagnosticOption,
+            opts.SpecificDiagnosticOptions.ToDictionary(kv => kv.Key, kv => (int)kv.Value, StringComparer.Ordinal),
+            opts.Deterministic,
+            opts.ModuleName,
+            (int)opts.MetadataImportOptions,
+            project.Documents.Where(d => !string.IsNullOrEmpty(d.FilePath)).Select(d => NormalizePath(d.FilePath!, root)).ToArray(),
+            project.AdditionalDocuments.Where(d => !string.IsNullOrEmpty(d.FilePath)).Select(d => NormalizePath(d.FilePath!, root)).ToArray(),
+            project.AnalyzerConfigDocuments.Where(d => !string.IsNullOrEmpty(d.FilePath)).Select(d => NormalizePath(d.FilePath!, root)).ToArray(),
+            metadataRefs.ToArray(),
+            projectRefs.ToArray(),
+            analyzerPaths,
+            externalNames,
+            hasAnyGenerator,
+            hasCollector);
+    }
+
+    internal static string? ExtractTargetFramework(Project project)
+    {
+        // Multi-targeted MSBuildWorkspace projects carry "Name (net10.0)".
+        var open = project.Name.LastIndexOf('(');
+        if (open > 0 && project.Name.EndsWith(')'))
+        {
+            return project.Name[(open + 1)..^1];
+        }
+
+        // Fall back to preprocessor symbol or output path directory.
+        return project.OutputFilePath is { Length: > 0 } output
+            ? Path.GetFileName(Path.GetDirectoryName(output))
+            : null;
+    }
+
+    internal static bool IsSnapshotUsable(WorkspaceSnapshot snapshot, string root)
+    {
+        if (snapshot.Version != SnapshotSchemaVersion || snapshot.Projects.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var spec in snapshot.Projects)
+        {
+            if (spec.IsExternal)
+            {
+                if (!File.Exists(spec.ProjectPath))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            foreach (var file in spec.SourceFiles)
+            {
+                if (!File.Exists(ResolvePath(file, root)))
+                {
+                    return false;
+                }
+            }
+
+            foreach (var file in spec.AdditionalFiles)
+            {
+                if (!File.Exists(ResolvePath(file, root)))
+                {
+                    return false;
+                }
+            }
+
+            foreach (var file in spec.AnalyzerConfigFiles)
+            {
+                if (!File.Exists(ResolvePath(file, root)))
+                {
+                    return false;
+                }
+            }
+
+            foreach (var r in spec.MetadataReferences)
+            {
+                if (!File.Exists(r.Path))
+                {
+                    return false;
+                }
+            }
+
+            foreach (var a in spec.AnalyzerPaths)
+            {
+                if (!File.Exists(a))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Creates an in-memory Roslyn <see cref="Project"/> inside <paramref name="workspace"/> from a cached
+    /// <see cref="ProjectSpec"/> without invoking MSBuild (#8196, #8202).
+    /// When <paramref name="cachedGeneratedTrees"/> is supplied and <paramref name="attachAnalyzers"/> is false,
+    /// skips running source generators and injects the cached generated trees directly (#8202).
+    /// </summary>
+    internal static ProjectId EnsureAdhocProject(
+        AdhocWorkspace workspace,
+        ProjectSpec spec,
+        IReadOnlyDictionary<string, ProjectSpec> allSpecs,
+        Dictionary<string, ProjectId> addedIds,
+        string root,
+        bool attachAnalyzers,
+        IReadOnlyDictionary<string, (string FilePath, string Text)[]>? cachedGeneratedBySpec,
+        IAnalyzerAssemblyLoader analyzerLoader)
+    {
+        if (addedIds.TryGetValue(spec.SpecId, out var existingId))
+        {
+            return existingId;
+        }
+
+        // Add transitive project references first.
+        var projRefs = new List<ProjectReference>();
+        foreach (var pr in spec.ProjectReferences)
+        {
+            if (allSpecs.TryGetValue(pr.TargetSpecId, out var depSpec))
+            {
+                // Dependencies only need their own analyzers if we do not have cached generated trees for them.
+                var depAttachAnalyzers = cachedGeneratedBySpec == null || !cachedGeneratedBySpec.ContainsKey(depSpec.SpecId);
+                var depId = EnsureAdhocProject(workspace, depSpec, allSpecs, addedIds, root, depAttachAnalyzers, cachedGeneratedBySpec, analyzerLoader);
+                projRefs.Add(new ProjectReference(depId, pr.Aliases.ToImmutableArray(), pr.EmbedInteropTypes));
+            }
+        }
+
+        var id = ProjectId.CreateNewId(spec.Name);
+        var parseOptions = new CSharpParseOptions(
+            languageVersion: (LanguageVersion)spec.LanguageVersion,
+            documentationMode: (DocumentationMode)spec.DocumentationMode,
+            kind: (SourceCodeKind)spec.SourceCodeKind,
+            preprocessorSymbols: spec.PreprocessorSymbols)
+            .WithFeatures(spec.ParseFeatures);
+
+        var compilationOptions = new CSharpCompilationOptions(
+            outputKind: (OutputKind)spec.OutputKind,
+            moduleName: spec.ModuleName,
+            optimizationLevel: (OptimizationLevel)spec.OptimizationLevel,
+            checkOverflow: spec.CheckOverflow,
+            allowUnsafe: spec.AllowUnsafe,
+            platform: (Platform)spec.Platform,
+            generalDiagnosticOption: (ReportDiagnostic)spec.GeneralDiagnosticOption,
+            warningLevel: spec.WarningLevel,
+            specificDiagnosticOptions: spec.SpecificDiagnosticOptions.Select(kv => new KeyValuePair<string, ReportDiagnostic>(kv.Key, (ReportDiagnostic)kv.Value)),
+            deterministic: spec.Deterministic,
+            metadataImportOptions: (MetadataImportOptions)spec.MetadataImportOptions,
+            nullableContextOptions: (NullableContextOptions)spec.NullableContextOptions);
+
+        var metadataRefs = spec.MetadataReferences
+            .Select(r => MetadataReference.CreateFromFile(r.Path,
+                new MetadataReferenceProperties(MetadataImageKind.Assembly, r.Aliases.ToImmutableArray(), r.EmbedInteropTypes)))
+            .ToArray();
+
+        var documents = new List<DocumentInfo>();
+        foreach (var src in spec.SourceFiles)
+        {
+            var full = ResolvePath(src, root);
+            var bytes = File.ReadAllBytes(full);
+            var text = SourceText.From(bytes, bytes.Length, Encoding.UTF8, canBeEmbedded: false);
+            documents.Add(DocumentInfo.Create(DocumentId.CreateNewId(id), Path.GetFileName(full),
+                loader: TextLoader.From(TextAndVersion.Create(text, VersionStamp.Default, full)), filePath: full));
+        }
+
+        AnalyzerReference[] analyzers;
+        if (attachAnalyzers)
+        {
+            analyzers = spec.AnalyzerPaths.Select(p => (AnalyzerReference)new AnalyzerFileReference(p, analyzerLoader)).ToArray();
+        }
+        else
+        {
+            analyzers = [];
+            if (cachedGeneratedBySpec != null && cachedGeneratedBySpec.TryGetValue(spec.SpecId, out var genTrees))
+            {
+                foreach (var (genPath, genText) in genTrees)
+                {
+                    var text = SourceText.From(genText, Encoding.UTF8);
+                    documents.Add(DocumentInfo.Create(DocumentId.CreateNewId(id), Path.GetFileName(genPath),
+                        loader: TextLoader.From(TextAndVersion.Create(text, VersionStamp.Default, genPath)), filePath: genPath));
+                }
+            }
+        }
+
+        var additionalDocs = spec.AdditionalFiles.Select(f =>
+        {
+            var full = ResolvePath(f, root);
+            var bytes = File.ReadAllBytes(full);
+            var text = SourceText.From(bytes, bytes.Length, Encoding.UTF8);
+            return DocumentInfo.Create(DocumentId.CreateNewId(id), Path.GetFileName(full),
+                loader: TextLoader.From(TextAndVersion.Create(text, VersionStamp.Default, full)), filePath: full);
+        }).ToArray();
+
+        var configDocs = spec.AnalyzerConfigFiles.Select(f =>
+        {
+            var full = ResolvePath(f, root);
+            var bytes = File.ReadAllBytes(full);
+            var text = SourceText.From(bytes, bytes.Length, Encoding.UTF8);
+            return DocumentInfo.Create(DocumentId.CreateNewId(id), Path.GetFileName(full),
+                loader: TextLoader.From(TextAndVersion.Create(text, VersionStamp.Default, full)), filePath: full);
+        }).ToArray();
+
+        var fullProjPath = spec.IsExternal ? spec.ProjectPath : ResolvePath(spec.ProjectPath, root);
+        var fullOutputPath = string.IsNullOrEmpty(spec.OutputFilePath) ? null : ResolvePath(spec.OutputFilePath, root);
+
+        var projectInfo = Microsoft.CodeAnalysis.ProjectInfo.Create(
+            id,
+            VersionStamp.Default,
+            spec.Name,
+            spec.AssemblyName,
+            LanguageNames.CSharp,
+            filePath: fullProjPath,
+            outputFilePath: fullOutputPath,
+            compilationOptions: compilationOptions,
+            parseOptions: parseOptions,
+            documents: documents,
+            projectReferences: projRefs,
+            metadataReferences: metadataRefs,
+            analyzerReferences: analyzers,
+            additionalDocuments: additionalDocs)
+            .WithAnalyzerConfigDocuments(configDocs);
+
+        workspace.AddProject(projectInfo);
+        addedIds[spec.SpecId] = id;
+        return id;
+    }
+
+    internal sealed class CachedAnalyzerAssemblyLoader : IAnalyzerAssemblyLoader
+    {
+        public void AddDependencyLocation(string fullPath) { }
+
+        public Assembly LoadFromPath(string fullPath) =>
+            LoadedAnalyzers.GetOrAdd(fullPath, static path =>
+            {
+                var resolver = new AssemblyDependencyResolver(path);
+                var alc = new AnalyzerLoadContext(resolver);
+                return alc.LoadFromAssemblyPath(path);
+            });
+
+        private sealed class AnalyzerLoadContext(AssemblyDependencyResolver resolver) : AssemblyLoadContext(isCollectible: false)
+        {
+            protected override Assembly? Load(AssemblyName assemblyName)
+            {
+                // Share Roslyn and runtime assemblies with the default context so generators bind to the same ISourceGenerator/IIncrementalGenerator types.
+                foreach (var loaded in Default.Assemblies)
+                {
+                    if (string.Equals(loaded.GetName().Name, assemblyName.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return loaded;
+                    }
+                }
+
+                return resolver.ResolveAssemblyToPath(assemblyName) is { } path ? LoadFromAssemblyPath(path) : null;
+            }
+        }
+    }
+}

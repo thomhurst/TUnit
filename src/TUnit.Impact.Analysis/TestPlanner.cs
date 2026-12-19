@@ -22,7 +22,11 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
     private readonly Dictionary<string, bool> _canFollow = new(Repository.PathsComparer);
     private readonly ChangeScope _scope = new(projects, changes, source);
     // Without an analyzed change, such as in a full run, any type can have changed.
-    private readonly bool _typesUnknown = source.MayRebind || source.Changed.Count == 0 && source.Touched.Types.Count == 0 && changes.All(f => !source.IsOpaque(f)) ||
+    private readonly bool _typesUnknown = source.MayRebind ||
+        source.Changed.Count == 0 && source.Touched.Types.Count == 0 && source.Touched.Members.Count == 0 &&
+        source.Touched.MembersChanged.Count == 0 && source.Touched.Resources.Count == 0 &&
+        !source.HasAnalyzerInputChanges && !source.HasResxChanges &&
+        changes.All(f => !source.IsOpaque(f)) ||
         new ChangeScope(projects, changes, source).TypesUnknown;
 
     private (string? Hit, string? Unknown) Follow(ProjectInfo project, ImpactTest test)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -12,6 +13,87 @@ internal static class CacheFile
         string.IsNullOrEmpty(location) ? null : Path.GetFullPath(Path.Combine(location, Digest(root)), root);
 
     private static ReadOnlySpan<byte> Header => "TUnitImpact02"u8;
+
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> InProcessLocks = new(Repository.PathsComparer);
+
+    /// <summary>
+    /// Acquires an exclusive single-flight lock for <paramref name="lockPath"/> across both threads in this
+    /// process and concurrent processes sharing the same cache directory (#8197).
+    /// Because the OS releases file locks automatically on process exit or crash, a crashed writer cannot deadlock readers.
+    /// </summary>
+    internal static async Task<IDisposable> AcquireLockAsync(string lockPath, CancellationToken token = default)
+    {
+        var fullPath = Path.GetFullPath(lockPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        var gate = InProcessLocks.GetOrAdd(fullPath, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(token);
+        try
+        {
+            var delayMs = 25;
+            for (; ; )
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var stream = new FileStream(fullPath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                        FileShare.None, 64, FileOptions.None);
+                    try
+                    {
+                        stream.SetLength(0);
+                        var stamp = System.Text.Encoding.UTF8.GetBytes($"{Environment.ProcessId}:{DateTime.UtcNow:O}\n");
+                        stream.Write(stamp);
+                        stream.Flush();
+                    }
+                    catch (IOException)
+                    {
+                        // Diagnostic stamp is best-effort; holding the exclusive FileStream is the lock.
+                    }
+
+                    return new LockHandle(gate, stream);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    await Task.Delay(delayMs, token);
+                    delayMs = Math.Min(delayMs * 2, 250);
+                }
+            }
+        }
+        catch
+        {
+            gate.Release();
+            throw;
+        }
+    }
+
+    private sealed class LockHandle(SemaphoreSlim gate, FileStream stream) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                stream.Dispose();
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+    }
+
+    internal static bool IsValidEnvelope(ReadOnlySpan<byte> data)
+    {
+        var offset = Header.Length + SHA256.HashSizeInBytes;
+        return data.Length > offset &&
+            data.StartsWith(Header) &&
+            SHA256.HashData(data[offset..]).AsSpan().SequenceEqual(data.Slice(Header.Length, SHA256.HashSizeInBytes));
+    }
 
     internal static async Task<T?> ReadAsync<T>(string path, CancellationToken token = default) where T : class
     {
@@ -96,6 +178,26 @@ internal static class CacheFile
         finally
         {
             Publication.Release();
+        }
+    }
+
+    internal static async Task WriteRawAsync(string path, byte[] data, CancellationToken token = default)
+    {
+        if (!IsValidEnvelope(data))
+        {
+            throw new InvalidDataException($"Invalid cache envelope for {Path.GetFileName(path)}.");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            await File.WriteAllBytesAsync(temp, data, token);
+            await PublishAsync(temp, path, token);
+        }
+        finally
+        {
+            File.Delete(temp);
         }
     }
 

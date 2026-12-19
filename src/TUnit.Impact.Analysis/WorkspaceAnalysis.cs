@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -20,6 +21,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     internal int CacheMisses { get; private set; }
     internal int FilesIndexed { get; private set; }
     internal int WorkspaceLoads { get; private set; }
+    internal double WorkspaceLoadMs { get; private set; }
+    internal double CompilationMs { get; private set; }
+    internal double GeneratorMs { get; private set; }
+    internal double BindingMs { get; private set; }
 
     internal static ProjectInfo[] ProjectsInScope(ProjectInfo[] projects, ProjectInfo[] scope, Selection[] build, string[] changes)
     {
@@ -58,9 +63,20 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         return Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    // Call indexes of one project, per file. Hash covers the whole file.
-    internal sealed record FileIndex(string Hash, SourceImpact.CallIndex Index, Reachability.Part[]? Reach = null);
-    internal sealed record ProjectIndex(Dictionary<string, FileIndex> Files);
+    // Call indexes of one project, per file. Hash covers the whole file; Surface enables symbol-level invalidation (#8201).
+    internal sealed record FileIndex(
+        string Hash,
+        SourceImpact.CallIndex Index,
+        Reachability.Part[]? Reach = null,
+        string? RawSha256 = null,
+        WorkspaceCache.FileSurface? Surface = null,
+        bool IsGenerated = false);
+
+    internal sealed record ProjectIndex(
+        Dictionary<string, FileIndex> Files,
+        string CompilationKey = "",
+        string GeneratedInputKey = "",
+        Dictionary<string, string>? GeneratedSources = null);
 
     /// <summary>
     /// Hashes what other files can observe: everything except the statements of methods, constructors
@@ -170,17 +186,51 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     /// <summary>Reuses the index of every unchanged file and binds the others.</summary>
     internal static (ProjectIndex Index, int Bound) Refresh(Compilation compilation, ProjectIndex? cached,
         IReadOnlyDictionary<string, string> hashes, CancellationToken token, bool reachable = false, IReadOnlySet<string>? generated = null,
-        IReadOnlySet<string>? external = null)
+        IReadOnlySet<string>? external = null, string? root = null,
+        IReadOnlySet<string>? invalidatedNames = null, IReadOnlySet<string>? invalidatedBaseTypes = null,
+        bool forceRebindAll = false, IReadOnlyDictionary<string, string>? rawHashes = null,
+        IReadOnlyDictionary<string, WorkspaceCache.FileSurface>? surfaces = null,
+        string compilationKey = "", string generatedInputKey = "", Dictionary<string, string>? generatedSources = null,
+        IReadOnlyDictionary<string, string>? generatedPathMap = null)
     {
         var files = new ConcurrentDictionary<string, FileIndex>(StringComparer.Ordinal);
         var bound = 0;
         // Binding is independent per file, and far slower than everything else on a cold cache.
         Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Workers }, file =>
         {
+            var isGen = generated?.Contains(file.Key) == true ||
+                (generatedPathMap != null && generatedPathMap.ContainsKey(file.Key));
+            var key = isGen && generatedPathMap != null && generatedPathMap.TryGetValue(file.Key, out var mappedGen)
+                ? mappedGen
+                : root != null
+                    ? (isGen ? WorkspaceCache.NormalizeGeneratedPath(file.Key, null, root) : WorkspaceCache.NormalizePath(file.Key, root))
+                    : file.Key;
+            isGen |= generated?.Contains(key) == true;
             var hash = hashes[file.Key];
-            if (cached?.Files.GetValueOrDefault(file.Key) is { } previous && previous.Hash == hash)
+            var rawHash = rawHashes != null && rawHashes.TryGetValue(key, out var rh) ? rh : null;
+            var surface = surfaces != null && surfaces.TryGetValue(key, out var sf) ? sf : null;
+
+            if (!forceRebindAll &&
+                cached?.Files.GetValueOrDefault(key) is { } previous &&
+                previous.Hash == hash &&
+                (!reachable || previous.Reach != null) &&
+                !NeedsRebindForSurface(previous, invalidatedNames, invalidatedBaseTypes))
             {
-                files[file.Key] = previous;
+                // Update lightweight metadata (raw hash / surface) without rebinding when only formatting or version attributes changed.
+                if (rawHash != previous.RawSha256 || (surface != null && previous.Surface == null) || isGen != previous.IsGenerated)
+                {
+                    files[key] = previous with
+                    {
+                        RawSha256 = rawHash ?? previous.RawSha256,
+                        Surface = surface ?? previous.Surface,
+                        IsGenerated = isGen
+                    };
+                }
+                else
+                {
+                    files[key] = previous;
+                }
+
                 return;
             }
 
@@ -191,10 +241,45 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 part.Index(compilation.GetSemanticModel(tree), token);
             }
 
-            files[file.Key] = new FileIndex(hash, part.Snapshot(),
-                reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token, generated, external)).ToArray() : null);
+            if (surface == null && root != null)
+            {
+                var firstTree = file.First();
+                var surfHash = string.Join(",", file.Select(tree => Convert.ToHexString(Digest(tree, false, token))).Order(StringComparer.Ordinal));
+                surface = file.Count() == 1
+                    ? WorkspaceCache.ExtractSurface(firstTree, surfHash, token)
+                    : new WorkspaceCache.FileSurface(surfHash, true, [], [], [], []);
+            }
+
+            files[key] = new FileIndex(hash, part.Snapshot(),
+                reachable ? file.Select(tree => Reachability.Index(compilation.GetSemanticModel(tree), token, generated, external)).ToArray() : null,
+                rawHash, surface, isGen);
         });
-        return (new ProjectIndex(new(files, StringComparer.Ordinal)), bound);
+        return (new ProjectIndex(new(files, StringComparer.Ordinal), compilationKey, generatedInputKey, generatedSources), bound);
+    }
+
+    internal static bool NeedsRebindForSurface(FileIndex cachedFile, IReadOnlySet<string>? invalidatedNames,
+        IReadOnlySet<string>? invalidatedBaseTypes)
+    {
+        if (invalidatedNames is { Count: > 0 } && cachedFile.Index.ReferencedNames.Overlaps(invalidatedNames))
+        {
+            return true;
+        }
+
+        if (invalidatedBaseTypes is { Count: > 0 } && cachedFile.Reach != null)
+        {
+            foreach (var part in cachedFile.Reach)
+            {
+                foreach (var member in part.Members.Values)
+                {
+                    if (member.Uses.Overlaps(invalidatedBaseTypes))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -228,7 +313,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             return;
         }
 
-        foreach (var tree in compilation.SyntaxTrees.Where(tree => generated.Contains(tree.FilePath) && !Reachability.NamesItsInputs(tree.FilePath)))
+        foreach (var tree in compilation.SyntaxTrees.Where(tree => generated.Contains(tree.FilePath) &&
+            (source.HasAnalyzerInputChanges || !Reachability.NamesItsInputs(tree.FilePath))))
         {
             // Without a changed type, nothing else made the change type-level, and the members below count only at that level.
             source.GeneratedChanged();
@@ -259,33 +345,84 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         foreach (var (file, original) in originals)
         {
             var path = Path.GetFullPath(file);
-            var documents = solution.GetDocumentIdsWithFilePath(path);
-            if (documents.Length > 0)
+            var matched = false;
+            var handled = new HashSet<DocumentId>();
+            foreach (var document in solution.GetDocumentIdsWithFilePath(path))
             {
-                foreach (var document in documents)
+                handled.Add(document);
+                matched = true;
+                if (solution.ContainsDocument(document))
                 {
                     solution = original == null ? solution.RemoveDocument(document) : solution.WithDocumentText(document, SourceText.From(original, Encoding.UTF8));
                 }
-
-                continue;
+                else if (solution.ContainsAdditionalDocument(document))
+                {
+                    solution = original == null ? solution.RemoveAdditionalDocument(document) : solution.WithAdditionalDocumentText(document, SourceText.From(original, Encoding.UTF8));
+                }
+                else if (solution.ContainsAnalyzerConfigDocument(document))
+                {
+                    solution = original == null ? solution.RemoveAnalyzerConfigDocument(document) : solution.WithAnalyzerConfigDocumentText(document, SourceText.From(original, Encoding.UTF8));
+                }
             }
 
-            if (original == null)
+            var additional = solution.Projects.SelectMany(p => p.AdditionalDocuments)
+                .Where(d => !handled.Contains(d.Id) && d.FilePath != null && Repository.PathsComparer.Equals(d.FilePath, path))
+                .Select(d => d.Id).ToArray();
+            if (additional.Length > 0)
+            {
+                matched = true;
+                foreach (var document in additional)
+                {
+                    solution = original == null ? solution.RemoveAdditionalDocument(document) : solution.WithAdditionalDocumentText(document, SourceText.From(original, Encoding.UTF8));
+                }
+            }
+
+            var configs = solution.Projects.SelectMany(p => p.AnalyzerConfigDocuments)
+                .Where(d => !handled.Contains(d.Id) && d.FilePath != null && Repository.PathsComparer.Equals(d.FilePath, path))
+                .Select(d => d.Id).ToArray();
+            if (configs.Length > 0)
+            {
+                matched = true;
+                foreach (var document in configs)
+                {
+                    solution = original == null ? solution.RemoveAnalyzerConfigDocument(document) : solution.WithAnalyzerConfigDocumentText(document, SourceText.From(original, Encoding.UTF8));
+                }
+            }
+
+            if (matched || original == null)
             {
                 continue;
             }
 
             // A deleted file, or one of a project that the solution does not load. Projects list the files of the merge base among
             // their inputs.
-            var owners = repository.Where(project => project.Inputs.Contains(file)).Select(project => Path.GetFullPath(project.Path)).ToHashSet(Repository.PathsComparer);
-            if (owners.Count == 0)
+            var ownerInfos = repository.Where(project => project.Inputs.Contains(file)).ToArray();
+            if (ownerInfos.Length == 0)
             {
-                return null;
+                if (file.EndsWith(".cs", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                continue;
             }
 
+            var owners = ownerInfos.Select(project => Path.GetFullPath(project.Path)).ToHashSet(Repository.PathsComparer);
+            var isConfig = Path.GetFileName(path).ToLowerInvariant() is ".editorconfig" or ".globalconfig";
             foreach (var project in solution.Projects.Where(project => project.FilePath != null && owners.Contains(project.FilePath)))
             {
-                solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                if (file.EndsWith(".cs", StringComparison.Ordinal))
+                {
+                    solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                }
+                else if (isConfig)
+                {
+                    solution = solution.AddAnalyzerConfigDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                }
+                else if (ownerInfos.Any(o => Repository.PathsComparer.Equals(Path.GetFullPath(o.Path), project.FilePath) && o.AnalyzerInputs.Contains(file)))
+                {
+                    solution = solution.AddAdditionalDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                }
             }
         }
 
@@ -342,10 +479,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 }
             }
 
-            var removed = previous.Where(pair => !current.Contains(pair.Key) && !Reachability.NamesItsInputs(pair.Key)).ToArray();
-            // A removed file may have registered types that no current initializer registers, or have declared a constructor of a
-            // partial type that lives on.
-            source.Touched.MayHaveDropped |= removed.Length > 0;
+            var removed = previous.Where(pair => !current.Contains(pair.Key) &&
+                (source.HasAnalyzerInputChanges || !Reachability.NamesItsInputs(pair.Key))).ToArray();
             if (removed.Length > 0)
             {
                 // Output that is gone differs from the merge base too, which the comparison of the sources did not see.
@@ -361,9 +496,23 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             {
                 foreach (var (_, tree) in removed)
                 {
-                    source.Touched.Members.UnionWith(Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), token));
+                    var model = compilation.GetSemanticModel(tree);
+                    // Only a removed file that actually declared a [ModuleInitializer] could have dropped
+                    // registrations that no current initializer declares (#8190).
+                    if (tree.GetRoot(token).DescendantNodes().OfType<MethodDeclarationSyntax>()
+                        .Any(m => model.GetDeclaredSymbol(m, token)?.GetAttributes()
+                            .Any(a => a.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute") == true))
+                    {
+                        source.Touched.MayHaveDropped = true;
+                    }
+
+                    source.Touched.Members.UnionWith(Reachability.DeclaredMembers(model, token));
                     source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
                 }
+            }
+            else if (removed.Length > 0)
+            {
+                source.Touched.MayHaveDropped = true;
             }
 
             return changed;
@@ -391,24 +540,25 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
         try
         {
-            var generated = new HashSet<string>(StringComparer.Ordinal);
+            var byPath = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var document in await old.GetSourceGeneratedDocumentsAsync(token))
             {
                 if (await document.GetSyntaxTreeAsync(token) is { } tree)
                 {
-                    generated.Add(tree.FilePath);
+                    byPath[tree.FilePath] = tree.FilePath;
+                    byPath[WorkspaceCache.NormalizeGeneratedPath(tree.FilePath, document.Name, "")] = tree.FilePath;
                 }
             }
 
-            var compilation = paths.Any(generated.Contains) ? await old.GetCompilationAsync(token) : null;
+            var compilation = paths.Any(byPath.ContainsKey) ? await old.GetCompilationAsync(token) : null;
             var references = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var path in paths)
             {
-                if (!generated.Contains(path))
+                if (!byPath.TryGetValue(path, out var rawTreePath))
                 {
                     references[path] = [];
                 }
-                else if (compilation?.SyntaxTrees.FirstOrDefault(tree => tree.FilePath == path) is { } tree)
+                else if (compilation?.SyntaxTrees.FirstOrDefault(tree => tree.FilePath == rawTreePath) is { } tree)
                 {
                     var index = new SourceImpact();
                     index.Index(compilation.GetSemanticModel(tree), token);
@@ -536,13 +686,20 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     private static IEnumerable<IGrouping<string, SyntaxTree>> Files(Compilation compilation) =>
         compilation.SyntaxTrees.GroupBy(tree => tree.FilePath, StringComparer.Ordinal);
 
-    // With an unchanged surface, an edited body can only introduce errors in its own file.
+    // With an unchanged surface (or scoped symbol-level invalidation), only changed or symbol-invalidated files can introduce errors.
     private static async ValueTask<Diagnostic?> FirstErrorAsync(Project project, Compilation compilation, ProjectIndex cached,
-        IReadOnlyDictionary<string, string> hashes, CancellationToken token)
+        IReadOnlyDictionary<string, string> hashes, CancellationToken token, string? root = null,
+        IReadOnlySet<string>? invalidatedNames = null, IReadOnlySet<string>? invalidatedBaseTypes = null,
+        IReadOnlyDictionary<string, string>? generatedPathMap = null)
     {
         foreach (var file in Files(compilation))
         {
-            if (cached.Files.GetValueOrDefault(file.Key)?.Hash == hashes[file.Key])
+            var key = generatedPathMap != null && generatedPathMap.TryGetValue(file.Key, out var mappedGen)
+                ? mappedGen
+                : root != null ? WorkspaceCache.NormalizePath(file.Key, root) : file.Key;
+            if (cached.Files.GetValueOrDefault(key) is { } prev &&
+                prev.Hash == hashes[file.Key] &&
+                !NeedsRebindForSurface(prev, invalidatedNames, invalidatedBaseTypes))
             {
                 continue;
             }
@@ -663,6 +820,252 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         return diagnostics.FirstOrDefault(IsError);
     }
 
+    private static string ComputePortableCompilationKey(
+        string normalizedProjectPath,
+        string assemblyName,
+        string? targetFramework,
+        string configuration,
+        string? runtime,
+        IEnumerable<string> externalAssemblyNames,
+        int outputKind,
+        int optimizationLevel,
+        int warningLevel,
+        int nullableContextOptions,
+        bool allowUnsafe,
+        bool checkOverflow,
+        int platform,
+        int generalDiagnosticOption,
+        IEnumerable<KeyValuePair<string, int>> specificDiagnosticOptions,
+        int languageVersion,
+        IEnumerable<string> preprocessorSymbols,
+        IEnumerable<(string TargetKey, IEnumerable<string> Aliases, bool Embed)> projectReferences,
+        IEnumerable<(string Path, IEnumerable<string> Aliases, bool Embed)> metadataReferences,
+        IEnumerable<string> analyzerPaths,
+        IEnumerable<(string NormalizedPath, string ContentHash)> extraDocuments,
+        ProjectInfo[] repository,
+        IReadOnlyDictionary<string, ProjectInfo> byPath,
+        Dictionary<string, string?> sourceStamps,
+        string root)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
+
+        Add(WorkspaceCache.IndexSchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
+        Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
+        Add(normalizedProjectPath);
+        Add(assemblyName);
+        Add(targetFramework ?? "");
+        Add(configuration);
+        Add(runtime ?? "");
+        foreach (var name in externalAssemblyNames.Order(StringComparer.Ordinal))
+        {
+            Add("EXT:" + name);
+        }
+
+        Add(outputKind.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(optimizationLevel.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(warningLevel.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(nullableContextOptions.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(allowUnsafe.ToString());
+        Add(checkOverflow.ToString());
+        Add(platform.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add(generalDiagnosticOption.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var option in specificDiagnosticOptions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            Add(option.Key);
+            Add(option.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        Add(languageVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var sym in preprocessorSymbols.Order(StringComparer.Ordinal))
+        {
+            Add("DEF:" + sym);
+        }
+
+        foreach (var reference in ReferenceKeys(projectReferences))
+        {
+            Add("PR:" + reference);
+        }
+
+        foreach (var reference in ReferenceKeys(metadataReferences.Select(r =>
+            (WorkspaceCache.PortableAssemblyStamp(r.Path), r.Aliases, r.Embed))))
+        {
+            Add("PE:" + reference);
+        }
+
+        var analyzerStamps = new List<string>();
+        foreach (var path in analyzerPaths)
+        {
+            if (Builder(path, repository, root) is { } builder)
+            {
+                if (!sourceStamps.TryGetValue(builder.Path, out var stamp))
+                {
+                    sourceStamps[builder.Path] = stamp = SourceStamp(builder, byPath, root);
+                }
+
+                analyzerStamps.Add(builder.Path + "\0" + (stamp ?? WorkspaceCache.PortableAssemblyStamp(path)));
+            }
+            else
+            {
+                analyzerStamps.Add(WorkspaceCache.PortableAssemblyStamp(path));
+            }
+        }
+
+        analyzerStamps.Sort(StringComparer.Ordinal);
+        foreach (var stamp in analyzerStamps)
+        {
+            Add("AN:" + stamp);
+        }
+
+        foreach (var (docPath, docHash) in extraDocuments.OrderBy(d => d.NormalizedPath, StringComparer.Ordinal))
+        {
+            Add("DOC:" + docPath);
+            Add(docHash);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static string ComputeGeneratedInputKey(string compilationKey, IEnumerable<(string NormalizedPath, string FileHash)> sourceFileHashes,
+        IEnumerable<string> dependencySurfaceDigests)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
+        Add(compilationKey);
+        foreach (var (path, digest) in sourceFileHashes.OrderBy(p => p.NormalizedPath, StringComparer.Ordinal))
+        {
+            Add(path);
+            Add(digest);
+        }
+
+        foreach (var dep in dependencySurfaceDigests.Order(StringComparer.Ordinal))
+        {
+            Add("DEP:" + dep);
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static string ComputeProjectSurfaceDigest(IReadOnlyDictionary<string, FileIndex> files)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var (path, file) in files.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(path + "\0" + (file.Surface?.SurfaceHash ?? file.Hash) + "\0"));
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static WorkspaceCache.SurfaceDiff CombineDiffs(IEnumerable<WorkspaceCache.SurfaceDiff> diffs)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var baseTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var diff in diffs)
+        {
+            if (diff.ProjectWide)
+            {
+                return WorkspaceCache.SurfaceDiff.Full;
+            }
+
+            names.UnionWith(diff.ChangedNames);
+            baseTypes.UnionWith(diff.ChangedBaseTypes);
+        }
+
+        return names.Count == 0 && baseTypes.Count == 0
+            ? WorkspaceCache.SurfaceDiff.Empty
+            : new WorkspaceCache.SurfaceDiff(false, names, baseTypes);
+    }
+
+    private static async Task<WorkspaceCache.ProjectSpec[]?> TryLoadCachedSpecsAsync(
+        ProjectInfo[] projects,
+        IReadOnlyDictionary<string, ProjectInfo> byPath,
+        string root,
+        string configuration,
+        string? runtime,
+        string cache,
+        CancellationToken token)
+    {
+        var fileHashCache = new Dictionary<string, string>(Repository.PathsComparer);
+        var specsById = new Dictionary<string, WorkspaceCache.ProjectSpec>(StringComparer.Ordinal);
+        foreach (var proj in projects)
+        {
+            var specFile = WorkspaceCache.ProjectSpecFile(cache, proj.Path, configuration, runtime);
+            var entry = await CacheFile.ReadAsync<WorkspaceCache.ProjectSpecEntry>(specFile, token);
+            if (entry == null || entry.Version != WorkspaceCache.SnapshotSchemaVersion || entry.Targets.Length == 0)
+            {
+                return null;
+            }
+
+            var expectedDigest = WorkspaceCache.ComputeProjectInputDigest(proj, byPath, root, configuration, runtime, fileHashCache);
+            if (entry.InputDigest != expectedDigest)
+            {
+                return null;
+            }
+
+            foreach (var target in entry.Targets)
+            {
+                specsById[target.SpecId] = target;
+            }
+        }
+
+        // Verify all referenced specs exist in the loaded set and all referenced files still exist on disk.
+        foreach (var spec in specsById.Values)
+        {
+            if (spec.ProjectReferences.Any(r => !specsById.ContainsKey(r.TargetSpecId)))
+            {
+                return null;
+            }
+        }
+
+        var ordered = TopologicalSortSpecs(specsById);
+        if (ordered == null)
+        {
+            return null;
+        }
+
+        var snapshot = new WorkspaceCache.WorkspaceSnapshot(WorkspaceCache.SnapshotSchemaVersion, "", ordered);
+        return WorkspaceCache.IsSnapshotUsable(snapshot, root) ? ordered : null;
+    }
+
+    private static WorkspaceCache.ProjectSpec[]? TopologicalSortSpecs(Dictionary<string, WorkspaceCache.ProjectSpec> byId)
+    {
+        var result = new List<WorkspaceCache.ProjectSpec>(byId.Count);
+        var state = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var id in byId.Keys.Order(StringComparer.Ordinal))
+        {
+            if (!Visit(id))
+            {
+                return null;
+            }
+        }
+
+        return result.ToArray();
+
+        bool Visit(string id)
+        {
+            if (state.TryGetValue(id, out var s))
+            {
+                return s == 2;
+            }
+
+            state[id] = 1;
+            var spec = byId[id];
+            foreach (var r in spec.ProjectReferences)
+            {
+                if (!byId.ContainsKey(r.TargetSpecId) || !Visit(r.TargetSpecId))
+                {
+                    return false;
+                }
+            }
+
+            state[id] = 2;
+            result.Add(spec);
+            return true;
+        }
+    }
+
     public async Task<SourceImpact> LoadAsync(SourceImpact source, ProjectInfo[] projects, ProjectInfo[] repository,
         string configuration, string? runtime, string cache, CancellationToken token, bool progress)
     {
@@ -671,204 +1074,362 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             return source;
         }
 
-        var properties = new Dictionary<string, string> { ["Configuration"] = configuration };
-        if (runtime != null)
-        {
-            properties["RuntimeIdentifier"] = runtime;
-        }
+        var root = Environment.CurrentDirectory;
+        var byPath = repository.ToDictionary(p => p.Path, Repository.PathsComparer);
+        var byFullPath = repository.GroupBy(p => Path.GetFullPath(p.Path, root), Repository.PathsComparer)
+            .ToDictionary(g => g.Key, g => g.First(), Repository.PathsComparer);
+        var changes = new ChangeScope(repository, source.Files.ToArray(), source);
+        var sourceStamps = new Dictionary<string, string?>(Repository.PathsComparer);
 
         try
         {
-            using var workspace = MSBuildWorkspace.Create(properties);
-            workspace.LoadMetadataForReferencedProjects = true;
-            var failures = new ConcurrentQueue<string>();
-            var loadStarted = DateTime.UtcNow;
-            using var registration = workspace.RegisterWorkspaceFailedHandler(e =>
+            // Fast warm path (#8196, #8202): reuse cached per-project MSBuild design-time specs when project graph inputs are unchanged.
+            var wsTimer = Stopwatch.StartNew();
+            var cachedSpecs = await TryLoadCachedSpecsAsync(projects, byPath, root, configuration, runtime, cache, token);
+            wsTimer.Stop();
+            if (cachedSpecs != null)
             {
-                if (e.Diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
+                WorkspaceLoadMs += wsTimer.Elapsed.TotalMilliseconds;
+                if (progress)
                 {
-                    failures.Enqueue(e.Diagnostic.Message);
+                    Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} reused cached workspace specs ({cachedSpecs.Length} project targets).");
                 }
-            });
 
-            // A single solution load shares Roslyn's build hosts across the closure.
-            // List every in-repository dependency so stale binaries cannot replace its source.
-            WorkspaceLoads++;
-            if (projects.Length == 1)
-            {
-                await workspace.OpenProjectAsync(Path.GetFullPath(projects[0].Path), cancellationToken: token);
-            }
-            else
-            {
-                // Packages such as Verify compile the solution path into the project. Keep it stable for
-                // the same scope, or those projects and their dependents miss the cache on every run.
-                var scope = string.Join("\n", projects.Select(p => Path.GetFullPath(p.Path)).Order(StringComparer.Ordinal));
-                var directory = Directory.CreateDirectory(Path.Combine(cache, "workspace", CacheFile.Digest(scope)[..16])).FullName;
-                var file = Path.Combine(directory, "Impact.slnx");
-                await TestIndex.SaveAsync(file, new XElement("Solution", projects.Select(p =>
-                    new XElement("Project", new XAttribute("Path", Path.GetRelativePath(directory, Path.GetFullPath(p.Path)))))).ToString());
-                await workspace.OpenSolutionAsync(file, cancellationToken: token);
+                return await LoadFromSpecsAsync(source, cachedSpecs, repository, byPath, byFullPath, changes, sourceStamps,
+                    configuration, runtime, cache, root, token);
             }
 
-            var solution = workspace.CurrentSolution;
-            var loaded = solution.Projects.Select(p => p.FilePath).ToHashSet(Repository.PathsComparer);
-            if (Failed())
-            {
-                Console.Error.WriteLine("Incomplete semantic workspace. Keeping project-level selection.");
-                return source.Fallback();
-            }
+            // Cold or invalidated path: open MSBuildWorkspace once and save per-project specs for subsequent runs.
+            return await LoadFromMSBuildAsync(source, projects, repository, byPath, byFullPath, changes, sourceStamps,
+                configuration, runtime, cache, root, token, progress);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Console.Error.WriteLine($"Semantic analysis unavailable. Keeping project-level selection. {error.Message}");
+            return source.Fallback();
+        }
+    }
 
-            foreach (var missing in projects.Select(p => Path.GetFullPath(p.Path)).Where(path => !loaded.Contains(path)))
-            {
-                Unresolve(missing, $"Cannot load {missing}.");
-            }
+    private async Task<SourceImpact> LoadFromSpecsAsync(
+        SourceImpact source,
+        WorkspaceCache.ProjectSpec[] specs,
+        ProjectInfo[] repository,
+        Dictionary<string, ProjectInfo> byPath,
+        Dictionary<string, ProjectInfo> byFullPath,
+        ChangeScope changes,
+        Dictionary<string, string?> sourceStamps,
+        string configuration,
+        string? runtime,
+        string cache,
+        string root,
+        CancellationToken token)
+    {
+        var specsById = specs.ToDictionary(s => s.SpecId, StringComparer.Ordinal);
+        var resolvedIds = new HashSet<string>(StringComparer.Ordinal);
+        var diffsBySpec = new Dictionary<string, WorkspaceCache.SurfaceDiff>(StringComparer.Ordinal);
+        var surfaceDigestBySpec = new Dictionary<string, string>(StringComparer.Ordinal);
+        var cachedGeneratedBySpec = new Dictionary<string, (string FilePath, string Text)[]>(StringComparer.Ordinal);
 
-            if (progress)
-            {
-                Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} workspace loaded ({solution.ProjectIds.Count} projects including external references and target frameworks).");
-            }
+        AdhocWorkspace? adhoc = null;
+        var addedAdhocIds = new Dictionary<string, ProjectId>(StringComparer.Ordinal);
+        var analyzerLoader = new WorkspaceCache.CachedAnalyzerAssemblyLoader();
+        Solution? before = null;
+        var beforeLoaded = false;
 
-            var graph = solution.GetProjectDependencyGraph();
-            var stamps = new Dictionary<ProjectId, string>();
-            var root = Environment.CurrentDirectory;
-            var byPath = repository.ToDictionary(p => p.Path, Repository.PathsComparer);
-            var byFullPath = repository.GroupBy(p => Path.GetFullPath(p.Path, root), Repository.PathsComparer).ToDictionary(g => g.Key, g => g.First(), Repository.PathsComparer);
-            var changes = new ChangeScope(repository, source.Files.ToArray(), source);
-            var sourceStamps = new Dictionary<string, string?>(Repository.PathsComparer);
-            Solution? before = null;
-            var beforeLoaded = false;
-            foreach (var id in graph.GetTopologicallySortedProjects(token))
+        try
+        {
+            foreach (var spec in specs)
             {
-                var project = solution.GetProject(id)!;
-                // Selection keeps every dependent of an unresolved project, so do not analyze them either.
-                // Without a stamp, this also reaches dependents through a project outside the repository.
-                if (source.Unresolved.Contains(project.FilePath!) || project.ProjectReferences.Any(r => !stamps.ContainsKey(r.ProjectId)))
+                var fullProjectPath = spec.IsExternal ? spec.ProjectPath : WorkspaceCache.ResolvePath(spec.ProjectPath, root);
+                if (source.Unresolved.Contains(fullProjectPath) || spec.ProjectReferences.Any(r => !resolvedIds.Contains(r.TargetSpecId)))
                 {
-                    source.Unresolved.Add(project.FilePath!);
+                    source.Unresolved.Add(fullProjectPath);
                     continue;
                 }
 
-                if (project.FilePath is { } location && IsExternalProject(Environment.CurrentDirectory, location))
+                if (spec.IsExternal)
                 {
-                    stamps[id] = project.Version.ToString();
+                    resolvedIds.Add(spec.SpecId);
+                    diffsBySpec[spec.SpecId] = WorkspaceCache.SurfaceDiff.Empty;
+                    surfaceDigestBySpec[spec.SpecId] = spec.SpecId;
                     continue;
                 }
 
-                if (project.Language != LanguageNames.CSharp || await project.GetCompilationAsync(token) is not CSharpCompilation compilation)
+                var extraDocs = new List<(string NormalizedPath, string ContentHash)>();
+                foreach (var docPath in spec.AnalyzerConfigFiles)
                 {
-                    Unresolve(project.FilePath!, $"Cannot resolve {project.Name}.");
-                    continue;
+                    var full = WorkspaceCache.ResolvePath(docPath, root);
+                    var normalizedText = WorkspaceCache.NormalizeConfigText(await File.ReadAllTextAsync(full, token), root);
+                    extraDocs.Add(("cfg:" + WorkspaceCache.NormalizePath(full, root), CacheFile.Digest(normalizedText)));
                 }
 
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                void Add(string text) => hash.AppendData(Encoding.UTF8.GetBytes(text + "\0"));
-                Add(typeof(WorkspaceAnalysis).Assembly.ManifestModule.ModuleVersionId.ToString());
-                Add(typeof(SourceImpact).Assembly.ManifestModule.ModuleVersionId.ToString());
-                Add(project.FilePath!);
-                Add(reachable.ToString());
-                // Reachability treats the code of these projects as a library, because they are not indexed. One compilation cannot
-                // reference two assemblies with the same simple name, but another project inside the repository can share the name.
-                var external = graph.GetProjectsThatThisProjectTransitivelyDependsOn(id).Select(solution.GetProject)
-                    .Where(reference => reference?.FilePath is { } path && IsExternalProject(Environment.CurrentDirectory, path))
-                    .Select(reference => reference!.AssemblyName).ToHashSet(StringComparer.Ordinal);
-                foreach (var name in external.Order(StringComparer.Ordinal))
+                foreach (var docPath in spec.AdditionalFiles)
                 {
-                    Add(name);
-                }
-                Add(compilation.AssemblyName ?? "");
-                Add(compilation.Options.OutputKind.ToString());
-                Add(compilation.Options.OptimizationLevel.ToString());
-                Add(compilation.Options.WarningLevel.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                Add(compilation.Options.NullableContextOptions.ToString());
-                Add(compilation.Options.AllowUnsafe.ToString());
-                Add(compilation.Options.CheckOverflow.ToString());
-                Add(compilation.Options.Platform.ToString());
-                Add(compilation.Options.GeneralDiagnosticOption.ToString());
-                foreach (var option in compilation.Options.SpecificDiagnosticOptions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-                {
-                    Add(option.Key);
-                    Add(option.Value.ToString());
-                }
-                Add(configuration);
-                Add(runtime ?? "");
-                Add(project.OutputFilePath ?? "");
-                foreach (var reference in ReferenceKeys(project.ProjectReferences.Select(reference =>
-                    (stamps[reference.ProjectId], reference.Aliases.AsEnumerable(), reference.EmbedInteropTypes))))
-                {
-                    Add(reference);
+                    var full = WorkspaceCache.ResolvePath(docPath, root);
+                    extraDocs.Add(("add:" + WorkspaceCache.NormalizePath(full, root), WorkspaceCache.RawFileSha256(full)));
                 }
 
-                foreach (var reference in compilation.References.OfType<PortableExecutableReference>())
+                var compilationKey = ComputePortableCompilationKey(
+                    spec.ProjectPath,
+                    spec.AssemblyName,
+                    spec.TargetFramework,
+                    configuration,
+                    runtime,
+                    spec.ExternalAssemblyNames,
+                    spec.OutputKind,
+                    spec.OptimizationLevel,
+                    spec.WarningLevel,
+                    spec.NullableContextOptions,
+                    spec.AllowUnsafe,
+                    spec.CheckOverflow,
+                    spec.Platform,
+                    spec.GeneralDiagnosticOption,
+                    spec.SpecificDiagnosticOptions,
+                    spec.LanguageVersion,
+                    spec.PreprocessorSymbols,
+                    spec.ProjectReferences.Select(r => (specsById[r.TargetSpecId].ProjectPath + "|" + specsById[r.TargetSpecId].AssemblyName,
+                        (IEnumerable<string>)r.Aliases, r.EmbedInteropTypes)),
+                    spec.MetadataReferences.Select(r => (r.Path, (IEnumerable<string>)r.Aliases, r.EmbedInteropTypes)),
+                    spec.AnalyzerPaths,
+                    extraDocs,
+                    repository,
+                    byPath,
+                    sourceStamps,
+                    root);
+
+                var symbolFile = WorkspaceCache.ProjectSymbolFile(cache, spec.ProjectPath, spec.AssemblyName, spec.TargetFramework, configuration, runtime);
+                using var _ = await CacheFile.AcquireLockAsync(symbolFile + ".lock", token);
+                var cached = await CacheFile.ReadAsync<ProjectIndex>(symbolFile, token);
+
+                var compilationKeyMatches = cached != null && cached.CompilationKey == compilationKey;
+                var incomingDiff = CombineDiffs(spec.ProjectReferences.Select(r => diffsBySpec.GetValueOrDefault(r.TargetSpecId, WorkspaceCache.SurfaceDiff.Empty)));
+
+                // Compute fast raw SHA-256 hashes of source files on disk without invoking Roslyn.
+                var rawHashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+                Parallel.ForEach(spec.SourceFiles, new ParallelOptions { CancellationToken = token }, src =>
                 {
-                    Add(string.Join(",", reference.Properties.Aliases));
-                    Add(reference.Properties.EmbedInteropTypes.ToString());
-                    if (reference.FilePath is { } path)
+                    rawHashes[src] = WorkspaceCache.RawFileSha256(WorkspaceCache.ResolvePath(src, root));
+                });
+
+                var parseOptions = new CSharpParseOptions(
+                    languageVersion: (LanguageVersion)spec.LanguageVersion,
+                    documentationMode: (DocumentationMode)spec.DocumentationMode,
+                    kind: (SourceCodeKind)spec.SourceCodeKind,
+                    preprocessorSymbols: spec.PreprocessorSymbols)
+                    .WithFeatures(spec.ParseFeatures);
+
+                // Determine changed source files and compute syntax-only surface diff for symbol-level invalidation (#8201).
+                var changedSourceFiles = new List<string>();
+                var currentSurfaces = new Dictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
+                var sourceTokenHashes = new List<(string NormalizedPath, string FileHash)>(spec.SourceFiles.Length);
+
+                if (compilationKeyMatches)
+                {
+                    foreach (var src in spec.SourceFiles)
                     {
-                        Add(path);
-                        Add(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    }
-                }
-
-                // Suppressors can change whether a compilation is safe to cache. A commit rebuilds an analyzer of the repository with a new
-                // version, so use what it is built from.
-                foreach (var analyzer in project.AnalyzerReferences)
-                {
-                    if (analyzer.FullPath is { } path)
-                    {
-                        Add(path);
-                        if (Builder(path, repository, root) is { } builder)
+                        var raw = rawHashes[src];
+                        if (cached!.Files.TryGetValue(src, out var prev) && prev.RawSha256 == raw && prev.Surface != null)
                         {
-                            if (!sourceStamps.TryGetValue(builder.Path, out var stamp))
-                            {
-                                sourceStamps[builder.Path] = stamp = SourceStamp(builder, byPath, root);
-                            }
-
-                            Add(stamp ?? File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            currentSurfaces[src] = prev.Surface;
+                            sourceTokenHashes.Add((src, prev.Hash));
                         }
                         else
                         {
-                            Add(File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            var full = WorkspaceCache.ResolvePath(src, root);
+                            var text = await File.ReadAllTextAsync(full, token);
+                            var tree = CSharpSyntaxTree.ParseText(text, parseOptions, full, Encoding.UTF8, token);
+                            var fullHash = Convert.ToHexString(Digest(tree, true, token));
+                            sourceTokenHashes.Add((src, fullHash));
+                            if (cached.Files.TryGetValue(src, out prev) && prev.Hash == fullHash && prev.Surface != null)
+                            {
+                                // Only version attributes or formatting changed; surface and semantics are identical.
+                                currentSurfaces[src] = prev.Surface;
+                            }
+                            else
+                            {
+                                var surfHash = Convert.ToHexString(Digest(tree, false, token));
+                                currentSurfaces[src] = WorkspaceCache.ExtractSurface(tree, surfHash, token);
+                                changedSourceFiles.Add(src);
+                            }
+                        }
+                    }
+
+                    // Keep cached generated file surfaces for diffing until we know whether generators re-run.
+                    foreach (var (path, prev) in cached!.Files)
+                    {
+                        if (prev.IsGenerated && prev.Surface != null)
+                        {
+                            currentSurfaces[path] = prev.Surface;
                         }
                     }
                 }
 
-                foreach (var document in project.AnalyzerConfigDocuments.Concat<TextDocument>(project.AdditionalDocuments))
-                {
-                    Add(document.FilePath ?? document.Name);
-                    hash.AppendData((await document.GetTextAsync(token)).GetChecksum().AsSpan());
-                }
+                var localDiff = compilationKeyMatches
+                    ? WorkspaceCache.DiffSurfaces(cached!.Files, currentSurfaces)
+                    : WorkspaceCache.SurfaceDiff.Full;
+                var effectiveDiff = CombineDiffs([incomingDiff, localDiff]);
 
-                AppendSurface(hash, compilation.SyntaxTrees, token);
+                var depSurfaceDigests = spec.ProjectReferences.Select(r => surfaceDigestBySpec.GetValueOrDefault(r.TargetSpecId, ""));
+                var generatedInputKey = compilationKeyMatches
+                    ? ComputeGeneratedInputKey(compilationKey, sourceTokenHashes, depSurfaceDigests)
+                    : "";
 
-                var key = Convert.ToHexString(hash.GetHashAndReset());
-                var file = Path.Combine(cache, $"symbols-{key}.bin");
-                var cached = await CacheFile.ReadAsync<ProjectIndex>(file, token);
-                // Binding every method body for diagnostics dwarfs reading a warm call index.
-                // Only successful compilations can publish one, including generated trees.
-                var hashes = HashFiles(compilation, token);
-                var diagnostic = cached == null
-                    ? await FirstErrorAsync(project, compilation, token)
-                    : await FirstErrorAsync(project, compilation, cached, hashes, token);
-                if (diagnostic != null)
+                // When the project has no type-collecting generators (such as MessagePack/OpenAPI) and its own inputs did not change,
+                // symbol-level changes in dependencies that no file in this project mentions cannot alter its generated output.
+                var ownInputsChanged = !compilationKeyMatches || changedSourceFiles.Count > 0 ||
+                    spec.SourceFiles.Length != cached!.Files.Count(kv => !kv.Value.IsGenerated);
+                var depInvalidatesAnyFile = compilationKeyMatches && effectiveDiff.HasChanges &&
+                    (effectiveDiff.ProjectWide || cached!.Files.Values.Any(f => NeedsRebindForSurface(f, effectiveDiff.ChangedNames, effectiveDiff.ChangedBaseTypes)));
+                var generatorInputsUnchanged = compilationKeyMatches && cached!.GeneratedSources != null &&
+                    (cached.GeneratedInputKey == generatedInputKey ||
+                     (!ownInputsChanged && !spec.HasTypeCollectorGenerator && !depInvalidatesAnyFile));
+
+                IReadOnlySet<string>? visible = byFullPath.TryGetValue(fullProjectPath, out var info) ? changes.Relevant(info) : null;
+                var needsGeneratorDiff = source.ComparesGenerated && visible is not { Count: 0 } &&
+                    (source.HasAnalyzerInputChanges ? spec.HasAnyGenerator :
+                        (spec.HasTypeCollectorGenerator || (cached?.Files.Any(kv => kv.Value.IsGenerated && !Reachability.NamesItsInputs(kv.Key)) == true)));
+                var needsCompilationForSource = compilationKeyMatches &&
+                    (needsGeneratorDiff || source.NeedsCompilationForProject(info, visible, cached!.Files.Values));
+
+                var needsAnyRebind = !compilationKeyMatches || !generatorInputsUnchanged ||
+                    changedSourceFiles.Count > 0 || depInvalidatesAnyFile ||
+                    cached!.Files.Values.Any(f => f.Reach == null);
+
+                // ZERO-COMPILATION WARM FAST PATH (#8196, #8202)!
+                if (!needsAnyRebind && !needsCompilationForSource)
                 {
-                    Unresolve(project.FilePath!, $"Cannot resolve {project.Name}. {diagnostic}");
+                    CacheHits++;
+                    resolvedIds.Add(spec.SpecId);
+                    diffsBySpec[spec.SpecId] = effectiveDiff;
+                    surfaceDigestBySpec[spec.SpecId] = ComputeProjectSurfaceDigest(cached!.Files);
+                    if (cached.GeneratedSources != null)
+                    {
+                        cachedGeneratedBySpec[spec.SpecId] = cached.GeneratedSources.Select(kv => (kv.Key, kv.Value)).ToArray();
+                    }
+
+                    foreach (var (path, part) in cached.Files)
+                    {
+                        source.MergeFile(spec.AssemblyName, part.Index, reachable ? (part.Reach ?? []) : [], visible,
+                            part.IsGenerated ? path : null, compilation: null);
+                    }
+
                     continue;
                 }
 
-                stamps[id] = key;
-                var generated = new HashSet<string>(StringComparer.Ordinal);
-                // --semantic alone needs the output too after an edit of only comments, which a generator can write into code.
-                foreach (var document in reachable || source.ComparesGenerated ? await project.GetSourceGeneratedDocumentsAsync(token) : [])
+                // LAZY ADHOC COMPILATION PATH: compile only this project (and its transitive references) without MSBuild!
+                adhoc ??= new AdhocWorkspace();
+                var attachAnalyzers = !generatorInputsUnchanged || needsGeneratorDiff || spec.HasAnyGenerator && ownInputsChanged;
+                var prevAdhocCount = addedAdhocIds.Count;
+                var compTimer = Stopwatch.StartNew();
+                var adhocProjectId = WorkspaceCache.EnsureAdhocProject(adhoc, spec, specsById, addedAdhocIds, root,
+                    attachAnalyzers, cachedGeneratedBySpec, analyzerLoader);
+                if (addedAdhocIds.Count != prevAdhocCount)
                 {
-                    if (await document.GetSyntaxTreeAsync(token) is { } tree)
+                    beforeLoaded = false;
+                    before = null;
+                }
+                var adhocProject = adhoc.CurrentSolution.GetProject(adhocProjectId)!;
+                var compilation = await adhocProject.GetCompilationAsync(token) as CSharpCompilation;
+                compTimer.Stop();
+                CompilationMs += compTimer.Elapsed.TotalMilliseconds;
+
+                if (compilation == null)
+                {
+                    Unresolve(fullProjectPath, $"Cannot resolve {spec.Name}.");
+                    continue;
+                }
+
+                var genTimer = Stopwatch.StartNew();
+                var generated = new HashSet<string>(StringComparer.Ordinal);
+                var generatedPathMap = new Dictionary<string, string>(StringComparer.Ordinal);
+                var generatedSources = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (attachAnalyzers)
+                {
+                    foreach (var document in await adhocProject.GetSourceGeneratedDocumentsAsync(token))
                     {
-                        generated.Add(tree.FilePath);
+                        if (await document.GetSyntaxTreeAsync(token) is { } tree)
+                        {
+                            var normGenPath = WorkspaceCache.NormalizeGeneratedPath(tree.FilePath, document.Name, root);
+                            generated.Add(tree.FilePath);
+                            generated.Add(normGenPath);
+                            generatedPathMap[tree.FilePath] = normGenPath;
+                            generatedSources[normGenPath] = (await tree.GetTextAsync(token)).ToString();
+                        }
+                    }
+                }
+                else if (cached?.GeneratedSources != null)
+                {
+                    foreach (var (genPath, genText) in cached.GeneratedSources)
+                    {
+                        generated.Add(genPath);
+                        generatedPathMap[genPath] = genPath;
+                        generatedSources[genPath] = genText;
                     }
                 }
 
-                var (index, bound) = Refresh(compilation, cached, hashes, token, reachable, generated, external);
+                genTimer.Stop();
+                GeneratorMs += genTimer.Elapsed.TotalMilliseconds;
+
+                // Recompute hashes and surfaces for all trees (including generated ones).
+                var hashes = HashFiles(compilation, token);
+                var allSurfaces = new Dictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
+                foreach (var fileGroup in Files(compilation))
+                {
+                    var normKey = generatedPathMap.TryGetValue(fileGroup.Key, out var mappedGen)
+                        ? mappedGen
+                        : WorkspaceCache.NormalizePath(fileGroup.Key, root);
+                    if (currentSurfaces.TryGetValue(normKey, out var existingSurface) && !generated.Contains(normKey))
+                    {
+                        allSurfaces[normKey] = existingSurface;
+                    }
+                    else
+                    {
+                        var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
+                        allSurfaces[normKey] = fileGroup.Count() == 1
+                            ? WorkspaceCache.ExtractSurface(fileGroup.First(), surfHash, token)
+                            : new WorkspaceCache.FileSurface(surfHash, true, [], [], [], []);
+                    }
+                }
+
+                // Recompute diff including any generated file changes.
+                var fullLocalDiff = compilationKeyMatches
+                    ? WorkspaceCache.DiffSurfaces(cached!.Files, allSurfaces)
+                    : WorkspaceCache.SurfaceDiff.Full;
+                effectiveDiff = CombineDiffs([incomingDiff, fullLocalDiff]);
+
+                var diagTimer = Stopwatch.StartNew();
+                var forceFullRebind = !compilationKeyMatches || effectiveDiff.ProjectWide;
+                var diagnostic = forceFullRebind
+                    ? await FirstErrorAsync(adhocProject, compilation, token)
+                    : await FirstErrorAsync(adhocProject, compilation, cached!, hashes, token, root,
+                        effectiveDiff.ChangedNames, effectiveDiff.ChangedBaseTypes, generatedPathMap);
+                diagTimer.Stop();
+                CompilationMs += diagTimer.Elapsed.TotalMilliseconds;
+
+                if (diagnostic != null)
+                {
+                    Unresolve(fullProjectPath, $"Cannot resolve {spec.Name}. {diagnostic}");
+                    continue;
+                }
+
+                var finalGenInputKey = ComputeGeneratedInputKey(compilationKey,
+                    spec.SourceFiles.Select(s => (s, hashes.GetValueOrDefault(WorkspaceCache.ResolvePath(s, root)) ?? rawHashes.GetValueOrDefault(s, ""))),
+                    depSurfaceDigests);
+
+                var externalSet = spec.ExternalAssemblyNames.ToHashSet(StringComparer.Ordinal);
+                var bindTimer = Stopwatch.StartNew();
+                // Always index Reachability so --semantic, index --semantic, benchmark, and --reachable share one cache (#8200).
+                var (index, bound) = Refresh(compilation, compilationKeyMatches ? cached : null, hashes, token,
+                    reachable: true, generated: generated, external: externalSet, root: root,
+                    invalidatedNames: effectiveDiff.ChangedNames, invalidatedBaseTypes: effectiveDiff.ChangedBaseTypes,
+                    forceRebindAll: forceFullRebind, rawHashes: rawHashes, surfaces: allSurfaces,
+                    compilationKey: compilationKey, generatedInputKey: finalGenInputKey, generatedSources: generatedSources,
+                    generatedPathMap: generatedPathMap);
+                bindTimer.Stop();
+                BindingMs += bindTimer.Elapsed.TotalMilliseconds;
+
                 FilesIndexed += bound;
-                if (cached == null)
+                if (!compilationKeyMatches)
                 {
                     CacheMisses++;
                 }
@@ -877,33 +1438,41 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     CacheHits++;
                 }
 
-                if (cached == null || bound > 0)
+                if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != finalGenInputKey)
                 {
-                    await CacheFile.WriteAsync(file, index, token);
+                    await CacheFile.WriteAsync(symbolFile, index, token);
                 }
 
-                // A changed name only binds differently in projects that can use the file that changed it.
-                IReadOnlySet<string>? visible = byFullPath.TryGetValue(project.FilePath!, out var info) ? changes.Relevant(info) : null;
+                resolvedIds.Add(spec.SpecId);
+                diffsBySpec[spec.SpecId] = effectiveDiff;
+                surfaceDigestBySpec[spec.SpecId] = ComputeProjectSurfaceDigest(index.Files);
+                cachedGeneratedBySpec[spec.SpecId] = generatedSources.Select(kv => (kv.Key, kv.Value)).ToArray();
+
                 foreach (var (path, part) in index.Files)
                 {
-                    source.MergeFile(compilation.AssemblyName!, part.Index, part.Reach ?? [], visible, generated.Contains(path) ? path : null, compilation);
+                    source.MergeFile(compilation.AssemblyName!, part.Index, reachable ? (part.Reach ?? []) : [], visible,
+                        part.IsGenerated ? path : null, compilation);
                 }
 
                 if (source.PendingRebinds is { Count: > 0 } pending)
                 {
+                    var genDiffTimer = Stopwatch.StartNew();
                     if (!beforeLoaded)
                     {
                         beforeLoaded = true;
-                        before = Before(solution, source.Originals, repository);
+                        before = Before(adhoc.CurrentSolution, source.Originals, repository);
                     }
 
-                    source.ResolveRebinds(await GeneratedReferencesAsync(project, before, pending, token));
+                    source.ResolveRebinds(await GeneratedReferencesAsync(adhocProject, before, pending, token));
+                    genDiffTimer.Stop();
+                    GeneratorMs += genDiffTimer.Elapsed.TotalMilliseconds;
                 }
 
-                // Only compare the output of generators that can depend on what they do not name, for projects that can see a change.
-                // Such a generator can also have stopped writing a file, so compare when it has no output too.
-                var unnamed = generated.Where(path => !Reachability.NamesItsInputs(path)).ToHashSet(StringComparer.Ordinal);
-                if (source.ComparesGenerated && (unnamed.Count > 0 || project.AnalyzerReferences.Any(CollectsTypes)))
+                var unnamed = source.HasAnalyzerInputChanges
+                    ? generated.Where(p => compilation.SyntaxTrees.Any(t => t.FilePath == p)).ToHashSet(StringComparer.Ordinal)
+                    : generated.Where(p => compilation.SyntaxTrees.Any(t => t.FilePath == p) && !Reachability.NamesItsInputs(p)).ToHashSet(StringComparer.Ordinal);
+                var hasGenForDiff = source.HasAnalyzerInputChanges ? spec.HasAnyGenerator : spec.HasTypeCollectorGenerator;
+                if (source.ComparesGenerated && (unnamed.Count > 0 || hasGenForDiff))
                 {
                     if (visible is { Count: 0 })
                     {
@@ -911,60 +1480,475 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     }
                     else
                     {
+                        var genDiffTimer = Stopwatch.StartNew();
                         if (!beforeLoaded)
                         {
                             beforeLoaded = true;
-                            before = Before(solution, source.Originals, repository);
+                            before = Before(adhoc.CurrentSolution, source.Originals, repository);
                         }
 
-                        unnamed = (await ChangedGeneratedAsync(source, project, before, unnamed, token)).ToHashSet(StringComparer.Ordinal);
+                        unnamed = (await ChangedGeneratedAsync(source, adhocProject, before, unnamed, token)).ToHashSet(StringComparer.Ordinal);
+                        genDiffTimer.Stop();
+                        GeneratorMs += genDiffTimer.Elapsed.TotalMilliseconds;
                     }
                 }
 
                 ResolveChanges(source, compilation, unnamed, token, info);
             }
 
-            return Failed() ? source.Fallback() : source;
+            return source;
+        }
+        finally
+        {
+            adhoc?.Dispose();
+        }
 
-            void Unresolve(string path, string reason)
+        void Unresolve(string path, string reason)
+        {
+            source.Unresolved.Add(path);
+            Console.Error.WriteLine($"{reason} Keeping project-level selection for {Path.GetFileNameWithoutExtension(path)} and its dependents.");
+        }
+    }
+
+    private async Task<SourceImpact> LoadFromMSBuildAsync(
+        SourceImpact source,
+        ProjectInfo[] projects,
+        ProjectInfo[] repository,
+        Dictionary<string, ProjectInfo> byPath,
+        Dictionary<string, ProjectInfo> byFullPath,
+        ChangeScope changes,
+        Dictionary<string, string?> sourceStamps,
+        string configuration,
+        string? runtime,
+        string cache,
+        string root,
+        CancellationToken token,
+        bool progress)
+    {
+        var properties = new Dictionary<string, string> { ["Configuration"] = configuration };
+        if (runtime != null)
+        {
+            properties["RuntimeIdentifier"] = runtime;
+        }
+
+        var wsTimer = Stopwatch.StartNew();
+        using var workspace = MSBuildWorkspace.Create(properties);
+        workspace.LoadMetadataForReferencedProjects = true;
+        var failures = new ConcurrentQueue<string>();
+        var loadStarted = DateTime.UtcNow;
+        using var registration = workspace.RegisterWorkspaceFailedHandler(e =>
+        {
+            if (e.Diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
             {
-                source.Unresolved.Add(path);
-                Console.Error.WriteLine($"{reason} Keeping project-level selection for {Path.GetFileNameWithoutExtension(path)} and its dependents.");
+                failures.Enqueue(e.Diagnostic.Message);
+            }
+        });
+
+        // A single solution load shares Roslyn's build hosts across the closure.
+        // List every in-repository dependency so stale binaries cannot replace its source.
+        WorkspaceLoads++;
+        if (projects.Length == 1)
+        {
+            await workspace.OpenProjectAsync(Path.GetFullPath(projects[0].Path), cancellationToken: token);
+        }
+        else
+        {
+            // Packages such as Verify compile the solution path into the project. Keep it stable for
+            // the same scope, or those projects and their dependents miss the cache on every run.
+            var scope = string.Join("\n", projects.Select(p => Path.GetFullPath(p.Path)).Order(StringComparer.Ordinal));
+            var directory = Directory.CreateDirectory(Path.Combine(cache, "workspace", CacheFile.Digest(scope)[..16])).FullName;
+            var file = Path.Combine(directory, "Impact.slnx");
+            await TestIndex.SaveAsync(file, new XElement("Solution", projects.Select(p =>
+                new XElement("Project", new XAttribute("Path", Path.GetRelativePath(directory, Path.GetFullPath(p.Path)))))).ToString());
+            await workspace.OpenSolutionAsync(file, cancellationToken: token);
+        }
+
+        wsTimer.Stop();
+        WorkspaceLoadMs += wsTimer.Elapsed.TotalMilliseconds;
+
+        var solution = workspace.CurrentSolution;
+        var loaded = solution.Projects.Select(p => p.FilePath).ToHashSet(Repository.PathsComparer);
+        if (Failed())
+        {
+            Console.Error.WriteLine("Incomplete semantic workspace. Keeping project-level selection.");
+            return source.Fallback();
+        }
+
+        var anyMissing = false;
+        foreach (var missing in projects.Select(p => Path.GetFullPath(p.Path)).Where(path => !loaded.Contains(path)))
+        {
+            anyMissing = true;
+            Unresolve(missing, $"Cannot load {missing}.");
+        }
+
+        if (progress)
+        {
+            Console.Error.WriteLine($"{ImpactRequest.SemanticProgress} workspace loaded ({solution.ProjectIds.Count} projects including external references and target frameworks).");
+        }
+
+        var graph = solution.GetProjectDependencyGraph();
+        var sortedIds = graph.GetTopologicallySortedProjects(token).ToArray();
+        var specIds = new Dictionary<ProjectId, string>();
+        foreach (var id in sortedIds)
+        {
+            var proj = solution.GetProject(id)!;
+            var rel = proj.FilePath != null ? WorkspaceCache.NormalizePath(proj.FilePath, root) : proj.Name;
+            var tfm = WorkspaceCache.ExtractTargetFramework(proj) ?? "";
+            specIds[id] = $"{rel}|{proj.AssemblyName}|{tfm}";
+        }
+
+        var resolvedIds = new HashSet<ProjectId>();
+        var diffsById = new Dictionary<ProjectId, WorkspaceCache.SurfaceDiff>();
+        var surfaceDigestById = new Dictionary<ProjectId, string>();
+        var extractedSpecs = new Dictionary<string, List<WorkspaceCache.ProjectSpec>>(Repository.PathsComparer);
+        var uncacheableProjects = new HashSet<string>(Repository.PathsComparer);
+        Solution? before = null;
+        var beforeLoaded = false;
+
+        foreach (var id in sortedIds)
+        {
+            var project = solution.GetProject(id)!;
+            // Selection keeps every dependent of an unresolved project, so do not analyze them either.
+            // Without a stamp, this also reaches dependents through a project outside the repository.
+            if (source.Unresolved.Contains(project.FilePath!) || project.ProjectReferences.Any(r => !resolvedIds.Contains(r.ProjectId)))
+            {
+                source.Unresolved.Add(project.FilePath!);
+                continue;
             }
 
-            // A failure that names no project in the repository could affect all of them.
-            bool Failed()
+            if (project.FilePath is { } location && IsExternalProject(root, location))
             {
-                var failed = false;
-                while (failures.TryDequeue(out var message))
+                resolvedIds.Add(id);
+                diffsById[id] = WorkspaceCache.SurfaceDiff.Empty;
+                surfaceDigestById[id] = project.Version.ToString();
+                continue;
+            }
+
+            var compTimer = Stopwatch.StartNew();
+            if (project.Language != LanguageNames.CSharp || await project.GetCompilationAsync(token) is not CSharpCompilation compilation)
+            {
+                compTimer.Stop();
+                CompilationMs += compTimer.Elapsed.TotalMilliseconds;
+                Unresolve(project.FilePath!, $"Cannot resolve {project.Name}.");
+                continue;
+            }
+
+            compTimer.Stop();
+            CompilationMs += compTimer.Elapsed.TotalMilliseconds;
+
+            var normProjectPath = WorkspaceCache.NormalizePath(project.FilePath!, root);
+            var tfm = WorkspaceCache.ExtractTargetFramework(project);
+            var external = graph.GetProjectsThatThisProjectTransitivelyDependsOn(id).Select(solution.GetProject)
+                .Where(reference => reference?.FilePath is { } path && IsExternalProject(root, path))
+                .Select(reference => reference!.AssemblyName).ToHashSet(StringComparer.Ordinal);
+
+            var parseOptions = (CSharpParseOptions)project.ParseOptions!;
+            var extraDocs = new List<(string NormalizedPath, string ContentHash)>();
+            foreach (var doc in project.AnalyzerConfigDocuments)
+            {
+                var docText = (await doc.GetTextAsync(token)).ToString();
+                var normalizedText = WorkspaceCache.NormalizeConfigText(docText, root);
+                extraDocs.Add(("cfg:" + WorkspaceCache.NormalizePath(doc.FilePath ?? doc.Name, root), CacheFile.Digest(normalizedText)));
+            }
+
+            foreach (var doc in project.AdditionalDocuments)
+            {
+                var docText = await doc.GetTextAsync(token);
+                extraDocs.Add(("add:" + WorkspaceCache.NormalizePath(doc.FilePath ?? doc.Name, root), Convert.ToHexString(docText.GetChecksum().AsSpan())));
+            }
+
+            var inRepoProjectRefs = new List<(string TargetKey, IEnumerable<string> Aliases, bool Embed)>();
+            var peRefs = compilation.References.OfType<PortableExecutableReference>()
+                .Where(r => !string.IsNullOrEmpty(r.FilePath))
+                .Select(r => (r.FilePath!, (IEnumerable<string>)r.Properties.Aliases, r.Properties.EmbedInteropTypes))
+                .ToList();
+            foreach (var r in project.ProjectReferences)
+            {
+                var target = solution.GetProject(r.ProjectId)!;
+                if (target.FilePath != null && IsExternalProject(root, target.FilePath) &&
+                    !string.IsNullOrEmpty(target.OutputFilePath) && File.Exists(target.OutputFilePath))
                 {
-                    // Restore warnings do not affect the compilation. FirstErrorAsync still checks that it binds.
-                    if (IsRestoreWarning(message, RestoreAssets(projects, workspace.CurrentSolution), loadStarted))
-                    {
-                        continue;
-                    }
+                    peRefs.Add((target.OutputFilePath, r.Aliases, r.EmbedInteropTypes));
+                }
+                else
+                {
+                    var targetPath = target.FilePath != null ? WorkspaceCache.NormalizePath(target.FilePath, root) : target.Name;
+                    inRepoProjectRefs.Add((targetPath + "|" + target.AssemblyName, r.Aliases, r.EmbedInteropTypes));
+                }
+            }
 
-                    var named = repository.Select(p => Path.GetFullPath(p.Path))
-                        .Where(path => message.Contains(path, Repository.PathComparison)).ToArray();
-                    foreach (var path in named)
-                    {
-                        Unresolve(path, message);
-                    }
+            var compilationKey = ComputePortableCompilationKey(
+                normProjectPath,
+                compilation.AssemblyName ?? project.AssemblyName,
+                tfm,
+                configuration,
+                runtime,
+                external,
+                (int)compilation.Options.OutputKind,
+                (int)compilation.Options.OptimizationLevel,
+                compilation.Options.WarningLevel,
+                (int)compilation.Options.NullableContextOptions,
+                compilation.Options.AllowUnsafe,
+                compilation.Options.CheckOverflow,
+                (int)compilation.Options.Platform,
+                (int)compilation.Options.GeneralDiagnosticOption,
+                compilation.Options.SpecificDiagnosticOptions.Select(kv => new KeyValuePair<string, int>(kv.Key, (int)kv.Value)),
+                (int)parseOptions.LanguageVersion,
+                parseOptions.PreprocessorSymbolNames,
+                inRepoProjectRefs,
+                peRefs,
+                project.AnalyzerReferences.Select(a => a.FullPath).Where(p => !string.IsNullOrEmpty(p)).Cast<string>(),
+                extraDocs,
+                repository,
+                byPath,
+                sourceStamps,
+                root);
 
-                    if (named.Length == 0)
-                    {
-                        failed = true;
-                        Console.Error.WriteLine(message);
-                    }
+            var symbolFile = WorkspaceCache.ProjectSymbolFile(cache, normProjectPath, compilation.AssemblyName ?? project.AssemblyName, tfm, configuration, runtime);
+            // Single-flight lock across concurrent runs sharing one cache (#8197)!
+            using var _ = await CacheFile.AcquireLockAsync(symbolFile + ".lock", token);
+            var cached = await CacheFile.ReadAsync<ProjectIndex>(symbolFile, token);
+            var compilationKeyMatches = cached != null && cached.CompilationKey == compilationKey;
+
+            var genTimer = Stopwatch.StartNew();
+            var generated = new HashSet<string>(StringComparer.Ordinal);
+            var generatedPathMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            var generatedSources = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var document in await project.GetSourceGeneratedDocumentsAsync(token))
+            {
+                if (await document.GetSyntaxTreeAsync(token) is { } tree)
+                {
+                    var normGenPath = WorkspaceCache.NormalizeGeneratedPath(tree.FilePath, document.Name, root);
+                    generated.Add(tree.FilePath);
+                    generated.Add(normGenPath);
+                    generatedPathMap[tree.FilePath] = normGenPath;
+                    generatedSources[normGenPath] = (await tree.GetTextAsync(token)).ToString();
+                }
+            }
+
+            genTimer.Stop();
+            GeneratorMs += genTimer.Elapsed.TotalMilliseconds;
+
+            var hashes = HashFiles(compilation, token);
+            var rawHashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+            Parallel.ForEach(project.Documents.Where(d => !string.IsNullOrEmpty(d.FilePath)), new ParallelOptions { CancellationToken = token }, doc =>
+            {
+                var norm = WorkspaceCache.NormalizePath(doc.FilePath!, root);
+                if (File.Exists(doc.FilePath!))
+                {
+                    rawHashes[norm] = WorkspaceCache.RawFileSha256(doc.FilePath!);
+                }
+            });
+
+            var surfaces = new ConcurrentDictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
+            Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token }, fileGroup =>
+            {
+                var normKey = generatedPathMap.TryGetValue(fileGroup.Key, out var mappedGen)
+                    ? mappedGen
+                    : WorkspaceCache.NormalizePath(fileGroup.Key, root);
+                var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
+                surfaces[normKey] = fileGroup.Count() == 1
+                    ? WorkspaceCache.ExtractSurface(fileGroup.First(), surfHash, token)
+                    : new WorkspaceCache.FileSurface(surfHash, true, [], [], [], []);
+            });
+
+            var incomingDiff = CombineDiffs(project.ProjectReferences.Select(r => diffsById.GetValueOrDefault(r.ProjectId, WorkspaceCache.SurfaceDiff.Empty)));
+            var localDiff = compilationKeyMatches
+                ? WorkspaceCache.DiffSurfaces(cached!.Files, surfaces)
+                : WorkspaceCache.SurfaceDiff.Full;
+            var effectiveDiff = CombineDiffs([incomingDiff, localDiff]);
+            var forceFullRebind = !compilationKeyMatches || effectiveDiff.ProjectWide;
+
+            var diagTimer = Stopwatch.StartNew();
+            var diagnostic = forceFullRebind
+                ? await FirstErrorAsync(project, compilation, token)
+                : await FirstErrorAsync(project, compilation, cached!, hashes, token, root,
+                    effectiveDiff.ChangedNames, effectiveDiff.ChangedBaseTypes, generatedPathMap);
+            diagTimer.Stop();
+            CompilationMs += diagTimer.Elapsed.TotalMilliseconds;
+
+            if (diagnostic != null)
+            {
+                Unresolve(project.FilePath!, $"Cannot resolve {project.Name}. {diagnostic}");
+                continue;
+            }
+
+            // Extract ProjectSpec for caching when every external ProjectReference of this project has a built assembly on disk.
+            var canCacheSpec = project.ProjectReferences.All(r =>
+            {
+                var t = solution.GetProject(r.ProjectId);
+                return t?.FilePath == null || !IsExternalProject(root, t.FilePath) ||
+                    (!string.IsNullOrEmpty(t.OutputFilePath) && File.Exists(t.OutputFilePath));
+            });
+            if (canCacheSpec)
+            {
+                var spec = WorkspaceCache.ExtractProjectSpec(project, compilation, solution, graph, root, specIds);
+                if (!extractedSpecs.TryGetValue(normProjectPath, out var list))
+                {
+                    extractedSpecs[normProjectPath] = list = [];
                 }
 
-                return failed;
+                list.Add(spec);
+            }
+            else
+            {
+                uncacheableProjects.Add(normProjectPath);
+            }
+
+            var depSurfaceDigests = project.ProjectReferences.Select(r => surfaceDigestById.GetValueOrDefault(r.ProjectId, ""));
+            var genInputKey = ComputeGeneratedInputKey(compilationKey,
+                project.Documents.Where(d => !string.IsNullOrEmpty(d.FilePath))
+                    .Select(d => (WorkspaceCache.NormalizePath(d.FilePath!, root), hashes.GetValueOrDefault(d.FilePath!, ""))),
+                depSurfaceDigests);
+
+            var bindTimer = Stopwatch.StartNew();
+            var (index, bound) = Refresh(compilation, compilationKeyMatches ? cached : null, hashes, token,
+                reachable: true, generated: generated, external: external, root: root,
+                invalidatedNames: effectiveDiff.ChangedNames, invalidatedBaseTypes: effectiveDiff.ChangedBaseTypes,
+                forceRebindAll: forceFullRebind, rawHashes: rawHashes, surfaces: surfaces,
+                compilationKey: compilationKey, generatedInputKey: genInputKey, generatedSources: generatedSources,
+                generatedPathMap: generatedPathMap);
+            bindTimer.Stop();
+            BindingMs += bindTimer.Elapsed.TotalMilliseconds;
+
+            FilesIndexed += bound;
+            if (!compilationKeyMatches)
+            {
+                CacheMisses++;
+            }
+            else
+            {
+                CacheHits++;
+            }
+
+            if (!compilationKeyMatches || bound > 0 || cached!.GeneratedInputKey != genInputKey)
+            {
+                await CacheFile.WriteAsync(symbolFile, index, token);
+            }
+
+            resolvedIds.Add(id);
+            diffsById[id] = effectiveDiff;
+            surfaceDigestById[id] = ComputeProjectSurfaceDigest(index.Files);
+
+            // A changed name only binds differently in projects that can use the file that changed it.
+            IReadOnlySet<string>? visible = byFullPath.TryGetValue(project.FilePath!, out var info) ? changes.Relevant(info) : null;
+            foreach (var (path, part) in index.Files)
+            {
+                source.MergeFile(compilation.AssemblyName!, part.Index, reachable ? (part.Reach ?? []) : [], visible,
+                    part.IsGenerated ? path : null, compilation);
+            }
+
+            if (source.PendingRebinds is { Count: > 0 } pending)
+            {
+                var genDiffTimer = Stopwatch.StartNew();
+                if (!beforeLoaded)
+                {
+                    beforeLoaded = true;
+                    before = Before(solution, source.Originals, repository);
+                }
+
+                source.ResolveRebinds(await GeneratedReferencesAsync(project, before, pending, token));
+                genDiffTimer.Stop();
+                GeneratorMs += genDiffTimer.Elapsed.TotalMilliseconds;
+            }
+
+            // Only compare the output of generators that can depend on what they do not name, for projects that can see a change.
+            // When analyzer-only inputs (AdditionalFiles / .editorconfig / .globalconfig) changed, compare all generators (#8194).
+            // Such a generator can also have stopped writing a file, so compare when it has no output too.
+            var unnamed = source.HasAnalyzerInputChanges
+                ? generated.Where(p => compilation.SyntaxTrees.Any(t => t.FilePath == p)).ToHashSet(StringComparer.Ordinal)
+                : generated.Where(p => compilation.SyntaxTrees.Any(t => t.FilePath == p) && !Reachability.NamesItsInputs(p)).ToHashSet(StringComparer.Ordinal);
+            var hasAnyGenerator = source.HasAnalyzerInputChanges
+                ? project.AnalyzerReferences.Any(r => r.GetGenerators(LanguageNames.CSharp).Length > 0)
+                : project.AnalyzerReferences.Any(CollectsTypes);
+            if (source.ComparesGenerated && (unnamed.Count > 0 || hasAnyGenerator))
+            {
+                if (visible is { Count: 0 })
+                {
+                    unnamed.Clear();
+                }
+                else
+                {
+                    var genDiffTimer = Stopwatch.StartNew();
+                    if (!beforeLoaded)
+                    {
+                        beforeLoaded = true;
+                        before = Before(solution, source.Originals, repository);
+                    }
+
+                    unnamed = (await ChangedGeneratedAsync(source, project, before, unnamed, token)).ToHashSet(StringComparer.Ordinal);
+                    genDiffTimer.Stop();
+                    GeneratorMs += genDiffTimer.Elapsed.TotalMilliseconds;
+                }
+            }
+
+            ResolveChanges(source, compilation, unnamed, token, info);
+        }
+
+        if (Failed())
+        {
+            return source.Fallback();
+        }
+
+        // Persist per-project MSBuild design-time specs for cleanly loaded projects so future warm runs skip MSBuild (#8196, #8202).
+        if (!anyMissing && extractedSpecs.Count > 0)
+        {
+            var fileHashCache = new Dictionary<string, string>(Repository.PathsComparer);
+            foreach (var (normPath, targets) in extractedSpecs)
+            {
+                if (uncacheableProjects.Contains(normPath) || !byPath.TryGetValue(normPath, out var projInfo))
+                {
+                    continue;
+                }
+
+                // Do not cache spec for a project that failed compilation or whose dependencies failed.
+                if (source.Unresolved.Contains(Path.GetFullPath(projInfo.Path, root)))
+                {
+                    continue;
+                }
+
+                var specFile = WorkspaceCache.ProjectSpecFile(cache, projInfo.Path, configuration, runtime);
+                var digest = WorkspaceCache.ComputeProjectInputDigest(projInfo, byPath, root, configuration, runtime, fileHashCache);
+                await CacheFile.WriteAsync(specFile, new WorkspaceCache.ProjectSpecEntry(
+                    WorkspaceCache.SnapshotSchemaVersion, digest, targets.ToArray()), token);
             }
         }
-        catch (Exception error) when (error is not OperationCanceledException)
+
+        return source;
+
+        void Unresolve(string path, string reason)
         {
-            Console.Error.WriteLine($"Semantic analysis unavailable. Keeping project-level selection. {error.Message}");
-            return source.Fallback();
+            source.Unresolved.Add(path);
+            Console.Error.WriteLine($"{reason} Keeping project-level selection for {Path.GetFileNameWithoutExtension(path)} and its dependents.");
+        }
+
+        // A failure that names no project in the repository could affect all of them.
+        bool Failed()
+        {
+            var failed = false;
+            while (failures.TryDequeue(out var message))
+            {
+                // Restore warnings do not affect the compilation. FirstErrorAsync still checks that it binds.
+                if (IsRestoreWarning(message, RestoreAssets(projects, workspace.CurrentSolution), loadStarted))
+                {
+                    continue;
+                }
+
+                var named = repository.Select(p => Path.GetFullPath(p.Path))
+                    .Where(path => message.Contains(path, Repository.PathComparison)).ToArray();
+                foreach (var path in named)
+                {
+                    Unresolve(path, message);
+                }
+
+                if (named.Length == 0)
+                {
+                    failed = true;
+                    Console.Error.WriteLine(message);
+                }
+            }
+
+            return failed;
         }
     }
 }

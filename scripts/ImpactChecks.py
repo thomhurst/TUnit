@@ -166,11 +166,11 @@ def benchmark_leaf(temp, size=70):
         if not extra:
             expected = ["Impact selected 2 of 2"]
         else:
-            expected = [f"3 of {size} projects in scope", "workspace loads 1", "Impact selected 1 of 2", ".Edited."]
+            expected = [f"3 of {size} projects in scope", "Impact selected 1 of 2", ".Edited."]
             if trial == "cold":
-                expected.append("cache hits 0, cache misses 3")
+                expected.extend(["workspace loads 1", "cache hits 0, cache misses 3"])
             else:
-                expected.append("cache hits 3, cache misses 0")
+                expected.extend(["workspace loads 0", "cache hits 3, cache misses 0"])
         if any(text not in result for text in expected) or (extra and ".Unchanged." in result):
             raise RuntimeError(f"Unexpected {trial} leaf selection: {result}")
         progress = [line for line in result.splitlines() if "Impact semantic analysis" in line]
@@ -1037,6 +1037,8 @@ public sealed class Summary
     [Key("ids")] public List<Guid> Ids { get; set; } = [];
 }
 public static class Wire { public static byte[] Write(Summary summary) => MessagePackSerializer.Serialize(summary); }
+[MessagePackObject]
+public sealed class Removable { [Key("v")] public int V { get; set; } }
 public sealed class Plain { public int X { get; set; } }
 """)
     # A project that the suite does not load.
@@ -1062,6 +1064,9 @@ public class WireTests { [Test] public async Task Writes() => await Assert.That(
         ("an added message type", [(code, "public static class Wire", '[MessagePackObject]\npublic sealed class Unused { [Key("x")] public int X { get; set; } }\npublic static class Wire')], set()),
         ("a type that became a message type", [(code, "public sealed class Plain { public int X", message)], set()),
         ("the same and a file of a project the suite does not load", [(code, "public sealed class Plain { public int X", message), (other, '"hi"', '"hello"')], set()),
+        # Removing or renaming an unrelated [MessagePackObject] type must not keep tests using other registered message types (#8190).
+        ("a removed message type", [(code, '[MessagePackObject]\npublic sealed class Removable { [Key("v")] public int V { get; set; } }\n', "")], set()),
+        ("a renamed message type", [(code, 'public sealed class Removable', 'public sealed class Renamed')], set()),
     ]
     for name, edits, expected in cases:
         for file, old, new in edits:
@@ -1312,6 +1317,166 @@ def branches(temp):
 
 
 
+def warm_cache_and_export(temp, feed, version):
+    # End-to-end verification for #8193, #8194, #8195, #8196, #8197, #8198, #8199, #8200, #8201, #8202.
+    repo = temp / "warm-export"
+    for directory in ("Lib", "SuiteA", "SuiteB"):
+        (repo / directory).mkdir(parents=True)
+    for file in ("global.json", "Directory.Packages.props"):
+        shutil.copy(ROOT / file, repo)
+    (repo / ".gitignore").write_text("bin/\nobj/\nTestResults/\n")
+    (repo / "Lib/Lib.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>'
+        '<ItemGroup><AdditionalFiles Include="BannedSymbols.txt" /></ItemGroup></Project>')
+    (repo / "Lib/BannedSymbols.txt").write_text("M:System.Console.Beep\n")
+    (repo / "Lib/Messages.resx").write_text(
+        '<?xml version="1.0" encoding="utf-8"?><root>'
+        '<data name="Greeting"><value>Hello</value></data>'
+        '<data name="Farewell"><value>Bye</value></data></root>')
+    for i in range(1, 6):
+        (repo / f"Lib/Extra{i}.cs").write_text(f"namespace Lib; public static class Extra{i} {{ public static int V() => {i}; }}")
+    lib_cs = repo / "Lib/Lib.cs"
+    lib_cs.write_text("""using System.Resources;
+namespace Lib;
+public static class Adder { public static int Add(int a, int b) => a + b; }
+public static class Codes { public const string NotFound = "NOT_FOUND"; }
+public interface IClient { void A(string x); void B(int y); }
+public abstract class HubBase<T> where T : class { public T? Clients { get; set; } }
+public sealed class MyHub : HubBase<IClient> { public int Ping() => 1; }
+public static class Greeter
+{
+    private static readonly ResourceManager Resources = new("Lib.Messages", typeof(Greeter).Assembly);
+    public static string Greet() => Resources.GetString("Greeting")!;
+}
+""")
+    imports = "".join(f'<Import Project={quoteattr(str(ROOT / "eng" / file))}/>'
+                      for file in ["TestProject.props", "TestProject.targets"])
+    for name, body in [
+        ("SuiteA", """using Lib;
+public class SuiteATests
+{
+    [Test] public async Task Adds() => await Assert.That(Adder.Add(1, 2)).IsEqualTo(3);
+    [Test] public async Task Greets() => await Assert.That(Greeter.Greet()).IsEqualTo("Hello");
+    [Test] public async Task Pings() => await Assert.That(new MyHub().Ping()).IsEqualTo(1);
+    [Test] public async Task ReadsCode() => await Assert.That(Codes.NotFound).IsEqualTo("NOT_FOUND");
+}"""),
+        ("SuiteB", """using Lib;
+public class SuiteBTests
+{
+    [Test] public async Task Unrelated() => await Assert.That(1 + 1).IsEqualTo(2);
+}"""),
+    ]:
+        (repo / f"{name}/{name}.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFrameworks>net10.0</TargetFrameworks>'
+            f'<LangVersion>preview</LangVersion><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
+            f'<RestoreAdditionalProjectSources>{escape(feed.as_posix())}</RestoreAdditionalProjectSources></PropertyGroup>'
+            f'<ItemGroup><PackageReference Include="TUnit.Impact" VersionOverride="{version}-beta"/>'
+            f'<ProjectReference Include="../Lib/Lib.csproj"/></ItemGroup>{imports}</Project>')
+        (repo / f"{name}/Tests.cs").write_text(body)
+    commit(repo)
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+
+    def run_impact(cwd, *args, env=None):
+        merged = {**os.environ, **(env or {})}
+        result = subprocess.run(["dotnet", str(HOST), "impact", "--action", *args],
+                                cwd=cwd, capture_output=True, text=True, env=merged, check=True)
+        return result.stdout, result.stderr
+
+    # 1. Prime semantic call index on a clean tree (#8200) and export it.
+    cache_dir = temp / "prime-cache"
+    _, prime_log = run_impact(repo, "index", "--semantic", "--configuration", "Release", "--no-build", "--verbose",
+                              env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if "cache misses 3" not in prime_log:
+        raise RuntimeError(f"Expected priming to index all 3 projects: {prime_log}")
+    archive = temp / "semantic-cache.br"
+    run_impact(repo, "cache", "--cache", "export", "--archive", str(archive), "--configuration", "Release",
+               env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+
+    # 2. Import into a fresh clone at a different path and verify cache hits (#8200).
+    fresh = temp / "fresh-clone"
+    run(temp, "git", "clone", "--quiet", str(repo), str(fresh))
+    run(fresh, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(fresh, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    fresh_cache = temp / "fresh-cache"
+    run_impact(fresh, "cache", "--cache", "import", "--archive", str(archive), "--configuration", "Release",
+               env={"TUNIT_IMPACT_CACHE": str(fresh_cache)})
+    fresh_lib = fresh / "Lib/Lib.cs"
+    fresh_lib.write_text(fresh_lib.read_text().replace("a + b", "b + a"))
+    run_impact(fresh, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(fresh_cache)})
+    _, fresh_log = run_impact(fresh, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                              env={"TUNIT_IMPACT_CACHE": str(fresh_cache)})
+    if "cache hits 3, cache misses 0" not in fresh_log or "workspace " not in fresh_log:
+        raise RuntimeError(f"Imported semantic cache did not hit in fresh clone: {fresh_log}")
+    import re
+    prime_indexed = int(re.search(r"files indexed (\d+),", prime_log).group(1))
+    fresh_indexed = int(re.search(r"files indexed (\d+),", fresh_log).group(1))
+    if fresh_indexed >= prime_indexed - 5:
+        raise RuntimeError(f"Imported semantic cache rebound unchanged files (prime={prime_indexed}, fresh={fresh_indexed}): {fresh_log}")
+
+    # 3. Warm run with added static method (#8196, #8198, #8201, #8202): 0 workspace loads, 1 file bound, 0 tests kept!
+    lib_cs.write_text(lib_cs.read_text().replace("a + b;", "a + b; public static int Twice(int x) => x * 2;"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    added_plan, added_log = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                                       env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if "workspace loads 0," not in added_log or "cache hits 3, cache misses 0" not in added_log or "files indexed 1," not in added_log:
+        raise RuntimeError(f"Expected warm symbol-level hit with 0 workspace loads and 1 file bound: {added_log}")
+    if "Adds" in added_plan or "Pings" in added_plan or "ReadsCode" in added_plan:
+        raise RuntimeError(f"Unused added method kept tests: {added_plan}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 4. Analyzer-only AdditionalFiles edit (#8194) keeps 0 tests.
+    (repo / "Lib/BannedSymbols.txt").write_text("M:System.Console.Beep\nM:System.Console.Clear\n")
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    banned_plan, _ = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release",
+                                env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if any(t in banned_plan for t in ("Adds", "Greets", "Pings", "ReadsCode", "Unrelated")):
+        raise RuntimeError(f"Analyzer-only AdditionalFiles kept tests: {banned_plan}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 5. .resx single-key edit (#8193) keeps only Greets.
+    (repo / "Lib/Messages.resx").write_text((repo / "Lib/Messages.resx").read_text().replace("Hello", "Hi"))
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    resx_plan, _ = run_impact(repo, "explain", "--base", "HEAD", "--semantic", "--reachable", "--configuration", "Release",
+                              env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    if "Greets" not in resx_plan or any(t in resx_plan for t in ("Adds", "Pings", "ReadsCode", "Unrelated")):
+        raise RuntimeError(f".resx edit kept wrong tests: {resx_plan}")
+    run(repo, "git", "checkout", "-q", ".")
+
+    # 6. Multi-project --impact-export <dir> (#8195) + replay on prebuilt host!
+    lib_cs.write_text(lib_cs.read_text().replace("a + b", "b + a"))
+    run(repo, "dotnet", "build", "SuiteA/SuiteA.csproj", "-c", "Release")
+    run(repo, "dotnet", "build", "SuiteB/SuiteB.csproj", "-c", "Release")
+    export_dir = temp / "exported-plans"
+    export_json, _ = run_impact(repo, "list", "--base", "HEAD", "--configuration", "Release", "--no-build",
+                                "--semantic", "--reachable", "--impact-export", str(export_dir), "--json",
+                                env={"TUNIT_IMPACT_CACHE": str(cache_dir)})
+    exported = {item["project"]: item for item in json.loads(export_json)}
+    if exported["SuiteA/SuiteA.csproj"]["selectedTests"] != 1 or exported["SuiteA/SuiteA.csproj"]["empty"]:
+        raise RuntimeError(f"Wrong SuiteA exported plan: {exported}")
+    if not exported["SuiteB/SuiteB.csproj"]["empty"] or exported["SuiteB/SuiteB.csproj"]["selectedTests"] != 0:
+        raise RuntimeError(f"Expected verified empty plan for SuiteB: {exported}")
+    replay = run(repo, "dotnet", "SuiteA/bin/Release/net10.0/SuiteA.dll", "--impact-plan", exported["SuiteA/SuiteA.csproj"]["plan"])
+    if "Replaying Impact plan SHA-256 " + exported["SuiteA/SuiteA.csproj"]["planSha256"] not in replay or "total: 1" not in replay:
+        raise RuntimeError(f"Replaying exported plan did not select 1 test: {replay}")
+
+    # 7. Concurrent runs sharing a fresh cache (#8197) share Lib's semantic index via single-flight locking.
+    con_cache = temp / "concurrent-cache"
+    run_impact(repo, "index", "--configuration", "Release", "--no-build", env={"TUNIT_IMPACT_CACHE": str(con_cache)})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_a = pool.submit(run_impact, repo, "explain", "--project", "SuiteA/SuiteA.csproj", "--base", "HEAD",
+                          "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                          env={"TUNIT_IMPACT_CACHE": str(con_cache)})
+        f_b = pool.submit(run_impact, repo, "explain", "--project", "SuiteB/SuiteB.csproj", "--base", "HEAD",
+                          "--semantic", "--reachable", "--configuration", "Release", "--verbose",
+                          env={"TUNIT_IMPACT_CACHE": str(con_cache)})
+        _, log_a = f_a.result()
+        _, log_b = f_b.result()
+    if not ("cache hits 1, cache misses 1" in log_a or "cache hits 1, cache misses 1" in log_b):
+        raise RuntimeError(f"Expected concurrent run to reuse Lib's index via single-flight lock:\nA: {log_a}\nB: {log_b}")
+    print("Verified priming, portable export/import, warm symbol-level hits, .resx, AdditionalFiles, multi-project plan export and concurrent cache locking.", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--benchmark", action="store_true")
@@ -1342,3 +1507,4 @@ if __name__ == "__main__":
             application_edits(Path(directory))
             mixed_edits(Path(directory))
             messagepack_registrations(Path(directory))
+            warm_cache_and_export(Path(directory), feed, version)

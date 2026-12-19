@@ -55,6 +55,12 @@ internal sealed class TypeChanges
     internal sealed record Container(string MetadataName, IReadOnlySet<string> Nested, IReadOnlySet<string> TypeParameters);
 
     internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
+    // Types whose member list changed without changing the type's own header or layout (#8198, #8199).
+    internal HashSet<string> MembersChanged { get; } = new(StringComparer.Ordinal);
+    // Interfaces that gained a member. Affects implementers of the interface (#8199).
+    internal HashSet<string> InterfaceMembersAdded { get; } = new(StringComparer.Ordinal);
+    // Specific members changed or added in a member-level edit (without marking the whole type in Types).
+    internal HashSet<string> ChangedMembers { get; } = new(StringComparer.Ordinal);
     // Methods whose body is the only change in their type.
     internal List<(MethodDeclarationSyntax Before, MethodDeclarationSyntax After)> Bodies { get; } = [];
     // Changed members of the changed types. "Type::*" means every member.
@@ -171,7 +177,67 @@ internal sealed class TypeChanges
             return true;
         }
 
-        Types.Add(key);
+        var headerUnchanged = before.Length > 0 && after.Length > 0 &&
+            old.Select(Header).SequenceEqual(current.Select(Header), StringComparer.Ordinal);
+        var oldMembers = MembersOf(old);
+        var members = MembersOf(current);
+        var texts = members.Select(Text).ToHashSet(StringComparer.Ordinal);
+        var oldTexts = oldMembers.Select(Text).ToHashSet(StringComparer.Ordinal);
+        var removedOrEdited = oldMembers.Where(member => !texts.Contains(Text(member))).ToArray();
+        var addedOrEdited = members.Where(member => !oldTexts.Contains(Text(member))).ToArray();
+
+        // Pair methods whose only difference is their body so a type that both edits a method body
+        // and adds a new member can still be narrowed at member level (#8198, #8199).
+        var bodyOld = new HashSet<SyntaxNode>();
+        var bodyNew = new HashSet<SyntaxNode>();
+        var bodyPairs = new List<(MethodDeclarationSyntax Before, MethodDeclarationSyntax After)>();
+        if (headerUnchanged && removedOrEdited.Length > 0 && addedOrEdited.Length > 0)
+        {
+            // Map original (with nested types / namespace) method nodes for matched body edits.
+            var origOldMethods = before.SelectMany(Methods).GroupBy(m => Text(WithoutBody(m)), StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+            var origNewMethods = after.SelectMany(Methods).GroupBy(m => Text(WithoutBody(m)), StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+            var newByHeader = addedOrEdited.OfType<MethodDeclarationSyntax>()
+                .GroupBy(m => Text(WithoutBody(m)), StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+            foreach (var oldGroup in removedOrEdited.OfType<MethodDeclarationSyntax>().GroupBy(m => Text(WithoutBody(m)), StringComparer.Ordinal))
+            {
+                if (oldGroup.Count() == 1 && newByHeader.TryGetValue(oldGroup.Key, out var newMatches) && newMatches.Length == 1 &&
+                    origOldMethods.TryGetValue(oldGroup.Key, out var origOld) && origOld.Length == 1 &&
+                    origNewMethods.TryGetValue(oldGroup.Key, out var origNew) && origNew.Length == 1)
+                {
+                    bodyOld.Add(oldGroup.First());
+                    bodyNew.Add(newMatches[0]);
+                    bodyPairs.Add((origOld[0], origNew[0]));
+                }
+            }
+        }
+
+        var trulyOld = removedOrEdited.Where(m => !bodyOld.Contains(m)).ToArray();
+        var trulyNew = addedOrEdited.Where(m => !bodyNew.Contains(m)).ToArray();
+
+        var isInterface = headerUnchanged && after.All(part => part is InterfaceDeclarationSyntax);
+        var isClassStructRecord = headerUnchanged && after.All(part => part is ClassDeclarationSyntax or RecordDeclarationSyntax or StructDeclarationSyntax);
+        var isLayoutSensitive = isClassStructRecord && after.Any(IsLayoutSensitive);
+        var canNarrowInterface = isInterface &&
+            trulyOld.All(IsNarrowableInterfaceMember) &&
+            trulyNew.All(IsNarrowableInterfaceMember);
+        var canNarrowAdditive = isClassStructRecord &&
+            trulyOld.Length == 0 &&
+            trulyNew.All(m => IsNarrowableAddedMember(m, isLayoutSensitive));
+        var memberLevelOnly = canNarrowInterface || canNarrowAdditive;
+
+        if (!memberLevelOnly)
+        {
+            Types.Add(key);
+        }
+        else
+        {
+            MembersChanged.Add(key);
+            Bodies.AddRange(bodyPairs);
+        }
+
         if (before.Length == 0 || after.Length == 0)
         {
             // A name can bind to an added type, or to another type of that name after a removal.
@@ -217,19 +283,23 @@ internal sealed class TypeChanges
             Members.Add(key + "::*");
         }
 
-        var oldMembers = MembersOf(old);
-        var members = MembersOf(current);
         // Members come from copies without nested types, which lose the using directives of the file.
         HashSet<string>? aliases = null;
-        var texts = members.Select(Text).ToHashSet(StringComparer.Ordinal);
-        var oldTexts = oldMembers.Select(Text).ToHashSet(StringComparer.Ordinal);
         var signatures = members.Select(member => Signature(member, true)).ToHashSet(StringComparer.Ordinal);
         var names = members.ToLookup(member => Signature(member, false), StringComparer.Ordinal);
-        foreach (var member in oldMembers.Where(member => !texts.Contains(Text(member))))
+        foreach (var member in memberLevelOnly ? trulyOld : removedOrEdited)
         {
             // An unchanged sibling must not hide a reference that this member lost.
             Edits.Add((member, names[Signature(member, false)].ToArray()));
-            AddKeys(key, member);
+            if (memberLevelOnly)
+            {
+                AddMemberLevelKeys(key, member);
+            }
+            else
+            {
+                AddKeys(key, member);
+            }
+
             // Nothing that remains leads to a hook that is gone. An implicit conversion can change the overload
             // of a call that never names the type.
             if (!signatures.Contains(Signature(member, true)))
@@ -272,9 +342,29 @@ internal sealed class TypeChanges
             }
         }
 
-        foreach (var member in members.Where(member => !oldTexts.Contains(Text(member))))
+        if (canNarrowInterface && trulyNew.Length > 0)
         {
-            AddKeys(key, member);
+            var oldMemberNames = oldMembers.SelectMany(DeclaredNames).ToHashSet(StringComparer.Ordinal);
+            var oldCounts = oldMembers.SelectMany(DeclaredNames).GroupBy(n => n, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+            var newCounts = members.SelectMany(DeclaredNames).GroupBy(n => n, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+            if (trulyNew.SelectMany(DeclaredNames).Any(n => !oldMemberNames.Contains(n) || newCounts.GetValueOrDefault(n) > oldCounts.GetValueOrDefault(n)))
+            {
+                InterfaceMembersAdded.Add(key);
+            }
+        }
+
+        foreach (var member in memberLevelOnly ? trulyNew : addedOrEdited)
+        {
+            if (memberLevelOnly)
+            {
+                AddMemberLevelKeys(key, member);
+            }
+            else
+            {
+                AddKeys(key, member);
+            }
         }
 
         return true;
@@ -591,6 +681,77 @@ internal sealed class TypeChanges
         BaseFieldDeclarationSyntax field => field.Declaration.Variables.Select(variable => variable.Identifier.ValueText),
         _ => []
     };
+
+    private static bool IsLayoutSensitive(SyntaxNode type) => type switch
+    {
+        StructDeclarationSyntax => true,
+        RecordDeclarationSyntax { ClassOrStructKeyword.RawKind: (int)SyntaxKind.StructKeyword } => true,
+        TypeDeclarationSyntax declaration => declaration.AttributeLists.SelectMany(list => list.Attributes).Any(attr =>
+            attr.Name.DescendantTokens().Last().ValueText is "StructLayout" or "StructLayoutAttribute"),
+        _ => false
+    };
+
+    private static bool IsNarrowableInterfaceMember(SyntaxNode member) => member switch
+    {
+        MethodDeclarationSyntax method => !SourceImpact.PatternMembers.Contains(method.Identifier.ValueText),
+        PropertyDeclarationSyntax property => !SourceImpact.PatternMembers.Contains(property.Identifier.ValueText),
+        EventDeclarationSyntax or EventFieldDeclarationSyntax => true,
+        _ => false
+    };
+
+    private static bool IsNarrowableAddedMember(SyntaxNode member, bool layoutSensitive)
+    {
+        if (member is MemberDeclarationSyntax decl && decl.Modifiers.Any(SyntaxKind.PartialKeyword))
+        {
+            return false;
+        }
+
+        return member switch
+        {
+            MethodDeclarationSyntax method => !SourceImpact.PatternMembers.Contains(method.Identifier.ValueText),
+            PropertyDeclarationSyntax property => !SourceImpact.PatternMembers.Contains(property.Identifier.ValueText) &&
+                (!layoutSensitive || property.Modifiers.Any(SyntaxKind.StaticKeyword) || !IsAutoProperty(property)),
+            EventDeclarationSyntax => true,
+            EventFieldDeclarationSyntax ev => !layoutSensitive || ev.Modifiers.Any(SyntaxKind.StaticKeyword),
+            FieldDeclarationSyntax field => field.Modifiers.Any(SyntaxKind.ConstKeyword) ||
+                !layoutSensitive || field.Modifiers.Any(SyntaxKind.StaticKeyword),
+            ConstructorDeclarationSyntax => true,
+            _ => false
+        };
+
+        static bool IsAutoProperty(PropertyDeclarationSyntax property) =>
+            property.ExpressionBody == null &&
+            property.AccessorList?.Accessors.Any(a => a.Body == null && a.ExpressionBody == null) == true;
+    }
+
+    private void AddMemberLevelKeys(string type, SyntaxNode member)
+    {
+        IEnumerable<string> keys = member switch
+        {
+            MethodDeclarationSyntax method => [method.Identifier.ValueText],
+            ConstructorDeclarationSyntax constructor => [constructor.Modifiers.Any(SyntaxKind.StaticKeyword) ? ".cctor" : ".ctor"],
+            PropertyDeclarationSyntax property => property.Initializer != null
+                ? DeclaredNames(property)
+                    .SelectMany(name => (string[])[name, "get_" + name, "set_" + name])
+                    .Concat(property.Modifiers.Any(SyntaxKind.StaticKeyword) ? [".cctor"] : [".initializers", ".ctor"])
+                : DeclaredNames(property).SelectMany(name => (string[])[name, "get_" + name, "set_" + name]),
+            EventDeclarationSyntax ev => DeclaredNames(ev).SelectMany(name => (string[])[name, "add_" + name, "remove_" + name]),
+            EventFieldDeclarationSyntax ev => ev.Declaration.Variables.Any(v => v.Initializer != null)
+                ? DeclaredNames(ev).SelectMany(name => (string[])[name, "add_" + name, "remove_" + name])
+                    .Concat(ev.Modifiers.Any(SyntaxKind.StaticKeyword) ? [".cctor"] : [".initializers", ".ctor"])
+                : DeclaredNames(ev).SelectMany(name => (string[])[name, "add_" + name, "remove_" + name]),
+            FieldDeclarationSyntax field when field.Modifiers.Any(SyntaxKind.ConstKeyword) => DeclaredNames(field),
+            FieldDeclarationSyntax field => DeclaredNames(field)
+                .Concat(field.Modifiers.Any(SyntaxKind.StaticKeyword) ? [".cctor"] : [".initializers", ".ctor"]),
+            _ => ["*"]
+        };
+        foreach (var k in keys)
+        {
+            var full = type + "::" + k;
+            Members.Add(full);
+            ChangedMembers.Add(full);
+        }
+    }
 
     private void AddKeys(string type, SyntaxNode member)
     {

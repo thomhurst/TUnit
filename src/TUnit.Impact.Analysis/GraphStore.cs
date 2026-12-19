@@ -67,11 +67,46 @@ internal sealed class GraphStore(string root, Repository repository, string conf
 
         if (pending.Count > 0)
         {
-            ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, inputItems, token);
-            var imports = result.SelectMany(p => p.Imports.Append(p.Path)).Distinct(Repository.PathsComparer)
-                .ToDictionary(f => f, HashFile, Repository.PathsComparer);
-            snapshot = new Snapshot(key, result, imports, EnvironmentDigest.Compute(imports.Keys));
-            await CacheFile.WriteAsync(graph, snapshot, token);
+            using var _ = await CacheFile.AcquireLockAsync(graph + ".lock", token);
+            // Re-check after acquiring the lock in case a concurrent run already evaluated the graph.
+            snapshot = await CacheFile.ReadAsync<Snapshot>(graph, token);
+            reusable = snapshot?.Key == key && snapshot.Environment == EnvironmentDigest.Compute(snapshot.Imports.Keys);
+            changed.Clear();
+            if (reusable)
+            {
+                foreach (var (file, digest) in snapshot!.Imports)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (HashFile(file) != digest)
+                    {
+                        changed.Add(file);
+                    }
+                }
+            }
+
+            previous = reusable ? snapshot!.Projects.ToDictionary(p => p.Path, Repository.PathsComparer) : [];
+            pending.Clear();
+            for (var i = 0; i < result.Length; i++)
+            {
+                var path = repository.Projects[i];
+                if (previous.TryGetValue(path, out var saved) && !changed.Contains(path) && !saved.Inputs.Overlaps(changed))
+                {
+                    result[i] = saved;
+                }
+                else
+                {
+                    pending.Add(i);
+                }
+            }
+
+            if (pending.Count > 0)
+            {
+                ProjectReader.Evaluate(repository, result, pending, configuration, runtime, workers, inputItems, token);
+                var imports = result.SelectMany(p => p.Imports.Append(p.Path)).Distinct(Repository.PathsComparer)
+                    .ToDictionary(f => f, HashFile, Repository.PathsComparer);
+                snapshot = new Snapshot(key, result, imports, EnvironmentDigest.Compute(imports.Keys));
+                await CacheFile.WriteAsync(graph, snapshot, token);
+            }
         }
 
         // The merge base imports the same SDK, so key it by the current environment digest.
@@ -86,17 +121,22 @@ internal sealed class GraphStore(string root, Repository repository, string conf
             var baseline = await CacheFile.ReadAsync<Snapshot>(baselinePath, token);
             if (baseline == null)
             {
-                try
+                using var _ = await CacheFile.AcquireLockAsync(baselinePath + ".lock", token);
+                baseline = await CacheFile.ReadAsync<Snapshot>(baselinePath, token);
+                if (baseline == null)
                 {
-                    baseline = await EvaluateBaselineAsync(workers, token);
-                    await CacheFile.WriteAsync(baselinePath, baseline, token);
-                }
-                catch (Exception error) when (error is not OperationCanceledException)
-                {
-                    token.ThrowIfCancellationRequested();
-                    Console.Error.WriteLine($"Cannot evaluate merge base. Selecting all projects. {error.Message}");
-                    BaselineUnavailable = true;
-                    return result;
+                    try
+                    {
+                        baseline = await EvaluateBaselineAsync(workers, token);
+                        await CacheFile.WriteAsync(baselinePath, baseline, token);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Console.Error.WriteLine($"Cannot evaluate merge base. Selecting all projects. {error.Message}");
+                        BaselineUnavailable = true;
+                        return result;
+                    }
                 }
             }
 
@@ -147,6 +187,15 @@ internal sealed class GraphStore(string root, Repository repository, string conf
                 project.Inputs.UnionWith(project.BaselineInputs);
                 project.References.UnionWith(project.BaselineReferences);
                 project.Packages.UnionWith(old.Packages);
+                project.AnalyzerInputs.UnionWith(old.AnalyzerInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                project.RuntimeInputs.UnionWith(old.RuntimeInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                foreach (var (resxPath, baseName) in old.EmbeddedResources)
+                {
+                    if (!resxPath.StartsWith("../", StringComparison.Ordinal))
+                    {
+                        project.EmbeddedResources.TryAdd(resxPath, baseName);
+                    }
+                }
             }
         }
     }

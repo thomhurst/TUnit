@@ -82,7 +82,14 @@ internal sealed class SourceImpact
     private readonly FileChange _rebound = new();
     // Generated files whose index mentions a changed name, with the names, until ResolveRebinds knows what their merge base mentioned.
     private readonly List<(string Path, FileChange Change, HashSet<string> Names, IReadOnlyCollection<Reachability.Part> Parts)> _pendingRebinds = [];
+    // Compile-time-only analyzer/config files (AdditionalFiles, .editorconfig, .globalconfig) that changed (#8194).
+    private readonly HashSet<string> _analyzerFiles = new(Repository.PathsComparer);
+    // Embedded .resx files compared by entry (#8193).
+    private readonly HashSet<string> _resxFiles = new(Repository.PathsComparer);
     private bool _typeLevel;
+
+    internal bool HasAnalyzerInputChanges => _analyzerFiles.Count > 0;
+    internal bool HasResxChanges => _resxFiles.Count > 0;
 
     internal SourceImpact()
     {
@@ -126,7 +133,7 @@ internal sealed class SourceImpact
     private void Opaque(string file, string reason) => _opaque.TryAdd(file, reason);
 
     /// <summary>Whether indexing the sources could narrow the selection of some project.</summary>
-    internal bool CanNarrow => Precise || _typeLevel;
+    internal bool CanNarrow => Precise || _typeLevel || _analyzerFiles.Count > 0 || _resxFiles.Count > 0;
 
     /// <summary>
     /// Whether <see cref="Reach"/> can judge the change. It needs every changed member in the index, except removed
@@ -137,7 +144,7 @@ internal sealed class SourceImpact
     /// <param name="files">The changed files that a project can use, or null for all of them.</param>
     internal bool CanFollow(IReadOnlySet<string>? files)
     {
-        if (Reach == null || Changed.Count == 0 && !_typeLevel ||
+        if (Reach == null || Changed.Count == 0 && !_typeLevel && _analyzerFiles.Count == 0 && _resxFiles.Count == 0 ||
             _removedReferences.Overlaps(_staticNames ??= _static.Where(key => !key.StartsWith("type:", StringComparison.Ordinal))
                 .Select(MemberOf).ToHashSet(StringComparer.Ordinal)))
         {
@@ -173,7 +180,7 @@ internal sealed class SourceImpact
             return false;
         }
 
-        _observable ??= Changed.Select(member => Reachability.MetadataName(TypeOf(member)) + "::" + MemberOf(member))
+        _observable ??= Changed.Concat(Touched.Members).Select(member => Reachability.MetadataName(TypeOf(member)) + "::" + MemberOf(member))
             .Concat(Touched.Types.Select(Reachability.MetadataName)).ToHashSet(StringComparer.Ordinal);
         return _observable.Contains(key) || _observable.Contains(TypeOf(key));
     }
@@ -183,7 +190,24 @@ internal sealed class SourceImpact
     /// <summary>Whether a declared link to this type or member can mean a changed type.</summary>
     internal bool TouchesLink(string name)
     {
-        if (Touched.Types.Count == 0)
+        if (Touched.Types.Count == 0 && Touched.MembersChanged.Count == 0 && Touched.Members.Count == 0)
+        {
+            return false;
+        }
+
+        if (name.Contains("::", StringComparison.Ordinal))
+        {
+            if (Touched.Members.Contains(name))
+            {
+                return true;
+            }
+        }
+        else if (Touched.MembersChanged.Contains(name))
+        {
+            return true;
+        }
+
+        if (Touched.Types.Count == 0 && Touched.InterfaceMembersAdded.Count == 0)
         {
             return false;
         }
@@ -194,7 +218,7 @@ internal sealed class SourceImpact
     }
 
     // An edit of only comments and whitespace changes no member, unless it moves a line that CallerLineNumber passes on.
-    public bool Precise => (Changed.Count > 0 || _files.Values.Any(change => change.OnlyTrivia)) && !_typeLevel && !MayRebind;
+    public bool Precise => (Changed.Count > 0 || _analyzerFiles.Count > 0 || _files.Values.Any(change => change.OnlyTrivia)) && !_typeLevel && !MayRebind;
 
     internal bool MayRebind => _mayRebind ??=
         _removedNames.Overlaps(_extensionNames) || _changedNames.Overlaps(_referencedNames);
@@ -214,17 +238,40 @@ internal sealed class SourceImpact
     };
 
     /// <param name="types">Whether an edit outside a method body can mark its type as changed. Only <see cref="Reachability"/> can follow that.</param>
-    internal static async Task<SourceImpact> ReadAsync(Repository repository, string[]? changes = null, bool types = false)
+    internal static async Task<SourceImpact> ReadAsync(Repository repository, string[]? changes = null, bool types = false,
+        ProjectInfo[]? projects = null, HashSet<string>? declaredFiles = null)
     {
         var impact = new SourceImpact();
         changes ??= repository.Changes;
-        var sources = changes.Where(file => file.EndsWith(".cs", StringComparison.Ordinal)).ToArray();
-        foreach (var file in changes.Except(sources, StringComparer.Ordinal))
+        var sources = new List<string>();
+        var analyzerFiles = new List<string>();
+        var resxFiles = new List<(string File, string[] BaseNames)>();
+
+        foreach (var file in changes)
         {
-            impact.Opaque(file, "it is not a C# file");
+            if (file.EndsWith(".cs", StringComparison.Ordinal))
+            {
+                sources.Add(file);
+            }
+            else if (IsAnalyzerOnly(file, projects, declaredFiles))
+            {
+                analyzerFiles.Add(file);
+            }
+            else if (types && file.EndsWith(".resx", StringComparison.OrdinalIgnoreCase) &&
+                     declaredFiles?.Contains(file) != true &&
+                     projects != null &&
+                     projects.Select(p => p.EmbeddedResources.GetValueOrDefault(file)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is { Length: > 0 } baseNames)
+            {
+                resxFiles.Add((file, baseNames));
+            }
+            else
+            {
+                impact.Opaque(file, "it is not a C# file");
+            }
         }
 
-        if (sources.Length == 0)
+        var toFetch = sources.Concat(analyzerFiles).Concat(resxFiles.Select(r => r.File)).ToArray();
+        if (toFetch.Length == 0)
         {
             return impact;
         }
@@ -232,12 +279,12 @@ internal sealed class SourceImpact
         HashSet<string> existing;
         try
         {
-            existing = (await Repository.GitAsync(repository.Root, ["ls-tree", "-z", "--name-only", repository.MergeBase, "--", .. sources]))
+            existing = (await Repository.GitAsync(repository.Root, ["ls-tree", "-z", "--name-only", repository.MergeBase, "--", .. toFetch]))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         }
         catch (InvalidOperationException error)
         {
-            foreach (var file in sources)
+            foreach (var file in toFetch)
             {
                 impact.Opaque(file, "git cannot list the files of the merge base: " + error.Message);
             }
@@ -245,27 +292,114 @@ internal sealed class SourceImpact
             return impact;
         }
 
+        async Task<(bool Ok, string? Original)> ReadOriginalAsync(string file)
+        {
+            if (!existing.Contains(file))
+            {
+                return (true, null);
+            }
+
+            try
+            {
+                return (true, await Repository.GitAsync(repository.Root, "show", $"{repository.MergeBase}:{file}"));
+            }
+            catch (InvalidOperationException error)
+            {
+                impact.Opaque(file, "git cannot read the version of the merge base: " + error.Message);
+                return (false, null);
+            }
+        }
+
         foreach (var file in sources)
         {
-            string? original = null;
-            if (existing.Contains(file))
+            var (ok, original) = await ReadOriginalAsync(file);
+            if (!ok)
             {
-                try
-                {
-                    original = await Repository.GitAsync(repository.Root, "show", $"{repository.MergeBase}:{file}");
-                }
-                catch (InvalidOperationException error)
-                {
-                    impact.Opaque(file, "git cannot read the version of the merge base: " + error.Message);
-                    continue;
-                }
+                continue;
             }
 
             impact.Originals[file] = original;
             impact.Read(file, original, File.Exists(file) ? await File.ReadAllTextAsync(file) : null, types);
         }
 
+        foreach (var file in analyzerFiles)
+        {
+            var (ok, original) = await ReadOriginalAsync(file);
+            if (!ok)
+            {
+                continue;
+            }
+
+            impact.Originals[file] = original;
+            impact.ReadAnalyzerFile(file, original);
+        }
+
+        foreach (var (file, baseNames) in resxFiles)
+        {
+            var (ok, original) = await ReadOriginalAsync(file);
+            if (!ok)
+            {
+                continue;
+            }
+
+            impact.Originals[file] = original;
+            impact.ReadResx(file, original, File.Exists(file) ? await File.ReadAllTextAsync(file) : null, baseNames);
+        }
+
         return impact;
+    }
+
+    internal static bool IsAnalyzerOnly(string file, ProjectInfo[]? projects, HashSet<string>? declaredFiles)
+    {
+        if (projects == null || declaredFiles?.Contains(file) == true)
+        {
+            return false;
+        }
+
+        if (projects.Any(p => p.RuntimeInputs.Contains(file)))
+        {
+            return false;
+        }
+
+        return projects.Any(p => p.AnalyzerInputs.Contains(file));
+    }
+
+    /// <summary>Records a compile-time-only analyzer/config file change (e.g. AdditionalFiles, .editorconfig, .globalconfig) (#8194).</summary>
+    internal void ReadAnalyzerFile(string file, string? before)
+    {
+        _analyzerFiles.Add(file);
+        _files[file] = new FileChange { Before = before, OnlyTrivia = true };
+    }
+
+    /// <summary>Records an entry-level diff of an embedded .resx file (#8193).</summary>
+    internal void ReadResx(string file, string? before, string? after, IReadOnlyCollection<string> baseNames)
+    {
+        _files[file] = new FileChange { Before = before };
+        if (baseNames.Count == 0)
+        {
+            Opaque(file, "cannot determine the resource base name");
+            return;
+        }
+
+        var changedKeys = ResxImpact.Diff(before, after, out var reason);
+        if (changedKeys == null)
+        {
+            Opaque(file, reason ?? "cannot compare .resx entries");
+            return;
+        }
+
+        _resxFiles.Add(file);
+        if (changedKeys.Count > 0)
+        {
+            _typeLevel = true;
+            foreach (var baseName in baseNames)
+            {
+                foreach (var key in changedKeys)
+                {
+                    Touched.Resources.Add(baseName + "::" + key);
+                }
+            }
+        }
     }
 
     /// <summary>Records the difference between two versions of a file, or that they cannot be compared.</summary>
@@ -326,7 +460,9 @@ internal sealed class SourceImpact
     /// Whether to compare what source generators write with what they wrote on the merge base. A changed type can change what a
     /// generator collects. So can an edit of only comments or one that moves lines: a generator can write a comment or a line.
     /// </summary>
-    internal bool ComparesGenerated => Touched.Types.Count > 0 || _files.Values.Any(change => change.OnlyTrivia || change.Lines is { Moves: true });
+    internal bool ComparesGenerated => Touched.Types.Count > 0 || Touched.MembersChanged.Count > 0 || Touched.Members.Count > 0 ||
+        _analyzerFiles.Count > 0 || _resxFiles.Count > 0 ||
+        _files.Values.Any(change => change.OnlyTrivia || change.Lines is { Moves: true });
 
     /// <summary>Records that generated output differs from that of the merge base, which the comparison of the sources did not see.</summary>
     internal void GeneratedChanged()
@@ -840,6 +976,9 @@ internal sealed class SourceImpact
 
         Touched.Types.UnionWith(changes.Types);
         Touched.Types.UnionWith(changes.NestedTypes);
+        Touched.MembersChanged.UnionWith(changes.MembersChanged);
+        Touched.InterfaceMembersAdded.UnionWith(changes.InterfaceMembersAdded);
+        Touched.Members.UnionWith(changes.ChangedMembers);
         _file.Types.UnionWith(changes.Types);
         _file.Types.UnionWith(changes.NestedTypes);
         _file.TypeMembers.UnionWith(changes.Members);
@@ -911,7 +1050,12 @@ internal sealed class SourceImpact
                 change.Changed.Contains(key + "::" + changed.Identifier.ValueText))
             {
                 // Its statements can read the same and name another type now.
-                Touched.Kept[key + "::" + changed.Identifier.ValueText] = new(StringComparer.Ordinal);
+                var methodKey = key + "::" + changed.Identifier.ValueText;
+                Touched.Kept[methodKey] = new(StringComparer.Ordinal);
+                if (Touched.DroppedTypes.Remove(methodKey))
+                {
+                    Touched.Dropped.Add(methodKey);
+                }
             }
             else
             {
@@ -933,6 +1077,62 @@ internal sealed class SourceImpact
 
     /// <summary>The changed files whose using directives need the workspace.</summary>
     internal IEnumerable<string> ImportFiles => _imports.Keys.Concat(_resolvedImports.Keys);
+
+    /// <summary>
+    /// Whether this project needs a Roslyn compilation to resolve aliases, bases, imports, caller lines,
+    /// or scoped static-member name rebinds on its cached files (#8202).
+    /// </summary>
+    internal bool NeedsCompilationForProject(ProjectInfo? project, IReadOnlySet<string>? visible,
+        IEnumerable<WorkspaceAnalysis.FileIndex> cachedFiles)
+    {
+        if (project != null)
+        {
+            foreach (var (file, change) in _files)
+            {
+                if (file.Length == 0 || !project.Inputs.Contains(file))
+                {
+                    continue;
+                }
+
+                if (change.Edited || _imports.ContainsKey(file) || _resolvedImports.ContainsKey(file) ||
+                    change.Attributes.Count > 0 || change.BaseNames.Count > 0 ||
+                    change.RemovedBases.Any(r => r.Scopes.Count > 0))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // Check if any cached file mentions a scoped changed static member name (CanName needs compilation)
+        // or a generated file mentions any changed name (PendingRebinds needs Before()).
+        var hasNamedChanges = _files.Any(pair => pair.Value.Names.Count > 0 &&
+            (pair.Key.Length == 0 || visible == null || visible.Contains(pair.Key)));
+        if (!hasNamedChanges)
+        {
+            return false;
+        }
+
+        foreach (var file in cachedFiles)
+        {
+            foreach (var (changedFile, change) in _files)
+            {
+                if (change.Names.Count == 0 || (changedFile.Length > 0 && visible != null && !visible.Contains(changedFile)))
+                {
+                    continue;
+                }
+
+                if (change.Names.Overlaps(file.Index.ReferencedNames))
+                {
+                    if (file.IsGenerated || change.Names.Any(n => file.Index.ReferencedNames.Contains(n) && !change.Unscoped.Contains(n) && change.Scopes.ContainsKey(n)))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Checks the global using aliases of a compilation. One can give an attribute of a removed member the meaning of a
@@ -1456,44 +1656,167 @@ internal sealed class SourceImpact
         }
     }
 
-    // The registrations of the current declaration that the merge base made in the same way, in the same order. Empty when the
-    // edit reordered or dropped a statement.
+    // The registrations of the current declaration that the merge base made in the same way, in the same order.
+    // When only registration statements or type-dispatch branches were added or removed (keeping relative order of surviving statements),
+    // records the types of dropped registrations/branches in Touched.DroppedTypes and keeps the surviving ones (#8190).
+    // Empty (and marks Touched.Dropped when a non-registration statement or duplicate was dropped) otherwise.
     private HashSet<string> Matched(string key, BaseMethodDeclarationSyntax old, BaseMethodDeclarationSyntax current)
     {
         var statements = Statements(current).ToArray();
-        var before = Statements(old).Select(statement => statement.Text).ToArray();
-        var kept = statements.GroupBy(statement => statement.Text, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var before = Statements(old).ToArray();
+        var remaining = statements.GroupBy(statement => statement.Text, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var surviving = new List<string>(before.Length);
+        var dropped = new List<(SyntaxNode Node, string Text)>();
         foreach (var statement in before)
         {
-            if (!kept.TryGetValue(statement, out var count) || count == 0)
+            if (remaining.TryGetValue(statement.Text, out var count) && count > 0)
             {
-                Touched.Dropped.Add(key);
-                return new(StringComparer.Ordinal);
+                remaining[statement.Text] = count - 1;
+                surviving.Add(statement.Text);
             }
-
-            kept[statement] = count - 1;
+            else
+            {
+                dropped.Add(statement);
+            }
         }
 
-        // The statements of the merge base, in their order, with others added between them. Reordered registrations can register
-        // something else for a type that two of them register, so they leave every registration changed.
-        var matched = new List<string>();
+        // The surviving statements of the merge base, in their order, with others added between them. Reordered registrations
+        // can register something else for a type that two of them register, so they leave every registration changed.
+        var matched = new List<string>(surviving.Count);
         var next = 0;
         foreach (var (node, text) in statements)
         {
-            if (next < before.Length && before[next] == text)
+            if (next < surviving.Count && surviving[next] == text)
             {
                 next++;
                 matched.Add(key + "#" + node.SpanStart.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
         }
 
-        return next == before.Length ? new(matched, StringComparer.Ordinal) : new(StringComparer.Ordinal);
+        if (next != surviving.Count)
+        {
+            if (dropped.Count > 0)
+            {
+                Touched.Dropped.Add(key);
+            }
+
+            return new(StringComparer.Ordinal);
+        }
+
+        if (dropped.Count == 0)
+        {
+            return new(matched, StringComparer.Ordinal);
+        }
+
+        // Dropping one of two identical statements (a duplicate) can change which registration wins for its type.
+        var survivingSet = new HashSet<string>(surviving, StringComparer.Ordinal);
+        var droppedTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (node, text) in dropped)
+        {
+            if (survivingSet.Contains(text) || RegistrationTypes(node) is not { Count: > 0 } types)
+            {
+                Touched.Dropped.Add(key);
+                return new(StringComparer.Ordinal);
+            }
+
+            droppedTypes.UnionWith(types);
+        }
+
+        if (!Touched.DroppedTypes.TryGetValue(key, out var allDropped))
+        {
+            Touched.DroppedTypes.Add(key, allDropped = new(StringComparer.Ordinal));
+        }
+
+        allDropped.UnionWith(droppedTypes);
+        return new(matched, StringComparer.Ordinal);
 
         // A call that an expression body makes is the same as that of a statement, which only adds a semicolon.
         static IEnumerable<(SyntaxNode Node, string Text)> Statements(BaseMethodDeclarationSyntax method) =>
             (method.ExpressionBody is { } arrow ? [arrow.Expression] : method.Body?.Statements ?? (IEnumerable<SyntaxNode>)[])
             .Select(statement => statement is ExpressionStatementSyntax { Expression: var expression } ? expression : statement)
             .Select(statement => (statement, string.Join(" ", statement.DescendantTokens().Select(token => token.Text))));
+
+        // Extracts the registered/dispatched type names from a registration call (*.Register*(...)) or a
+        // type-dispatch branch (if (type == typeof(T)) return ...;). Returns null for any other statement.
+        static HashSet<string>? RegistrationTypes(SyntaxNode node)
+        {
+            var types = new HashSet<string>(StringComparer.Ordinal);
+            if (node is IfStatementSyntax { Else: null, Condition: BinaryExpressionSyntax { RawKind: (int)SyntaxKind.EqualsExpression } condition } branch &&
+                (branch.Statement is BlockSyntax { Statements: [var only] } ? only : branch.Statement) is ReturnStatementSyntax { Expression: not null })
+            {
+                var typeOf = condition.Left as TypeOfExpressionSyntax ?? condition.Right as TypeOfExpressionSyntax;
+                if (typeOf != null)
+                {
+                    CollectTypeNames(typeOf.Type, types);
+                    return types.Count > 0 ? types : null;
+                }
+
+                return null;
+            }
+
+            if (node is InvocationExpressionSyntax call)
+            {
+                var invokedName = call.Expression switch
+                {
+                    MemberAccessExpressionSyntax access => access.Name,
+                    SimpleNameSyntax simple => simple,
+                    _ => null
+                };
+                if (invokedName == null || !invokedName.Identifier.ValueText.StartsWith("Register", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                if (invokedName is GenericNameSyntax generic)
+                {
+                    foreach (var arg in generic.TypeArgumentList.Arguments)
+                    {
+                        CollectTypeNames(arg, types);
+                    }
+                }
+
+                foreach (var typeOf in call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>())
+                {
+                    CollectTypeNames(typeOf.Type, types);
+                }
+
+                return types.Count > 0 ? types : null;
+            }
+
+            return null;
+        }
+
+        static void CollectTypeNames(TypeSyntax type, HashSet<string> result)
+        {
+            switch (type)
+            {
+                case ArrayTypeSyntax array:
+                    CollectTypeNames(array.ElementType, result);
+                    break;
+                case NullableTypeSyntax nullable:
+                    CollectTypeNames(nullable.ElementType, result);
+                    break;
+                default:
+                    var normalized = NormalizeType(type);
+                    if (normalized.Length > 0)
+                    {
+                        result.Add(normalized);
+                    }
+
+                    // For closed generic library wrappers like ILogger<Widget> or List<Guid>, also collect inner type arguments
+                    // so a repository type inside a library generic matches Reachability's OwnTypes extraction.
+                    foreach (var arg in type.DescendantNodes().OfType<TypeArgumentListSyntax>().SelectMany(list => list.Arguments))
+                    {
+                        CollectTypeNames(arg, result);
+                    }
+
+                    break;
+            }
+        }
+
+        static string NormalizeType(TypeSyntax type) =>
+            string.Concat(type.DescendantTokens().Select(token => token.Text)).Replace("global::", "", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -1587,6 +1910,10 @@ internal sealed class SourceImpact
             foreach (var key in methods.Keys)
             {
                 Touched.Kept[key] = new(StringComparer.Ordinal);
+                if (Touched.DroppedTypes.Remove(key))
+                {
+                    Touched.Dropped.Add(key);
+                }
             }
         }
 
@@ -1642,7 +1969,10 @@ internal sealed class SourceImpact
         }
 
         var types = changes.Types.Concat(changes.NestedTypes).ToHashSet(StringComparer.Ordinal);
-        var members = changes.Bodies.Select(pair => TypeChanges.Key(pair.After.Parent!) + "::" + pair.After.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+        var members = changes.Bodies.Select(pair => TypeChanges.Key(pair.After.Parent!) + "::" + pair.After.Identifier.ValueText)
+            .Concat(changes.ChangedMembers).ToHashSet(StringComparer.Ordinal);
+        Touched.MembersChanged.UnionWith(changes.MembersChanged);
+        Touched.InterfaceMembersAdded.UnionWith(changes.InterfaceMembersAdded);
         return (types, members);
     }
 
@@ -1664,6 +1994,10 @@ internal sealed class SourceImpact
                 method.Ancestors().OfType<TypeDeclarationSyntax>().Any(type => !bases[TypeChanges.Key(type)].Contains(BaseList(type), StringComparer.Ordinal)))
             {
                 Touched.Kept[key] = new(StringComparer.Ordinal);
+                if (Touched.DroppedTypes.Remove(key))
+                {
+                    Touched.Dropped.Add(key);
+                }
             }
         }
 

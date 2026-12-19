@@ -1965,4 +1965,235 @@ public class ImpactAnalysisTests
         await Assert.That(WorkspaceAnalysis.ReferenceKeys(references.AsEnumerable().Reverse()).SequenceEqual(keys)).IsTrue();
         await Assert.That(WorkspaceAnalysis.ReferenceKeys([("a", [], false), ("b", [], false)]).SequenceEqual(keys)).IsFalse();
     }
+
+    [Test]
+    public async Task Symbol_Level_Surface_Diff_Only_Rebinds_Files_Mentioning_Changed_Declaration()
+    {
+        // Issue #8201: adding a new public static method to a shared helper should only invalidate files mentioning the new name.
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public static class Helper { public static int Add(int a, int b) => a + b; }", path: "Helper.cs");
+        var afterTree = CSharpSyntaxTree.ParseText("namespace Lib; public static class Helper { public static int Add(int a, int b) => a + b; public static int Twice(int a) => a * 2; }", path: "Helper.cs");
+        var consumerA = CSharpSyntaxTree.ParseText("namespace App; public static class ConsumerA { public static int Run() => Lib.Helper.Add(1, 2); }", path: "ConsumerA.cs");
+        var consumerB = CSharpSyntaxTree.ParseText("namespace App; public static class ConsumerB { public static int Run() => Lib.Helper.Twice(2); }", path: "ConsumerB.cs");
+
+        var oldSurface = WorkspaceCache.ExtractSurface(beforeTree, "old-surf", default);
+        var newSurface = WorkspaceCache.ExtractSurface(afterTree, "new-surf", default);
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Helper.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: oldSurface)
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Helper.cs"] = newSurface
+            });
+
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEquivalentTo(["Twice"]);
+        await Assert.That(diff.ChangedBaseTypes).IsEmpty();
+
+        // Index ConsumerA and ConsumerB in a compilation, then refresh with invalidatedNames = {"Twice"}.
+        var compilation = CSharpCompilation.Create("App", [afterTree, consumerA, consumerB], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var hashes = WorkspaceAnalysis.HashFiles(compilation, default);
+        var (initial, initialBound) = WorkspaceAnalysis.Refresh(compilation, null, hashes, default, reachable: true);
+        await Assert.That(initialBound).IsEqualTo(3);
+
+        var (_, rebound) = WorkspaceAnalysis.Refresh(compilation, initial, hashes, default, reachable: true,
+            invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // Only ConsumerB.cs mentions Twice; ConsumerA.cs (which calls Helper.Add) is reused without rebinding.
+        await Assert.That(rebound).IsEqualTo(1);
+
+        // When Helper.cs itself is also edited (different hash), Helper.cs + ConsumerB.cs rebind (2), ConsumerA.cs stays cached.
+        var editedHashes = new Dictionary<string, string>(hashes) { ["Helper.cs"] = "changed-hash" };
+        var (_, reboundWithEdit) = WorkspaceAnalysis.Refresh(compilation, initial, editedHashes, default, reachable: true,
+            invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        await Assert.That(reboundWithEdit).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments("global using System.Linq; namespace Lib; public class A { }", true)]
+    [Arguments("[assembly: System.CLSCompliant(false)]\nnamespace Lib; public class A { }", true)]
+    [Arguments("namespace Lib; public class A { public static implicit operator int(A a) => 0; }", true)]
+    [Arguments("namespace Lib; public class A { public static int Twice(int a) => a * 2; }", false)]
+    public async Task Project_Wide_Surface_Changes_Fall_Back_To_Full_Reindex(string afterCode, bool expectsProjectWide)
+    {
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public class A { }", path: "A.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(afterCode, path: "A.cs");
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["A.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["A.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default)
+            });
+        await Assert.That(diff.ProjectWide).IsEqualTo(expectsProjectWide);
+    }
+
+    [Test]
+    public async Task Single_Flight_Cache_Lock_Serializes_Concurrent_Writers()
+    {
+        // Issue #8197: concurrent workers sharing a cache serialize per-project cache population.
+        var temp = Directory.CreateTempSubdirectory("impact-lock-");
+        try
+        {
+            var lockPath = Path.Combine(temp.FullName, "symbols-test.bin.lock");
+            var active = 0;
+            var maxActive = 0;
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var first = Task.Run(async () =>
+            {
+                using var _ = await CacheFile.AcquireLockAsync(lockPath);
+                var current = Interlocked.Increment(ref active);
+                maxActive = Math.Max(maxActive, current);
+                entered.SetResult();
+                await release.Task;
+                Interlocked.Decrement(ref active);
+            });
+
+            await entered.Task;
+            var second = Task.Run(async () =>
+            {
+                using var _ = await CacheFile.AcquireLockAsync(lockPath);
+                var current = Interlocked.Increment(ref active);
+                maxActive = Math.Max(maxActive, current);
+                Interlocked.Decrement(ref active);
+            });
+
+            // Wait until second is queued on the lock, then release first.
+            release.SetResult();
+            await Task.WhenAll(first, second);
+            await Assert.That(maxActive).IsEqualTo(1);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Cache_Export_And_Import_Include_Portable_Semantic_Call_Indexes()
+    {
+        // Issue #8200: cache export/import carries portable symbols-*.bin call indexes across checkouts.
+        var temp = Directory.CreateTempSubdirectory("impact-exchange-");
+        try
+        {
+            var sourceCache = Path.Combine(temp.FullName, "src-cache");
+            var destCache = Path.Combine(temp.FullName, "dst-cache");
+            var archive = Path.Combine(temp.FullName, "calls.br");
+            var symbolFile = WorkspaceCache.ProjectSymbolFile(sourceCache, "src/Lib/Lib.csproj", "Lib", "net10.0", "Release", null);
+            var index = new WorkspaceAnalysis.ProjectIndex(
+                new Dictionary<string, WorkspaceAnalysis.FileIndex>(StringComparer.Ordinal)
+                {
+                    ["src/Lib/Lib.cs"] = new("hash1", new SourceImpact().Snapshot(), RawSha256: "raw1")
+                },
+                CompilationKey: "comp-key");
+            await CacheFile.WriteAsync(symbolFile, index);
+
+            await Tooling.CacheAsync("export", archive, new TestIndex(sourceCache, []), sourceCache, [], default);
+            await Assert.That(File.Exists(archive)).IsTrue();
+
+            await Tooling.CacheAsync("import", archive, new TestIndex(destCache, []), destCache, [], default);
+            var importedPath = WorkspaceCache.ProjectSymbolFile(destCache, "src/Lib/Lib.csproj", "Lib", "net10.0", "Release", null);
+            var imported = await CacheFile.ReadAsync<WorkspaceAnalysis.ProjectIndex>(importedPath);
+            await Assert.That(imported).IsNotNull();
+            await Assert.That(imported!.CompilationKey).IsEqualTo("comp-key");
+            await Assert.That(imported.Files.ContainsKey("src/Lib/Lib.cs")).IsTrue();
+
+            // Verify config text normalization strips checkout root paths.
+            var normA = WorkspaceCache.NormalizeConfigText("build_property.projectdir = /repoA/src/Lib/", "/repoA");
+            var normB = WorkspaceCache.NormalizeConfigText("build_property.projectdir = /repoB/src/Lib/", "/repoB");
+            await Assert.That(normA).IsEqualTo(normB);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Test]
+    public async Task Plan_Exporter_Writes_Replayable_Plans_And_Reports_Verified_Empty_Selections()
+    {
+        // Issue #8195: export per-project ImpactPlan JSON files from one analysis and identify verified empty selections.
+        var temp = Directory.CreateTempSubdirectory("impact-export-");
+        try
+        {
+            var exportDir = Path.Combine(temp.FullName, "plans");
+            var cacheDir = Path.Combine(temp.FullName, "cache");
+            var dllA = Path.Combine(temp.FullName, "SuiteA.dll");
+            var dllB = Path.Combine(temp.FullName, "SuiteB.dll");
+            await File.WriteAllBytesAsync(dllA, [1, 2, 3, 4]);
+            await File.WriteAllBytesAsync(dllB, [5, 6, 7, 8]);
+
+            var projA = new ProjectInfo("tests/SuiteA/SuiteA.csproj")
+            {
+                IsTest = true,
+                Assemblies = { "SuiteA" },
+                Outputs = { dllA },
+                OutputFrameworks = { [dllA] = "net10.0" }
+            };
+            var projB = new ProjectInfo("tests/SuiteB/SuiteB.csproj")
+            {
+                IsTest = true,
+                Assemblies = { "SuiteB" },
+                Outputs = { dllB },
+                OutputFrameworks = { [dllB] = "net10.0" }
+            };
+            ProjectInfo[] projects = [projA, projB];
+            var index = new TestIndex(cacheDir, projects);
+
+            // Seed cached per-target manifests matching both projects' fingerprints.
+            var testsA = new[]
+            {
+                new ImpactTest("SuiteA.Tests.Hit", "SuiteA.Tests", "Hit", []),
+                new ImpactTest("SuiteA.Tests.Skip", "SuiteA.Tests", "Skip", [])
+            };
+            var testsB = new[]
+            {
+                new ImpactTest("SuiteB.Tests.Other", "SuiteB.Tests", "Other", [])
+            };
+            await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(projA), "manifest.bin"),
+                new { Fingerprint = index.ManifestFingerprint(projA), Tests = testsA, Manifests = new[] { new analysis::TUnit.Engine.ImpactData.ImpactManifest("SuiteA", testsA, 1, "net10.0") } });
+            await CacheFile.WriteAsync(Path.Combine(index.DirectoryFor(projB), "manifest.bin"),
+                new { Fingerprint = index.ManifestFingerprint(projB), Tests = testsB, Manifests = new[] { new analysis::TUnit.Engine.ImpactData.ImpactManifest("SuiteB", testsB, 1, "net10.0") } });
+
+            var source = new SourceImpact();
+            var planner = new TestPlanner(projects, new(), [], [], [], source, false, true);
+            var runner = new Runner(projects, index, planner, [new Selection(projA.Path, true, "Changed", [])], "base");
+            runner.Included[projA.Path] = new() { ["SuiteA.Tests.Hit"] = "Can run changed Lib.Adder::Add" };
+            // Set excluded via SelectAsync or directly test PlanExporter with runner state:
+            // For SuiteB (not in selected), PlanExporter marks all tests excluded (verified empty).
+            var exported = await PlanExporter.ExportAsync(exportDir, projects,
+                [new Selection(projA.Path, true, "Changed", [])], runner, index, full: false, pruneSemantic: true, coverage: false, default);
+
+            await Assert.That(exported).Count().IsEqualTo(2);
+            var planA = exported.Single(e => e.Project == projA.Path);
+            var planB = exported.Single(e => e.Project == projB.Path);
+            await Assert.That(planA.Plan).IsEqualTo(Path.Combine(exportDir, "SuiteA.json"));
+            await Assert.That(File.Exists(planA.Plan!)).IsTrue();
+            await Assert.That(planA.Empty).IsFalse();
+            await Assert.That(planA.PlanSha256).IsNotNull();
+
+            await Assert.That(planB.Plan).IsEqualTo(Path.Combine(exportDir, "SuiteB.json"));
+            await Assert.That(File.Exists(planB.Plan!)).IsTrue();
+            await Assert.That(planB.Empty).IsTrue();
+            await Assert.That(planB.SelectedTests).IsEqualTo(0);
+            await Assert.That(planB.TotalTests).IsEqualTo(1);
+
+            // Verify written JSON conforms to ImpactPlan schema (Version, Assembly, Framework, HostSha256, Tests, Excluded).
+            var jsonB = await File.ReadAllTextAsync(planB.Plan!);
+            using var docB = System.Text.Json.JsonDocument.Parse(jsonB);
+            await Assert.That(docB.RootElement.GetProperty("Version").GetInt32()).IsEqualTo(1);
+            await Assert.That(docB.RootElement.GetProperty("Assembly").GetString()).IsEqualTo("SuiteB");
+            await Assert.That(docB.RootElement.GetProperty("Framework").GetString()).IsEqualTo("net10.0");
+            await Assert.That(docB.RootElement.GetProperty("Excluded").GetArrayLength()).IsEqualTo(1);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
 }

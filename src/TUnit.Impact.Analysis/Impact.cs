@@ -44,6 +44,12 @@ internal sealed record ProjectInfo
     public HashSet<string> BaselineReferences { get; } = new(Repository.PathsComparer);
     // References that the output does not load, such as source generators.
     public HashSet<string> BuildReferences { get; } = new(Repository.PathsComparer);
+    // Compile-time-only inputs read by analyzers or source generators (AdditionalFiles, EditorConfigFiles, GlobalAnalyzerConfigFiles).
+    public HashSet<string> AnalyzerInputs { get; } = new(Repository.PathsComparer);
+    // Inputs that can be read at run time (EmbeddedResource, Content, RepositoryInput, CopyToOutputDirectory None, custom inputItems).
+    public HashSet<string> RuntimeInputs { get; } = new(Repository.PathsComparer);
+    // Embedded .resx files mapped to their neutral resource base name (e.g. "Lib.Messages").
+    public Dictionary<string, string> EmbeddedResources { get; } = new(Repository.PathsComparer);
 }
 
 internal sealed record Component

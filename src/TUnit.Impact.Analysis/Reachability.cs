@@ -28,6 +28,9 @@ internal sealed class Reachability
         public bool ConfiguresModel { get; set; }
         // Looks up members of a type it got at run time. The type belongs to some instance the test can create.
         public bool FindsMembers { get; set; }
+        // Looks up fields of a type it got at run time (e.g. GetFields). Only affected when a live type's members changed.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool FindsFields { get; set; }
         // Runs members it found by reflection, such as with MethodBase.Invoke. Those can be tests too.
         public bool InvokesMembers { get; set; }
         // The attributes on the member, its parameters and its return value, which reflection can construct without running it, and
@@ -61,11 +64,19 @@ internal sealed class Reachability
         // the comparison of its text with the merge base cannot see.
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool Positional { get; set; }
+        // Embedded resource entries read by this member: "BaseName::Key", "BaseName::*", "*::Key", or "*::*" (#8193).
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Resources { get; set; }
     }
 
     internal sealed class Type
     {
         public HashSet<string> Bases { get; set; } = [];
+        // In-source interfaces that this type directly implements (or inherits, for an interface).
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public HashSet<string>? Interfaces { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsInterface { get; set; }
         public HashSet<string> Members { get; set; } = [];
         // Members that code outside the repository, or the compiler, can call once an instance exists.
         public HashSet<string> Callbacks { get; set; } = [];
@@ -85,9 +96,17 @@ internal sealed class Reachability
     {
         internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> Members { get; } = new(StringComparer.Ordinal);
-        // Changed methods whose edit dropped a statement. A module initializer that only registers code then no longer registers
-        // what it dropped, which matters to code that uses a type it no longer registers, so it counts like other changed code.
+        // Types whose member list changed (e.g. added method/constant/property/field, or edited/added/removed interface member)
+        // without changing the type's own header or layout. Affects reflection/serialization via Name(type), not plain callers (#8198, #8199).
+        internal HashSet<string> MembersChanged { get; } = new(StringComparer.Ordinal);
+        // Interfaces that gained a member. Affects implementers of the interface, not classes that only name it as a generic base argument (#8199).
+        internal HashSet<string> InterfaceMembersAdded { get; } = new(StringComparer.Ordinal);
+        // Changed methods whose edit dropped a non-registration statement (or reordered/dropped a duplicate).
+        // A module initializer that only registers code then counts like other changed code.
         internal HashSet<string> Dropped { get; } = new(StringComparer.Ordinal);
+        // Changed registration-only initializers or type dispatchers whose edit dropped registration/dispatch statements
+        // for specific types. Only tests that use one of those dropped types are affected (#8190).
+        internal Dictionary<string, HashSet<string>> DroppedTypes { get; } = new(StringComparer.Ordinal);
         // Whether generated code could not be compared with that of the merge base, so any initializer may have dropped one.
         internal bool MayHaveDropped { get; set; }
         // Changed methods whose edit only added statements, with the registrations (Type::Method#position) that the merge base made
@@ -97,6 +116,8 @@ internal sealed class Reachability
         internal HashSet<string> Initialized { get; } = new(StringComparer.Ordinal);
         // Touched types whose code can bind its names to other types now, such as after a changed using directive.
         internal HashSet<string> Rebound { get; } = new(StringComparer.Ordinal);
+        // Changed, added or removed embedded .resx entries as "BaseName::Key" (#8193).
+        internal HashSet<string> Resources { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>Startup members run in every test host that loads the assembly: global hooks and module initializers.</summary>
@@ -158,6 +179,10 @@ internal sealed class Reachability
             }
 
             member.Positional |= source.Positional;
+            if (source.Resources != null)
+            {
+                (member.Resources ??= new(StringComparer.Ordinal)).UnionWith(source.Resources);
+            }
 
             member.Calls.UnionWith(source.Calls);
             member.Dispatches.UnionWith(source.Dispatches);
@@ -167,6 +192,7 @@ internal sealed class Reachability
             member.Unknown ??= source.Unknown;
             member.ConfiguresModel |= source.ConfiguresModel;
             member.FindsMembers |= source.FindsMembers;
+            member.FindsFields |= source.FindsFields;
             member.InvokesMembers |= source.InvokesMembers;
             member.Attributes.UnionWith(source.Attributes);
             foreach (var (type, members) in source.Registers)
@@ -184,6 +210,12 @@ internal sealed class Reachability
         {
             var type = _all.Type(key);
             type.Bases.UnionWith(source.Bases);
+            if (source.Interfaces != null)
+            {
+                (type.Interfaces ??= new(StringComparer.Ordinal)).UnionWith(source.Interfaces);
+            }
+
+            type.IsInterface |= source.IsInterface;
             type.Members.UnionWith(source.Members);
             type.Callbacks.UnionWith(source.Callbacks);
             type.ValueTypes.UnionWith(source.ValueTypes);
@@ -264,7 +296,8 @@ internal sealed class Reachability
     private sealed class Graph
     {
         private sealed record Node(string Key, int[] Calls, int[] Dispatches, int[] Creates, int[] Names, int[] Uses, string? Unknown, bool FindsMembers,
-            bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager, int[] Asks, bool Positional);
+            bool FindsFields, bool InvokesMembers, int[] Attributes, (int Type, int[] Members)[] Registers, bool OnlyRegisters, string[] Eager, int[] Asks, bool Positional,
+            string[] Resources);
         private sealed record TypeNode(int[] Bases, int[] Members, int[] Tests, int[] Callbacks, int[] ValueTypes, (int Slot, int[] Members)[] Implements);
 
         private readonly Dictionary<string, int> _members = new(StringComparer.Ordinal);
@@ -286,11 +319,14 @@ internal sealed class Reachability
         private readonly int _anyLibraryType;
         // Registrations for types that nothing used yet in this run.
         private readonly Dictionary<int, List<int[]>> _waiting = [];
+        // Dropped registrations/branches for types that nothing used yet in this run, mapped to the initializer/dispatcher key.
+        private readonly Dictionary<int, string> _waitingDropped = [];
         // Registrations of a changed module initializer that only registers, with its key. Each one counts as changed.
         private readonly Dictionary<int, string> _changedRegistrations = [];
         private readonly Stack<int> _pending = new();
         private readonly List<int> _liveTypes = [];
         private bool _findsMembers;
+        private bool _findsFields;
         // Whether code that the test reaches runs members that it finds, so a lookup can reach tests too.
         private bool _invokesMembers;
         // Changed members that the current sources no longer declare, by the type that declared them.
@@ -298,8 +334,10 @@ internal sealed class Reachability
         private string? _typeHit;
         // Judged once for all tests.
         private Touched? _touched;
-        private (int Types, int Members) _touchedCount;
+        private (int Types, int Members, int MembersChanged, int InterfaceMembersAdded, int Resources) _touchedCount;
         private bool[] _touchedTypes = [];
+        private bool[] _membersChanged = [];
+        private bool[] _resourceMatched = [];
         // A changed type nested in this one, possibly removed.
         private readonly Dictionary<int, string> _touchedInside = [];
         private int _run;
@@ -315,9 +353,9 @@ internal sealed class Reachability
             {
                 var node = new Node(key, Members(member.Calls), Members(member.Dispatches), Types(member.Creates),
                     Types(member.ConfiguresModel ? member.Names.Concat(source.ModelConfigurations) : member.Names),
-                    Types(member.Uses), member.Unknown, member.FindsMembers, member.InvokesMembers, Types(member.Attributes),
+                    Types(member.Uses), member.Unknown, member.FindsMembers, member.FindsFields, member.InvokesMembers, Types(member.Attributes),
                     member.Registers.Select(pair => (Id(_types, pair.Key), Members(pair.Value))).ToArray(), member.OnlyRegisters && !member.Ordinary,
-                    member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional);
+                    member.Eager?.ToArray() ?? [], Types(member.Asks ?? []), member.Positional, member.Resources?.ToArray() ?? []);
                 Set(nodes, Id(_members, key), node);
             }
 
@@ -384,14 +422,28 @@ internal sealed class Reachability
         // A change to a type also changes the types whose declarations use it, such as derived types.
         private void Touch(Touched touched)
         {
-            if (_touched == touched && _touchedCount == (touched.Types.Count, touched.Members.Count))
+            var counts = (touched.Types.Count, touched.Members.Count, touched.MembersChanged.Count, touched.InterfaceMembersAdded.Count, touched.Resources.Count);
+            if (_touched == touched && _touchedCount == counts)
             {
                 return;
             }
 
             _touched = touched;
-            _touchedCount = (touched.Types.Count, touched.Members.Count);
+            _touchedCount = counts;
             _touchedTypes = new bool[_typeNodes.Length];
+            _membersChanged = new bool[_typeNodes.Length];
+            _resourceMatched = new bool[_nodes.Length];
+            if (touched.Resources.Count > 0)
+            {
+                for (var i = 0; i < _nodes.Length; i++)
+                {
+                    if (_nodes[i] is { Resources.Length: > 0 } node &&
+                        node.Resources.Any(read => touched.Resources.Any(changed => ResxImpact.Matches(read, changed))))
+                    {
+                        _resourceMatched[i] = true;
+                    }
+                }
+            }
             _touchedInside.Clear();
             foreach (var key in touched.Types)
             {
@@ -405,6 +457,8 @@ internal sealed class Reachability
             }
 
             var users = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var derived = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var implementers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var (key, type) in _source.Types)
             {
                 foreach (var used in type.Uses.Concat(type.Bases))
@@ -416,9 +470,86 @@ internal sealed class Reachability
 
                     list.Add(key);
                 }
+
+                foreach (var baseType in type.Bases)
+                {
+                    if (!derived.TryGetValue(baseType, out var list))
+                    {
+                        derived.Add(baseType, list = []);
+                    }
+
+                    list.Add(key);
+                }
+
+                foreach (var iface in type.Interfaces ?? [])
+                {
+                    if (!implementers.TryGetValue(iface, out var list))
+                    {
+                        implementers.Add(iface, list = []);
+                    }
+
+                    list.Add(key);
+                }
             }
 
             var pending = new Stack<string>(touched.Types);
+
+            // An added interface member affects concrete implementers of that interface (and sub-interfaces' implementers),
+            // NOT classes that only name the interface as a generic base argument like HubBase<IClient> (#8199).
+            if (touched.InterfaceMembersAdded.Count > 0)
+            {
+                var ifacePending = new Stack<string>(touched.InterfaceMembersAdded);
+                var ifaceSeen = new HashSet<string>(StringComparer.Ordinal);
+                while (ifacePending.TryPop(out var iface))
+                {
+                    if (!ifaceSeen.Add(iface))
+                    {
+                        continue;
+                    }
+
+                    if (_types.TryGetValue(iface, out var ifaceId))
+                    {
+                        _membersChanged[ifaceId] = true;
+                    }
+
+                    foreach (var impl in implementers.GetValueOrDefault(iface) ?? [])
+                    {
+                        if (_source.Types.TryGetValue(impl, out var implType) && implType.IsInterface)
+                        {
+                            ifacePending.Push(impl);
+                        }
+                        else
+                        {
+                            pending.Push(impl);
+                        }
+                    }
+                }
+            }
+
+            // Reflection over a derived type sees inherited members from its base types.
+            if (touched.MembersChanged.Count > 0)
+            {
+                var memberPending = new Stack<string>(touched.MembersChanged);
+                var memberSeen = new HashSet<string>(StringComparer.Ordinal);
+                while (memberPending.TryPop(out var key))
+                {
+                    if (!memberSeen.Add(key))
+                    {
+                        continue;
+                    }
+
+                    if (_types.TryGetValue(key, out var id))
+                    {
+                        _membersChanged[id] = true;
+                    }
+
+                    foreach (var child in derived.GetValueOrDefault(key) ?? [])
+                    {
+                        memberPending.Push(child);
+                    }
+                }
+            }
+
             var seen = new HashSet<string>(StringComparer.Ordinal);
             while (pending.TryPop(out var key))
             {
@@ -454,8 +585,10 @@ internal sealed class Reachability
             _pending.Clear();
             _liveTypes.Clear();
             _findsMembers = false;
+            _findsFields = false;
             _invokesMembers = false;
             _waiting.Clear();
+            _waitingDropped.Clear();
             _changedRegistrations.Clear();
             _removed.Clear();
             _typeHit = null;
@@ -537,10 +670,27 @@ internal sealed class Reachability
                 }
 
                 // A changed module initializer that only registers code changes nothing until a registration runs.
-                var changes = changed.Contains(node.Key) || touched.Members.Contains(node.Key);
+                var changes = changed.Contains(node.Key) || touched.Members.Contains(node.Key) || _resourceMatched[current];
                 if (changes && (!node.OnlyRegisters || touched.MayHaveDropped || touched.Dropped.Contains(node.Key)))
                 {
                     return (node.Key, null);
+                }
+
+                // Dropped registration statements or dispatch branches only affect tests that use the dropped type(s) (#8190).
+                if (changes && node.OnlyRegisters && touched.DroppedTypes.TryGetValue(node.Key, out var droppedTypes))
+                {
+                    foreach (var droppedType in droppedTypes)
+                    {
+                        foreach (var typeId in ResolveDroppedTypes(droppedType))
+                        {
+                            if (_used[typeId] == _run)
+                            {
+                                return (node.Key, null);
+                            }
+
+                            _waitingDropped.TryAdd(typeId, node.Key);
+                        }
+                    }
                 }
 
                 // Of an edit that only added registrations, those that the merge base made too did not change.
@@ -611,6 +761,17 @@ internal sealed class Reachability
 
                 _findsMembers = finds;
                 _invokesMembers = invokes;
+                if (node.FindsFields && !_findsFields)
+                {
+                    _findsFields = true;
+                    for (var i = 0; i < _liveTypes.Count; i++)
+                    {
+                        if (_membersChanged[_liveTypes[i]])
+                        {
+                            _typeHit ??= TypeName(_liveTypes[i]);
+                        }
+                    }
+                }
 
                 foreach (var call in node.Calls)
                 {
@@ -689,11 +850,38 @@ internal sealed class Reachability
             }
 
             _used[type] = _run;
+            if (_waitingDropped.TryGetValue(type, out var droppedBy))
+            {
+                _typeHit ??= droppedBy;
+            }
+
             if (_waiting.Remove(type, out var registered))
             {
                 foreach (var members in registered)
                 {
                     PushAll(members);
+                }
+            }
+        }
+
+        private IEnumerable<int> ResolveDroppedTypes(string name)
+        {
+            if (_types.TryGetValue(name, out var exact))
+            {
+                yield return exact;
+                yield break;
+            }
+
+            // A syntactic name from the merge base may omit an enclosing or imported namespace.
+            if (!name.Contains('.', StringComparison.Ordinal))
+            {
+                var suffix = "." + name;
+                foreach (var (key, id) in _types)
+                {
+                    if (key.EndsWith(suffix, StringComparison.Ordinal))
+                    {
+                        yield return id;
+                    }
                 }
             }
         }
@@ -717,6 +905,10 @@ internal sealed class Reachability
             if (_findsMembers)
             {
                 Name(type, !_invokesMembers);
+            }
+            else if (_findsFields && _membersChanged[type])
+            {
+                _typeHit ??= TypeName(type);
             }
 
             if (_typeNodes[type] is not { } node)
@@ -764,6 +956,11 @@ internal sealed class Reachability
                 if (_removed.TryGetValue(type, out var removed))
                 {
                     _typeHit ??= removed;
+                }
+
+                if (_membersChanged[type])
+                {
+                    _typeHit ??= TypeName(type);
                 }
 
                 // Whoever received the type can look for the types nested in it.
@@ -828,7 +1025,9 @@ internal sealed class Reachability
     /// copies documentation comments, for example.
     /// </summary>
     internal static bool NamesItsInputs(string path) => path.Split('/', '\\') is [.., "System.Text.RegularExpressions.Generator" or
-        "System.Text.Json.SourceGeneration" or "Microsoft.Extensions.Logging.Generators" or "Microsoft.Interop.LibraryImportGenerator" or
+        "System.Text.Json.SourceGeneration" or "Microsoft.Extensions.Logging.Generators" or
+        "Microsoft.Interop.LibraryImportGenerator" or "Microsoft.Interop.ComInterfaceGenerator" or
+        "Microsoft.Interop.JavaScript.JSImportGenerator" or "Microsoft.Interop.SourceGeneration" or
         "TUnit.Core.SourceGenerator" or "TUnit.Assertions.SourceGenerator" or "TUnit.Assertions.Should.SourceGenerator" or "TUnit.Mocks.SourceGenerator", _, _];
 
     internal static IEnumerable<string> DeclaredMembers(SemanticModel model, CancellationToken token) => model.SyntaxTree.GetRoot(token).DescendantNodes()
@@ -863,6 +1062,7 @@ internal sealed class Reachability
 
         private readonly Dictionary<INamedTypeSymbol, string?> _keys = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ITypeSymbol, string?> _libraryKeys = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, string> _resourceBaseNames = new(SymbolEqualityComparer.Default);
         // While a module initializer is read: the types of the repository whose creation its registrations take to run no code.
         private HashSet<string>? _eager;
 
@@ -961,6 +1161,7 @@ internal sealed class Reachability
 
         private void AddDeclaration(Type node, INamedTypeSymbol type, SyntaxNode declaration)
         {
+            node.IsInterface = type.TypeKind == TypeKind.Interface;
             foreach (var parent in (declaration as BaseTypeDeclarationSyntax)?.BaseList?.Types.Select(parent => parent.Type) ?? [])
             {
                 node.Parents.Add(TypeChanges.BaseName(parent));
@@ -971,7 +1172,17 @@ internal sealed class Reachability
             }
 
             AddUses(node.Uses, type.BaseType);
-            foreach (var used in type.Interfaces.Concat(type.TypeParameters.SelectMany(parameter => parameter.ConstraintTypes)))
+            foreach (var iface in type.Interfaces)
+            {
+                if (InSource(iface))
+                {
+                    (node.Interfaces ??= new(StringComparer.Ordinal)).Add(TypeKey(iface));
+                }
+
+                AddUses(node.Uses, iface);
+            }
+
+            foreach (var used in type.TypeParameters.SelectMany(parameter => parameter.ConstraintTypes))
             {
                 AddUses(node.Uses, used);
             }
@@ -981,6 +1192,7 @@ internal sealed class Reachability
             foreach (var used in type.DelegateInvokeMethod is { } invoke ? invoke.Parameters.Select(parameter => parameter.Type).Append(invoke.ReturnType) : [])
             {
                 AddUses(node.Uses, used);
+                AddNames(node.ValueTypes, [used]);
             }
 
             // Reflection on the type can create these attributes. AddType covers the attributes of the other types themselves.
@@ -1073,7 +1285,9 @@ internal sealed class Reachability
             var initializers = part.Member(key + "::.initializers");
             if (type.BaseType is { } parent)
             {
-                AddNames(initializers.Names, AllTypeArguments(parent));
+                // A generic base class like Hub<IClient> cannot instantiate an interface type argument; calls through
+                // Clients.All.B(...) bind directly to IClient::B (#8199). Keep non-interface type arguments such as Marker in Outer<Marker>.
+                AddNames(initializers.Names, AllTypeArguments(parent), skipInterfaces: true);
                 if (InSource(parent))
                 {
                     node.Bases.Add(TypeKey(parent));
@@ -1204,15 +1418,35 @@ internal sealed class Reachability
                 part.Member(Key(associated)).Calls.Add(key);
             }
 
-            if (symbol is IFieldSymbol or IPropertySymbol)
+            if (symbol is IFieldSymbol field)
             {
-                // Data source attributes and initializers on a property or field apply to each instance.
-                part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
-                var type = (symbol as IFieldSymbol)?.Type ?? ((IPropertySymbol)symbol).Type;
+                // Constants never run at initialization time.
+                if (!field.IsConst && (syntax is VariableDeclaratorSyntax { Initializer: not null } || HasDataSource(symbol)))
+                {
+                    part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
+                }
+
+                // Reflection on the type can construct attributes declared on fields.
+                if (field.GetAttributes().Length > 0)
+                {
+                    part.Type(owner).Members.Add(key);
+                }
+
+                var type = field.Type;
                 AddNames(member.Names, HasDataSource(symbol) ? [type] : type is INamedTypeSymbol named ? named.TypeArguments : []);
             }
+            else if (symbol is IPropertySymbol property)
+            {
+                // Data source attributes and initializers on a property apply to each instance (or type if static).
+                if (syntax is PropertyDeclarationSyntax { Initializer: not null } || HasDataSource(symbol))
+                {
+                    part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
+                }
 
-            else if (symbol is IEventSymbol && syntax is VariableDeclaratorSyntax)
+                var type = property.Type;
+                AddNames(member.Names, HasDataSource(symbol) ? [type] : type is INamedTypeSymbol named ? named.TypeArguments : []);
+            }
+            else if (symbol is IEventSymbol && syntax is VariableDeclaratorSyntax { Initializer: not null })
             {
                 part.Member(owner + (symbol.IsStatic ? "::.cctor" : "::.initializers")).Calls.Add(key);
             }
@@ -1778,22 +2012,30 @@ internal sealed class Reachability
         private static IEnumerable<ITypeSymbol> AllTypeArguments(INamedTypeSymbol type) =>
             type.ContainingType is { IsGenericType: true } outer ? type.TypeArguments.Concat(AllTypeArguments(outer)) : type.TypeArguments;
 
-        private void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types)
+        private void AddNames(HashSet<string> names, IEnumerable<ITypeSymbol> types, bool skipInterfaces = false)
         {
             foreach (var type in types)
             {
                 if (type is IArrayTypeSymbol array)
                 {
-                    AddNames(names, [array.ElementType]);
+                    AddNames(names, [array.ElementType], skipInterfaces);
+                }
+                else if (type is IPointerTypeSymbol pointer)
+                {
+                    AddNames(names, [pointer.PointedAtType], skipInterfaces);
+                }
+                else if (type is IFunctionPointerTypeSymbol { Signature: var signature })
+                {
+                    AddNames(names, signature.Parameters.Select(parameter => parameter.Type).Append(signature.ReturnType), skipInterfaces);
                 }
                 else if (type is INamedTypeSymbol named)
                 {
-                    if (InSource(named))
+                    if (InSource(named) && (!skipInterfaces || named.TypeKind != TypeKind.Interface))
                     {
                         names.Add(TypeKey(named));
                     }
 
-                    AddNames(names, AllTypeArguments(named));
+                    AddNames(names, AllTypeArguments(named), skipInterfaces);
                 }
             }
         }
@@ -1887,8 +2129,13 @@ internal sealed class Reachability
                         AddAsks(member, arguments);
                         break;
                     case TypeOfExpressionSyntax typeOf when model.GetTypeInfo(typeOf.Type, token).Type is { } type:
-                        AddNames(member.Names, [type]);
-                        AddAsks(member, [type]);
+                        // typeof(T).Assembly passed to new ResourceManager(...) only identifies the embedding assembly,
+                        // not T's members (e.g. strongly-typed *.Designer.cs and ResourceManager fields) (#8193).
+                        if (!IsResourceManagerAssemblyArg(typeOf))
+                        {
+                            AddNames(member.Names, [type]);
+                            AddAsks(member, [type]);
+                        }
                         break;
                     case CommonForEachStatementSyntax loop:
                         var loopInfo = model.GetForEachStatementInfo(loop);
@@ -2107,11 +2354,22 @@ internal sealed class Reachability
                     return;
                 }
 
+                if (symbol.Symbol != null && FindsFields(symbol.Symbol))
+                {
+                    member.FindsFields |= TypeOfReceiver(expression) == null;
+                    return;
+                }
+
                 if (symbol.Symbol is { Name: "GetNestedType" or "GetNestedTypes" } && IsNamed(symbol.Symbol.ContainingType, "System.Type") &&
                     TypeOfReceiver(expression) is { } receiver && model.GetTypeInfo(receiver.Type, token).Type is INamedTypeSymbol outer && InSource(outer))
                 {
                     AddNames(member.Names, outer.GetTypeMembers());
                     return;
+                }
+
+                if (symbol.Symbol != null)
+                {
+                    RecordResourceRead(member, expression, symbol.Symbol);
                 }
 
                 AddSymbol(member, symbol.Symbol);
@@ -2120,6 +2378,216 @@ internal sealed class Reachability
                 {
                     member.Unknown ??= "dynamic";
                 }
+            }
+        }
+
+        private bool IsResourceManagerAssemblyArg(TypeOfExpressionSyntax typeOf) =>
+            typeOf.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assembly", Parent: ArgumentSyntax { Parent.Parent: BaseObjectCreationExpressionSyntax creation } } &&
+            IsNamed(model.GetTypeInfo(creation, token).Type, "System.Resources.ResourceManager");
+
+        // Tracks reads of embedded .resx resources through ResourceManager, IStringLocalizer, or Assembly manifest streams (#8193).
+        private void RecordResourceRead(Member member, ExpressionSyntax expression, ISymbol symbol)
+        {
+            if (expression is InvocationExpressionSyntax call && symbol is IMethodSymbol method && method.ContainingType is { } owner)
+            {
+                if (IsNamed(owner, "System.Resources.ResourceManager"))
+                {
+                    if (method.Name is "GetString" or "GetObject" or "GetStream")
+                    {
+                        var baseName = ResolveResourceManagerBaseName(ReceiverExpression(call.Expression));
+                        var key = call.ArgumentList.Arguments.FirstOrDefault()?.Expression is { } keyExpr &&
+                                  model.GetConstantValue(keyExpr, token) is { HasValue: true, Value: string literal }
+                            ? literal : "*";
+                        (member.Resources ??= new(StringComparer.Ordinal)).Add(baseName + "::" + key);
+                    }
+                    else if (method.Name == "GetResourceSet")
+                    {
+                        var baseName = ResolveResourceManagerBaseName(ReceiverExpression(call.Expression));
+                        (member.Resources ??= new(StringComparer.Ordinal)).Add(baseName + "::*");
+                    }
+                }
+                else if (IsStringLocalizer(owner))
+                {
+                    var receiverType = ReceiverExpression(call.Expression) is { } recv ? model.GetTypeInfo(recv, token).Type : owner;
+                    var baseName = ResolveLocalizerBaseName(receiverType ?? owner);
+                    if (method.Name == "GetString")
+                    {
+                        var key = call.ArgumentList.Arguments.FirstOrDefault()?.Expression is { } keyExpr &&
+                                  model.GetConstantValue(keyExpr, token) is { HasValue: true, Value: string literal }
+                            ? literal : "*";
+                        (member.Resources ??= new(StringComparer.Ordinal)).Add(baseName + "::" + key);
+                    }
+                    else if (method.Name == "GetAllStrings")
+                    {
+                        (member.Resources ??= new(StringComparer.Ordinal)).Add(baseName + "::*");
+                    }
+                }
+                else if (IsNamed(owner, "System.Reflection.Assembly") && method.Name is "GetManifestResourceStream" or "GetManifestResourceNames")
+                {
+                    var baseName = "*";
+                    if (method.Name == "GetManifestResourceStream" && call.ArgumentList.Arguments.FirstOrDefault()?.Expression is { } arg &&
+                        model.GetConstantValue(arg, token) is { HasValue: true, Value: string name })
+                    {
+                        baseName = name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase) ? name[..^".resources".Length] : name;
+                    }
+
+                    (member.Resources ??= new(StringComparer.Ordinal)).Add(baseName + "::*");
+                }
+            }
+            else if (expression is ElementAccessExpressionSyntax or ElementBindingExpressionSyntax &&
+                     symbol is IPropertySymbol { IsIndexer: true, ContainingType: { } indexerOwner } && IsStringLocalizer(indexerOwner))
+            {
+                var recv = expression is ElementAccessExpressionSyntax ea
+                    ? ea.Expression
+                    : expression.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault()?.Expression;
+                var receiverType = recv != null ? model.GetTypeInfo(recv, token).Type : indexerOwner;
+                var baseName = ResolveLocalizerBaseName(receiverType ?? indexerOwner);
+                var args = expression is ElementAccessExpressionSyntax elem ? elem.ArgumentList.Arguments : ((ElementBindingExpressionSyntax)expression).ArgumentList.Arguments;
+                var key = args.FirstOrDefault()?.Expression is { } keyExpr &&
+                          model.GetConstantValue(keyExpr, token) is { HasValue: true, Value: string literal }
+                    ? literal : "*";
+                (member.Resources ??= new(StringComparer.Ordinal)).Add(baseName + "::" + key);
+            }
+
+            static ExpressionSyntax? ReceiverExpression(ExpressionSyntax invoked) => invoked switch
+            {
+                MemberAccessExpressionSyntax access => access.Expression,
+                MemberBindingExpressionSyntax binding => binding.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault()?.Expression,
+                _ => null
+            };
+
+            static bool IsStringLocalizer(ITypeSymbol type) =>
+                IsNamed(type, "Microsoft.Extensions.Localization.IStringLocalizer") ||
+                IsNamed(type, "Microsoft.Extensions.Localization.StringLocalizerExtensions") ||
+                type.AllInterfaces.Any(i => IsNamed(i, "Microsoft.Extensions.Localization.IStringLocalizer"));
+
+            static string ResolveLocalizerBaseName(ITypeSymbol type)
+            {
+                if (type is INamedTypeSymbol named)
+                {
+                    if (IsNamed(named, "Microsoft.Extensions.Localization.IStringLocalizer") && named.TypeArguments is [var arg])
+                    {
+                        return arg.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+                    }
+
+                    foreach (var iface in named.AllInterfaces)
+                    {
+                        if (IsNamed(iface, "Microsoft.Extensions.Localization.IStringLocalizer") && iface.TypeArguments is [var ifaceArg])
+                        {
+                            return ifaceArg.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+                        }
+                    }
+                }
+
+                return "*";
+            }
+        }
+
+        private string ResolveResourceManagerBaseName(ExpressionSyntax? receiver)
+        {
+            if (receiver == null)
+            {
+                return "*";
+            }
+
+            while (receiver is ParenthesizedExpressionSyntax paren)
+            {
+                receiver = paren.Expression;
+            }
+
+            if (receiver is BaseObjectCreationExpressionSyntax direct)
+            {
+                return ExtractResourceManagerBaseName(direct, model) ?? "*";
+            }
+
+            var target = model.GetSymbolInfo(receiver, token).Symbol;
+            if (target == null)
+            {
+                return "*";
+            }
+
+            if (_resourceBaseNames.TryGetValue(target, out var cached))
+            {
+                return cached;
+            }
+
+            var resolved = ResolveFromSymbol(target);
+            _resourceBaseNames[target] = resolved;
+            return resolved;
+
+            string ResolveFromSymbol(ISymbol symbol)
+            {
+                foreach (var reference in symbol.DeclaringSyntaxReferences)
+                {
+                    var syntax = reference.GetSyntax(token);
+                    var semantic = syntax.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(syntax.SyntaxTree);
+                    if (syntax is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax init } &&
+                        ExtractResourceManagerBaseName(init, semantic) is { } fromInit)
+                    {
+                        return fromInit;
+                    }
+
+                    if (syntax is PropertyDeclarationSyntax prop)
+                    {
+                        foreach (var creation in prop.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
+                        {
+                            if (ExtractResourceManagerBaseName(creation, semantic) is { } fromProp)
+                            {
+                                return fromProp;
+                            }
+                        }
+                    }
+                }
+
+                // Strongly-typed Designer.cs or lazy-initialized fields assign new ResourceManager(...) inside the containing type.
+                if (symbol is IFieldSymbol or IPropertySymbol && symbol.ContainingType is { } containing)
+                {
+                    var found = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var typeRef in containing.DeclaringSyntaxReferences)
+                    {
+                        var typeSyntax = typeRef.GetSyntax(token);
+                        var semantic = typeSyntax.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(typeSyntax.SyntaxTree);
+                        foreach (var creation in typeSyntax.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
+                        {
+                            if (ExtractResourceManagerBaseName(creation, semantic) is { } name)
+                            {
+                                found.Add(name);
+                            }
+                        }
+                    }
+
+                    if (found.Count == 1)
+                    {
+                        return found.First();
+                    }
+                }
+
+                return "*";
+            }
+
+            string? ExtractResourceManagerBaseName(BaseObjectCreationExpressionSyntax creation, SemanticModel semantic)
+            {
+                if (semantic.GetTypeInfo(creation, token).Type is not { } createdType || !IsNamed(createdType, "System.Resources.ResourceManager"))
+                {
+                    return null;
+                }
+
+                if (creation.ArgumentList?.Arguments.FirstOrDefault()?.Expression is not { } firstArg)
+                {
+                    return null;
+                }
+
+                if (semantic.GetConstantValue(firstArg, token) is { HasValue: true, Value: string literal } && literal.Length > 0)
+                {
+                    return literal;
+                }
+
+                if (firstArg is TypeOfExpressionSyntax typeOf && semantic.GetTypeInfo(typeOf.Type, token).Type is { } resourceSource)
+                {
+                    return resourceSource.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+                }
+
+                return null;
             }
         }
 
@@ -2349,6 +2817,11 @@ internal sealed class Reachability
             IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name.StartsWith("Declared", StringComparison.Ordinal) && symbol.Name != "DeclaredFields" ||
             IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name.StartsWith("GetDeclared", StringComparison.Ordinal) && symbol.Name != "GetDeclaredField" ||
             IsNamed(symbol.ContainingType, "System.Reflection.RuntimeReflectionExtensions") && symbol.Name is not ("GetRuntimeField" or "GetRuntimeFields" or "GetMethodInfo");
+
+        private static bool FindsFields(ISymbol symbol) =>
+            IsNamed(symbol.ContainingType, "System.Type") && !symbol.IsStatic && symbol.Name is "GetField" or "GetFields" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.TypeInfo") && symbol.Name is "DeclaredFields" or "GetDeclaredField" ||
+            IsNamed(symbol.ContainingType, "System.Reflection.RuntimeReflectionExtensions") && symbol.Name is "GetRuntimeField" or "GetRuntimeFields";
 
         private static TypeOfExpressionSyntax? TypeOfReceiver(ExpressionSyntax expression) =>
             (expression as MemberAccessExpressionSyntax ?? (expression as InvocationExpressionSyntax)?.Expression as MemberAccessExpressionSyntax ??

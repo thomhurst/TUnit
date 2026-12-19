@@ -142,12 +142,46 @@ public class ImpactGeneratorTests
         await Assert.That(changed).IsEmpty();
         await Assert.That(source.Touched.Types).Contains("Catalog");
         await Assert.That(source.Touched.Members.Any(member => member.Contains("ItemCount", StringComparison.Ordinal))).IsTrue();
-        // The removed output may have registered types, or declared a constructor or field of a partial type that lives on.
-        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+        // A removed generated file without [ModuleInitializer] does not mark MayHaveDropped (#8190),
+        // while still marking Initialized for the partial type it declared a field in.
+        await Assert.That(source.Touched.MayHaveDropped).IsFalse();
         await Assert.That(source.Touched.Initialized).Contains("Catalog");
         // The output differs from the merge base, so selection works at the level of types, not of the members that changed.
         await Assert.That(source.Precise).IsFalse();
         await Assert.That(source.CanNarrow).IsTrue();
+    }
+
+    private sealed class WhileInitializer : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var items = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Item" },
+                (_, _) => true).Collect();
+            context.RegisterSourceOutput(items, (output, found) =>
+            {
+                if (found.Length > 0)
+                {
+                    output.AddSource("Init.g.cs", "public static class GeneratedInit { [System.Runtime.CompilerServices.ModuleInitializer] public static void Run() { } }");
+                }
+            });
+        }
+    }
+
+    [Test]
+    public async Task Removed_Generated_ModuleInitializer_Marks_MayHaveDropped()
+    {
+        using var workspace = new AdhocWorkspace();
+        var path = Path.GetFullPath("Generated/Code.cs");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+            metadataReferences: ImpactReachabilityTests.References, analyzerReferences: [new Generators(new WhileInitializer())]));
+        var document = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From("public class Other { }"), VersionStamp.Default)), filePath: path));
+        var current = document.Project;
+        var old = WorkspaceAnalysis.Before(current.Solution, new Dictionary<string, string?> { ["Generated/Code.cs"] = Code }, []);
+        var source = new SourceImpact();
+        await WorkspaceAnalysis.ChangedGeneratedAsync(source, current, old, new HashSet<string>(), default);
+        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
     }
 
     [Test]

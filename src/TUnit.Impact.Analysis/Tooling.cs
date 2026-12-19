@@ -148,13 +148,27 @@ internal static class Tooling
                     }
                 }
 
+                // Export portable semantic call indexes (symbols-*.bin) alongside recordings (#8200).
+                var semanticIndexes = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+                if (Directory.Exists(root))
+                {
+                    foreach (var symbolFile in Directory.EnumerateFiles(root, "symbols-*.bin", SearchOption.TopDirectoryOnly))
+                    {
+                        var bytes = await File.ReadAllBytesAsync(symbolFile, token);
+                        if (CacheFile.IsValidEnvelope(bytes))
+                        {
+                            semanticIndexes[Path.GetFileName(symbolFile)] = bytes;
+                        }
+                    }
+                }
+
                 var temp = file + "." + Guid.NewGuid().ToString("N");
                 try
                 {
                     await using (var stream = File.Create(temp))
                     await using (var compressed = new BrotliStream(stream, CompressionLevel.Fastest))
                     {
-                        await JsonSerializer.SerializeAsync(compressed, new Exchange(1, records), cancellationToken: token);
+                        await JsonSerializer.SerializeAsync(compressed, new Exchange(1, records, semanticIndexes.Count > 0 ? semanticIndexes : null), cancellationToken: token);
                     }
 
                     await CacheFile.PublishAsync(temp, file, token);
@@ -188,6 +202,24 @@ internal static class Tooling
                         // A shared cache is never trusted to exclude a test.
                         await CacheFile.WriteAsync(path, new Recorder.Recording("", null, hits, false, []), token);
                     }
+
+                    if (data.SemanticIndexes is { Count: > 0 })
+                    {
+                        Directory.CreateDirectory(root);
+                        foreach (var (name, bytes) in data.SemanticIndexes)
+                        {
+                            if (!IsPortableSymbolFileName(name) || !CacheFile.IsValidEnvelope(bytes))
+                            {
+                                continue;
+                            }
+
+                            var target = Path.Combine(root, name);
+                            if (!File.Exists(target))
+                            {
+                                await CacheFile.WriteRawAsync(target, bytes, token);
+                            }
+                        }
+                    }
                 }
 
                 break;
@@ -196,5 +228,12 @@ internal static class Tooling
         }
     }
 
-    private sealed record Exchange(int Version, Dictionary<string, Dictionary<string, string[]>> Projects);
+    private static bool IsPortableSymbolFileName(string name) =>
+        name.StartsWith("symbols-", StringComparison.Ordinal) &&
+        name.EndsWith(".bin", StringComparison.Ordinal) &&
+        name.Length > "symbols-.bin".Length &&
+        name.AsSpan("symbols-".Length, name.Length - "symbols-.bin".Length).IndexOfAnyExcept("0123456789ABCDEFabcdef") < 0;
+
+    private sealed record Exchange(int Version, Dictionary<string, Dictionary<string, string[]>> Projects,
+        Dictionary<string, byte[]>? SemanticIndexes = null);
 }

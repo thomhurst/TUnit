@@ -1123,19 +1123,28 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    [Arguments("a dropped registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); }", true)]
+    [Arguments("a dropped non-registration statement", "{ Registry.Register<Widget>(F); Setup(); }", "{ Registry.Register<Widget>(F); }", true)]
+    [Arguments("a dropped registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); }", false)]
     [Arguments("a dropped duplicate", "{ Registry.Register<Widget>(F); Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); }", true)]
     [Arguments("an added registration", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", false)]
     [Arguments("reordered registrations", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Gadget>(F);\n Registry.Register<Widget>(F); }", false)]
     [Arguments("an expression body that became a block", "=> Registry.Register<Widget>(F);", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", false)]
-    [Arguments("a block that dropped what became an expression body", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "=> Registry.Register<Widget>(F);", true)]
-    [Arguments("tokens that only join to the same text", "{ Registry.Register<Widget>(x => x is int); }", "{ Registry.Register<Widget>(x => xisint); }", true)]
+    [Arguments("a block that dropped what became an expression body", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "=> Registry.Register<Widget>(F);", false)]
+    [Arguments("tokens that only join to the same text", "{ Registry.Register<Widget>(x => x is int); }", "{ Registry.Register<Widget>(x => xisint); }", false)]
     public async Task An_Edit_That_Drops_A_Statement_Is_Recorded(string scenario, string before, string after, bool dropped)
     {
-        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; }";
+        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; static void Setup() { } }";
         var source = new SourceImpact { Reach = new() };
         await Assert.That(source.Compare(code.Replace("BODY", before), code.Replace("BODY", after))).IsTrue();
         await Assert.That(source.Touched.Dropped.Contains("Startup::Register")).IsEqualTo(dropped).Because(scenario);
+        if (scenario == "a dropped registration" || scenario == "a block that dropped what became an expression body")
+        {
+            await Assert.That(source.Touched.DroppedTypes["Startup::Register"]).Contains("Gadget").Because(scenario);
+        }
+        else if (scenario == "tokens that only join to the same text")
+        {
+            await Assert.That(source.Touched.DroppedTypes["Startup::Register"]).Contains("Widget").Because(scenario);
+        }
         // The output of a generator is compared the same way.
         var generated = new SourceImpact();
         generated.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", before)).GetRoot(), CSharpSyntaxTree.ParseText(code.Replace("BODY", after)).GetRoot());
@@ -1148,10 +1157,12 @@ public class ImpactReachabilityTests
     [Arguments("an expression body that became a block", "=> Registry.Register<Widget>(F);", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "Registry.Register<Widget>")]
     [Arguments("a duplicate that was added", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); Registry.Register<Widget>(F); }", "Registry.Register<Widget>")]
     [Arguments("reordered registrations", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Gadget>(F); Registry.Register<Widget>(F); }", null)]
-    [Arguments("a dropped registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); }", null)]
+    [Arguments("a dropped registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); }", "Registry.Register<Widget>")]
+    [Arguments("a renamed registration", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "{ Registry.Register<Widget>(F); Registry.Register<Other>(F); }", "Registry.Register<Widget>")]
+    [Arguments("a dropped non-registration statement", "{ Registry.Register<Widget>(F); Setup(); }", "{ Registry.Register<Widget>(F); }", null)]
     public async Task An_Edit_That_Only_Adds_Statements_Keeps_The_Others(string scenario, string before, string after, string? kept)
     {
-        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; }";
+        const string code = "static class Startup { internal static void Register() BODY static object F() => null!; static void Setup() { } }";
         var current = code.Replace("BODY", after);
         // The key that Reachability gives the registration: the initializer and where the call starts.
         string[] expected = kept == null ? [] : ["Startup::Register#" + current.IndexOf(kept, StringComparison.Ordinal)];
@@ -1162,6 +1173,87 @@ public class ImpactReachabilityTests
         var generated = new SourceImpact();
         generated.RecordDropped(CSharpSyntaxTree.ParseText(code.Replace("BODY", before)).GetRoot(), CSharpSyntaxTree.ParseText(current).GetRoot());
         await Assert.That(generated.Touched.Kept.GetValueOrDefault("Startup::Register") ?? []).IsEquivalentTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("removed message type", "Writes", false)]
+    [Arguments("removed message type", "Check", false)]
+    [Arguments("renamed message type", "Writes", false)]
+    [Arguments("renamed message type", "WritesRenamed", true)]
+    public async Task Removing_Or_Renaming_A_MessagePack_Type_Does_Not_Keep_Other_Message_Types(string edit, string test, bool hit)
+    {
+        // Issue #8190: deleting or renaming an unrelated [MessagePackObject] type removes its registration and factory branch,
+        // and must not keep tests that serialize other registered message types.
+        const string path = "obj/MessagePack.SourceGenerator/MessagePack.SourceGenerator.Generators.MessagePackGenerator/GeneratedMessagePackFormatterFactory.g.cs";
+        const string beforeLib = "namespace Lib { public sealed class Summary { } public sealed class SummaryFormatter { } public sealed class Other { } public sealed class OtherFormatter { } }";
+        var afterLib = edit == "removed message type"
+            ? "namespace Lib { public sealed class Summary { } public sealed class SummaryFormatter { } }"
+            : "namespace Lib { public sealed class Summary { } public sealed class SummaryFormatter { } public sealed class Renamed { } public sealed class RenamedFormatter { } }";
+        var source = new SourceImpact { Reach = new() };
+        source.Read("Lib.cs", beforeLib, afterLib, true);
+        var options = CSharpParseOptions.Default.WithPreprocessorSymbols("NET9_0_OR_GREATER");
+        var old = CSharpSyntaxTree.ParseText(Generated(("Summary", "Summary"), ("Other", "Other")), options, path);
+        var tree = CSharpSyntaxTree.ParseText(edit == "removed message type"
+            ? Generated(("Summary", "Summary"))
+            : Generated(("Summary", "Summary"), ("Renamed", "Renamed")), options, path);
+        var testSources = new List<SyntaxTree>
+        {
+            CSharpSyntaxTree.ParseText(Usings + App + afterLib, options, "Lib.cs"),
+            CSharpSyntaxTree.ParseText(Usings + "class Tests { [Test] public void Check() { } [Test] public void Writes() => MessagePack.MessagePackSerializer.Serialize(new Lib.Summary()); }", options, "Tests.cs"),
+            tree
+        };
+        if (edit == "renamed message type")
+        {
+            testSources.Add(CSharpSyntaxTree.ParseText(Usings + "class RenamedTests { [Test] public void WritesRenamed() => MessagePack.MessagePackSerializer.Serialize(new Lib.Renamed()); }", options, "RenamedTests.cs"));
+        }
+
+        var compilation = CSharpCompilation.Create("Fixture", testSources, References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = new HashSet<string> { path };
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true, generated: generated);
+        foreach (var (file, part) in index.Files)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], null, file == path ? path : null, compilation);
+        }
+
+        source.ResolveRebinds(new Dictionary<string, HashSet<string>>
+        {
+            [path] = old.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.SimpleNameSyntax>().Select(name => name.Identifier.ValueText).ToHashSet(StringComparer.Ordinal)
+        });
+        source.RecordDropped(old.GetRoot(), tree.GetRoot());
+        source.RecordInitialization(old.GetRoot(), tree.GetRoot());
+        source.CompareGenerated(path, old, tree);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, generated, default);
+        var reached = source.Reach.Follow(test == "WritesRenamed" ? "RenamedTests" : "Tests", test, ["Fixture"], source.Changed, source.Touched);
+        await Assert.That(reached.Hit is not null).IsEqualTo(hit).Because($"{edit} / {test}: {reached.Hit}");
+
+        static string Generated(params (string Type, string Formatter)[] types) => """
+            // <auto-generated/>
+            #nullable enable annotations
+            namespace MessagePack.Generated
+            {
+                internal sealed class GeneratedMessagePackFormatterFactory : MessagePack.MessagePackFormatterFactory
+                {
+                    public static readonly GeneratedMessagePackFormatterFactory Instance = new GeneratedMessagePackFormatterFactory();
+                    GeneratedMessagePackFormatterFactory() { }
+                    public override object? CreateFormatter(global::System.Type type)
+                    {
+            BRANCHES
+                        return null;
+                    }
+                }
+                internal static class GeneratedMessagePackRegistration
+                {
+                    [global::System.Runtime.CompilerServices.ModuleInitializer]
+                    internal static void Register()
+                    {
+            REGISTRATIONS
+                    }
+                }
+            }
+            """.Replace("BRANCHES", string.Join("\n", types.Select(type => $"            if (type == typeof(global::Lib.{type.Type})) return new global::Lib.{type.Formatter}Formatter();")))
+            .Replace("REGISTRATIONS", string.Join("\n", types.Select(type =>
+                $"            MessagePack.SourceGeneratedFormatterFactory.Instance.Register<global::Lib.{type.Type}>(GeneratedMessagePackFormatterFactory.Instance);")));
     }
 
     [Test]
