@@ -2148,6 +2148,46 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    public async Task A_Class_That_Derives_From_A_Changed_One_Through_An_Alias_Rebinds_Its_Implementers()
+    {
+        // Middle names Base only through a local alias; Derived inherits Run from GrandBase until Base redeclares it.
+        var beforeTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Base : GrandBase { }", path: "Base.cs");
+        var afterTree = CSharpSyntaxTree.ParseText("namespace Lib; public class Base : GrandBase { public new void Run() { } }", path: "Base.cs");
+        var grand = CSharpSyntaxTree.ParseText("namespace Lib; public class GrandBase { public void Run() { } } public interface IContract { void Run(); }", path: "GrandBase.cs");
+        var middle = CSharpSyntaxTree.ParseText("using Parent = Lib.Base; namespace Lib; public class Middle : Parent { }", path: "Middle.cs");
+        var derived = CSharpSyntaxTree.ParseText("namespace Lib; public class Derived : Middle, IContract { }", path: "Derived.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { grand, middle, derived, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Base.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Base.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Parent");
+        await Assert.That(diff.ChangedNames).Contains("Middle");
+        await Assert.That(diff.ChangedNames).Contains("Derived");
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, _) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        var implements = refreshed.Files["Derived.cs"].Reach!.SelectMany(part => part.Types).Where(pair => pair.Key == "Lib.Derived")
+            .SelectMany(pair => pair.Value.Implements).ToArray();
+        await Assert.That(implements.Any(pair => pair.Key.Contains("IContract") && pair.Value.Any(member => member.Contains("Lib.Base")))).IsTrue();
+    }
+
+    [Test]
     [Arguments("public enum Kind { First = 254, Second, Third = 7 }", "public enum Kind { First = 255, Second, Third = 7 }", new[] { "First", "Second" })]
     [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { First, Inserted, Second, Third }", new[] { "Inserted", "Second", "Third" })]
     [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { Second, First, Third }", new[] { "First", "Second", "Third" })]
