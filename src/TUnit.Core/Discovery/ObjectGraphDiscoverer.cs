@@ -41,7 +41,7 @@ internal readonly record struct DiscoveryError(string TypeName, string PropertyN
 /// rather than thrown, allowing discovery to continue despite individual property failures.
 /// </para>
 /// </remarks>
-internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
+internal sealed partial class ObjectGraphDiscoverer : IObjectGraphTracker
 {
     /// <summary>
     /// Maximum recursion depth for object graph discovery.
@@ -403,6 +403,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         TypeHierarchyCache.Clear();
         ShouldSkipTypeCache.Clear();
         FlattenedInitializerPropertiesCache.Clear();
+        FixtureProperties.Clear();
         MayHaveNestedObjectsCache.Clear();
         ClearDiscoveryErrors();
     }
@@ -715,13 +716,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             }
             catch (Exception ex)
             {
-                DiscoveryErrors.Add(new DiscoveryError(type.Name, propInfo.PropertyName, ex.Message, ex));
-
-                throw DataSourceException.FromNestedFailure(
-                    $"Failed to access property '{propInfo.PropertyName}' on type '{type.Name}' during object graph discovery. " +
-                    $"This may indicate that a data source or its nested dependencies failed to initialize. " +
-                    $"See inner exception for details.",
-                    ex);
+                throw InitializerPropertyFailure(type, propInfo.PropertyName, ex);
             }
         }
     }
@@ -780,18 +775,19 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             }
             catch (Exception ex)
             {
-                // Record error for diagnostics (still available via GetDiscoveryErrors())
-                DiscoveryErrors.Add(new DiscoveryError(type.Name, property.Name, ex.Message, ex));
-
-                // Propagate the exception with context about which property failed
-                // This ensures data source failures are reported as test failures
-                throw DataSourceException.FromNestedFailure(
-                    $"Failed to access property '{property.Name}' on type '{type.Name}' during object graph discovery. " +
-                    $"This may indicate that a data source or its nested dependencies failed to initialize. " +
-                    $"See inner exception for details.",
-                    ex);
+                throw InitializerPropertyFailure(type, property.Name, ex);
             }
         }
+    }
+
+    private static Exception InitializerPropertyFailure(Type type, string name, Exception ex)
+    {
+        DiscoveryErrors.Add(new DiscoveryError(type.Name, name, ex.Message, ex));
+        return DataSourceException.FromNestedFailure(
+            $"Failed to access property '{name}' on type '{type.Name}' during object graph discovery. " +
+            $"This may indicate that a data source or its nested dependencies failed to initialize. " +
+            $"See inner exception for details.",
+            ex);
     }
 
     /// <summary>
