@@ -132,6 +132,7 @@ internal static class ProjectReader
                             if (AnalyzerItemTypes.Contains(item.ItemType))
                             {
                                 info.AnalyzerInputs.Add(relative);
+                                (item.ItemType.Equals("AdditionalFiles", StringComparison.OrdinalIgnoreCase) ? info.AdditionalFiles : info.AnalyzerConfigs).Add(relative);
                             }
                             else if (RuntimeItemTypes.Contains(item.ItemType) || inputItems.Contains(item.ItemType, StringComparer.OrdinalIgnoreCase))
                             {
@@ -215,6 +216,7 @@ internal static class ProjectReader
                         var relConfig = Relative(editorConfig);
                         info.Inputs.Add(relConfig);
                         info.AnalyzerInputs.Add(relConfig);
+                        info.AnalyzerConfigs.Add(relConfig);
                     }
 
                     if (Repository.PathsComparer.Equals(dir, repoRootFull))

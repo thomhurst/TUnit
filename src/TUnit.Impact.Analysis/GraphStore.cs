@@ -225,6 +225,8 @@ internal sealed class GraphStore(string root, Repository repository, string conf
                 project.References.UnionWith(project.BaselineReferences);
                 project.Packages.UnionWith(old.Packages);
                 project.AnalyzerInputs.UnionWith(old.AnalyzerInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                project.AnalyzerConfigs.UnionWith(old.AnalyzerConfigs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
+                project.AdditionalFiles.UnionWith(old.AdditionalFiles.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
                 project.RuntimeInputs.UnionWith(old.RuntimeInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
                 foreach (var (resxPath, baseNames) in old.EmbeddedResources)
                 {

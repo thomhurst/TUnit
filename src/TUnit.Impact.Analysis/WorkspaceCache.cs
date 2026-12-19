@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 7;
+    internal const int IndexSchemaVersion = 8;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -397,11 +397,68 @@ internal static class WorkspaceCache
                     AddMemberSurface(typeKey, imports, member, declarations, simpleNames, unscoped, counts, constantInputs,
                         isClass ? instanceMembers : null);
                 }
+
+                AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, declarations, simpleNames, counts);
             }
         }
 
         return new FileSurface(surfaceHash, projectWide, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs,
             classBases, instanceMembers, aliases);
+
+        // A reader in another file records the resource base name that a ResourceManager field or property of this type holds, which
+        // comes from constructions and assignments anywhere in the type (Reachability.ResolveResourceManagerBaseName), not from the
+        // member's declaration tokens. Such a member's surface therefore includes the whole type, so retargeting its manager rebinds
+        // the readers that name it. A partial type's other parts can assign it too, and readers usually qualify it with the type's
+        // name, so a partial part that spells ResourceManager also changes the type's name. Types without managers stay narrow.
+        static void AddResourceManagerSurface(TypeDeclarationSyntax typeDecl, string typeKey, string typeSimpleName, string imports,
+            Dictionary<string, string[]> aliases, Dictionary<string, string> declarations, Dictionary<string, string> simpleNames,
+            Dictionary<string, int> counts)
+        {
+            const string manager = "ResourceManager";
+            var managerNames = new HashSet<string>(StringComparer.Ordinal) { manager };
+            foreach (var (alias, targets) in aliases)
+            {
+                if (targets.Contains(manager, StringComparer.Ordinal))
+                {
+                    managerNames.Add(alias);
+                }
+            }
+
+            if (!typeDecl.DescendantTokens().Any(t => t.IsKind(SyntaxKind.IdentifierToken) && managerNames.Contains(t.ValueText)))
+            {
+                return;
+            }
+
+            var digest = CacheFile.Digest(imports + Tokens(typeDecl))[..16];
+            foreach (var member in typeDecl.Members)
+            {
+                switch (member)
+                {
+                    case BaseFieldDeclarationSyntax field when managerNames.Contains(TypeChanges.BaseName(field.Declaration.Type)):
+                        foreach (var variable in field.Declaration.Variables)
+                        {
+                            Add($"R:{typeKey}::{variable.Identifier.ValueText}", variable.Identifier.ValueText);
+                        }
+
+                        break;
+                    case PropertyDeclarationSyntax property when managerNames.Contains(TypeChanges.BaseName(property.Type)):
+                        Add($"R:{typeKey}::{property.Identifier.ValueText}", property.Identifier.ValueText);
+                        break;
+                }
+            }
+
+            if (typeDecl.Modifiers.Any(SyntaxKind.PartialKeyword))
+            {
+                Add($"R:{typeKey}", typeSimpleName);
+            }
+
+            void Add(string baseKey, string name)
+            {
+                var key = UniqueKey(baseKey, counts);
+                declarations[key] = digest;
+                simpleNames[key] = name;
+            }
+        }
 
         static string UniqueKey(string baseKey, Dictionary<string, int> counts)
         {

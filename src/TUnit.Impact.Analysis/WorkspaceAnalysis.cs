@@ -406,38 +406,45 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
 
             var owners = ownerInfos.Select(project => Path.GetFullPath(project.Path)).ToHashSet(Repository.PathsComparer);
-            var isConfig = IsAnalyzerConfig(path, original);
             foreach (var project in solution.Projects.Where(project => project.FilePath != null && owners.Contains(project.FilePath)))
             {
-                // Restore the file in the role that the project gave it, not by its extension: a C# file listed only in
-                // AdditionalFiles is read by generators, not compiled.
+                // Restore the file in every role that the project's evaluation gave it, not by its extension or contents: a C# file
+                // listed only in AdditionalFiles is read by generators, not compiled, and an AdditionalFiles entry can hold config text.
                 var infos = ownerInfos.Where(o => Repository.PathsComparer.Equals(Path.GetFullPath(o.Path), project.FilePath)).ToArray();
                 var analyzerInput = infos.Any(o => o.AnalyzerInputs.Contains(file));
-                if (file.EndsWith(".cs", StringComparison.Ordinal))
+                var asConfig = infos.Any(o => o.AnalyzerConfigs.Contains(file));
+                var asAdditional = infos.Any(o => o.AdditionalFiles.Contains(file));
+                if (analyzerInput && !asConfig && !asAdditional)
                 {
-                    // A deleted file is no longer a current Compile item, so the merge base's membership decides.
-                    if (!analyzerInput || infos.Any(o => o.Sources.Contains(file) || o.BaselineSources.Contains(file)))
-                    {
-                        solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
-                    }
+                    // An analyzer input without a recorded role: a config names itself, anything else is an additional file.
+                    asConfig = IsAnalyzerConfig(path, original);
+                    asAdditional = !asConfig;
+                }
 
-                    if (analyzerInput && isConfig)
-                    {
-                        // A C#-named file that a project lists in GlobalAnalyzerConfigFiles: its options reach generators only as a config.
-                        solution = solution.AddAnalyzerConfigDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
-                    }
-                    else if (analyzerInput)
-                    {
-                        solution = solution.AddAdditionalDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
-                    }
-                }
-                else if (isConfig)
+                // A deleted file is no longer a current Compile item, so the merge base's membership decides. A C# file that no
+                // analyzer reads keeps its default role.
+                var asSource = file.EndsWith(".cs", StringComparison.Ordinal) &&
+                               (!analyzerInput || infos.Any(o => o.Sources.Contains(file) || o.BaselineSources.Contains(file)));
+                if (!analyzerInput && !asSource && IsAnalyzerConfig(path, original))
                 {
-                    solution = solution.AddAnalyzerConfigDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                    // A config the project does not list, such as an .editorconfig above a project that the graph did not see.
+                    asConfig = true;
                 }
-                else if (analyzerInput)
+
+                var text = SourceText.From(original, Encoding.UTF8);
+                if (asSource)
                 {
-                    solution = solution.AddAdditionalDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                    solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), text, filePath: path);
+                }
+
+                if (asConfig)
+                {
+                    solution = solution.AddAnalyzerConfigDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), text, filePath: path);
+                }
+
+                if (asAdditional)
+                {
+                    solution = solution.AddAdditionalDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), text, filePath: path);
                 }
             }
         }

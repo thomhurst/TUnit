@@ -48,6 +48,10 @@ internal sealed record ProjectInfo
     public HashSet<string> BuildReferences { get; } = new(Repository.PathsComparer);
     // Compile-time-only inputs read by analyzers or source generators (AdditionalFiles, EditorConfigFiles, GlobalAnalyzerConfigFiles).
     public HashSet<string> AnalyzerInputs { get; } = new(Repository.PathsComparer);
+    // The roles within AnalyzerInputs, as the evaluation listed them: analyzer configs (EditorConfigFiles, GlobalAnalyzerConfigFiles
+    // and the .editorconfig files above the project) and AdditionalFiles. A file can have both. Restoring a deleted file uses these.
+    public HashSet<string> AnalyzerConfigs { get; } = new(Repository.PathsComparer);
+    public HashSet<string> AdditionalFiles { get; } = new(Repository.PathsComparer);
     // Inputs that can be read at run time (EmbeddedResource, Content, RepositoryInput, CopyToOutputDirectory None, custom inputItems).
     public HashSet<string> RuntimeInputs { get; } = new(Repository.PathsComparer);
     // Embedded .resx files mapped to their neutral resource base names (e.g. "Lib.Messages"). A file can have several: one per

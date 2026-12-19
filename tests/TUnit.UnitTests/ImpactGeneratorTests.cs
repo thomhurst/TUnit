@@ -274,6 +274,41 @@ public class ImpactGeneratorTests
     }
 
     [Test]
+    public async Task A_Deleted_Analyzer_Input_Is_Restored_In_The_Item_Roles_The_Evaluation_Recorded()
+    {
+        // An AdditionalFiles entry can hold config text; a generator reads it through AdditionalTextsProvider, so its contents
+        // do not decide its role. A file listed both as AdditionalFiles and as a global config is restored as both.
+        using var workspace = new AdhocWorkspace();
+        var projectPath = Path.GetFullPath("Fixture/Fixture.csproj");
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: projectPath));
+        var current = new ImpactProject(projectPath);
+        var previous = new ImpactProject(projectPath)
+        {
+            Inputs = { "Fixture/Text.cs", "Fixture/Options.txt", "Fixture/Both.cs", "Fixture/Plain.ini" },
+            AnalyzerInputs = { "Fixture/Text.cs", "Fixture/Options.txt", "Fixture/Both.cs", "Fixture/Plain.ini" },
+            AdditionalFiles = { "Fixture/Text.cs", "Fixture/Options.txt", "Fixture/Both.cs" },
+            AnalyzerConfigs = { "Fixture/Both.cs", "Fixture/Plain.ini" }
+        };
+        GraphStore.MergeBaseline([current], [previous]);
+
+        const string config = "is_global = true\nbuild_property.EmitRegistry = true";
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Text.cs"] = config,
+            ["Fixture/Options.txt"] = config,
+            ["Fixture/Both.cs"] = config,
+            // A global config listed under a name and with contents that do not say so.
+            ["Fixture/Plain.ini"] = "build_property.EmitRegistry = true"
+        }, [current]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Text.cs", "Options.txt", "Both.cs" });
+        await Assert.That(restored.AnalyzerConfigDocuments.Select(d => Path.GetFileName(d.FilePath) ?? "")).IsEquivalentTo(new[] { "Both.cs", "Plain.ini" });
+        await Assert.That(restored.Documents).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Deleted_File_That_Was_Compiled_And_An_Analyzer_Input_Is_Restored_In_Both_Roles()
     {
         // After the deletion the current evaluation no longer lists the wildcard file at all; the merge base says it was compiled

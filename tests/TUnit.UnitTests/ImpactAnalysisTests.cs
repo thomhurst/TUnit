@@ -2188,6 +2188,68 @@ public class ImpactAnalysisTests
     }
 
     [Test]
+    [Arguments("public static readonly ResourceManager Manager = new(\"Lib.{0}\", typeof(Holder).Assembly);")]
+    [Arguments("public static ResourceManager Manager { get; } = new ResourceManager(\"Lib.{0}\", typeof(Holder).Assembly);")]
+    [Arguments("private static ResourceManager? _manager; public static ResourceManager Manager => _manager ??= new(\"Lib.{0}\", typeof(Holder).Assembly);")]
+    public async Task Retargeting_A_Resource_Manager_Rebinds_Readers_In_Other_Files(string member)
+    {
+        // A reader records the base name that the manager's construction gives, which no declaration token of the member spells.
+        const string header = "using System.Resources; namespace Lib; public static class Holder { ";
+        var beforeTree = CSharpSyntaxTree.ParseText(header + member.Replace("{0}", "One") + " }", path: "Holder.cs");
+        var afterTree = CSharpSyntaxTree.ParseText(header + member.Replace("{0}", "Two") + " }", path: "Holder.cs");
+        var reader = CSharpSyntaxTree.ParseText("namespace Lib; public static class Reader { public static string? Read() => Holder.Manager.GetString(\"Greeting\"); }", path: "Reader.cs");
+        var unrelated = CSharpSyntaxTree.ParseText("namespace Lib; public class Other { public void Go() { } }", path: "Other.cs");
+        var trees = new[] { reader, unrelated };
+        var previous = new Dictionary<string, WorkspaceAnalysis.FileIndex>
+        {
+            ["Holder.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(beforeTree, "old", default))
+        };
+        var current = new Dictionary<string, WorkspaceCache.FileSurface> { ["Holder.cs"] = WorkspaceCache.ExtractSurface(afterTree, "new", default) };
+        foreach (var tree in trees)
+        {
+            var surface = WorkspaceCache.ExtractSurface(tree, tree.FilePath, default);
+            previous[tree.FilePath] = new("h", new SourceImpact().Snapshot(), Surface: surface);
+            current[tree.FilePath] = surface;
+        }
+
+        var diff = WorkspaceCache.DiffSurfaces(previous, current);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).Contains("Manager");
+
+        var beforeCompilation = CSharpCompilation.Create("Lib", [beforeTree, .. trees], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var (initial, _) = WorkspaceAnalysis.Refresh(beforeCompilation, null, WorkspaceAnalysis.HashFiles(beforeCompilation, default), default, reachable: true);
+        await Assert.That(Reads(initial)).Contains("Lib.One::Greeting");
+        var afterCompilation = beforeCompilation.ReplaceSyntaxTree(beforeTree, afterTree);
+        var (refreshed, rebound) = WorkspaceAnalysis.Refresh(afterCompilation, initial, WorkspaceAnalysis.HashFiles(afterCompilation, default), default,
+            reachable: true, invalidatedNames: diff.ChangedNames, invalidatedBaseTypes: diff.ChangedBaseTypes);
+        // Holder.cs (edited) and Reader.cs (names Manager); Other.cs is reused.
+        await Assert.That(rebound).IsEqualTo(2);
+        await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]);
+
+        static string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files["Reader.cs"].Reach!
+            .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
+    public async Task A_Field_Initializer_Edit_In_A_Type_Without_Resource_Managers_Changes_No_Name()
+    {
+        var diff = WorkspaceCache.DiffSurfaces(
+            new Dictionary<string, WorkspaceAnalysis.FileIndex>
+            {
+                ["Box.cs"] = new("h1", new SourceImpact().Snapshot(), Surface: WorkspaceCache.ExtractSurface(
+                    CSharpSyntaxTree.ParseText("namespace Lib; public static class Box { public static readonly string Name = \"One\"; static void M() { } }"), "old", default))
+            },
+            new Dictionary<string, WorkspaceCache.FileSurface>
+            {
+                ["Box.cs"] = WorkspaceCache.ExtractSurface(
+                    CSharpSyntaxTree.ParseText("namespace Lib; public static class Box { public static readonly string Name = \"Two\"; static void M() { var x = 1; } }"), "new", default)
+            });
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEmpty();
+    }
+
+    [Test]
     [Arguments("public enum Kind { First = 254, Second, Third = 7 }", "public enum Kind { First = 255, Second, Third = 7 }", new[] { "First", "Second" })]
     [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { First, Inserted, Second, Third }", new[] { "Inserted", "Second", "Third" })]
     [Arguments("public enum Kind { First, Second, Third }", "public enum Kind { Second, First, Third }", new[] { "First", "Second", "Third" })]
