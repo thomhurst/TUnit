@@ -198,6 +198,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         var bound = 0;
         // Lazily: most refreshes extract no surface, and those that do share one scan of the project's global aliases.
         var managerAliases = new Lazy<HashSet<string>>(() => WorkspaceCache.ProjectManagerAliases(compilation.SyntaxTrees, token));
+        var managerHolders = new Lazy<HashSet<string>>(() => WorkspaceCache.ProjectManagerHolders(compilation.SyntaxTrees, managerAliases.Value, token));
         // Binding is independent per file, and far slower than everything else on a cold cache.
         Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Workers }, file =>
         {
@@ -247,7 +248,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             if (surface == null && root != null)
             {
                 var surfHash = string.Join(",", file.Select(tree => Convert.ToHexString(Digest(tree, false, token))).Order(StringComparer.Ordinal));
-                surface = WorkspaceCache.ExtractSurface(file.ToArray(), surfHash, token, managerAliases.Value);
+                surface = WorkspaceCache.ExtractSurface(file.ToArray(), surfHash, token, managerAliases.Value, managerHolders.Value);
             }
 
             files[key] = new FileIndex(hash, part.Snapshot(),
@@ -757,6 +758,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
     {
         var surfaces = new Dictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
         var managerAliases = WorkspaceCache.ProjectManagerAliases(compilation.SyntaxTrees, token);
+        var managerHolders = WorkspaceCache.ProjectManagerHolders(compilation.SyntaxTrees, managerAliases, token);
         foreach (var fileGroup in Files(compilation))
         {
             var normKey = generatedPathMap.TryGetValue(fileGroup.Key, out var mappedGen)
@@ -771,7 +773,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             else
             {
                 var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
-                surfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token, managerAliases);
+                surfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token, managerAliases, managerHolders);
             }
         }
 
@@ -1492,9 +1494,12 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                     // the project's aliases are known: from the reused surfaces and from the files just parsed.
                     var managerAliases = WorkspaceCache.ProjectManagerAliases(currentSurfaces.Values);
                     managerAliases.UnionWith(WorkspaceCache.ProjectManagerAliases(pendingSurfaces.Select(pending => pending.Tree), token));
+                    // Likewise the partial types that declare a manager: reused surfaces record theirs, changed files are scanned.
+                    var managerHolders = WorkspaceCache.ProjectManagerHolders(currentSurfaces.Values);
+                    managerHolders.UnionWith(WorkspaceCache.ProjectManagerHolders(pendingSurfaces.Select(pending => pending.Tree), managerAliases, token));
                     foreach (var (src, tree) in pendingSurfaces)
                     {
-                        currentSurfaces[src] = WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(Digest(tree, false, token)), token, managerAliases);
+                        currentSurfaces[src] = WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(Digest(tree, false, token)), token, managerAliases, managerHolders);
                     }
                 }
 
@@ -2014,13 +2019,14 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             var surfaces = new ConcurrentDictionary<string, WorkspaceCache.FileSurface>(StringComparer.Ordinal);
             var managerAliases = WorkspaceCache.ProjectManagerAliases(compilation.SyntaxTrees, token);
+            var managerHolders = WorkspaceCache.ProjectManagerHolders(compilation.SyntaxTrees, managerAliases, token);
             Parallel.ForEach(Files(compilation), new ParallelOptions { CancellationToken = token }, fileGroup =>
             {
                 var normKey = generatedPathMap.TryGetValue(fileGroup.Key, out var mappedGen)
                     ? mappedGen
                     : WorkspaceCache.NormalizePath(fileGroup.Key, root);
                 var surfHash = string.Join(",", fileGroup.Select(t => Convert.ToHexString(Digest(t, false, token))).Order(StringComparer.Ordinal));
-                surfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token, managerAliases);
+                surfaces[normKey] = WorkspaceCache.ExtractSurface(fileGroup.ToArray(), surfHash, token, managerAliases, managerHolders);
             });
 
             var incomingDiff = DependencyDiff(cached, compilationKeyMatches, priorDependencyKey, dependencyKey,

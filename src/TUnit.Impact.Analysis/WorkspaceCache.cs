@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 13;
+    internal const int IndexSchemaVersion = 14;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -214,7 +214,10 @@ internal static class WorkspaceCache
         HashSet<string>? StaticSlots = null,
         // Global using aliases declared in the file that name ResourceManager. They apply to every file of the project, so a
         // manager declared through one in another file is still recognized when that file is extracted alone from a warm cache.
-        HashSet<string>? GlobalManagerAliases = null)
+        HashSet<string>? GlobalManagerAliases = null,
+        // Partial types declared in the file, by type key, that declare a ResourceManager field or property. Another part of such a
+        // type, in any file, can retarget the manager with a target-typed construction that never spells ResourceManager.
+        HashSet<string>? ManagerHolders = null)
     {
         /// <summary>
         /// Whether the file's dependency maps were recorded. A surface without them cannot say which of its declarations change
@@ -265,19 +268,64 @@ internal static class WorkspaceCache
         surfaces.SelectMany(surface => surface.GlobalManagerAliases ?? []).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
+    /// The partial types, by type key, of which some part anywhere in a project's trees declares a ResourceManager field or
+    /// property. Only another part of such a type can retarget a manager without spelling ResourceManager.
+    /// </summary>
+    internal static HashSet<string> ProjectManagerHolders(IEnumerable<SyntaxTree> trees, IReadOnlySet<string> projectManagerAliases, CancellationToken token)
+    {
+        var holders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var tree in trees)
+        {
+            var root = tree.GetRoot(token);
+            var managerNames = new HashSet<string>(projectManagerAliases, StringComparer.Ordinal) { ResourceManagerName };
+            foreach (var directive in root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>())
+            {
+                if (directive.Alias is { } alias && directive.NamespaceOrType is { } target && TypeChanges.BaseName(target).Split('`')[0] == ResourceManagerName)
+                {
+                    managerNames.Add(alias.Name.Identifier.ValueText);
+                }
+            }
+
+            foreach (var typeDecl in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (typeDecl.Modifiers.Any(SyntaxKind.PartialKeyword) && DeclaresManager(typeDecl, managerNames))
+                {
+                    holders.Add(TypeChanges.Key(typeDecl));
+                }
+            }
+        }
+
+        return holders;
+    }
+
+    /// <summary>
+    /// The partial types that declare a ResourceManager field or property, as recorded by a project's file surfaces.
+    /// </summary>
+    internal static HashSet<string> ProjectManagerHolders(IEnumerable<FileSurface> surfaces) =>
+        surfaces.SelectMany(surface => surface.ManagerHolders ?? []).ToHashSet(StringComparer.Ordinal);
+
+    private static bool DeclaresManager(TypeDeclarationSyntax typeDecl, IReadOnlySet<string> managerNames) =>
+        typeDecl.Members.Any(member => member switch
+        {
+            BaseFieldDeclarationSyntax field => managerNames.Contains(TypeChanges.BaseName(field.Declaration.Type)),
+            PropertyDeclarationSyntax property => managerNames.Contains(TypeChanges.BaseName(property.Type)),
+            _ => false
+        });
+
+    /// <summary>
     /// Extracts the surface of a file that the compilation holds as one or more trees. Several trees for one path are compared
     /// as a whole (any change rebinds the project), but their dependency maps are kept so that an unchanged file still expands
     /// a scoped diff.
     /// </summary>
     internal static FileSurface ExtractSurface(IReadOnlyList<SyntaxTree> trees, string surfaceHash, CancellationToken token,
-        IReadOnlySet<string>? projectManagerAliases = null)
+        IReadOnlySet<string>? projectManagerAliases = null, IReadOnlySet<string>? projectManagerHolders = null)
     {
         if (trees.Count == 1)
         {
-            return ExtractSurface(trees[0], surfaceHash, token, projectManagerAliases);
+            return ExtractSurface(trees[0], surfaceHash, token, projectManagerAliases, projectManagerHolders);
         }
 
-        var parts = trees.Select(tree => ExtractSurface(tree, surfaceHash, token, projectManagerAliases)).ToArray();
+        var parts = trees.Select(tree => ExtractSurface(tree, surfaceHash, token, projectManagerAliases, projectManagerHolders)).ToArray();
         // Expand names a dependent declaration by its simple name.
         var simpleNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, name) in parts.SelectMany(p => p.SimpleNames))
@@ -290,7 +338,8 @@ internal static class WorkspaceCache
         return new FileSurface(combinedHash, true, [], simpleNames, [], [],
             Merge(parts.Select(p => p.InterfaceBases!)), Merge(parts.Select(p => p.ConstantInputs!)), Merge(parts.Select(p => p.ClassBases!)),
             [], Merge(parts.Select(p => p.Aliases!)), [], parts.SelectMany(p => p.StaticSlots ?? []).ToHashSet(StringComparer.Ordinal),
-            parts.SelectMany(p => p.GlobalManagerAliases ?? []).ToHashSet(StringComparer.Ordinal));
+            parts.SelectMany(p => p.GlobalManagerAliases ?? []).ToHashSet(StringComparer.Ordinal),
+            parts.SelectMany(p => p.ManagerHolders ?? []).ToHashSet(StringComparer.Ordinal));
 
         static Dictionary<string, string[]> Merge(IEnumerable<Dictionary<string, string[]>> maps)
         {
@@ -308,7 +357,7 @@ internal static class WorkspaceCache
     /// Extracts the syntax-only declaration surface of a file (no SemanticModel required).
     /// </summary>
     internal static FileSurface ExtractSurface(SyntaxTree tree, string surfaceHash, CancellationToken token,
-        IReadOnlySet<string>? projectManagerAliases = null)
+        IReadOnlySet<string>? projectManagerAliases = null, IReadOnlySet<string>? projectManagerHolders = null)
     {
         var root = tree.GetRoot(token);
         var declarations = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -322,6 +371,7 @@ internal static class WorkspaceCache
         var staticMembers = new HashSet<string>(StringComparer.Ordinal);
         var staticSlots = new HashSet<string>(StringComparer.Ordinal);
         var managerDigests = new StringBuilder();
+        var managerHolders = new HashSet<string>(StringComparer.Ordinal);
 
         var projectWide = root.ContainsDiagnostics;
         if (!projectWide && root.ContainsDirectives)
@@ -464,7 +514,7 @@ internal static class WorkspaceCache
                         isClass ? instanceMembers : null, isClass && !typeDecl.Modifiers.Any(SyntaxKind.StaticKeyword) ? staticMembers : null);
                 }
 
-                if (AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, projectManagerAliases, declarations, simpleNames, counts, constantInputs) is { } managerDigest)
+                if (AddResourceManagerSurface(typeDecl, typeKey, typeSimpleName, imports, aliases, projectManagerAliases, projectManagerHolders, managerHolders, declarations, simpleNames, counts, constantInputs) is { } managerDigest)
                 {
                     managerDigests.Append(managerDigest);
                 }
@@ -479,7 +529,7 @@ internal static class WorkspaceCache
         }
 
         return new FileSurface(surfaceHash, projectWide, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs,
-            classBases, instanceMembers, aliases, staticMembers, staticSlots, globalManagerAliases);
+            classBases, instanceMembers, aliases, staticMembers, staticSlots, globalManagerAliases, managerHolders);
 
         // A reader in another file records the resource base name that a ResourceManager field or property of this type holds, which
         // comes from constructions and assignments anywhere in the type (Reachability.ResolveResourceManagerBaseName), not from the
@@ -487,7 +537,8 @@ internal static class WorkspaceCache
         // the readers that name it. A partial type's other parts can assign it too, and readers usually qualify it with the type's
         // name, so a partial part that spells ResourceManager also changes the type's name. Types without managers stay narrow.
         static string? AddResourceManagerSurface(TypeDeclarationSyntax typeDecl, string typeKey, string typeSimpleName, string imports,
-            Dictionary<string, string[]> aliases, IReadOnlySet<string>? projectManagerAliases, Dictionary<string, string> declarations,
+            Dictionary<string, string[]> aliases, IReadOnlySet<string>? projectManagerAliases, IReadOnlySet<string>? projectManagerHolders,
+            HashSet<string> managerHolders, Dictionary<string, string> declarations,
             Dictionary<string, string> simpleNames, Dictionary<string, int> counts, Dictionary<string, string[]> constantInputs)
         {
             const string manager = ResourceManagerName;
@@ -502,11 +553,19 @@ internal static class WorkspaceCache
                 }
             }
 
+            var isPartial = typeDecl.Modifiers.Any(SyntaxKind.PartialKeyword);
+            if (isPartial && DeclaresManager(typeDecl, managerNames))
+            {
+                managerHolders.Add(typeKey);
+            }
+
             // Another part of a partial type can declare the manager while this part assigns it a target-typed construction, such as
             // Manager = new("Lib.One", ...) in a static constructor, without spelling ResourceManager here. Such a part is treated as
-            // one that may retarget a manager.
-            var mayAssignManager = typeDecl.Modifiers.Any(SyntaxKind.PartialKeyword) && typeDecl.DescendantNodes().OfType<AssignmentExpressionSyntax>()
-                .Any(assignment => assignment.Right is ImplicitObjectCreationExpressionSyntax);
+            // one that may retarget a manager, but only when some part of the type declares one: an assignment such as
+            // _client = new(...) in a type without managers keeps its body edits narrow.
+            var mayAssignManager = isPartial && projectManagerHolders != null && projectManagerHolders.Contains(typeKey) &&
+                                   typeDecl.DescendantNodes().OfType<AssignmentExpressionSyntax>()
+                                       .Any(assignment => assignment.Right is ImplicitObjectCreationExpressionSyntax);
             if (!mayAssignManager && !typeDecl.DescendantTokens().Any(t => t.IsKind(SyntaxKind.IdentifierToken) && managerNames.Contains(t.ValueText)))
             {
                 return null;

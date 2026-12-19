@@ -2315,12 +2315,17 @@ public class ImpactAnalysisTests
         var before = CSharpSyntaxTree.ParseText(initBefore, path: "HolderInit.cs");
         var after = CSharpSyntaxTree.ParseText(initAfter, path: "HolderInit.cs");
         SyntaxTree[] unchanged = [holder, reader, unrelated];
-        var previous = unchanged.Append(before).ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t)));
-        var current = unchanged.Append(after).ToDictionary(t => t.FilePath, Surface);
+        // Holder.cs declares the manager, so every part of Holder, in any file, is one that may retarget it.
+        var holders = WorkspaceCache.ProjectManagerHolders([.. unchanged, after], new HashSet<string>(), default);
+        await Assert.That(holders).Count().IsEqualTo(1);
+        var previous = unchanged.Append(before).ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t, holders)));
+        var current = unchanged.Append(after).ToDictionary(t => t.FilePath, t => Surface(t, holders));
 
         var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, current), current.Values);
         await Assert.That(diff.ProjectWide).IsFalse();
         await Assert.That(diff.ChangedNames).Contains("Holder");
+        // The warm path learns the holders from the reused surfaces.
+        await Assert.That(WorkspaceCache.ProjectManagerHolders(current.Values)).IsEquivalentTo(holders);
 
         var beforeCompilation = CSharpCompilation.Create("Lib", [.. unchanged, before], ImpactReachabilityTests.References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Disable));
@@ -2332,11 +2337,40 @@ public class ImpactAnalysisTests
         await Assert.That(Reads(refreshed)).IsEquivalentTo(["Lib.Two::Greeting"]);
         await Assert.That(ReferenceEquals(refreshed.Files["Other.cs"], initial.Files["Other.cs"])).IsTrue();
 
-        static WorkspaceCache.FileSurface Surface(SyntaxTree tree) =>
-            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default);
+        static WorkspaceCache.FileSurface Surface(SyntaxTree tree, HashSet<string> holders) =>
+            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default, null, holders);
 
         static string[] Reads(WorkspaceAnalysis.ProjectIndex index) => index.Files["Reader.cs"].Reach!
             .SelectMany(part => part.Members.Values).SelectMany(m => m.Resources ?? []).ToArray();
+    }
+
+    [Test]
+    public async Task A_Partial_Type_Without_Resource_Managers_Keeps_Body_Edits_Narrow()
+    {
+        // ServiceInit.cs assigns a target-typed construction to a field of a partial type that no part gives a ResourceManager.
+        const string declaration = "namespace Lib; public sealed class Client { public Client(int retries) { } } public partial class Service { private Client _client; public void Call() { } }";
+        const string initBefore = "namespace Lib; public partial class Service { public Service() { _client = new(1); } }";
+        var trees = new[]
+        {
+            CSharpSyntaxTree.ParseText(declaration, path: "Service.cs"),
+            CSharpSyntaxTree.ParseText("namespace Lib; public static class Caller { public static void Run() => new Service().Call(); }", path: "Caller.cs")
+        };
+        var before = CSharpSyntaxTree.ParseText(initBefore, path: "ServiceInit.cs");
+        var after = CSharpSyntaxTree.ParseText(initBefore.Replace("new(1)", "new(2)"), path: "ServiceInit.cs");
+        var compilation = CSharpCompilation.Create("Lib", [.. trees, after], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        var holders = WorkspaceCache.ProjectManagerHolders([.. trees, after], new HashSet<string>(), default);
+        await Assert.That(holders).IsEmpty();
+        var previous = trees.Append(before).ToDictionary(t => t.FilePath, t => new WorkspaceAnalysis.FileIndex("h", new SourceImpact().Snapshot(), Surface: Surface(t, holders)));
+        var current = trees.Append(after).ToDictionary(t => t.FilePath, t => Surface(t, holders));
+        var diff = WorkspaceCache.Expand(WorkspaceCache.DiffSurfaces(previous, current), current.Values);
+        await Assert.That(diff.ProjectWide).IsFalse();
+        await Assert.That(diff.ChangedNames).IsEmpty();
+
+        static WorkspaceCache.FileSurface Surface(SyntaxTree tree, HashSet<string> holders) =>
+            WorkspaceCache.ExtractSurface(tree, Convert.ToHexString(WorkspaceAnalysis.Digest(tree, false, default)), default, null, holders);
     }
 
     [Test]
