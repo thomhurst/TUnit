@@ -2637,20 +2637,24 @@ internal sealed class Reachability
                 {
                     if (IsNamed(named, "Microsoft.Extensions.Localization.IStringLocalizer") && named.TypeArguments is [var arg])
                     {
-                        return arg.Name.Length > 0 ? arg.Name : "*";
+                        return LocalizerName(arg);
                     }
 
                     foreach (var iface in named.AllInterfaces)
                     {
                         if (IsNamed(iface, "Microsoft.Extensions.Localization.IStringLocalizer") && iface.TypeArguments is [var ifaceArg])
                         {
-                            return ifaceArg.Name.Length > 0 ? ifaceArg.Name : "*";
+                            return LocalizerName(ifaceArg);
                         }
                     }
                 }
 
                 return "*";
             }
+
+            // A type parameter is only bound by a caller, and reads are indexed from the generic declaration, so any resource can be read.
+            static string LocalizerName(ITypeSymbol arg) =>
+                arg is ITypeParameterSymbol or IErrorTypeSymbol || arg.Name.Length == 0 ? "*" : arg.Name;
         }
 
         private string ResolveResourceManagerBaseName(ExpressionSyntax? receiver)

@@ -1662,6 +1662,7 @@ public class ImpactTypeChangeTests
     [Arguments("a manager method captured as a delegate", "Lib.Other", false)]
     [Arguments("a manager method passed as a method group", "Lib.Messages", true)]
     [Arguments("a manifest stream method captured as a delegate", "Lib.Other", true)]
+    [Arguments("a localizer of a type parameter", "Lib.Greeter", true)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Other", false)]
     [Arguments("a lazily created Designer.cs manager", "Lib.Messages", true)]
     public async Task A_Resource_Read_Matches_Every_Base_Name_The_Reader_Can_Use(string scenario, string changedBase, bool kept)
@@ -1671,6 +1672,8 @@ public class ImpactTypeChangeTests
         {
             "a localizer whose resources sit in a ResourcesPath folder" or "a localizer of another type" =>
                 "public sealed class Greeter(IStringLocalizer<Greeter> localizer) { public string Read() => localizer[\"Greeting\"]; }",
+            "a localizer of a type parameter" =>
+                "public sealed class Greeter { } public static class Reader { public static string Read<T>(IStringLocalizer<T> localizer) => localizer[\"Greeting\"]; }",
             "a localizer of a nested type" =>
                 "public static class Outer { public sealed class Greeter(IStringLocalizer<Greeter> localizer) { public string Read() => localizer[\"Greeting\"]; } }",
             "a reassigned local manager" =>
