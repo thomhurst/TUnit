@@ -1279,18 +1279,19 @@ internal sealed class Reachability
                 adds.AddRange(type.GetMembers("Add").OfType<IMethodSymbol>().Where(add => !add.IsStatic));
             }
 
-            // An instance Add that cannot take an element leaves it to an extension Add.
-            var compilation = collection.SemanticModel?.Compilation;
-            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo)) || compilation == null ||
-                collection.Elements.Any(element => ElementType(element) is not { } type ||
-                    !adds.Any(add => add.Parameters.Length > 0 && add.Parameters.Skip(1).All(parameter => parameter.IsOptional) &&
-                        compilation.HasImplicitConversion(type, add.Parameters[0].Type)));
+            // An instance Add that cannot take an element leaves it to an extension Add. A ref or out parameter takes no value, and a value
+            // converts as an expression: 1 fills a List<byte> and null a List<string>.
+            var model = collection.SemanticModel;
+            return adds.Count == 0 || adds.Any(add => add.Parameters.Any(TakesCallerInfo)) || model == null ||
+                collection.Elements.Any(element => !adds.Any(add => add.Parameters.Length > 0 && add.Parameters[0].RefKind is RefKind.None or RefKind.In &&
+                    add.Parameters.Skip(1).All(parameter => parameter.IsOptional) && Takes(model, element, add.Parameters[0].Type)));
 
-            static ITypeSymbol? ElementType(IOperation element) => element switch
+            static bool Takes(SemanticModel model, IOperation element, ITypeSymbol parameter) => element switch
             {
-                ISpreadOperation spread => spread.ElementType,
-                IConversionOperation conversion => conversion.Operand.Type,
-                _ => element.Type
+                ISpreadOperation { ElementType: { } type } => model.Compilation.HasImplicitConversion(type, parameter),
+                ISpreadOperation => false,
+                _ => (element is IConversionOperation { IsImplicit: true } conversion ? conversion.Operand : element).Syntax is ExpressionSyntax value &&
+                    model.ClassifyConversion(value, parameter).IsImplicit
             };
         }
 

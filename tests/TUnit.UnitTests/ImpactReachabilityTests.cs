@@ -1461,6 +1461,12 @@ public class ImpactReachabilityTests
     [Arguments("a #nullable directive moved to a generic type of the same name",
         "class C {\n#nullable disable\npublic static string M() => \"\"; }\nclass C<T> {\npublic static string M() => \"\"; }",
         "class C {\npublic static string M() => \"\"; }\nclass C<T> {\n#nullable disable\npublic static string M() => \"\"; }", false)]
+    [Arguments("a #nullable directive moved to another delegate", "#nullable disable\ndelegate string A();\ndelegate string B();",
+        "delegate string A();\n#nullable disable\ndelegate string B();", false)]
+    [Arguments("a #nullable directive moved to another indexer", "class C {\n#nullable disable\npublic string this[int i] => \"\";\npublic string this[long i] => \"\"; }",
+        "class C {\npublic string this[int i] => \"\";\n#nullable disable\npublic string this[long i] => \"\"; }", false)]
+    [Arguments("a #nullable directive moved to another operator", "class C {\n#nullable disable\npublic static string operator +(C a, C b) => \"\";\npublic static string operator -(C a, C b) => \"\"; }",
+        "class C {\npublic static string operator +(C a, C b) => \"\";\n#nullable disable\npublic static string operator -(C a, C b) => \"\"; }", false)]
     [Arguments("a changed body under a stable directive", "#nullable enable\nclass C { public static string M() => \"a\"; }",
         "#nullable enable\nclass C { public static string M() => \"b\"; }", true)]
     public async Task Generated_Output_Is_Compared_By_Declaration_Only_When_They_Tell_What_Changed(string scenario, string before, string after, bool precise)
@@ -1484,6 +1490,10 @@ public class ImpactReachabilityTests
     [Arguments("a collection expression with an extension Add", "static ExtensionBag M() => [1];", true)]
     [Arguments("a collection expression whose instance Add cannot take the element", "static TextBag M() => [1];", true)]
     [Arguments("a collection expression whose instance Add takes the element", "static TextBag M() => [\"a\"];", false)]
+    [Arguments("a collection expression whose instance Add takes the element by ref", "static RefBag M() => [1];", true)]
+    [Arguments("a collection expression of constants that convert", "static List<byte> M() => [1, 2];", false)]
+    [Arguments("a collection expression with null", "static List<string?> M() => [null, \"a\"];", false)]
+    [Arguments("a collection expression with a spread", "static List<long> M(int[] items) => [..items];", false)]
     [Arguments("a collection expression of a list", "static List<int> M() => [1];", false)]
     [Arguments("a collection expression of a span", "static int M() { System.ReadOnlySpan<int> span = [1]; return span.Length; }", false)]
     [Arguments("an indexer given the line", "static int M(Grid grid) => grid[0, 7];", false)]
@@ -1513,8 +1523,15 @@ public class ImpactReachabilityTests
                 public IEnumerator<object> GetEnumerator() => null!;
                 IEnumerator IEnumerable.GetEnumerator() => null!;
             }
+            class RefBag : IEnumerable<int>
+            {
+                public void Add(ref int item) { }
+                public IEnumerator<int> GetEnumerator() => null!;
+                IEnumerator IEnumerable.GetEnumerator() => null!;
+            }
             static class Extensions
             {
+                public static void Add(this RefBag bag, int item, [CallerLineNumber] int line = 0) { }
                 public static void Add(this ExtensionBag bag, int item, [CallerLineNumber] int line = 0) { }
                 public static void Add(this TextBag bag, int item, [CallerLineNumber] int line = 0) { }
             }
