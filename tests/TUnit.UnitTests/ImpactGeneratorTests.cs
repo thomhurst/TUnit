@@ -244,8 +244,8 @@ public class ImpactGeneratorTests
         var restored = before!.GetProject(project.Id)!;
 
         // A C# file that is only an AdditionalFiles input is restored for generators to read, not compiled.
-        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Rules.cs", "Both.cs" });
-        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Code.cs", "Both.cs" });
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? ""))).IsEquivalentTo(new[] { "Rules.cs", "Both.cs" });
+        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath) ?? ""))).IsEquivalentTo(new[] { "Code.cs", "Both.cs" });
     }
 
     [Test]
@@ -273,8 +273,8 @@ public class ImpactGeneratorTests
         }, [current]);
         await Assert.That(before).IsNotNull();
         var restored = before!.GetProject(project.Id)!;
-        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Both.cs" });
-        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Both.cs", "Rules.cs" });
+        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath) ?? ""))).IsEquivalentTo(new[] { "Both.cs" });
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath) ?? ""))).IsEquivalentTo(new[] { "Both.cs", "Rules.cs" });
     }
 
     [Test]

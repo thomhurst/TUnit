@@ -2361,7 +2361,7 @@ public class ImpactAnalysisTests
             // The destination already exists, as when a worker publishes it between import's check and its write.
             await Assert.That(await CacheFile.WriteRawAsync(local, bytes, overwrite: false)).IsFalse();
             await Assert.That(await CacheFile.ReadAsync<string>(local)).IsEqualTo("local");
-            await Assert.That(Directory.GetFiles(temp.FullName).Select(Path.GetFileName)).IsEquivalentTo(new[] { "symbols-AA.bin", "archived.bin" });
+            await Assert.That(Directory.GetFiles(temp.FullName).Select(f => Path.GetFileName(f))).IsEquivalentTo(new[] { "symbols-AA.bin", "archived.bin" });
 
             var absent = Path.Combine(temp.FullName, "symbols-BB.bin");
             await Assert.That(await CacheFile.WriteRawAsync(absent, bytes, overwrite: false)).IsTrue();
