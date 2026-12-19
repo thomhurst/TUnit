@@ -1462,6 +1462,37 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    public async Task An_Ambiguous_Generated_Key_That_Dropped_A_Branch_Stays_Dropped()
+    {
+        // Two explicit implementations share the key Factory::Create and the same parameters, so the comparison cannot tell
+        // which one dropped the Gadget branch. The drop must survive as a signal on the key instead of being discarded.
+        const string code = """
+            class Factory : I1, I2
+            {
+                object? I1.Create(System.Type type) { if (type == typeof(Widget)) return new Widget(); return null; }
+                object? I2.Create(System.Type type) { BODY }
+            }
+            """;
+        var source = new SourceImpact();
+        source.RecordDropped(
+            CSharpSyntaxTree.ParseText(code.Replace("BODY", "if (type == typeof(Gadget)) return new Gadget(); return null;")).GetRoot(),
+            CSharpSyntaxTree.ParseText(code.Replace("BODY", "return null;")).GetRoot());
+        await Assert.That(source.Touched.Dropped).Contains("Factory::Create");
+        await Assert.That(source.Touched.DroppedTypes.ContainsKey("Factory::Create")).IsFalse();
+        await Assert.That(source.Touched.Kept["Factory::Create"]).IsEmpty();
+    }
+
+    [Test]
+    public async Task Declared_Members_Of_Top_Level_Statements_Include_The_Entry_Point()
+    {
+        var tree = CSharpSyntaxTree.ParseText("System.Console.WriteLine(1); static class Helper { public static void Run() { } }");
+        var compilation = CSharpCompilation.Create("App", [tree], References, new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var members = Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), CancellationToken.None).ToArray();
+        await Assert.That(members).Contains(SourceImpact.TopLevelEntryPoint);
+        await Assert.That(members).Contains("Helper::Run");
+    }
+
+    [Test]
     [Arguments("a constructor that no longer runs code", "Factory() { App.Other(); }", "Factory() { }", true)]
     [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
     [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]

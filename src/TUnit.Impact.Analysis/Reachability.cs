@@ -1157,9 +1157,19 @@ internal sealed class Reachability
         "Microsoft.Interop.JavaScript.JSImportGenerator" or "Microsoft.Interop.SourceGeneration" or
         "TUnit.Core.SourceGenerator" or "TUnit.Assertions.SourceGenerator" or "TUnit.Assertions.Should.SourceGenerator" or "TUnit.Mocks.SourceGenerator", _, _];
 
-    internal static IEnumerable<string> DeclaredMembers(SemanticModel model, CancellationToken token) => model.SyntaxTree.GetRoot(token).DescendantNodes()
-        .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
-        .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
+    internal static IEnumerable<string> DeclaredMembers(SemanticModel model, CancellationToken token)
+    {
+        var root = model.SyntaxTree.GetRoot(token);
+        var members = root.DescendantNodes()
+            .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
+            .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
+
+        // Top-level statements declare the synthesized entry point (Program.<Main>$) without a method declaration.
+        return root is CompilationUnitSyntax unit && unit.Members.Any(SyntaxKind.GlobalStatement) &&
+            model.GetDeclaredSymbol(unit, token) is { ContainingType: not null } entry
+            ? members.Append(SourceImpact.Key(entry))
+            : members;
+    }
 
     /// <summary>Whether code of the file leaves out an argument that the compiler fills in from where the call is, such as a line number.</summary>
     /// The code that can make a call, as SourceImpact.ResolveCallerLines finds it in source files, including the calls that C# makes without

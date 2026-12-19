@@ -2128,7 +2128,12 @@ internal sealed class SourceImpact
         {
             if (ambiguous.Contains(key))
             {
-                Touched.DroppedTypes.Remove(key);
+                // Which declaration dropped a branch cannot be told apart, so keep the drop as a signal on the whole key.
+                if (Touched.DroppedTypes.Remove(key))
+                {
+                    Touched.Dropped.Add(key);
+                }
+
                 Keep(key, new(StringComparer.Ordinal));
             }
             else
