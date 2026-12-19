@@ -47,7 +47,8 @@ public class ImpactTypeChangeTests
     /// <param name="references">Assemblies that the code references besides the fixture.</param>
     /// <param name="reasons">Receives why each kept test is kept, by its method.</param>
     private static string Select(Dictionary<string, string> before, Dictionary<string, string> after, string[]? others = null,
-        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null, Dictionary<string, string>? reasons = null)
+        ImpactConfig? config = null, bool types = true, MetadataReference[]? references = null, Dictionary<string, string>? reasons = null,
+        OutputKind outputKind = OutputKind.DynamicallyLinkedLibrary)
     {
         var changes = before.Keys.Union(after.Keys).Where(file => before.GetValueOrDefault(file) != after.GetValueOrDefault(file)).Concat(others ?? []).ToArray();
         ProjectInfo library = new("Lib.csproj") { Assemblies = { "Fixture" } };
@@ -65,7 +66,7 @@ public class ImpactTypeChangeTests
         }
 
         var compilation = CSharpCompilation.Create("Fixture", after.Select(file => CSharpSyntaxTree.ParseText(file.Value, path: Path.GetFullPath(file.Key))),
-            [.. ImpactReachabilityTests.References, .. references ?? []], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+            [.. ImpactReachabilityTests.References, .. references ?? []], new CSharpCompilationOptions(outputKind, allowUnsafe: true));
         if (compilation.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { } error)
         {
             throw new InvalidOperationException(error.ToString());
@@ -1896,5 +1897,155 @@ public class ImpactTypeChangeTests
             .Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
         var result = kept.Length == tests.Length && tests.Length > 1 ? "all" : string.Join(",", kept);
         await Assert.That(result).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("plain top-level statement", "System.Console.WriteLine(greeting);", "System.Console.WriteLine(greeting + \"!\");", "InspectsProgram,ReadsEntryPoint,UsesWebApplicationFactory")]
+    [Arguments("top-level local function", "static string Format(string s) => Greeter.Greet(s);", "static string Format(string s) => Greeter.Greet(s) + \"!\";", "InspectsProgram,ReadsEntryPoint,UsesWebApplicationFactory")]
+    [Arguments("top-level statement with added using", "using App;\n", "using App;\nusing System.Text;\n", "ReadsEntryPoint,UsesWebApplicationFactory")]
+    [Arguments("top-level statement and using changed together", "using App;\nvar greeting = Format(\"world\");", "using App;\nusing System.Text;\nvar greeting = Format(\"earth\");", "InspectsProgram,ReadsEntryPoint,UsesWebApplicationFactory")]
+    [Arguments("partial class Program unchanged", "public partial class Program { public static int Helper() => 1; }", "public partial class Program { public static int Helper() => 1; }", "")]
+    [Arguments("partial class Program member edited", "public static int Helper() => 1;", "public static int Helper() => 2;", "CallsProgramHelper,InspectsProgram,ReadsEntryPoint,UsesWebApplicationFactory")]
+    public async Task Top_Level_Statement_Edits_Select_Only_Tests_That_Can_Run_The_Entry_Point(string scenario, string old, string replacement, string expected)
+    {
+        // Issue #8207: top-level statements compile to Program.<Main>$, so editing them should only keep tests
+        // that can reach the entry point (e.g. WebApplicationFactory<Program>, typeof(Program), Assembly.EntryPoint).
+        var files = new Dictionary<string, string>
+        {
+            ["Program.cs"] = """
+                using App;
+                var greeting = Format("world");
+                System.Console.WriteLine(greeting);
+                static string Format(string s) => Greeter.Greet(s);
+                public partial class Program { public static int Helper() => 1; }
+                """.ReplaceLineEndings("\n"),
+            ["Greeter.cs"] = """
+                namespace App;
+                public static class Greeter { public static string Greet(string name) => "Hello, " + name; }
+                """.ReplaceLineEndings("\n"),
+            ["Lib.cs"] = Library.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using App;
+                using Lib;
+                using TUnit.Core;
+                namespace Suite;
+                public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); }
+                public class GreeterTests { [Test] public void Greets() => Greeter.Greet("x"); }
+                public class ProgramTests
+                {
+                    [Test] public void CallsProgramHelper() => Program.Helper();
+                    [Test] public void InspectsProgram() => _ = typeof(Program).Name;
+                    [Test] public void ReadsEntryPoint() => _ = typeof(Greeter).Assembly.EntryPoint;
+                    [Test] public void UsesWebApplicationFactory() => _ = new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>();
+                }
+                """.ReplaceLineEndings("\n")
+        };
+
+        var after = old == replacement ? files : Edit(files, ("Program.cs", old, replacement));
+        await Assert.That(Select(files, after, outputKind: OutputKind.ConsoleApplication)).IsEqualTo(expected).Because(scenario);
+        if (scenario == "plain top-level statement")
+        {
+            // Without --reachable, top-level statement edits still fall back conservatively.
+            await Assert.That(Select(files, after, types: false, outputKind: OutputKind.ConsoleApplication)).IsEqualTo("all");
+        }
+    }
+
+    [Test]
+    public async Task Rebinding_A_Top_Level_Statement_Through_A_Changed_Using_Selects_Only_Entry_Point_Tests()
+    {
+        // Changing a using directive in a top-level file without editing any statement still marks Program.<Main>$
+        // when the import rebinds a name in the top-level statements (#8207).
+        var files = new Dictionary<string, string>
+        {
+            ["Versions.cs"] = """
+                namespace V1 { public static class Source { public static string Name() => "v1"; } }
+                namespace V2 { public static class Source { public static string Name() => "v2"; } }
+                """.ReplaceLineEndings("\n"),
+            ["Program.cs"] = """
+                using V1;
+                System.Console.WriteLine(Source.Name());
+                """.ReplaceLineEndings("\n"),
+            ["Lib.cs"] = Library.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                namespace Suite;
+                public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); }
+                public class HostTests
+                {
+                    [Test] public void InspectsProgram() => _ = typeof(Program).Name;
+                }
+                """.ReplaceLineEndings("\n")
+        };
+
+        var after = Edit(files, ("Program.cs", "using V1;", "using V2;"));
+        await Assert.That(Select(files, after, outputKind: OutputKind.ConsoleApplication)).IsEqualTo("InspectsProgram");
+    }
+
+    [Test]
+    public async Task Top_Level_Statement_Using_Mutable_Static_State_Stays_Conservative()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["State.cs"] = "namespace App; public static class AppState { public static int Count; }",
+            ["Program.cs"] = """
+                using App;
+                AppState.Count = 1;
+                System.Console.WriteLine(AppState.Count);
+                """.ReplaceLineEndings("\n"),
+            ["Lib.cs"] = Library.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                namespace Suite;
+                public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); }
+                public class HostTests { [Test] public void InspectsProgram() => _ = typeof(Program).Name; }
+                """.ReplaceLineEndings("\n")
+        };
+
+        var after = Edit(files, ("Program.cs", "AppState.Count = 1;", "AppState.Count = 2;"));
+        await Assert.That(Select(files, after, outputKind: OutputKind.ConsoleApplication)).IsEqualTo("all");
+    }
+
+    [Test]
+    public async Task Editing_A_Callee_Of_A_Top_Level_Local_Function_Keeps_Entry_Point_Tests()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["Program.cs"] = """
+                using App;
+                System.Console.WriteLine(Format("world"));
+                static string Format(string s) => Greeter.Greet(s);
+                """.ReplaceLineEndings("\n"),
+            ["Greeter.cs"] = """
+                namespace App;
+                public static class Greeter { public static string Greet(string name) => "Hello, " + name; }
+                """.ReplaceLineEndings("\n"),
+            ["Lib.cs"] = Library.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using App;
+                using Lib;
+                using TUnit.Core;
+                namespace Suite;
+                public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); }
+                public class GreeterTests { [Test] public void Greets() => Greeter.Greet("x"); }
+                public class HostTests { [Test] public void InspectsProgram() => _ = typeof(Program).Name; }
+                """.ReplaceLineEndings("\n")
+        };
+
+        var after = Edit(files, ("Greeter.cs", "\"Hello, \" + name", "\"Hi, \" + name"));
+        await Assert.That(Select(files, after, outputKind: OutputKind.ConsoleApplication)).IsEqualTo("Greets,InspectsProgram");
+    }
+
+    [Test]
+    public async Task Adding_Or_Removing_All_Top_Level_Statements_Stays_Conservative()
+    {
+        var source = new SourceImpact();
+        source.Read("Program.cs", "class Helper { }", "System.Console.WriteLine(1);\nclass Helper { }", types: true);
+        await Assert.That(source.IsOpaque("Program.cs")).IsTrue();
+
+        var removed = new SourceImpact();
+        removed.Read("Program.cs", "System.Console.WriteLine(1);\nclass Helper { }", "class Helper { }", types: true);
+        await Assert.That(removed.IsOpaque("Program.cs")).IsTrue();
     }
 }
