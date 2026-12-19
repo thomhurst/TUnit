@@ -20,7 +20,7 @@ namespace TUnit.ImpactAnalysis;
 /// </summary>
 internal static class WorkspaceCache
 {
-    internal const int IndexSchemaVersion = 4;
+    internal const int IndexSchemaVersion = 5;
     internal const int SnapshotSchemaVersion = 2;
 
     private static readonly ConcurrentDictionary<(string Path, long Ticks, long Length), string> ReferenceStampCache = new();
@@ -172,7 +172,13 @@ internal static class WorkspaceCache
         Dictionary<string, string> Declarations,
         Dictionary<string, string> SimpleNames,
         Dictionary<string, string> TypeHeaders,
-        HashSet<string> UnscopedDeclarations);
+        HashSet<string> UnscopedDeclarations,
+        // Interfaces declared in the file, by type key, with the simple names in their base lists. A member added to or removed
+        // from an interface changes what its implementers implement without changing any name that they reference but its own.
+        Dictionary<string, string[]>? InterfaceBases = null,
+        // Constants and enum values, by declaration key, with the simple names in their initializers. A constant that another
+        // constant initializes keeps its tokens when the other's value changes, but callers inline the new value.
+        Dictionary<string, string[]>? ConstantInputs = null);
 
     internal sealed record SurfaceDiff(bool ProjectWide, HashSet<string> ChangedNames, HashSet<string> ChangedBaseTypes)
     {
@@ -192,6 +198,8 @@ internal static class WorkspaceCache
         var simpleNames = new Dictionary<string, string>(StringComparer.Ordinal);
         var typeHeaders = new Dictionary<string, string>(StringComparer.Ordinal);
         var unscoped = new HashSet<string>(StringComparer.Ordinal);
+        var interfaceBases = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var constantInputs = new Dictionary<string, string[]>(StringComparer.Ordinal);
 
         var projectWide = root.ContainsDiagnostics;
         if (!projectWide && root.ContainsDirectives)
@@ -242,6 +250,12 @@ internal static class WorkspaceCache
             var typeDeclKey = UniqueKey("T:" + typeKey, counts);
             typeHeaders[typeDeclKey] = CacheFile.Digest(imports + headerText)[..16];
             simpleNames[typeDeclKey] = typeSimpleName;
+            if (node is InterfaceDeclarationSyntax contract)
+            {
+                interfaceBases[typeDeclKey] = contract.BaseList?.Types
+                    .Select(parent => TypeChanges.BaseName(parent.Type).Split('`')[0])
+                    .Where(name => name.Length > 0).ToArray() ?? [];
+            }
 
             if (node is DelegateDeclarationSyntax)
             {
@@ -256,6 +270,7 @@ internal static class WorkspaceCache
                     var key = UniqueKey($"M:{typeKey}::{enumMember.Identifier.ValueText}", counts);
                     declarations[key] = CacheFile.Digest(imports + Tokens(enumMember))[..16];
                     simpleNames[key] = enumMember.Identifier.ValueText;
+                    AddConstantInputs(key, enumMember.EqualsValue, constantInputs);
                 }
 
                 continue;
@@ -270,12 +285,12 @@ internal static class WorkspaceCache
                         continue;
                     }
 
-                    AddMemberSurface(typeKey, imports, member, declarations, simpleNames, unscoped, counts);
+                    AddMemberSurface(typeKey, imports, member, declarations, simpleNames, unscoped, counts, constantInputs);
                 }
             }
         }
 
-        return new FileSurface(surfaceHash, false, declarations, simpleNames, typeHeaders, unscoped);
+        return new FileSurface(surfaceHash, false, declarations, simpleNames, typeHeaders, unscoped, interfaceBases, constantInputs);
 
         static string UniqueKey(string baseKey, Dictionary<string, int> counts)
         {
@@ -313,7 +328,7 @@ internal static class WorkspaceCache
 
         static void AddMemberSurface(string typeKey, string imports, MemberDeclarationSyntax member,
             Dictionary<string, string> declarations, Dictionary<string, string> simpleNames,
-            HashSet<string> unscoped, Dictionary<string, int> counts)
+            HashSet<string> unscoped, Dictionary<string, int> counts, Dictionary<string, string[]> constantInputs)
         {
             switch (member)
             {
@@ -379,6 +394,10 @@ internal static class WorkspaceCache
                         var key = UniqueKey($"F:{typeKey}::{name}", counts);
                         declarations[key] = CacheFile.Digest(imports + text)[..16];
                         simpleNames[key] = name;
+                        if (isConst)
+                        {
+                            AddConstantInputs(key, variable.Initializer, constantInputs);
+                        }
                     }
 
                     break;
@@ -399,6 +418,16 @@ internal static class WorkspaceCache
 
         static string Tokens(SyntaxNode node) => string.Join(" ", node.DescendantTokens().Select(t => t.Text));
 
+        static void AddConstantInputs(string key, EqualsValueClauseSyntax? initializer, Dictionary<string, string[]> constantInputs)
+        {
+            var names = initializer?.Value.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().Select(name => name.Identifier.ValueText)
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if (names is { Length: > 0 })
+            {
+                constantInputs[key] = names;
+            }
+        }
+
         static bool IsVersionAttributeList(AttributeListSyntax list) =>
             list.Target?.Identifier.IsKind(SyntaxKind.AssemblyKeyword) == true &&
             list.Attributes.All(attribute => attribute.Name.DescendantTokens().Last().ValueText is
@@ -418,6 +447,7 @@ internal static class WorkspaceCache
     {
         var changedNames = new HashSet<string>(StringComparer.Ordinal);
         var changedBaseTypes = new HashSet<string>(StringComparer.Ordinal);
+        var changedInterfaces = new HashSet<string>(StringComparer.Ordinal);
 
         // Removed files
         foreach (var (path, prevFile) in previous)
@@ -528,6 +558,8 @@ internal static class WorkspaceCache
                     {
                         changedNames.Add(name);
                     }
+
+                    AddChangedInterface(key, oldSurface, newSurface, changedInterfaces);
                 }
             }
 
@@ -544,17 +576,96 @@ internal static class WorkspaceCache
                     {
                         changedNames.Add(name);
                     }
+
+                    AddChangedInterface(key, oldSurface, newSurface, changedInterfaces);
                 }
             }
         }
 
-        return new SurfaceDiff(false, changedNames, changedBaseTypes);
+        changedNames.UnionWith(changedInterfaces);
+        if (changedNames.Count == 0 && changedBaseTypes.Count == 0)
+        {
+            return new SurfaceDiff(false, changedNames, changedBaseTypes);
+        }
+
+        return Expand(new SurfaceDiff(false, changedNames, changedBaseTypes),
+            current.Values.Concat(previous.Values.Select(file => file.Surface).OfType<FileSurface>()));
+
+        static void AddChangedInterface(string memberKey, FileSurface before, FileSurface after, HashSet<string> changed)
+        {
+            // Member keys are "<kind>:<type key>::<member>".
+            var start = memberKey.IndexOf(':') + 1;
+            var end = memberKey.IndexOf("::", start, StringComparison.Ordinal);
+            if (end < 0)
+            {
+                return;
+            }
+
+            var typeKey = "T:" + memberKey[start..end];
+            foreach (var surface in (ReadOnlySpan<FileSurface>)[before, after])
+            {
+                if (surface.InterfaceBases?.ContainsKey(typeKey) == true && surface.SimpleNames.TryGetValue(typeKey, out var name) && name.Length > 0)
+                {
+                    changed.Add(name);
+                }
+            }
+        }
 
         static string StripUniqueSuffix(string key)
         {
             var hash = key.IndexOf('#');
             return hash >= 0 ? key[..hash] : key;
         }
+    }
+
+    /// <summary>
+    /// Adds the declarations that change with a changed name although their own tokens do not: a constant or enum value whose
+    /// initializer names it, since callers inline the evaluated value, and an interface that extends a changed interface, whose
+    /// implementers can gain or lose a member without naming it. Repeats until nothing more is added, and is applied to the
+    /// names that a project's dependencies changed as well as its own.
+    /// </summary>
+    internal static SurfaceDiff Expand(SurfaceDiff diff, IEnumerable<FileSurface> surfaces)
+    {
+        if (diff.ProjectWide || diff.ChangedNames.Count == 0)
+        {
+            return diff;
+        }
+
+        var candidates = new List<(string Name, string[] Inputs)>();
+        foreach (var surface in surfaces)
+        {
+            foreach (var map in (ReadOnlySpan<Dictionary<string, string[]>?>)[surface.ConstantInputs, surface.InterfaceBases])
+            {
+                foreach (var (key, inputs) in map ?? [])
+                {
+                    if (inputs.Length > 0 && surface.SimpleNames.TryGetValue(key, out var name) && name.Length > 0)
+                    {
+                        candidates.Add((name, inputs));
+                    }
+                }
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return diff;
+        }
+
+        var names = new HashSet<string>(diff.ChangedNames, StringComparer.Ordinal);
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var (name, inputs) in candidates)
+            {
+                if (!names.Contains(name) && inputs.Any(names.Contains))
+                {
+                    names.Add(name);
+                    grew = true;
+                }
+            }
+        }
+
+        return names.Count == diff.ChangedNames.Count ? diff : diff with { ChangedNames = names };
     }
 
     internal sealed record MetadataRefSpec(string Path, string[] Aliases, bool EmbedInteropTypes);

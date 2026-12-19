@@ -412,15 +412,27 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             var isConfig = IsAnalyzerConfig(path, original);
             foreach (var project in solution.Projects.Where(project => project.FilePath != null && owners.Contains(project.FilePath)))
             {
+                // Restore the file in the role that the project gave it, not by its extension: a C# file listed only in
+                // AdditionalFiles is read by generators, not compiled.
+                var infos = ownerInfos.Where(o => Repository.PathsComparer.Equals(Path.GetFullPath(o.Path), project.FilePath)).ToArray();
+                var analyzerInput = infos.Any(o => o.AnalyzerInputs.Contains(file));
                 if (file.EndsWith(".cs", StringComparison.Ordinal))
                 {
-                    solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                    if (!analyzerInput || infos.Any(o => o.Sources.Contains(file)))
+                    {
+                        solution = solution.AddDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                    }
+
+                    if (analyzerInput)
+                    {
+                        solution = solution.AddAdditionalDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
+                    }
                 }
                 else if (isConfig)
                 {
                     solution = solution.AddAnalyzerConfigDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
                 }
-                else if (ownerInfos.Any(o => Repository.PathsComparer.Equals(Path.GetFullPath(o.Path), project.FilePath) && o.AnalyzerInputs.Contains(file)))
+                else if (analyzerInput)
                 {
                     solution = solution.AddAdditionalDocument(DocumentId.CreateNewId(project.Id), Path.GetFileName(path), SourceText.From(original, Encoding.UTF8), filePath: path);
                 }
@@ -1356,7 +1368,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 var localDiff = compilationKeyMatches
                     ? WorkspaceCache.DiffSurfaces(cached!.Files, currentSurfaces)
                     : WorkspaceCache.SurfaceDiff.Full;
-                var effectiveDiff = CombineDiffs([incomingDiff, localDiff]);
+                // A dependency's changed constant can change the value of one here that names it; downstream sees both.
+                var effectiveDiff = WorkspaceCache.Expand(CombineDiffs([incomingDiff, localDiff]), currentSurfaces.Values);
 
                 var depSurfaceDigests = spec.ProjectReferences.Select(r => surfaceDigestBySpec.GetValueOrDefault(r.TargetSpecId, ""));
                 var generatedInputKey = compilationKeyMatches
@@ -1495,7 +1508,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
                 var fullLocalDiff = compilationKeyMatches
                     ? WorkspaceCache.DiffSurfaces(cached!.Files, allSurfaces)
                     : WorkspaceCache.SurfaceDiff.Full;
-                effectiveDiff = CombineDiffs([incomingDiff, fullLocalDiff]);
+                effectiveDiff = WorkspaceCache.Expand(CombineDiffs([incomingDiff, fullLocalDiff]), allSurfaces.Values);
 
                 var diagTimer = Stopwatch.StartNew();
                 var forceFullRebind = !compilationKeyMatches || effectiveDiff.ProjectWide;
@@ -1888,7 +1901,7 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             var localDiff = compilationKeyMatches
                 ? WorkspaceCache.DiffSurfaces(cached!.Files, surfaces)
                 : WorkspaceCache.SurfaceDiff.Full;
-            var effectiveDiff = CombineDiffs([incomingDiff, localDiff]);
+            var effectiveDiff = WorkspaceCache.Expand(CombineDiffs([incomingDiff, localDiff]), surfaces.Values);
             var forceFullRebind = !compilationKeyMatches || effectiveDiff.ProjectWide;
 
             var diagTimer = Stopwatch.StartNew();

@@ -223,6 +223,32 @@ public class ImpactGeneratorTests
     }
 
     [Test]
+    public async Task A_Deleted_CSharp_File_Is_Restored_In_The_Role_Its_Project_Gave_It()
+    {
+        using var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            filePath: Path.GetFullPath("Fixture/Fixture.csproj")));
+        var info = new ImpactProject(Path.GetFullPath("Fixture/Fixture.csproj"))
+        {
+            Inputs = { "Fixture/Rules.cs", "Fixture/Code.cs", "Fixture/Both.cs" },
+            AnalyzerInputs = { "Fixture/Rules.cs", "Fixture/Both.cs" },
+            Sources = { "Fixture/Code.cs", "Fixture/Both.cs" }
+        };
+        var before = WorkspaceAnalysis.Before(workspace.CurrentSolution, new Dictionary<string, string?>
+        {
+            ["Fixture/Rules.cs"] = "rule",
+            ["Fixture/Code.cs"] = "class Code { }",
+            ["Fixture/Both.cs"] = "class Both { }"
+        }, [info]);
+        await Assert.That(before).IsNotNull();
+        var restored = before!.GetProject(project.Id)!;
+
+        // A C# file that is only an AdditionalFiles input is restored for generators to read, not compiled.
+        await Assert.That(restored.AdditionalDocuments.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Rules.cs", "Both.cs" });
+        await Assert.That(restored.Documents.Select(d => Path.GetFileName(d.FilePath))).IsEquivalentTo(new[] { "Code.cs", "Both.cs" });
+    }
+
+    [Test]
     public async Task A_File_Of_A_Project_Outside_The_Solution_Keeps_The_Merge_Base()
     {
         // Another test project that the analysed one does not load: its file cannot change what the loaded projects generate.
