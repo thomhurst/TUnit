@@ -1411,7 +1411,7 @@ public class ImpactTypeChangeTests
             Assemblies = { "Fixture" },
             Inputs = { "Lib.cs", "Messages.resx" },
             RuntimeInputs = { "Messages.resx" },
-            EmbeddedResources = { ["Messages.resx"] = "Lib.Messages" }
+            EmbeddedResources = { ["Messages.resx"] = ["Lib.Messages"] }
         };
         ProjectInfo testProject = new("Suite.csproj")
         {
@@ -1442,6 +1442,138 @@ public class ImpactTypeChangeTests
         var kept = tests.Where(test => planner.Reason(testProject, new ImpactTest(test.Name, test.ContainingType.ToDisplayString(), test.Name, []), []) != null)
             .Select(test => test.Name).Order(StringComparer.Ordinal).ToArray();
         await Assert.That(string.Join(",", kept)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a localizer whose resources sit in a ResourcesPath folder", "Lib.Resources.Greeter", true)]
+    [Arguments("a localizer of a nested type", "Lib.Outer+Greeter", true)]
+    [Arguments("a localizer of another type", "Lib.Resources.Other", false)]
+    [Arguments("a reassigned local manager", "Lib.Two", true)]
+    [Arguments("a local manager assigned once", "Lib.Two", false)]
+    [Arguments("a manager property that other types can set", "Lib.Two", true)]
+    [Arguments("a manager field assigned from a parameter", "Lib.Two", true)]
+    [Arguments("a lazily created Designer.cs manager", "Lib.Other", false)]
+    [Arguments("a lazily created Designer.cs manager", "Lib.Messages", true)]
+    public async Task A_Resource_Read_Matches_Every_Base_Name_The_Reader_Can_Use(string scenario, string changedBase, bool kept)
+    {
+        // A read whose base name is not certain must match every resource it can read, or a changed entry skips its readers.
+        var reader = scenario switch
+        {
+            "a localizer whose resources sit in a ResourcesPath folder" or "a localizer of another type" =>
+                "public sealed class Greeter(IStringLocalizer<Greeter> localizer) { public string Read() => localizer[\"Greeting\"]; }",
+            "a localizer of a nested type" =>
+                "public static class Outer { public sealed class Greeter(IStringLocalizer<Greeter> localizer) { public string Read() => localizer[\"Greeting\"]; } }",
+            "a reassigned local manager" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); " +
+                "rm = new ResourceManager(\"Lib.Two\", typeof(Reader).Assembly); return rm.GetString(\"Greeting\")!; } }",
+            "a local manager assigned once" =>
+                "public static class Reader { public static string Read() { var rm = new ResourceManager(\"Lib.One\", typeof(Reader).Assembly); " +
+                "return rm.GetString(\"Greeting\")!; } }",
+            "a manager property that other types can set" =>
+                "public static class Reader { public static ResourceManager Manager { get; set; } = new(\"Lib.One\", typeof(Reader).Assembly); " +
+                "public static string Read() => Manager.GetString(\"Greeting\")!; }",
+            "a manager field assigned from a parameter" =>
+                "public static class Reader { private static ResourceManager _manager = new(\"Lib.One\", typeof(Reader).Assembly); " +
+                "public static void Use(ResourceManager manager) => _manager = manager; public static string Read() => _manager.GetString(\"Greeting\")!; }",
+            _ =>
+                "public static class Reader { private static ResourceManager? resourceMan; " +
+                "internal static ResourceManager ResourceManager { get { if (resourceMan is null) { var temp = new ResourceManager(\"Lib.Messages\", typeof(Reader).Assembly); resourceMan = temp; } return resourceMan; } } " +
+                "public static string Read() => ResourceManager.GetString(\"Greeting\")!; }"
+        };
+        var code = """
+            using System.Resources;
+            using Microsoft.Extensions.Localization;
+            namespace Microsoft.Extensions.Localization
+            {
+                public interface IStringLocalizer { string this[string name] { get; } }
+                public interface IStringLocalizer<out T> : IStringLocalizer { }
+            }
+            namespace Lib
+            {
+                READER
+            }
+            """.Replace("READER", reader);
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], ImpactReachabilityTests.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
+        var reads = Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])).Members.Values
+            .SelectMany(member => member.Resources ?? []).ToArray();
+        await Assert.That(reads).IsNotEmpty().Because(scenario);
+        await Assert.That(reads.Any(read => ResxImpact.Matches(read, changedBase + "::Greeting"))).IsEqualTo(kept)
+            .Because($"{scenario}: {string.Join(", ", reads)}");
+    }
+
+    [Test]
+    public async Task A_Resx_Beside_A_Same_Named_CSharp_File_Is_Named_After_Its_First_Class()
+    {
+        // MSBuild names Labels.resx beside Labels.cs after the first class that Labels.cs declares, not after the path.
+        var directory = Path.Combine(Path.GetTempPath(), "tunit-impact-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "Labels.cs"), "namespace Widgets { internal record R; public partial class Display { class Inner { } } }");
+            var resx = Path.Combine(directory, "Labels.fr.resx");
+            await Assert.That(ResxImpact.DependentTypeName(resx, null, useConvention: true)).IsEqualTo("Widgets.Display");
+            await Assert.That(ResxImpact.DependentTypeName(resx, null, useConvention: false)).IsNull();
+            await Assert.That(ResxImpact.DependentTypeName(resx, "Labels.cs", useConvention: false)).IsEqualTo("Widgets.Display");
+            await Assert.That(ResxImpact.DependentTypeName(Path.Combine(directory, "Other.resx"), null, useConvention: true)).IsNull();
+            await Assert.That(ResxImpact.FirstClassName("namespace A.B; class C { }")).IsEqualTo("A.B.C");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments("a compiled C# file", "Rules.cs", "Source")]
+    [Arguments("a C# file only read by analyzers", "Rules.cs", "AnalyzerInput")]
+    [Arguments("a C# file both compiled and read by analyzers", "Rules.cs", "Source")]
+    [Arguments("an embedded resource", "Messages.resx", "EmbeddedResx")]
+    [Arguments("an embedded resource also copied as content", "Messages.resx", "Opaque")]
+    public async Task A_Changed_File_Is_Compared_By_Every_Role_A_Project_Gives_It(string scenario, string file, string expected)
+    {
+        ProjectInfo library = new("Lib.csproj");
+        switch (scenario)
+        {
+            case "a compiled C# file":
+                library.Sources.Add(file);
+                break;
+            case "a C# file only read by analyzers":
+                library.AnalyzerInputs.Add(file);
+                break;
+            case "a C# file both compiled and read by analyzers":
+                library.Sources.Add(file);
+                library.AnalyzerInputs.Add(file);
+                break;
+            default:
+                library.RuntimeInputs.Add(file);
+                library.EmbeddedResources[file] = ["One.Messages", "Two.Messages"];
+                if (scenario == "an embedded resource also copied as content")
+                {
+                    library.NonEmbeddedResx.Add(file);
+                }
+
+                break;
+        }
+
+        var kind = SourceImpact.Classify(file, types: true, [library], null, out var baseNames);
+        await Assert.That(kind.ToString()).IsEqualTo(expected).Because(scenario);
+        if (kind == SourceImpact.ChangedFileKind.EmbeddedResx)
+        {
+            // Target frameworks that name the file differently each keep their name.
+            await Assert.That(baseNames!).IsEquivalentTo(["One.Messages", "Two.Messages"]);
+        }
+    }
+
+    [Test]
+    public async Task The_Merge_Base_Keeps_Every_Resource_Name_And_Use_Of_A_Resx()
+    {
+        ProjectInfo current = new("Lib.csproj") { EmbeddedResources = { ["Messages.resx"] = ["Two.Messages"] } };
+        ProjectInfo previous = new("Lib.csproj") { EmbeddedResources = { ["Messages.resx"] = ["One.Messages"] }, NonEmbeddedResx = { "Messages.resx" } };
+        GraphStore.MergeBaseline([current], [previous]);
+        await Assert.That(current.EmbeddedResources["Messages.resx"]).IsEquivalentTo(["One.Messages", "Two.Messages"]);
+        await Assert.That(current.NonEmbeddedResx).Contains("Messages.resx");
     }
 
     [Test]

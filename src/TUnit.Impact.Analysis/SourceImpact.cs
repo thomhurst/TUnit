@@ -249,24 +249,20 @@ internal sealed class SourceImpact
 
         foreach (var file in changes)
         {
-            if (file.EndsWith(".cs", StringComparison.Ordinal))
+            switch (Classify(file, types, projects, declaredFiles, out var baseNames))
             {
-                sources.Add(file);
-            }
-            else if (IsAnalyzerOnly(file, projects, declaredFiles))
-            {
-                analyzerFiles.Add(file);
-            }
-            else if (types && file.EndsWith(".resx", StringComparison.OrdinalIgnoreCase) &&
-                     declaredFiles?.Contains(file) != true &&
-                     projects != null &&
-                     projects.Select(p => p.EmbeddedResources.GetValueOrDefault(file)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is { Length: > 0 } baseNames)
-            {
-                resxFiles.Add((file, baseNames));
-            }
-            else
-            {
-                impact.Opaque(file, "it is not a C# file");
+                case ChangedFileKind.Source:
+                    sources.Add(file);
+                    break;
+                case ChangedFileKind.AnalyzerInput:
+                    analyzerFiles.Add(file);
+                    break;
+                case ChangedFileKind.EmbeddedResx:
+                    resxFiles.Add((file, baseNames!));
+                    break;
+                default:
+                    impact.Opaque(file, "it is not a C# file");
+                    break;
             }
         }
 
@@ -347,6 +343,39 @@ internal sealed class SourceImpact
         }
 
         return impact;
+    }
+
+    internal enum ChangedFileKind { Source, AnalyzerInput, EmbeddedResx, Opaque }
+
+    /// <summary>How a changed file is compared, from the roles that the projects give it.</summary>
+    internal static ChangedFileKind Classify(string file, bool types, ProjectInfo[]? projects, HashSet<string>? declaredFiles, out string[]? baseNames)
+    {
+        baseNames = null;
+        // A C# file that no project compiles, but that analyzers read, such as AdditionalFiles, is an analyzer input.
+        if (file.EndsWith(".cs", StringComparison.Ordinal) &&
+            (projects == null || projects.Any(p => p.Sources.Contains(file)) || !IsAnalyzerOnly(file, projects, declaredFiles)))
+        {
+            return ChangedFileKind.Source;
+        }
+
+        if (IsAnalyzerOnly(file, projects, declaredFiles))
+        {
+            return ChangedFileKind.AnalyzerInput;
+        }
+
+        // A .resx file that is also read another way, such as copied Content, is compared entry by entry only when it is
+        // nothing but an embedded resource.
+        if (types && file.EndsWith(".resx", StringComparison.OrdinalIgnoreCase) &&
+            declaredFiles?.Contains(file) != true &&
+            projects != null &&
+            !projects.Any(p => p.NonEmbeddedResx.Contains(file)) &&
+            projects.SelectMany(p => p.EmbeddedResources.GetValueOrDefault(file) ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is { Length: > 0 } names)
+        {
+            baseNames = names;
+            return ChangedFileKind.EmbeddedResx;
+        }
+
+        return ChangedFileKind.Opaque;
     }
 
     internal static bool IsAnalyzerOnly(string file, ProjectInfo[]? projects, HashSet<string>? declaredFiles)
@@ -1712,6 +1741,7 @@ internal sealed class SourceImpact
         // Dropping one of two identical statements (a duplicate) can change which registration wins for its type.
         var survivingSet = new HashSet<string>(surviving, StringComparer.Ordinal);
         var droppedTypes = new HashSet<string>(StringComparer.Ordinal);
+        Dictionary<string, NameSyntax>? aliases = null;
         foreach (var (node, text) in dropped)
         {
             if (survivingSet.Contains(text) || RegistrationTypes(node) is not { Count: > 0 } types)
@@ -1739,16 +1769,20 @@ internal sealed class SourceImpact
 
         // Extracts the registered/dispatched type names from a registration call (*.Register*(...)) or a
         // type-dispatch branch (if (type == typeof(T)) return ...;). Returns null for any other statement.
-        static HashSet<string>? RegistrationTypes(SyntaxNode node)
+        HashSet<string>? RegistrationTypes(SyntaxNode node)
         {
             var types = new HashSet<string>(StringComparer.Ordinal);
             if (node is IfStatementSyntax { Else: null, Condition: BinaryExpressionSyntax { RawKind: (int)SyntaxKind.EqualsExpression } condition } branch &&
                 (branch.Statement is BlockSyntax { Statements: [var only] } ? only : branch.Statement) is ReturnStatementSyntax { Expression: not null })
             {
-                var typeOf = condition.Left as TypeOfExpressionSyntax ?? condition.Right as TypeOfExpressionSyntax;
-                if (typeOf != null)
+                // Only a branch that compares a System.Type parameter runs nothing before its type matches. Another condition, such
+                // as MarkAndGetType() == typeof(Gadget), ran for every caller.
+                var (typeOf, other) = condition.Left is TypeOfExpressionSyntax left
+                    ? (left, condition.Right)
+                    : (condition.Right as TypeOfExpressionSyntax, condition.Left);
+                if (typeOf != null && IsTypeParameter(other))
                 {
-                    CollectTypeNames(typeOf.Type, types);
+                    CollectTypeNames(Unalias(typeOf.Type), types);
                     return types.Count > 0 ? types : null;
                 }
 
@@ -1772,19 +1806,75 @@ internal sealed class SourceImpact
                 {
                     foreach (var arg in generic.TypeArgumentList.Arguments)
                     {
-                        CollectTypeNames(arg, types);
+                        CollectTypeNames(Unalias(arg), types);
                     }
                 }
 
                 foreach (var typeOf in call.ArgumentList.DescendantNodes().OfType<TypeOfExpressionSyntax>())
                 {
-                    CollectTypeNames(typeOf.Type, types);
+                    CollectTypeNames(Unalias(typeOf.Type), types);
                 }
 
                 return types.Count > 0 ? types : null;
             }
 
             return null;
+        }
+
+        bool IsTypeParameter(ExpressionSyntax expression)
+        {
+            while (expression is ParenthesizedExpressionSyntax paren)
+            {
+                expression = paren.Expression;
+            }
+
+            return expression is IdentifierNameSyntax { Identifier.ValueText: var name } &&
+                   old.ParameterList.Parameters.Any(parameter => parameter.Identifier.ValueText == name &&
+                       parameter.Type?.ToString().Replace("global::", "", StringComparison.Ordinal) is "Type" or "System.Type" or "Type?" or "System.Type?");
+        }
+
+        // A name that a using alias of the merge base gives, such as Old in using Old = Lib.Widget;, stands for its target. The alias
+        // is gone from the current sources, so only the merge base can tell what type it named.
+        TypeSyntax Unalias(TypeSyntax type)
+        {
+            aliases ??= Aliases(old);
+            if (aliases.Count == 0)
+            {
+                return type;
+            }
+
+            // The leftmost name of each qualified name, including those in type arguments: Old, Old.Inner, Box<Old>.
+            var replaced = type.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+                .Where(name => !(name.Parent is QualifiedNameSyntax qualified && qualified.Right == name))
+                .Where(name => aliases.ContainsKey(name.Identifier.ValueText))
+                .ToArray();
+            return replaced.Length == 0
+                ? type
+                : type.ReplaceNodes(replaced, (name, _) => aliases[name.Identifier.ValueText].WithTriviaFrom(name));
+        }
+
+        // The using aliases in scope of a declaration; an inner namespace's alias hides an outer one.
+        static Dictionary<string, NameSyntax> Aliases(SyntaxNode declaration)
+        {
+            var result = new Dictionary<string, NameSyntax>(StringComparer.Ordinal);
+            foreach (var scope in declaration.Ancestors())
+            {
+                var usings = scope switch
+                {
+                    BaseNamespaceDeclarationSyntax ns => ns.Usings,
+                    CompilationUnitSyntax unit => unit.Usings,
+                    _ => default
+                };
+                foreach (var directive in usings)
+                {
+                    if (directive.Alias?.Name.Identifier.ValueText is { } alias && directive.NamespaceOrType is NameSyntax target)
+                    {
+                        result.TryAdd(alias, target);
+                    }
+                }
+            }
+
+            return result;
         }
 
         static void CollectTypeNames(TypeSyntax type, HashSet<string> result)
@@ -1805,8 +1895,10 @@ internal sealed class SourceImpact
                     }
 
                     // For closed generic library wrappers like ILogger<Widget> or List<Guid>, also collect inner type arguments
-                    // so a repository type inside a library generic matches Reachability's OwnTypes extraction.
-                    foreach (var arg in type.DescendantNodes().OfType<TypeArgumentListSyntax>().SelectMany(list => list.Arguments))
+                    // so a repository type inside a library generic matches Reachability's OwnTypes extraction. Each argument
+                    // collects its own nested arguments, so only the outermost argument lists are visited here.
+                    foreach (var arg in type.DescendantNodes(node => node == type || node is not TypeArgumentListSyntax)
+                                 .OfType<TypeArgumentListSyntax>().SelectMany(list => list.Arguments))
                     {
                         CollectTypeNames(arg, result);
                     }

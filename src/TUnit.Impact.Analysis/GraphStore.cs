@@ -190,13 +190,20 @@ internal sealed class GraphStore(string root, Repository repository, string conf
                 project.Packages.UnionWith(old.Packages);
                 project.AnalyzerInputs.UnionWith(old.AnalyzerInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
                 project.RuntimeInputs.UnionWith(old.RuntimeInputs.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
-                foreach (var (resxPath, baseName) in old.EmbeddedResources)
+                foreach (var (resxPath, baseNames) in old.EmbeddedResources)
                 {
                     if (!resxPath.StartsWith("../", StringComparison.Ordinal))
                     {
-                        project.EmbeddedResources.TryAdd(resxPath, baseName);
+                        if (!project.EmbeddedResources.TryGetValue(resxPath, out var names))
+                        {
+                            project.EmbeddedResources.Add(resxPath, names = new(StringComparer.OrdinalIgnoreCase));
+                        }
+
+                        names.UnionWith(baseNames);
                     }
                 }
+
+                project.NonEmbeddedResx.UnionWith(old.NonEmbeddedResx.Where(f => !f.StartsWith("../", StringComparison.Ordinal)));
             }
         }
     }

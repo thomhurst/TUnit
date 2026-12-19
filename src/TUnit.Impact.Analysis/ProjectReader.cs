@@ -145,14 +145,33 @@ internal static class ProjectReader
                                         rootNamespace = project.GetPropertyValue("AssemblyName");
                                     }
 
-                                    var baseName = ResxImpact.BaseName(
+                                    var manifestResourceName = item.GetMetadataValue("ManifestResourceName");
+                                    var logicalName = item.GetMetadataValue("LogicalName");
+                                    if (!info.EmbeddedResources.TryGetValue(relative, out var baseNames))
+                                    {
+                                        info.EmbeddedResources.Add(relative, baseNames = new(StringComparer.OrdinalIgnoreCase));
+                                    }
+
+                                    baseNames.Add(ResxImpact.BaseName(
                                         project.DirectoryPath,
                                         fullItemPath,
                                         rootNamespace,
-                                        item.GetMetadataValue("ManifestResourceName"),
-                                        item.GetMetadataValue("LogicalName"),
-                                        item.GetMetadataValue("Link"));
-                                    info.EmbeddedResources[relative] = baseName;
+                                        manifestResourceName,
+                                        logicalName,
+                                        item.GetMetadataValue("Link")));
+
+                                    // The SDK names a .resx that sits beside a same-named .cs after the first class in that file. It decides
+                                    // so when building, not when evaluating, so both names are kept.
+                                    if (string.IsNullOrWhiteSpace(manifestResourceName) && string.IsNullOrWhiteSpace(logicalName) &&
+                                        ResxImpact.DependentTypeName(fullItemPath, item.GetMetadataValue("DependentUpon"),
+                                            IsTrue("EmbeddedResourceUseDependentUponConvention")) is { } dependentName)
+                                    {
+                                        baseNames.Add(dependentName);
+                                    }
+                                }
+                                else if (fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    info.NonEmbeddedResx.Add(relative);
                                 }
                             }
                             else if (item.ItemType.Equals("None", StringComparison.OrdinalIgnoreCase))
@@ -163,6 +182,10 @@ internal static class ProjectReader
                                     (!string.IsNullOrEmpty(copyPublish) && !copyPublish.Equals("Never", StringComparison.OrdinalIgnoreCase)))
                                 {
                                     info.RuntimeInputs.Add(relative);
+                                    if (fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        info.NonEmbeddedResx.Add(relative);
+                                    }
                                 }
                             }
                         }

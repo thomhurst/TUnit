@@ -48,8 +48,12 @@ internal sealed record ProjectInfo
     public HashSet<string> AnalyzerInputs { get; } = new(Repository.PathsComparer);
     // Inputs that can be read at run time (EmbeddedResource, Content, RepositoryInput, CopyToOutputDirectory None, custom inputItems).
     public HashSet<string> RuntimeInputs { get; } = new(Repository.PathsComparer);
-    // Embedded .resx files mapped to their neutral resource base name (e.g. "Lib.Messages").
-    public Dictionary<string, string> EmbeddedResources { get; } = new(Repository.PathsComparer);
+    // Embedded .resx files mapped to their neutral resource base names (e.g. "Lib.Messages"). A file can have several: one per
+    // target framework that names it differently, or the names of both naming conventions when the evaluation cannot tell which applies.
+    public Dictionary<string, HashSet<string>> EmbeddedResources { get; } = new(Repository.PathsComparer);
+    // .resx files that a project also uses as something other than an embedded resource, such as copied Content: code can read
+    // them from disk, so an entry-level comparison does not describe every use.
+    public HashSet<string> NonEmbeddedResx { get; } = new(Repository.PathsComparer);
 }
 
 internal sealed record Component

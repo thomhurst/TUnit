@@ -17,7 +17,8 @@ internal static class ResxImpact
 
     /// <summary>
     /// Computes the neutral resource base name (e.g. <c>Lib.Messages</c>) for an <c>EmbeddedResource</c>
-    /// <c>.resx</c> file, matching MSBuild's <c>CreateCSharpManifestResourceName</c> rules.
+    /// <c>.resx</c> file, matching MSBuild's <c>CreateCSharpManifestResourceName</c> rules for a file that depends on no C# file
+    /// (see <see cref="DependentTypeName"/>).
     /// </summary>
     internal static string BaseName(string projectDirectory, string fullPath, string? rootNamespace,
         string? manifestResourceName, string? logicalName, string? link)
@@ -62,6 +63,71 @@ internal static class ResxImpact
         }
 
         parts.Add(file);
+        return string.Join(".", parts);
+    }
+
+    /// <summary>
+    /// The base name that MSBuild's <c>CreateCSharpManifestResourceName</c> gives a <c>.resx</c> file that depends on a C# file: the
+    /// namespace and name of the first class that file declares. The C# file is <paramref name="dependentUpon"/>, or, when
+    /// <paramref name="useConvention"/> is set (the SDK's <c>EmbeddedResourceUseDependentUponConvention</c>), a same-named
+    /// <c>.cs</c> file beside the <c>.resx</c> (<c>Labels.fr.resx</c> depends on <c>Labels.cs</c>). <c>null</c> without such a
+    /// file or class, where MSBuild uses the path-derived name.
+    /// </summary>
+    internal static string? DependentTypeName(string resxFullPath, string? dependentUpon, bool useConvention)
+    {
+        string source;
+        var directory = Path.GetDirectoryName(resxFullPath) ?? "";
+        if (!string.IsNullOrWhiteSpace(dependentUpon))
+        {
+            source = Path.GetFullPath(dependentUpon.Trim(), directory);
+        }
+        else if (useConvention)
+        {
+            var file = Path.GetFileNameWithoutExtension(resxFullPath);
+            source = Path.Combine(directory, StripCulture(file) + ".cs");
+        }
+        else
+        {
+            return null;
+        }
+
+        if (!source.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
+        {
+            return null;
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(source);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return FirstClassName(text);
+    }
+
+    /// <summary>The namespace-qualified name of the first class a C# file declares, as MSBuild finds it, or <c>null</c>.</summary>
+    internal static string? FirstClassName(string text)
+    {
+        var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetRoot();
+        var first = root.DescendantNodes(node => node is Microsoft.CodeAnalysis.CSharp.Syntax.CompilationUnitSyntax or
+                Microsoft.CodeAnalysis.CSharp.Syntax.BaseNamespaceDeclarationSyntax)
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>()
+            .FirstOrDefault();
+        if (first == null)
+        {
+            return null;
+        }
+
+        var parts = new List<string> { first.Identifier.ValueText };
+        foreach (var ns in first.Ancestors().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseNamespaceDeclarationSyntax>())
+        {
+            parts.Insert(0, ns.Name.ToString().Replace(" ", "", StringComparison.Ordinal));
+        }
+
         return string.Join(".", parts);
     }
 
@@ -218,10 +284,15 @@ internal static class ResxImpact
         static bool KeyMatches(string a, string b) =>
             a == "*" || b == "*" || string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
+        // A name can omit leading namespaces, such as the simple type name a localizer records. A nested type's resources
+        // are named after Type.FullName, which joins it to its containing type with '+'.
         static bool BaseMatches(string a, string b) =>
             a == "*" || b == "*" ||
             string.Equals(a, b, StringComparison.OrdinalIgnoreCase) ||
-            b.EndsWith("." + a, StringComparison.OrdinalIgnoreCase) ||
-            a.EndsWith("." + b, StringComparison.OrdinalIgnoreCase);
+            EndsWithPart(b, a) || EndsWithPart(a, b);
+
+        static bool EndsWithPart(string name, string part) =>
+            name.Length > part.Length && name.EndsWith(part, StringComparison.OrdinalIgnoreCase) &&
+            name[name.Length - part.Length - 1] is '.' or '+';
     }
 }

@@ -1153,6 +1153,93 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("a registration of an alias", "Registry.Register<Old>(F);", "Lib.Widget")]
+    [Arguments("a registration of an alias in a type argument", "Registry.Register<List<Old>>(F);", "Lib.Widget")]
+    [Arguments("a registration of nested type arguments", "Registry.Register<List<List<List<Gadget>>>>(F);", "Gadget")]
+    [Arguments("a branch that compares the type parameter", "if (type == typeof(Gadget)) return new Gadget();", "Gadget")]
+    [Arguments("a branch that compares a call", "if (Mark() == typeof(Gadget)) return new Gadget();", null)]
+    [Arguments("a branch that compares a field", "if (Current == typeof(Gadget)) return new Gadget();", null)]
+    public async Task A_Dropped_Statement_Records_The_Type_It_Named_Or_Counts_As_Ordinary(string scenario, string droppedStatement, string? expected)
+    {
+        // A dropped registration or dispatch branch only affects code that uses its type, when the statement names that type
+        // and runs nothing before it matches. Otherwise the edit dropped ordinary code (#8203).
+        const string code = """
+            using Old = Lib.Widget;
+            namespace Lib
+            {
+                class Widget { } class Gadget { }
+                static class Startup
+                {
+                    internal static object Make(System.Type type, System.Type other) { if (type == typeof(Widget)) return new Widget(); BODY return null!; }
+                    static object F() => null!;
+                    static System.Type Mark() => typeof(Widget);
+                    static System.Type Current = typeof(Widget);
+                }
+            }
+            """;
+        var source = new SourceImpact { Reach = new() };
+        await Assert.That(source.Compare(code.Replace("BODY", droppedStatement), code.Replace("BODY", ""))).IsTrue();
+        if (expected == null)
+        {
+            await Assert.That(source.Touched.Dropped).Contains("Lib.Startup::Make").Because(scenario);
+            await Assert.That(source.Touched.DroppedTypes.ContainsKey("Lib.Startup::Make")).IsFalse().Because(scenario);
+        }
+        else
+        {
+            await Assert.That(source.Touched.Dropped.Contains("Lib.Startup::Make")).IsFalse().Because(scenario);
+            await Assert.That(source.Touched.DroppedTypes["Lib.Startup::Make"]).Contains(expected).Because(scenario);
+        }
+
+        if (scenario == "a registration of nested type arguments")
+        {
+            await Assert.That(source.Touched.DroppedTypes["Lib.Startup::Make"])
+                .IsEquivalentTo(["List<List<List<Gadget>>>", "List<List<Gadget>>", "List<Gadget>", "Gadget"]).Because(scenario);
+        }
+    }
+
+    [Test]
+    [Arguments("a closed generic", "Box<int>", "UsesBox")]
+    [Arguments("another closed generic of the same declaration", "Lib.Box<string>", "UsesBox")]
+    [Arguments("a name qualified from an enclosing namespace", "Models.Widget", "UsesWidget")]
+    [Arguments("a name with every namespace", "Lib.Models.Widget", "UsesWidget")]
+    public async Task A_Dropped_Registration_Reaches_Tests_That_Use_Its_Type_However_It_Was_Named(string scenario, string dropped, string user)
+    {
+        var code = Usings + App + """
+            namespace Lib
+            {
+                public class Box<T> { }
+                namespace Models { public class Widget { } }
+                static class Startup
+                {
+                    [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register()
+                    {
+                        Registry.Register<Box<int>>(() => new Box<int>());
+                        Registry.Register<Models.Widget>(() => new Models.Widget());
+                    }
+                }
+                class Tests
+                {
+                    [Test] public void Check() { }
+                    [Test] public void UsesBox() => Registry.Resolve<Box<int>>();
+                    [Test] public void UsesWidget() => Registry.Resolve<Models.Widget>();
+                }
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        touched.DroppedTypes["Lib.Startup::Register"] = [dropped];
+        HashSet<string> changed = ["Lib.Startup::Register"];
+        var reached = reach.Follow("Lib.Tests", user, ["Fixture"], changed, touched);
+        await Assert.That(reached.Hit).IsEqualTo("Lib.Startup::Register").Because(scenario);
+        var unrelated = reach.Follow("Lib.Tests", "Check", ["Fixture"], changed, touched);
+        await Assert.That(unrelated.Hit).IsNull().Because(scenario);
+        await Assert.That(unrelated.Unknown).IsNull().Because(scenario);
+    }
+
+    [Test]
     [Arguments("an added registration", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Gadget>(F); Registry.Register<Widget>(F); }", "Registry.Register<Widget>")]
     [Arguments("an expression body that became a block", "=> Registry.Register<Widget>(F);", "{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }", "Registry.Register<Widget>")]
     [Arguments("a duplicate that was added", "{ Registry.Register<Widget>(F); }", "{ Registry.Register<Widget>(F); Registry.Register<Widget>(F); }", "Registry.Register<Widget>")]
@@ -1226,6 +1313,11 @@ public class ImpactReachabilityTests
         WorkspaceAnalysis.ResolveChanges(source, compilation, generated, default);
         var reached = source.Reach.Follow(test == "WritesRenamed" ? "RenamedTests" : "Tests", test, ["Fixture"], source.Changed, source.Touched);
         await Assert.That(reached.Hit is not null).IsEqualTo(hit).Because($"{edit} / {test}: {reached.Hit}");
+        if (!hit)
+        {
+            // An unknown reach keeps the test in an affected project, so a skipped test must be known not to reach the change.
+            await Assert.That(reached.Unknown).IsNull().Because($"{edit} / {test}");
+        }
 
         static string Generated(params (string Type, string Formatter)[] types) => """
             // <auto-generated/>

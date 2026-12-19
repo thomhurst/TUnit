@@ -864,6 +864,9 @@ internal sealed class Reachability
             }
         }
 
+        // A syntactic name from the merge base. It may omit an enclosing or imported namespace (Widget, Models.Widget for
+        // Lib.Models.Widget), and a closed generic names its declaration with other type arguments (Box<int> for Lib.Box<T>):
+        // both match by the shape of the name, which keeps each type argument list's arity only.
         private IEnumerable<int> ResolveDroppedTypes(string name)
         {
             if (_types.TryGetValue(name, out var exact))
@@ -872,18 +875,78 @@ internal sealed class Reachability
                 yield break;
             }
 
-            // A syntactic name from the merge base may omit an enclosing or imported namespace.
-            if (!name.Contains('.', StringComparison.Ordinal))
+            var shape = GenericShape(name);
+            _typesByShape ??= _types.GroupBy(pair => GenericShape(pair.Key), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Select(pair => pair.Value).ToArray(), StringComparer.Ordinal);
+            if (_typesByShape.TryGetValue(shape, out var same))
             {
-                var suffix = "." + name;
-                foreach (var (key, id) in _types)
+                foreach (var id in same)
                 {
-                    if (key.EndsWith(suffix, StringComparison.Ordinal))
+                    yield return id;
+                }
+
+                yield break;
+            }
+
+            var suffix = "." + shape;
+            foreach (var (key, ids) in _typesByShape)
+            {
+                if (key.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    foreach (var id in ids)
                     {
                         yield return id;
                     }
                 }
             }
+        }
+
+        private Dictionary<string, int[]>? _typesByShape;
+
+        // Lib.Outer<int>.Inner<A, B<C>> becomes Lib.Outer<>.Inner<,>.
+        internal static string GenericShape(string name)
+        {
+            if (!name.Contains('<', StringComparison.Ordinal))
+            {
+                return name;
+            }
+
+            var builder = new System.Text.StringBuilder(name.Length);
+            var depth = 0;
+            foreach (var c in name)
+            {
+                switch (c)
+                {
+                    case '<':
+                        if (depth++ == 0)
+                        {
+                            builder.Append('<');
+                        }
+
+                        break;
+                    case '>':
+                        if (--depth == 0)
+                        {
+                            builder.Append('>');
+                        }
+
+                        break;
+                    case ',' when depth == 1:
+                        builder.Append(',');
+                        break;
+                    case ' ':
+                        break;
+                    default:
+                        if (depth == 0)
+                        {
+                            builder.Append(c);
+                        }
+
+                        break;
+                }
+            }
+
+            return builder.ToString();
         }
 
         // An instance can exist, so calls can dispatch to it.
@@ -2461,20 +2524,23 @@ internal sealed class Reachability
                 IsNamed(type, "Microsoft.Extensions.Localization.StringLocalizerExtensions") ||
                 type.AllInterfaces.Any(i => IsNamed(i, "Microsoft.Extensions.Localization.IStringLocalizer"));
 
+            // IStringLocalizer<T> reads resources named after T, but AddLocalization's ResourcesPath inserts a folder between the
+            // root namespace and the rest of T's name (Lib.Greeter reads Lib.Resources.Greeter). Only T's simple name is certain, and
+            // ResxImpact.Matches accepts a changed base name that ends with it.
             static string ResolveLocalizerBaseName(ITypeSymbol type)
             {
                 if (type is INamedTypeSymbol named)
                 {
                     if (IsNamed(named, "Microsoft.Extensions.Localization.IStringLocalizer") && named.TypeArguments is [var arg])
                     {
-                        return arg.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+                        return arg.Name.Length > 0 ? arg.Name : "*";
                     }
 
                     foreach (var iface in named.AllInterfaces)
                     {
                         if (IsNamed(iface, "Microsoft.Extensions.Localization.IStringLocalizer") && iface.TypeArguments is [var ifaceArg])
                         {
-                            return ifaceArg.OriginalDefinition.ToDisplayString(SourceImpact.KeyFormat);
+                            return ifaceArg.Name.Length > 0 ? ifaceArg.Name : "*";
                         }
                     }
                 }
@@ -2515,55 +2581,146 @@ internal sealed class Reachability
             _resourceBaseNames[target] = resolved;
             return resolved;
 
+            // A receiver has a known base name only when every value it can hold comes from a construction with that name. A local can
+            // be assigned anywhere in its member, a field or property anywhere in its type, and from outside the type when it is
+            // writable there. Values that flow through locals and private fields of the scope, such as the lazy field of a
+            // strongly-typed Designer.cs, are followed; any other value, such as a parameter or a call, leaves the name unknown.
             string ResolveFromSymbol(ISymbol symbol)
             {
-                foreach (var reference in symbol.DeclaringSyntaxReferences)
+                if (symbol is not (ILocalSymbol or IFieldSymbol or IPropertySymbol) || WritableOutside(symbol))
                 {
-                    var syntax = reference.GetSyntax(token);
-                    var semantic = syntax.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(syntax.SyntaxTree);
-                    if (syntax is VariableDeclaratorSyntax { Initializer.Value: BaseObjectCreationExpressionSyntax init } &&
-                        ExtractResourceManagerBaseName(init, semantic) is { } fromInit)
-                    {
-                        return fromInit;
-                    }
+                    return "*";
+                }
 
-                    if (syntax is PropertyDeclarationSyntax prop)
+                var scopes = new List<SyntaxNode>();
+                if (symbol is ILocalSymbol)
+                {
+                    foreach (var reference in symbol.DeclaringSyntaxReferences)
                     {
-                        foreach (var creation in prop.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
+                        var declarator = reference.GetSyntax(token);
+                        if (declarator.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax ||
+                                node is GlobalStatementSyntax) is not { } member)
                         {
-                            if (ExtractResourceManagerBaseName(creation, semantic) is { } fromProp)
+                            return "*";
+                        }
+
+                        scopes.Add(member is GlobalStatementSyntax ? member.SyntaxTree.GetRoot(token) : member);
+                    }
+                }
+                else
+                {
+                    scopes.AddRange(symbol.ContainingType.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(token)));
+                }
+
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var scope in scopes)
+                {
+                    var semantic = scope.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(scope.SyntaxTree);
+                    foreach (var node in scope.DescendantNodes())
+                    {
+                        ExpressionSyntax? value;
+                        ITypeSymbol? targetType;
+                        switch (node)
+                        {
+                            case VariableDeclaratorSyntax { Initializer.Value: var init } declarator:
+                                value = init;
+                                targetType = (semantic.GetDeclaredSymbol(declarator, token) as ILocalSymbol)?.Type ??
+                                             (semantic.GetDeclaredSymbol(declarator, token) as IFieldSymbol)?.Type;
+                                break;
+                            case PropertyDeclarationSyntax property:
+                                targetType = semantic.GetDeclaredSymbol(property, token)?.Type;
+                                if (property.Initializer?.Value is { } propertyInit && !Accepts(propertyInit, targetType))
+                                {
+                                    return "*";
+                                }
+
+                                value = property.ExpressionBody?.Expression;
+                                break;
+                            case ArrowExpressionClauseSyntax { Parent: AccessorDeclarationSyntax { Parent.Parent: PropertyDeclarationSyntax owner } } arrow:
+                                value = arrow.Expression;
+                                targetType = semantic.GetDeclaredSymbol(owner, token)?.Type;
+                                break;
+                            case ReturnStatementSyntax { Expression: { } returned } when
+                                returned.Ancestors().FirstOrDefault(n => n is AccessorDeclarationSyntax or BaseMethodDeclarationSyntax or
+                                    LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax) is AccessorDeclarationSyntax { Parent.Parent: PropertyDeclarationSyntax owner }:
+                                value = returned;
+                                targetType = semantic.GetDeclaredSymbol(owner, token)?.Type;
+                                break;
+                            case AssignmentExpressionSyntax assignment:
+                                value = assignment.Right;
+                                targetType = semantic.GetTypeInfo(assignment.Left, token).Type;
+                                break;
+                            case ForEachStatementSyntax loop when IsResourceManager((semantic.GetDeclaredSymbol(loop, token) as ILocalSymbol)?.Type):
+                                return "*";
+                            case SingleVariableDesignationSyntax designation when
+                                IsResourceManager((semantic.GetDeclaredSymbol(designation, token) as ILocalSymbol)?.Type):
+                                // A pattern, out or deconstruction variable holds a value that comes from elsewhere.
+                                return "*";
+                            case ArgumentSyntax { RefKindKeyword.RawKind: not (int)SyntaxKind.None } byRef when
+                                IsResourceManager(semantic.GetTypeInfo(byRef.Expression, token).Type):
+                                // A ref or out argument can store any manager.
+                                return "*";
+                            default:
+                                continue;
+                        }
+
+                        if (value != null && !Accepts(value, targetType))
+                        {
+                            return "*";
+                        }
+
+                        bool Accepts(ExpressionSyntax candidate, ITypeSymbol? type)
+                        {
+                            if (!IsResourceManager(type))
                             {
-                                return fromProp;
+                                return true;
+                            }
+
+                            while (candidate is ParenthesizedExpressionSyntax inner)
+                            {
+                                candidate = inner.Expression;
+                            }
+
+                            switch (candidate)
+                            {
+                                case BaseObjectCreationExpressionSyntax creation when ExtractResourceManagerBaseName(creation, semantic) is { } name:
+                                    names.Add(name);
+                                    return true;
+                                case LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression or (int)SyntaxKind.DefaultLiteralExpression }:
+                                    return true;
+                                case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } coalesce:
+                                    return Accepts(coalesce.Left, type) && Accepts(coalesce.Right, type);
+                                case ConditionalExpressionSyntax conditional:
+                                    return Accepts(conditional.WhenTrue, type) && Accepts(conditional.WhenFalse, type);
+                                case AssignmentExpressionSyntax nested:
+                                    return Accepts(nested.Right, type);
+                                default:
+                                    // A local or field of this scope holds only the values the scope assigns it, which this loop checks too.
+                                    return semantic.GetSymbolInfo(candidate, token).Symbol switch
+                                    {
+                                        ILocalSymbol => true,
+                                        IFieldSymbol field => SymbolEqualityComparer.Default.Equals(field.ContainingType, symbol.ContainingType) &&
+                                                              !WritableOutside(field),
+                                        IPropertySymbol property => SymbolEqualityComparer.Default.Equals(property, symbol),
+                                        _ => false
+                                    };
                             }
                         }
                     }
                 }
 
-                // Strongly-typed Designer.cs or lazy-initialized fields assign new ResourceManager(...) inside the containing type.
-                if (symbol is IFieldSymbol or IPropertySymbol && symbol.ContainingType is { } containing)
-                {
-                    var found = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (var typeRef in containing.DeclaringSyntaxReferences)
-                    {
-                        var typeSyntax = typeRef.GetSyntax(token);
-                        var semantic = typeSyntax.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(typeSyntax.SyntaxTree);
-                        foreach (var creation in typeSyntax.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
-                        {
-                            if (ExtractResourceManagerBaseName(creation, semantic) is { } name)
-                            {
-                                found.Add(name);
-                            }
-                        }
-                    }
-
-                    if (found.Count == 1)
-                    {
-                        return found.First();
-                    }
-                }
-
-                return "*";
+                return names.Count == 1 ? names.First() : "*";
             }
+
+            static bool IsResourceManager(ITypeSymbol? type) => type != null && IsNamed(type, "System.Resources.ResourceManager");
+
+            // Code of another type can assign a field or property that it can see and write.
+            static bool WritableOutside(ISymbol symbol) => symbol switch
+            {
+                IFieldSymbol field => !field.IsConst && !field.IsReadOnly && field.DeclaredAccessibility != Accessibility.Private,
+                IPropertySymbol property => property.SetMethod is { DeclaredAccessibility: not Accessibility.Private },
+                _ => false
+            };
 
             string? ExtractResourceManagerBaseName(BaseObjectCreationExpressionSyntax creation, SemanticModel semantic)
             {
