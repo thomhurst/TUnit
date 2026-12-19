@@ -1,3 +1,4 @@
+using System.Reflection;
 using TUnit.Core.PropertyInjection;
 
 namespace TUnit.UnitTests;
@@ -40,6 +41,31 @@ public class ClassMetadataHelperTests
     {
         var metadata = ClassMetadataHelper.GetOrCreateClassMetadata(typeof(NullableContextFixture));
         await Assert.That(metadata.Properties.Single().IsNullable).IsTrue();
+    }
+
+    [Test]
+    [Arguments("Hidden", "hidden")]
+    [Arguments("EqualityContract", "equality")]
+    public async Task OmittedPropertiesRetainTheirReflectionMetadata(string name, string value)
+    {
+        var property = typeof(OmittedProperties).GetProperty(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+        var metadata = ClassMetadataHelper.GetPropertyMetadata(property);
+        var declaringClass = ClassMetadataHelper.GetOrCreateClassMetadata(typeof(OmittedProperties));
+
+        await Assert.That(declaringClass.Properties).IsEmpty();
+        await Assert.That(metadata.ReflectionInfo).IsEqualTo(property);
+        await Assert.That(metadata.Type).IsEqualTo(typeof(string));
+        await Assert.That(metadata.IsStatic).IsTrue();
+        await Assert.That(metadata.IsNullable).IsTrue();
+        await Assert.That(metadata.Getter(null)).IsEqualTo(value);
+        await Assert.That(ReferenceEquals(metadata.ClassMetadata, declaringClass)).IsTrue();
+        await Assert.That(ReferenceEquals(metadata.ContainingTypeMetadata, declaringClass)).IsTrue();
+    }
+
+    public class OmittedProperties
+    {
+        private static string? Hidden => "hidden";
+        public static string? EqualityContract => "equality";
     }
 
     public class NullableContextFixture

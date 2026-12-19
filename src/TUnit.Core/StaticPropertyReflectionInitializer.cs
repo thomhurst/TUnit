@@ -3,6 +3,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using TUnit.Core.Enums;
+using TUnit.Core.PropertyInjection;
+using TUnit.Core.StaticProperties;
 
 namespace TUnit.Core;
 
@@ -17,6 +19,59 @@ public static class StaticPropertyReflectionInitializer
     private static readonly ConditionalWeakTable<TestBuilderContext, SessionInitialization> _initializedTypes = new();
 
     private static readonly ConditionalWeakTable<Type, SharedInitialization> _sharedInitializations = new();
+
+    private static readonly ConcurrentDictionary<Type, StaticPropertyMetadata[]> _runtimeInitializers = new();
+
+    // Cache metadata by the declaring type so inherited properties share the same session lease.
+    internal static IEnumerable<StaticPropertyMetadata> GetRuntimeInitializers(Type type)
+    {
+        if (type.ContainsGenericParameters)
+        {
+            yield break;
+        }
+
+        for (var current = type; current != null && current != typeof(object); current = current.BaseType)
+        {
+            foreach (var initializer in _runtimeInitializers.GetOrAdd(current, static declaringType =>
+                declaringType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                    .Where(property => property.CanWrite && GetFirstDataSourceAttribute(property) != null)
+                    .Select(property => new StaticPropertyMetadata
+                    {
+                        DeclaringType = declaringType,
+                        PropertyName = property.Name,
+                        PropertyType = property.PropertyType,
+                        InitializerAsync = () => InitializeStaticProperty(property, GetFirstDataSourceAttribute(property)!,
+                            TestSessionContext.GlobalStaticPropertyContext)
+                    }).ToArray()))
+            {
+                yield return initializer;
+            }
+        }
+    }
+
+    internal static IEnumerable<StaticPropertyMetadata> GetAllRuntimeInitializers()
+    {
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic && ShouldScanAssembly(a)))
+        {
+            Type[] types;
+            try
+            {
+                types = assembly.GetExportedTypes();
+            }
+            catch (ReflectionTypeLoadException)
+            {
+                continue;
+            }
+
+            foreach (var type in types.Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }))
+            {
+                foreach (var initializer in GetRuntimeInitializers(type))
+                {
+                    yield return initializer;
+                }
+            }
+        }
+    }
 
     private sealed class SessionInitialization
     {
@@ -133,6 +188,9 @@ public static class StaticPropertyReflectionInitializer
     [RequiresUnreferencedCode("Data source initialization may require dynamic code generation")]
     public static async Task InitializeAllStaticPropertiesAsync()
     {
+        // Generated initializers run through StaticPropertyHandler, including in reflection mode.
+        var registeredProperties = new HashSet<(Type, string)>(StaticPropertyRegistry.GetRegisteredProperties()
+            .Select(property => (property.DeclaringType, property.PropertyName)));
         var assemblies = AppDomain.CurrentDomain.GetAssemblies()
             .Where(a => !a.IsDynamic && ShouldScanAssembly(a));
 
@@ -145,7 +203,7 @@ public static class StaticPropertyReflectionInitializer
 
                 foreach (var type in types)
                 {
-                    await InitializeStaticPropertiesForType(type);
+                    await InitializeStaticPropertiesForType(type, registeredProperties);
                 }
             }
             catch (Exception ex)
@@ -160,12 +218,21 @@ public static class StaticPropertyReflectionInitializer
     /// Initializes static properties with data sources for a specific type
     /// </summary>
     [RequiresUnreferencedCode("Data source initialization may require dynamic code generation")]
-    public static async Task InitializeStaticPropertiesForType(Type type)
+    public static Task InitializeStaticPropertiesForType(Type type)
+        => InitializeStaticPropertiesForType(type, null);
+
+    [RequiresUnreferencedCode("Data source initialization may require dynamic code generation")]
+    private static async Task InitializeStaticPropertiesForType(Type type, HashSet<(Type, string)>? registeredProperties)
     {
         var context = TestSessionContext.GlobalStaticPropertyContext;
         var initializedTypes = _initializedTypes.GetValue(context, static _ => new());
 
         var staticProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Static);
+        if (registeredProperties != null)
+        {
+            staticProperties = staticProperties.Where(property =>
+                !registeredProperties.Contains((property.DeclaringType!, property.Name))).ToArray();
+        }
         if (staticProperties.Length == 0)
         {
             initializedTypes.Types.TryAdd(type, true);
@@ -220,13 +287,14 @@ public static class StaticPropertyReflectionInitializer
     }
 
     [RequiresUnreferencedCode("Data source initialization may require dynamic code generation")]
-    private static async Task InitializeStaticProperty(PropertyInfo property, IDataSourceAttribute dataSourceAttr, TestBuilderContext context)
+    private static async Task<object?> InitializeStaticProperty(PropertyInfo property, IDataSourceAttribute dataSourceAttr, TestBuilderContext context)
     {
-        // Create metadata for the data source
+        // Create metadata for the data source, including the member DI must resolve.
+        var propertyMetadata = ClassMetadataHelper.GetPropertyMetadata(property);
         var metadata = new DataGeneratorMetadata
         {
             TestBuilderContext = new TestBuilderContextAccessor(context),
-            MembersToGenerate = [],
+            MembersToGenerate = [propertyMetadata],
             TestInformation = null!,
             Type = DataGeneratorType.Property,
             TestSessionId = string.Empty,
@@ -249,9 +317,11 @@ public static class StaticPropertyReflectionInitializer
                 property.SetValue(null, value);
 
                 // Only use the first value for static properties
-                break;
+                return value;
             }
         }
+
+        return null;
     }
 
     private static async Task<object?> ResolveValue(object? value)
