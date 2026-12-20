@@ -62,14 +62,14 @@ Source generation shifts work from run time to build time: you pay a little up f
 <!-- benchmarks:start -->
 | Scenario | TUnit (AOT) | xUnit v3 (AOT) | TUnit | xUnit v3 | NUnit | MSTest |
 |----------|---|---|---|---|---|---|
-| Data-driven tests | 15.27 ms | 20.13 ms | 297.54 ms | 424.33 ms | 389.29 ms | 311.86 ms |
-| Async-heavy tests | 115.4 ms | 119.4 ms | 383.5 ms | 511.6 ms | 529.2 ms | 455.1 ms |
-| Matrix combinations | 163.2 ms | 267.6 ms | 421.5 ms | 684.2 ms | 1,365.8 ms | 1,314.9 ms |
-| Large suites (scale) | 11.18 ms | 17.56 ms | 296.96 ms | 441.40 ms | 425.84 ms | 302.64 ms |
-| Massive parallelism | 363.5 ms | 673.0 ms | 637.2 ms | 1,083.4 ms | 1,048.6 ms | 2,778.9 ms |
-| Setup/teardown lifecycle | 97.41 ms | 174.61 ms | 429.23 ms | 628.29 ms | 1,045.54 ms | 961.95 ms |
+| Data-driven tests | 15.70 ms | 19.84 ms | 304.68 ms | 441.15 ms | 383.69 ms | 303.01 ms |
+| Async-heavy tests | 116.0 ms | 120.0 ms | 378.2 ms | 514.6 ms | 503.1 ms | 437.3 ms |
+| Matrix combinations | 159.9 ms | 264.0 ms | 410.1 ms | 612.4 ms | 1,318.6 ms | 1,256.0 ms |
+| Large suites (scale) | 12.20 ms | 17.80 ms | 331.04 ms | 470.13 ms | 435.15 ms | 324.75 ms |
+| Massive parallelism | 366.8 ms | 674.8 ms | 654.3 ms | 1,096.5 ms | 1,041.6 ms | 2,795.3 ms |
+| Setup/teardown lifecycle | 94.57 ms | 170.89 ms | 385.44 ms | 573.18 ms | 946.39 ms | 890.72 ms |
 
-<sub>Mean wall-clock time to run the same test suite. TUnit (AOT) 1.92.1 · xUnit v3 (AOT) 4.0.4 · TUnit 1.92.1 · xUnit v3 4.0.4 · NUnit 5.0.0 · MSTest 4.5.3. .NET SDK 11.0.101, .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4. Updated 2026-12-13 — regenerated weekly by the [Speed Comparison workflow](https://github.com/thomhurst/TUnit/actions/workflows/speed-comparison.yml). Full results and methodology: [tunit.dev/docs/benchmarks](https://tunit.dev/docs/benchmarks/).</sub>
+<sub>Mean wall-clock time to run the same test suite. TUnit (AOT) 1.95.8 · xUnit v3 (AOT) 4.0.4 · TUnit 1.95.8 · xUnit v3 4.0.4 · NUnit 5.0.0 · MSTest 4.5.3. .NET SDK 11.0.101, .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4. Updated 2026-12-20 — regenerated weekly by the [Speed Comparison workflow](https://github.com/thomhurst/TUnit/actions/workflows/speed-comparison.yml). Full results and methodology: [tunit.dev/docs/benchmarks](https://tunit.dev/docs/benchmarks/).</sub>
 <!-- benchmarks:end -->
 
 ## Getting Started
