@@ -1610,6 +1610,7 @@ public class ImpactReachabilityTests
     [Arguments("a removed method that was not an extension", "", "internal static Widget Create(string value) => new Widget();", "", false)]
     [Arguments("a removed extension of an imported namespace", "Gen", "internal static Widget Create(this string value) => new Widget();", "using Gen;", true)]
     [Arguments("a removed extension of a namespace not in scope", "Gen", "internal static Widget Create(this string value) => new Widget();", "", false)]
+    [Arguments("a removed extension of a namespace imported relatively", "Outer.Gen", "internal static Widget Create(this string value) => new Widget();", "namespace Outer { using Gen; }", true)]
     public async Task Removing_A_Generated_Extension_Method_Rebinds_Extension_Calls_Of_Its_Name(string scenario, string space, string helper, string directive, bool rebound)
     {
         // With GeneratedFactories.Create removed, "".Create() picks FallbackFactories.Create(this object), though it reads the same.
@@ -1624,16 +1625,46 @@ public class ImpactReachabilityTests
         var source = new SourceImpact();
         source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
 
-        var code = directive + "\n" + Usings + App + """
+        const string declarations = """
             class Widget { }
             static class FallbackFactories { internal static Widget Create(this object value) { App.Changed(); return new Widget(); } }
             static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(() => "".Create()); }
             """;
+        // A directive in a namespace block names its namespace relative to that block.
+        var code = directive.StartsWith("namespace ", StringComparison.Ordinal)
+            ? Usings + App + directive.Replace("}", declarations + "}")
+            : directive + "\n" + Usings + App + declarations;
+        var registerKey = directive.StartsWith("namespace ", StringComparison.Ordinal) ? "Outer.Startup::Register" : "Startup::Register";
         var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after)], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
         source.ResolveRemovedGenerated(compilation);
-        await Assert.That(source.Touched.Members.Contains("Startup::Register")).IsEqualTo(rebound).Because(scenario);
+        await Assert.That(source.Touched.Members.Contains(registerKey)).IsEqualTo(rebound).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Local_That_Hides_A_Removed_Generated_Method_Is_Not_Rebound()
+    {
+        // The local Create hides Factories.Create, which the file imports, so it never named the removed method.
+        const string generated = "static class Factories { HELPER internal static void Other() { } }";
+        var before = Usings + generated.Replace("HELPER", "internal static Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("HELPER", "");
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+
+        var code = "using static Factories;\n" + Usings + """
+            class Widget { }
+            static class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() { Func<Widget> Create = () => new Widget(); Registry.Register<Widget>(() => Create()); }
+                internal static void Run(Func<Widget> Create) => Create();
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        source.ResolveRemovedGenerated(compilation);
+        await Assert.That(source.Touched.Members).IsEmpty();
     }
 
     [Test]

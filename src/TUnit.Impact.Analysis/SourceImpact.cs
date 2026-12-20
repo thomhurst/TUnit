@@ -164,7 +164,9 @@ internal sealed class SourceImpact
                 model ??= compilation.GetSemanticModel(tree);
                 var info = model.GetSymbolInfo(name, token);
                 // What the name binds to now, which can be a delegate-valued property or field of a base type.
-                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not { } bound)
+                // A local, parameter or range variable hides members, so it never named the removed method.
+                var bound = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+                if (bound is not (IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol))
                 {
                     continue;
                 }
@@ -227,12 +229,18 @@ internal sealed class SourceImpact
                 }
             }
 
+            // A directive can name its namespace relative to the one it is in, so it is compared by what it binds to.
             return compilation.SyntaxTrees.Where(tree => tree == model.SyntaxTree || tree.GetRoot(token) is CompilationUnitSyntax { Usings: var usings } &&
                     usings.Any(directive => directive.GlobalKeyword.RawKind != 0))
-                .SelectMany(tree => tree.GetRoot(token).DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()
-                    .Where(directive => directive.Alias == null && directive.StaticKeyword.RawKind == 0 &&
-                        (tree == model.SyntaxTree || directive.GlobalKeyword.RawKind != 0)))
-                .Any(directive => string.Concat(directive.NamespaceOrType!.DescendantTokens().Select(token => token.Text)).Replace("global::", "") == space);
+                .Any(tree =>
+                {
+                    var treeModel = tree == model.SyntaxTree ? model : compilation.GetSemanticModel(tree);
+                    return tree.GetRoot(token).DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()
+                        .Where(directive => directive.Alias == null && directive.StaticKeyword.RawKind == 0 && directive.NamespaceOrType != null &&
+                            (tree == model.SyntaxTree || directive.GlobalKeyword.RawKind != 0))
+                        .Any(directive => treeModel.GetSymbolInfo(directive.NamespaceOrType!, token).Symbol is INamespaceSymbol imported &&
+                            imported.ToDisplayString() == space);
+                });
         }
 
         List<ITypeSymbol> StaticImports(SemanticModel model, Func<UsingDirectiveSyntax, bool> filter) => model.SyntaxTree.GetRoot(token)
