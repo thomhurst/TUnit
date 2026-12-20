@@ -9,7 +9,7 @@ sidebar_position: 5
 > Mock instance creation performance — comparing **TUnit.Mocks** (source-generated) against other source-generated and runtime proxy-based mocking libraries.
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-12-19** from the latest CI run.
+This benchmark was automatically generated on **2026-12-20** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
@@ -20,12 +20,12 @@ Mock instance creation performance:
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 22.80 ns | 0.222 ns | 0.197 ns | 216 B |
-| Imposter | 62.26 ns | 0.524 ns | 0.464 ns | 360 B |
-| Mockolate | 13.95 ns | 0.205 ns | 0.191 ns | 136 B |
-| Moq | 960.40 ns | 13.304 ns | 12.445 ns | 2040 B |
-| NSubstitute | 1,349.55 ns | 25.986 ns | 35.570 ns | 4984 B |
-| FakeItEasy | 1,157.93 ns | 22.429 ns | 30.702 ns | 2706 B |
+| **TUnit.Mocks** | 18.44 ns | 0.342 ns | 0.303 ns | 216 B |
+| Imposter | 47.83 ns | 0.871 ns | 1.037 ns | 360 B |
+| Mockolate | 11.12 ns | 0.220 ns | 0.551 ns | 136 B |
+| Moq | 806.59 ns | 13.497 ns | 13.255 ns | 2040 B |
+| NSubstitute | 1,167.07 ns | 12.140 ns | 11.355 ns | 4984 B |
+| FakeItEasy | 981.61 ns | 19.287 ns | 18.942 ns | 2706 B |
 
 ```mermaid
 %%{init: {
@@ -51,8 +51,8 @@ Mock instance creation performance:
 xychart-beta
   title "MockCreation Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 1620
-  bar [22.8, 62.26, 13.95, 960.4, 1349.55, 1157.93]
+  y-axis "Time (ns)" 0 --> 1401
+  bar [18.44, 47.83, 11.12, 806.59, 1167.07, 981.61]
 ```
 
 ---
@@ -61,12 +61,12 @@ xychart-beta
 
 | Library | Mean | Error | StdDev | Allocated |
 |---------|------|-------|--------|-----------|
-| **TUnit.Mocks** | 22.52 ns | 0.188 ns | 0.167 ns | 216 B |
-| Imposter | 95.25 ns | 1.006 ns | 0.941 ns | 568 B |
-| Mockolate | 13.99 ns | 0.179 ns | 0.167 ns | 136 B |
-| Moq | 938.78 ns | 9.790 ns | 8.678 ns | 1904 B |
-| NSubstitute | 1,326.79 ns | 26.382 ns | 36.984 ns | 4984 B |
-| FakeItEasy | 1,127.21 ns | 22.088 ns | 27.934 ns | 2706 B |
+| **TUnit.Mocks** | 19.22 ns | 0.335 ns | 0.469 ns | 216 B |
+| Imposter | 80.84 ns | 1.614 ns | 1.585 ns | 568 B |
+| Mockolate | 11.43 ns | 0.207 ns | 0.284 ns | 136 B |
+| Moq | 782.45 ns | 4.035 ns | 3.369 ns | 1904 B |
+| NSubstitute | 1,163.82 ns | 16.304 ns | 14.453 ns | 4984 B |
+| FakeItEasy | 985.56 ns | 14.946 ns | 13.250 ns | 2706 B |
 
 ```mermaid
 %%{init: {
@@ -92,8 +92,8 @@ xychart-beta
 xychart-beta
   title "MockCreation (Repository) Performance Comparison"
   x-axis ["TUnit.Mocks", "Imposter", "Mockolate", "Moq", "NSubstitute", "FakeItEasy"]
-  y-axis "Time (ns)" 0 --> 1593
-  bar [22.52, 95.25, 13.99, 938.78, 1326.79, 1127.21]
+  y-axis "Time (ns)" 0 --> 1397
+  bar [19.22, 80.84, 11.43, 782.45, 1163.82, 985.56]
 ```
 
 ## 🎯 Key Insights
@@ -106,4 +106,4 @@ This benchmark compares **TUnit.Mocks** (source-generated) against other source-
 View the [mock benchmarks overview](/docs/benchmarks/mocks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-12-19T02:23:47.089Z*
+*Last generated: 2026-12-20T02:49:41.584Z*
