@@ -1951,11 +1951,12 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
-    [Arguments("an edited statement", "System.Environment.SetEnvironmentVariable(\"MODE\", \"old\");", "System.Environment.SetEnvironmentVariable(\"MODE\", \"new\");")]
-    [Arguments("a using that rebinds a statement", "using V1;", "using V2;")]
-    public async Task Top_Level_Statement_Edits_In_A_Test_Executable_Keep_Every_Test(string scenario, string old, string replacement)
+    [Arguments("an edited statement", "Program.cs", "\"old\"", "\"new\"")]
+    [Arguments("a using that rebinds a statement", "Program.cs", "using V1;", "using V2;")]
+    [Arguments("a helper that the unchanged entry point calls", "Versions.cs", "\"v1\"", "\"v1!\"")]
+    public async Task Top_Level_Statement_Edits_In_A_Test_Executable_Keep_Every_Test(string scenario, string file, string old, string replacement)
     {
-        // The test executable's own top-level statements run before every test, though no test calls Program.<Main>$.
+        // The test executable's own top-level statements, and what they call, run before every test, though no test calls Program.<Main>$.
         var files = new Dictionary<string, string>
         {
             ["Versions.cs"] = """
@@ -1965,7 +1966,7 @@ public class ImpactTypeChangeTests
             ["Program.cs"] = """
                 using V1;
                 System.Environment.SetEnvironmentVariable("MODE", "old");
-                System.Console.WriteLine(Source.Name());
+                System.Environment.SetEnvironmentVariable("NAME", Source.Name());
                 """.ReplaceLineEndings("\n"),
             ["Lib.cs"] = Library.ReplaceLineEndings("\n"),
             ["Suite.cs"] = """
@@ -1979,7 +1980,7 @@ public class ImpactTypeChangeTests
 
         var platform = CSharpCompilation.Create("Microsoft.Testing.Platform", [CSharpSyntaxTree.ParseText("namespace Microsoft.Testing.Platform { public class Host { } }")],
             ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference();
-        var after = Edit(files, ("Program.cs", old, replacement));
+        var after = Edit(files, (file, old, replacement));
         await Assert.That(Select(files, after, references: [platform], outputKind: OutputKind.ConsoleApplication)).IsEqualTo("all").Because(scenario);
         // An application's entry point runs only when a test calls it.
         await Assert.That(Select(files, after, outputKind: OutputKind.ConsoleApplication)).IsEqualTo("").Because(scenario);

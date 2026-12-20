@@ -136,15 +136,14 @@ internal sealed class SourceImpact
     internal IEnumerable<string> TopLevelFiles => _files.Where(pair => pair.Key.Length > 0 && pair.Value.Changed.Contains(TopLevelEntryPoint)).Select(pair => pair.Key);
 
     /// <summary>
-    /// The top-level statements of a test executable run before every test it hosts, though no test calls them, so a change to them
-    /// keeps project-level selection. Those of an application run only when a test calls its entry point.
-    /// Only the entry point of the executing host runs, so this is decided by the compilation that owns the file, not by reachability.
+    /// The top-level statements of a test executable run before every test it hosts, though no test calls them. Marks the host's own
+    /// entry point changed, which only its own tests start from. Those of an application run only when a test calls its entry point.
     /// </summary>
-    internal void ResolveEntryPoint(string file, Compilation compilation)
+    internal void ResolveEntryPoint(Compilation compilation)
     {
-        if (compilation.ReferencedAssemblyNames.Any(name => name.Name == "Microsoft.Testing.Platform"))
+        if (Reachability.IsTestHost(compilation))
         {
-            Opaque(file, "top-level statements of a test executable changed, and they run before every test");
+            Touched.Members.Add(Reachability.EntryPointKey(compilation.AssemblyName));
         }
     }
 

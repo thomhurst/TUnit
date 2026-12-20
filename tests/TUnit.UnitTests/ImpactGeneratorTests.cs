@@ -61,6 +61,18 @@ public class ImpactGeneratorTests
         }
     }
 
+    // Writes top-level statements whose value depends on whether the class named Released declares members.
+    private sealed class ModeEntry : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            var released = context.SyntaxProvider.CreateSyntaxProvider((node, _) => node is Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax { Identifier.ValueText: "Released" },
+                (syntax, _) => ((Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax)syntax.Node).Members.Count > 0).Collect();
+            context.RegisterSourceOutput(released, (output, found) => output.AddSource("Entry.g.cs",
+                $"System.Environment.SetEnvironmentVariable(\"MODE\", \"{(found.Any(members => members) ? "new" : "old")}\");"));
+        }
+    }
+
     // Passes its line to CallerLineNumber, which a class named Shifted moves down.
     private sealed class Lines : IIncrementalGenerator
     {
@@ -552,6 +564,57 @@ public class ImpactGeneratorTests
         await Assert.That(source.Reach!.Follow("AdderTests", "Adds", ["Fixture"], source.Changed, source.Touched)).IsEqualTo((null, null));
         await Assert.That(source.Reach!.Follow("SummaryTests", "WritesSummary", ["Fixture"], source.Changed, source.Touched)).IsEqualTo((null, null));
         await Assert.That(source.Reach!.Follow("UpdatedTests", "WritesUpdated", ["Fixture"], source.Changed, source.Touched).Hit).IsEqualTo("Updated");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Generated_Top_Level_Statements_Of_A_Test_Host_Run_Before_Every_Test(bool testHost)
+    {
+        const string before = "public class Released { }";
+        const string after = "public class Released { public int Version => 2; }";
+        const string testsCode = """
+            using TUnit.Core;
+            public class ModeTests { [Test] public void ReadsMode() => _ = System.Environment.GetEnvironmentVariable("MODE"); }
+            """;
+        var platform = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("Microsoft.Testing.Platform",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("namespace Microsoft.Testing.Platform { public class Host { } }")],
+            ImpactReachabilityTests.References, new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference();
+
+        using var workspace = new AdhocWorkspace();
+        var project = workspace.AddProject(RoslynProject.Create(ProjectId.CreateNewId(), VersionStamp.Default, "Fixture", "Fixture", LanguageNames.CSharp,
+            compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(OutputKind.ConsoleApplication),
+            metadataReferences: testHost ? [.. ImpactReachabilityTests.References, platform] : ImpactReachabilityTests.References,
+            analyzerReferences: [new Generators(new ModeEntry())]));
+        project = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Code.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From(after), VersionStamp.Default)), filePath: Path.GetFullPath("Code.cs"))).Project;
+        project = workspace.AddDocument(DocumentInfo.Create(DocumentId.CreateNewId(project.Id), "Tests.cs",
+            loader: TextLoader.From(TextAndVersion.Create(SourceText.From(testsCode), VersionStamp.Default)), filePath: Path.GetFullPath("Tests.cs"))).Project;
+
+        var compilation = (await project.GetCompilationAsync())!;
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in await project.GetSourceGeneratedDocumentsAsync())
+        {
+            generated.Add((await file.GetSyntaxTreeAsync())!.FilePath);
+        }
+
+        var source = new SourceImpact();
+        source.Read("Code.cs", before, after, types: true);
+        var (index, _) = WorkspaceAnalysis.Refresh(compilation, null, WorkspaceAnalysis.HashFiles(compilation, default), default, reachable: true, generated: generated);
+        foreach (var (path, part) in index.Files)
+        {
+            source.MergeFile("Fixture", part.Index, part.Reach ?? [], generated: generated.Contains(path) ? path : null, compilation: compilation);
+        }
+
+        var old = WorkspaceAnalysis.Before(project.Solution, new Dictionary<string, string?> { ["Code.cs"] = before }, []);
+        source.ResolveRebinds(await WorkspaceAnalysis.GeneratedReferencesAsync(project, old, source.PendingRebinds, default));
+        var changedGenerated = await WorkspaceAnalysis.ChangedGeneratedAsync(source, project, old, generated, default);
+        WorkspaceAnalysis.ResolveChanges(source, compilation, changedGenerated, default);
+
+        // The test never calls Program.<Main>$, but a test host runs it before the test.
+        await Assert.That(source.Reach!.Follow("ModeTests", "ReadsMode", ["Fixture"], source.Changed, source.Touched, hosts: ["Fixture"]).Hit)
+            .IsEqualTo(testHost ? Reachability.EntryPointKey("Fixture") : null);
     }
 
     [Test]

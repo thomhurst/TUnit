@@ -1493,6 +1493,32 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    public async Task Only_The_Executing_Test_Host_Starts_From_Its_Own_Entry_Point()
+    {
+        // Test host A has top-level statements. Test host B references A and has an explicit Main, so it never runs A's entry point.
+        var platform = CSharpCompilation.Create("Microsoft.Testing.Platform", [CSharpSyntaxTree.ParseText("namespace Microsoft.Testing.Platform { public class Host { } }")],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference();
+        var a = CSharpCompilation.Create("A", [CSharpSyntaxTree.ParseText(Usings + App + """
+            Environment.SetEnvironmentVariable("MODE", "new");
+            namespace A { public class ATests { [Test] public void Check() { } } }
+            """)], [.. References, platform], new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var b = CSharpCompilation.Create("B", [CSharpSyntaxTree.ParseText(Usings + """
+            namespace B
+            {
+                static class Entry { static void Main() { } }
+                public class BTests { [Test] public void Check() => _ = new A.ATests(); }
+            }
+            """)], [.. References, platform, a.ToMetadataReference()], new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var reach = new Reachability();
+        reach.Merge("A", Reachability.Index(a.GetSemanticModel(a.SyntaxTrees[0])));
+        reach.Merge("B", Reachability.Index(b.GetSemanticModel(b.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        touched.Members.Add(Reachability.EntryPointKey("A"));
+        await Assert.That(reach.Follow("A.ATests", "Check", ["A"], new HashSet<string>(), touched, hosts: ["A"]).Hit).IsEqualTo(Reachability.EntryPointKey("A"));
+        await Assert.That(reach.Follow("B.BTests", "Check", ["B", "A"], new HashSet<string>(), touched, hosts: ["B"]).Hit).IsNull();
+    }
+
+    [Test]
     [Arguments("a constructor that no longer runs code", "Factory() { App.Other(); }", "Factory() { }", true)]
     [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
     [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]

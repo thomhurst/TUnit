@@ -326,9 +326,18 @@ internal sealed class Reachability
     /// </summary>
     /// <param name="type">The test class, with nested types separated by a dot.</param>
     /// <param name="assemblies">The assemblies the test host loads.</param>
+    /// <param name="hosts">The assemblies of the test host itself, whose own top-level statements run before every test.</param>
     internal (string? Hit, string? Unknown) Follow(string type, string method, IReadOnlyCollection<string> assemblies, IReadOnlySet<string> changed,
-        Touched? touched = null) =>
-        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? []), changed, touched ?? Nothing);
+        Touched? touched = null, IReadOnlyCollection<string>? hosts = null) =>
+        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? [])
+            .Concat((hosts ?? []).Select(EntryPointKey)), changed, touched ?? Nothing);
+
+    /// <summary>The key of a test host's own top-level statements, apart from the <c>Program::&lt;Main&gt;$</c> of other projects.</summary>
+    internal static string EntryPointKey(string? assembly) => "<entry " + assembly + ">::<Main>$";
+
+    /// <summary>Whether the compilation is a test executable, which runs its own entry point before its tests.</summary>
+    internal static bool IsTestHost(Compilation compilation) =>
+        compilation.ReferencedAssemblyNames.Any(name => name.Name == "Microsoft.Testing.Platform");
 
     private static readonly Touched Nothing = new();
 
@@ -1261,6 +1270,20 @@ internal sealed class Reachability
                 foreach (var statement in unit.Members.OfType<GlobalStatementSyntax>())
                 {
                     AddCode(mainMember, statement);
+                }
+
+                // A test host runs its own top-level statements before every test, though no test calls them. Every top-level entry
+                // point has the key Program::<Main>$, which merges across projects, so the host's also gets a key of its assembly,
+                // which only its own tests start from (see Follow).
+                if (IsTestHost(model.Compilation))
+                {
+                    var entry = part.Member(EntryPointKey(model.Compilation.AssemblyName));
+                    AddUses(entry.Uses, program);
+                    entry.Calls.Add(programKey + "::.cctor");
+                    foreach (var statement in unit.Members.OfType<GlobalStatementSyntax>())
+                    {
+                        AddCode(entry, statement);
+                    }
                 }
             }
 

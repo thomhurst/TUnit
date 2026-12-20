@@ -310,13 +310,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
         }
 
         // After ResolveImports, which can mark the entry point of a file whose statements read the same.
-        var topLevel = source.TopLevelFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
-        foreach (var tree in compilation.SyntaxTrees)
+        var topLevel = source.TopLevelFiles.Select(Path.GetFullPath).ToHashSet(Repository.PathsComparer);
+        if (compilation.SyntaxTrees.Any(tree => topLevel.Contains(tree.FilePath)))
         {
-            if (topLevel.TryGetValue(tree.FilePath, out var file))
-            {
-                source.ResolveEntryPoint(file, compilation);
-            }
+            source.ResolveEntryPoint(compilation);
         }
 
         if (!source.ComparesGenerated)
@@ -334,6 +331,11 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             // to one method. A call that passes the line it is on can pass another one now, which the comparison does not see.
             if (source.TakeGeneratedChanges(tree.FilePath) is { } changes && !Reachability.PassesCallerInfo(model, token))
             {
+                if (changes.Members.Contains(SourceImpact.TopLevelEntryPoint))
+                {
+                    source.ResolveEntryPoint(compilation);
+                }
+
                 source.Touched.Members.UnionWith(Reachability.DeclaredMembers(model, token).Where(key =>
                     changes.Members.Contains(key) || changes.Types.Contains(key[..key.IndexOf("::", StringComparison.Ordinal)])));
                 source.Touched.Types.UnionWith(changes.Types);
@@ -342,6 +344,10 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
 
             source.Touched.Members.UnionWith(Reachability.DeclaredMembers(model, token));
             source.Touched.Types.UnionWith(Reachability.DeclaredTypes(tree.GetRoot(token)));
+            if (tree.GetRoot(token) is CompilationUnitSyntax unit && unit.Members.Any(SyntaxKind.GlobalStatement))
+            {
+                source.ResolveEntryPoint(compilation);
+            }
         }
     }
 
