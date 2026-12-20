@@ -1566,6 +1566,46 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("using static", "using static Factories;", true)]
+    [Arguments("global using static", "", true)]
+    [Arguments("no import", "", false)]
+    public async Task Removing_A_Generated_Helper_Rebinds_Calls_Through_A_Static_Import(string scenario, string directive, bool rebound)
+    {
+        // Startup imports the generated Factories and a Fallback; with Factories.Create removed, Create() picks Fallback.Create.
+        var generated = """
+            static partial class Factories
+            {
+                HELPER
+            }
+            """;
+        var before = Usings + generated.Replace("HELPER", "internal static Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("HELPER", "internal static void Other() { }");
+        var startup = Usings + directive + """
+
+            using static Fallback;
+            static class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(() => Create());
+            }
+            """;
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+
+        // A global using comes before the other directives of its file.
+        var code = (scenario == "global using static" ? "global using static Factories;\n" : "") + Usings + App + """
+            class Widget { }
+            static class Fallback { internal static Widget Create(int value = 0) { App.Changed(); return new Widget(); } }
+            class Tests { [Test] public void UsesWidget() => Registry.Resolve<Widget>(); }
+            """;
+
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after), CSharpSyntaxTree.ParseText(startup)],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
+        source.ResolveRemovedGenerated(compilation);
+        await Assert.That(source.Touched.Members.Contains("Startup::Register")).IsEqualTo(rebound).Because(scenario);
+    }
+
+    [Test]
     [Arguments("a constructor that no longer runs code", "Factory() { App.Other(); }", "Factory() { }", true)]
     [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
     [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]

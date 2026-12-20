@@ -151,9 +151,11 @@ internal sealed class SourceImpact
         }
 
         var names = _removedGenerated.Select(removed => removed.Name).ToHashSet(StringComparer.Ordinal);
+        List<ITypeSymbol>? globalImports = null;
         foreach (var tree in compilation.SyntaxTrees)
         {
             SemanticModel? model = null;
+            List<ITypeSymbol>? imports = null;
             foreach (var name in tree.GetRoot(token).DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
             {
                 model ??= compilation.GetSemanticModel(tree);
@@ -163,10 +165,21 @@ internal sealed class SourceImpact
                     continue;
                 }
 
-                // The types that the name is looked up in: those of the qualifier, or else the enclosing types.
-                var lookups = name.Parent is MemberAccessExpressionSyntax access && access.Name == name
-                    ? (model.GetSymbolInfo(access.Expression, token).Symbol as INamedTypeSymbol ?? model.GetTypeInfo(access.Expression, token).Type) is { } qualifier ? [qualifier] : []
-                    : Enclosing(model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingType);
+                // The types that the name is looked up in: those of the qualifier, or else the enclosing types and those that a using static
+                // directive imports, of the file or global. A directive of another namespace block of the file counts too, to stay safe.
+                IEnumerable<ITypeSymbol> lookups;
+                if (name.Parent is MemberAccessExpressionSyntax access && access.Name == name)
+                {
+                    lookups = (model.GetSymbolInfo(access.Expression, token).Symbol as INamedTypeSymbol ?? model.GetTypeInfo(access.Expression, token).Type) is { } qualifier ? [qualifier] : [];
+                }
+                else
+                {
+                    imports ??= StaticImports(model, directive => directive.GlobalKeyword.RawKind == 0);
+                    globalImports ??= compilation.SyntaxTrees.SelectMany(other =>
+                        StaticImports(compilation.GetSemanticModel(other), directive => directive.GlobalKeyword.RawKind != 0)).ToList();
+                    lookups = Enclosing(model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingType).Concat(imports).Concat(globalImports);
+                }
+
                 if (!lookups.Any(type => Bases(type).Any(lookup => _removedGenerated.Contains((lookup.OriginalDefinition.ToDisplayString(KeyFormat), name.Identifier.ValueText)))))
                 {
                     continue;
@@ -190,6 +203,11 @@ internal sealed class SourceImpact
                 }
             }
         }
+
+        List<ITypeSymbol> StaticImports(SemanticModel model, Func<UsingDirectiveSyntax, bool> filter) => model.SyntaxTree.GetRoot(token)
+            .DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()
+            .Where(directive => directive.StaticKeyword.RawKind != 0 && directive.NamespaceOrType != null && filter(directive))
+            .Select(directive => model.GetSymbolInfo(directive.NamespaceOrType!, token).Symbol).OfType<ITypeSymbol>().ToList();
 
         static IEnumerable<ITypeSymbol> Enclosing(INamedTypeSymbol? type)
         {
