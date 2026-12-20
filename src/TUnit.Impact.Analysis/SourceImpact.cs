@@ -2098,6 +2098,7 @@ internal sealed class SourceImpact
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         var paired = new HashSet<MethodDeclarationSyntax>();
         HashSet<string>? oldAliases = null;
+        HashSet<string>? removedNames = null;
         foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
@@ -2135,6 +2136,24 @@ internal sealed class SourceImpact
                 if (IsModuleInitializer(method))
                 {
                     Touched.MayHaveDropped = true;
+                }
+
+                (removedNames ??= new(StringComparer.Ordinal)).Add(method.Identifier.ValueText);
+            }
+        }
+
+        // Code that still names a removed method, such as a method group in a registration, binds to another one now (such as
+        // one of a base type), though it reads the same: none of its registrations count as kept.
+        if (removedNames != null)
+        {
+            foreach (var (key, declarations) in methods)
+            {
+                if (declarations.Any(declaration => declaration.DescendantNodes().OfType<SimpleNameSyntax>()
+                        .Any(name => removedNames.Contains(name.Identifier.ValueText))))
+                {
+                    Touched.Members.Add(key);
+                    Touched.Kept[key] = new(StringComparer.Ordinal);
+                    ambiguous.Add(key);
                 }
             }
         }

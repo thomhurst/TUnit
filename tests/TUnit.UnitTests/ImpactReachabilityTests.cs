@@ -1519,6 +1519,38 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    public async Task Removing_A_Generated_Helper_That_A_Kept_Registration_Names_Rebinds_It()
+    {
+        // The unchanged initializer's Create named Startup.Create; with that removed, it names Base.Create, another factory.
+        const string generated = """
+            class Startup : Base
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(Create);
+                HELPER
+            }
+            """;
+        var before = Usings + generated.Replace("HELPER", "static new Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("HELPER", "");
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsFalse();
+
+        var code = Usings + App + """
+            class Widget { } class Gadget { }
+            class Base { internal static Widget Create() { App.Changed(); return new Widget(); } }
+            class Tests { [Test] public void UsesWidget() => Registry.Resolve<Widget>(); [Test] public void UsesGadget() => Registry.Resolve<Gadget>(); }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var reach = new Reachability();
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
+        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[1])));
+        await Assert.That(reach.Follow("Tests", "UsesWidget", ["Fixture"], source.Changed, source.Touched).Hit).IsEqualTo("Startup::Register");
+        await Assert.That(reach.Follow("Tests", "UsesGadget", ["Fixture"], source.Changed, source.Touched).Hit).IsNull();
+    }
+
+    [Test]
     [Arguments("a constructor that no longer runs code", "Factory() { App.Other(); }", "Factory() { }", true)]
     [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
     [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]
