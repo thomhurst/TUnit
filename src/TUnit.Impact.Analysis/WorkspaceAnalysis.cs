@@ -309,6 +309,8 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
         }
 
+        source.ResolveRemovedGenerated(compilation, token);
+
         // After ResolveImports, which can mark the entry point of a file whose statements read the same.
         var topLevel = source.TopLevelFiles.Select(Path.GetFullPath).ToHashSet(Repository.PathsComparer);
         if (compilation.SyntaxTrees.Any(tree => topLevel.Contains(tree.FilePath)))

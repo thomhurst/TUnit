@@ -1519,18 +1519,28 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    public async Task Removing_A_Generated_Helper_That_A_Kept_Registration_Names_Rebinds_It()
+    [Arguments("in the same file", "Registry.Register<Widget>(Create);", "", "UsesWidget")]
+    [Arguments("in another part of the partial type", "", "Registry.Register<Widget>(Create);", "UsesWidget")]
+    [Arguments("qualified by the type", "Registry.Register<Widget>(Startup.Create);", "", "UsesWidget")]
+    [Arguments("of another type with the same name", "Registry.Register<Gadget>(Other.Create);", "", "")]
+    public async Task Removing_A_Generated_Helper_Rebinds_Code_That_Still_Names_It(string scenario, string here, string elsewhere, string expected)
     {
-        // The unchanged initializer's Create named Startup.Create; with that removed, it names Base.Create, another factory.
+        // With Startup.Create removed, Create names Base.Create, another factory, though the code reads the same.
         const string generated = """
-            class Startup : Base
+            partial class Startup : Base
             {
-                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(Create);
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() { REGISTER }
                 HELPER
             }
             """;
-        var before = Usings + generated.Replace("HELPER", "static new Widget Create() => new Widget();");
-        var after = Usings + generated.Replace("HELPER", "");
+        var before = Usings + generated.Replace("REGISTER", here).Replace("HELPER", "internal static new Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("REGISTER", here).Replace("HELPER", "");
+        var other = Usings + """
+            partial class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void RegisterMore() { REGISTER }
+            }
+            """.Replace("REGISTER", elsewhere);
         var source = new SourceImpact();
         source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
         await Assert.That(source.Touched.MayHaveDropped).IsFalse();
@@ -1538,16 +1548,21 @@ public class ImpactReachabilityTests
         var code = Usings + App + """
             class Widget { } class Gadget { }
             class Base { internal static Widget Create() { App.Changed(); return new Widget(); } }
+            static class Other { internal static Gadget Create() => new Gadget(); }
             class Tests { [Test] public void UsesWidget() => Registry.Resolve<Widget>(); [Test] public void UsesGadget() => Registry.Resolve<Gadget>(); }
             """;
-        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after)], References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after), CSharpSyntaxTree.ParseText(other)],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        source.ResolveRemovedGenerated(compilation);
         var reach = new Reachability();
-        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
-        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[1])));
-        await Assert.That(reach.Follow("Tests", "UsesWidget", ["Fixture"], source.Changed, source.Touched).Hit).IsEqualTo("Startup::Register");
-        await Assert.That(reach.Follow("Tests", "UsesGadget", ["Fixture"], source.Changed, source.Touched).Hit).IsNull();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(tree)));
+        }
+
+        var kept = new[] { "UsesWidget", "UsesGadget" }.Where(test => reach.Follow("Tests", test, ["Fixture"], source.Changed, source.Touched).Hit != null);
+        await Assert.That(string.Join(",", kept)).IsEqualTo(expected).Because(scenario);
     }
 
     [Test]

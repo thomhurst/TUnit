@@ -135,6 +135,79 @@ internal sealed class SourceImpact
     /// <summary>The changed files whose top-level statements, the body of <see cref="TopLevelEntryPoint"/>, changed.</summary>
     internal IEnumerable<string> TopLevelFiles => _files.Where(pair => pair.Key.Length > 0 && pair.Value.Changed.Contains(TopLevelEntryPoint)).Select(pair => pair.Key);
 
+    // Methods that the new output of a generator no longer declares, by the key of their type and their name.
+    private readonly HashSet<(string Type, string Name)> _removedGenerated = [];
+
+    /// <summary>
+    /// Code that still names a method that generated output removed, such as a method group in a registration, can bind to another
+    /// method now, such as one of a base type, though it reads the same. That code can be in another file, a part of a partial type or
+    /// a derived type. Marks the members that hold it changed, with no registration kept.
+    /// </summary>
+    internal void ResolveRemovedGenerated(Compilation compilation, CancellationToken token = default)
+    {
+        if (_removedGenerated.Count == 0)
+        {
+            return;
+        }
+
+        var names = _removedGenerated.Select(removed => removed.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            SemanticModel? model = null;
+            foreach (var name in tree.GetRoot(token).DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
+            {
+                model ??= compilation.GetSemanticModel(tree);
+                var info = model.GetSymbolInfo(name, token);
+                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol)
+                {
+                    continue;
+                }
+
+                // The types that the name is looked up in: those of the qualifier, or else the enclosing types.
+                var lookups = name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+                    ? (model.GetSymbolInfo(access.Expression, token).Symbol as INamedTypeSymbol ?? model.GetTypeInfo(access.Expression, token).Type) is { } qualifier ? [qualifier] : []
+                    : Enclosing(model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingType);
+                if (!lookups.Any(type => Bases(type).Any(lookup => _removedGenerated.Contains((lookup.OriginalDefinition.ToDisplayString(KeyFormat), name.Identifier.ValueText)))))
+                {
+                    continue;
+                }
+
+                var member = model.GetEnclosingSymbol(name.SpanStart, token);
+                while (member is IMethodSymbol { MethodKind: MethodKind.LambdaMethod or MethodKind.LocalFunction })
+                {
+                    member = member.ContainingSymbol;
+                }
+
+                if (member is { ContainingType: not null })
+                {
+                    var key = Key(member);
+                    Touched.Members.Add(key);
+                    Touched.Kept[key] = new(StringComparer.Ordinal);
+                    if (Touched.DroppedTypes.Remove(key))
+                    {
+                        Touched.Dropped.Add(key);
+                    }
+                }
+            }
+        }
+
+        static IEnumerable<ITypeSymbol> Enclosing(INamedTypeSymbol? type)
+        {
+            for (; type != null; type = type.ContainingType)
+            {
+                yield return type;
+            }
+        }
+
+        static IEnumerable<ITypeSymbol> Bases(ITypeSymbol? type)
+        {
+            for (; type != null; type = type.BaseType)
+            {
+                yield return type;
+            }
+        }
+    }
+
     /// <summary>
     /// The top-level statements of a test executable run before every test it hosts, though no test calls them. Marks the host's own
     /// entry point changed, which only its own tests start from. Those of an application run only when a test calls its entry point.
@@ -2098,7 +2171,6 @@ internal sealed class SourceImpact
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         var paired = new HashSet<MethodDeclarationSyntax>();
         HashSet<string>? oldAliases = null;
-        HashSet<string>? removedNames = null;
         foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
@@ -2138,23 +2210,7 @@ internal sealed class SourceImpact
                     Touched.MayHaveDropped = true;
                 }
 
-                (removedNames ??= new(StringComparer.Ordinal)).Add(method.Identifier.ValueText);
-            }
-        }
-
-        // Code that still names a removed method, such as a method group in a registration, binds to another one now (such as
-        // one of a base type), though it reads the same: none of its registrations count as kept.
-        if (removedNames != null)
-        {
-            foreach (var (key, declarations) in methods)
-            {
-                if (declarations.Any(declaration => declaration.DescendantNodes().OfType<SimpleNameSyntax>()
-                        .Any(name => removedNames.Contains(name.Identifier.ValueText))))
-                {
-                    Touched.Members.Add(key);
-                    Touched.Kept[key] = new(StringComparer.Ordinal);
-                    ambiguous.Add(key);
-                }
+                _removedGenerated.Add((TypeChanges.Key(method.Parent!), method.Identifier.ValueText));
             }
         }
 
