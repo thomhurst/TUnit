@@ -137,8 +137,9 @@ internal sealed class SourceImpact
 
     // Methods that the new output of a generator no longer declares, by the key of their type and their name.
     private readonly HashSet<(string Type, string Name)> _removedGenerated = [];
-    // The names of those that were extension methods, which any extension call of the name could have named.
-    private readonly HashSet<string> _removedExtensions = new(StringComparer.Ordinal);
+    // Those that were extension methods, with their namespace: an extension call of the name where that namespace or the type was
+    // in scope could have named one.
+    private readonly HashSet<(string Name, string Namespace, string Type)> _removedExtensions = [];
 
     /// <summary>
     /// Code that still names a method that generated output removed, such as a method group in a registration, can bind to another
@@ -162,7 +163,8 @@ internal sealed class SourceImpact
             {
                 model ??= compilation.GetSemanticModel(tree);
                 var info = model.GetSymbolInfo(name, token);
-                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol method)
+                // What the name binds to now, which can be a delegate-valued property or field of a base type.
+                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not { } bound)
                 {
                     continue;
                 }
@@ -170,20 +172,21 @@ internal sealed class SourceImpact
                 // The types that the name is looked up in: those of the qualifier, or else the enclosing types and those that a using static
                 // directive imports, of the file or global. A directive of another namespace block of the file counts too, to stay safe.
                 IEnumerable<ITypeSymbol> lookups;
+                imports ??= StaticImports(model, directive => directive.GlobalKeyword.RawKind == 0);
+                globalImports ??= compilation.SyntaxTrees.SelectMany(other =>
+                    StaticImports(compilation.GetSemanticModel(other), directive => directive.GlobalKeyword.RawKind != 0)).ToList();
                 if (name.Parent is MemberAccessExpressionSyntax access && access.Name == name)
                 {
                     lookups = (model.GetSymbolInfo(access.Expression, token).Symbol as INamedTypeSymbol ?? model.GetTypeInfo(access.Expression, token).Type) is { } qualifier ? [qualifier] : [];
                 }
                 else
                 {
-                    imports ??= StaticImports(model, directive => directive.GlobalKeyword.RawKind == 0);
-                    globalImports ??= compilation.SyntaxTrees.SelectMany(other =>
-                        StaticImports(compilation.GetSemanticModel(other), directive => directive.GlobalKeyword.RawKind != 0)).ToList();
                     lookups = Enclosing(model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingType).Concat(imports).Concat(globalImports);
                 }
 
-                // An extension call is looked up in every static class in scope, which no lookup type tells.
-                var extension = method.ReducedFrom != null && _removedExtensions.Contains(name.Identifier.ValueText);
+                // An extension call is looked up in the static classes of the namespaces in scope, which no lookup type tells.
+                var extension = bound is IMethodSymbol { ReducedFrom: not null } && _removedExtensions.Any(removed => removed.Name == name.Identifier.ValueText &&
+                    (InScope(model, name, removed.Namespace) || imports.Concat(globalImports).Any(type => type.OriginalDefinition.ToDisplayString(KeyFormat) == removed.Type)));
                 if (!extension && !lookups.Any(type => Bases(type).Any(lookup => _removedGenerated.Contains((lookup.OriginalDefinition.ToDisplayString(KeyFormat), name.Identifier.ValueText)))))
                 {
                     continue;
@@ -206,6 +209,30 @@ internal sealed class SourceImpact
                     }
                 }
             }
+        }
+
+        // The namespace encloses the name, or a using directive of its file (of any namespace block, to stay safe) or a global one imports it.
+        bool InScope(SemanticModel model, SyntaxNode name, string space)
+        {
+            if (space.Length == 0)
+            {
+                return true;
+            }
+
+            for (var enclosing = model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingNamespace; enclosing != null; enclosing = enclosing.ContainingNamespace)
+            {
+                if (!enclosing.IsGlobalNamespace && enclosing.ToDisplayString() == space)
+                {
+                    return true;
+                }
+            }
+
+            return compilation.SyntaxTrees.Where(tree => tree == model.SyntaxTree || tree.GetRoot(token) is CompilationUnitSyntax { Usings: var usings } &&
+                    usings.Any(directive => directive.GlobalKeyword.RawKind != 0))
+                .SelectMany(tree => tree.GetRoot(token).DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()
+                    .Where(directive => directive.Alias == null && directive.StaticKeyword.RawKind == 0 &&
+                        (tree == model.SyntaxTree || directive.GlobalKeyword.RawKind != 0)))
+                .Any(directive => string.Concat(directive.NamespaceOrType!.DescendantTokens().Select(token => token.Text)).Replace("global::", "") == space);
         }
 
         List<ITypeSymbol> StaticImports(SemanticModel model, Func<UsingDirectiveSyntax, bool> filter) => model.SyntaxTree.GetRoot(token)
@@ -2235,7 +2262,9 @@ internal sealed class SourceImpact
                 _removedGenerated.Add((TypeChanges.Key(method.Parent!), method.Identifier.ValueText));
                 if (method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true)
                 {
-                    _removedExtensions.Add(method.Identifier.ValueText);
+                    var space = string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse()
+                        .Select(declaration => string.Concat(declaration.Name.DescendantTokens().Select(token => token.Text))));
+                    _removedExtensions.Add((method.Identifier.ValueText, space, TypeChanges.Key(method.Parent!)));
                 }
             }
         }
