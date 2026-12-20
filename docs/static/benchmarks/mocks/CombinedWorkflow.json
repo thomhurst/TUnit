@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-19T02:23:47.089Z",
+  "timestamp": "2026-12-20T02:49:41.584Z",
   "category": "CombinedWorkflow",
   "description": "Full workflow: create → setup → invoke → verify",
   "environment": {
@@ -10,54 +10,54 @@
   "results": [
     {
       "Method": "TUnit.Mocks",
-      "Mean": "750.1 ns",
-      "Error": "14.94 ns",
-      "StdDev": "23.70 ns",
+      "Mean": "699.9 ns",
+      "Error": "11.93 ns",
+      "StdDev": "10.57 ns",
       "Gen0": "0.2260",
-      "Gen1": "0.0010",
+      "Gen1": "0.0019",
       "Allocated": "3.7 KB"
     },
     {
       "Method": "Imposter",
-      "Mean": "590.7 ns",
-      "Error": "11.28 ns",
-      "StdDev": "12.54 ns",
+      "Mean": "524.7 ns",
+      "Error": "5.10 ns",
+      "StdDev": "4.77 ns",
       "Gen0": "0.2108",
       "Gen1": "0.0019",
       "Allocated": "3.45 KB"
     },
     {
       "Method": "Mockolate",
-      "Mean": "400.8 ns",
-      "Error": "7.90 ns",
-      "StdDev": "9.41 ns",
+      "Mean": "365.0 ns",
+      "Error": "7.07 ns",
+      "StdDev": "6.61 ns",
       "Gen0": "0.1216",
       "Gen1": "0.0005",
       "Allocated": "1.99 KB"
     },
     {
       "Method": "Moq",
-      "Mean": "58,535.8 ns",
-      "Error": "1,160.83 ns",
-      "StdDev": "2,781.27 ns",
+      "Mean": "50,860.1 ns",
+      "Error": "637.51 ns",
+      "StdDev": "532.35 ns",
       "Gen0": "2.1973",
       "Gen1": "2.1362",
-      "Allocated": "36.35 KB"
+      "Allocated": "36.47 KB"
     },
     {
       "Method": "NSubstitute",
-      "Mean": "10,470.2 ns",
-      "Error": "202.52 ns",
-      "StdDev": "309.27 ns",
+      "Mean": "8,696.4 ns",
+      "Error": "33.81 ns",
+      "StdDev": "28.23 ns",
       "Gen0": "1.6174",
       "Gen1": "0.0458",
-      "Allocated": "26.62 KB"
+      "Allocated": "26.51 KB"
     },
     {
       "Method": "FakeItEasy",
-      "Mean": "9,071.2 ns",
-      "Error": "176.49 ns",
-      "StdDev": "285.00 ns",
+      "Mean": "7,991.4 ns",
+      "Error": "49.73 ns",
+      "StdDev": "46.51 ns",
       "Gen0": "1.5106",
       "Gen1": "0.0305",
       "Allocated": "24.8 KB"
