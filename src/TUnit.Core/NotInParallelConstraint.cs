@@ -8,6 +8,8 @@ public record NotInParallelConstraint(IReadOnlyList<string> NotInParallelConstra
 
     // Checked here, not only in NotInParallelAttribute: a constraint built directly would
     // otherwise carry a null key into the scheduler, which fails there instead of here.
+    // Copied, so a caller that changes its array later cannot change the keys the scheduler
+    // takes and releases.
     private readonly IReadOnlyList<string> _notInParallelConstraintKeys = Validate(NotInParallelConstraintKeys);
 
     public IReadOnlyList<string> NotInParallelConstraintKeys
@@ -25,14 +27,12 @@ public record NotInParallelConstraint(IReadOnlyList<string> NotInParallelConstra
             throw new ArgumentNullException(nameof(NotInParallelConstraintKeys));
         }
 
-        for (var i = 0; i < keys.Count; i++)
+        var copy = new string[keys.Count];
+        for (var i = 0; i < copy.Length; i++)
         {
-            if (keys[i] is null)
-            {
-                throw new ArgumentException("No constraint key was provided", nameof(NotInParallelConstraintKeys));
-            }
+            copy[i] = keys[i] ?? throw new ArgumentException("No constraint key was provided", nameof(NotInParallelConstraintKeys));
         }
 
-        return keys;
+        return copy;
     }
 }

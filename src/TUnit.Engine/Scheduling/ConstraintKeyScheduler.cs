@@ -152,6 +152,16 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
                 }
             }
         }
+        catch
+        {
+            // A trace write failed after some tests were dispatched: they still run, and must
+            // finish before the failure reaches session teardown, which disposes what they use.
+            // Signal first: a later dynamic batch waits for it, and these tests may wait for
+            // that batch's tests.
+            queued?.TrySetResult();
+            await JoinAsync(activeTasks).ConfigureAwait(false);
+            throw;
+        }
         finally
         {
             queued?.TrySetResult();
@@ -159,6 +169,20 @@ internal sealed class ConstraintKeyScheduler : IConstraintKeyScheduler
 
         // Wait for all tests to complete
         await Task.WhenAll(activeTasks).ConfigureAwait(false);
+    }
+
+    // Their own failures are reported through their results; the scheduling failure is the
+    // one that propagates.
+    private static async Task JoinAsync(List<Task> tasks)
+    {
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Reported by the tests themselves.
+        }
     }
 
     [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Test execution involves reflection for hooks and initialization")]

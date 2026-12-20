@@ -81,7 +81,17 @@ internal sealed class ConstraintReport(ILogger logger, Func<long>? timestamp = n
     public static string LimiterName(ParallelLimitLock limiter)
         => $"[ParallelLimiter] {limiter.LimitType.FullName ?? limiter.LimitType.Name}";
 
-    public static string KeyName(string key) => $"[NotInParallel] key \"{key}\"";
+    // Starts with a character a key written in code does not contain.
+    private const string ParallelGroupKeyPrefix = "\0[ParallelGroup] ";
+
+    /// <summary>
+    /// The key that keyless <c>[NotInParallel]</c> tests in <paramref name="group"/> share.
+    /// </summary>
+    public static string ParallelGroupKey(string group) => ParallelGroupKeyPrefix + group;
+
+    public static string KeyName(string key) => key.StartsWith(ParallelGroupKeyPrefix, StringComparison.Ordinal)
+        ? $"[NotInParallel] in [ParallelGroup] \"{key.Substring(ParallelGroupKeyPrefix.Length)}\""
+        : $"[NotInParallel] key \"{key}\"";
 
     public void Include(string name)
     {

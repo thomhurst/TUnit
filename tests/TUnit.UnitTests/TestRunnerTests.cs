@@ -836,6 +836,45 @@ public class TestRunnerTests
         await Assert.That(started!.Select(static t => t.TestId)).IsEquivalentTo(["later4"]);
     }
 
+    // The earlier waiter is not a candidate when Z is released, but it wants X too: the later
+    // waiter must not take X and start ahead of it.
+    [Test]
+    public async Task ConstraintKeyGate_ReleasedKey_DoesNotLetALaterWaiterTakeAFreeKeyAnEarlierOneWants()
+    {
+        var gate = CreateRunner(out _).ConstraintKeyGate;
+        var holderY = KeyHolder("holder-y6", "Y");
+        var holderZ = KeyHolder("holder-z6", "Z");
+        await Assert.That(gate.TryTakeOrQueue(holderY)).IsTrue();
+        await Assert.That(gate.TryTakeOrQueue(holderZ)).IsTrue();
+
+        var earlier = KeyHolder("earlier6", priority: 1, "X", "Y");
+        var later = KeyHolder("later6", priority: 2, "X", "Z");
+        await Assert.That(gate.TryTakeOrQueue(earlier)).IsFalse();
+        await Assert.That(gate.TryTakeOrQueue(later)).IsFalse();
+
+        await Assert.That(gate.Release(holderZ.ConstraintKeys)).IsNull();
+
+        var started = gate.Release(holderY.ConstraintKeys);
+        await Assert.That(started!.Select(static t => t.TestId)).IsEquivalentTo(["earlier6"]);
+
+        started = gate.Release(earlier.ConstraintKeys);
+        await Assert.That(started!.Select(static t => t.TestId)).IsEquivalentTo(["later6"]);
+    }
+
+    // Keyless [NotInParallel] tests in a ParallelGroup share a key of that group alone: a user
+    // key and another group's keyless tests must not contend for it in the session-wide gate.
+    [Test]
+    public async Task ParallelGroupKey_IsScopedToItsGroup_AndReadableInReports()
+    {
+        var groupA = ConstraintReport.ParallelGroupKey("A");
+
+        await Assert.That(groupA).IsNotEqualTo(ConstraintReport.ParallelGroupKey("B"));
+        await Assert.That(groupA).IsNotEqualTo("__global__");
+        await Assert.That(groupA).IsNotEqualTo("A");
+        await Assert.That(ConstraintReport.KeyName(groupA)).IsEqualTo("[NotInParallel] in [ParallelGroup] \"A\"");
+        await Assert.That(ConstraintReport.KeyName("A")).IsEqualTo("[NotInParallel] key \"A\"");
+    }
+
     // Waiters start in the order they queued, whatever their priority numbers: separate
     // scheduler calls (dynamic batches) number their tests independently.
     [Test]
