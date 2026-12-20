@@ -4,7 +4,7 @@
 
 Last Updated
 
-This benchmark was automatically generated on **2026-12-13** from the latest CI run.
+This benchmark was automatically generated on **2026-12-20** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 
@@ -14,10 +14,10 @@ Compilation time comparison across frameworks:
 
 | Framework     | Version | Mean    | Median  | StdDev   |
 | ------------- | ------- | ------- | ------- | -------- |
-| **TUnit**     | 1.92.1  | 1.811 s | 1.795 s | 0.0501 s |
-| Build\_NUnit  | 5.0.0   | 1.564 s | 1.570 s | 0.0437 s |
-| Build\_MSTest | 4.5.3   | 1.659 s | 1.653 s | 0.0360 s |
-| Build\_xUnit3 | 4.0.4   | 1.568 s | 1.572 s | 0.0257 s |
+| **TUnit**     | 1.95.8  | 2.296 s | 2.301 s | 0.1569 s |
+| Build\_NUnit  | 5.0.0   | 1.892 s | 1.879 s | 0.1325 s |
+| Build\_MSTest | 4.5.3   | 2.036 s | 2.023 s | 0.1278 s |
+| Build\_xUnit3 | 4.0.4   | 1.964 s | 1.957 s | 0.1334 s |
 
 ## 📈 Visual Comparison[​](#-visual-comparison "Direct link to 📈 Visual Comparison")
 
@@ -29,4 +29,4 @@ Methodology
 
 View the [benchmarks overview](/docs/benchmarks/.md) for methodology details and environment information.
 
-*Last generated: 2026-12-13T00:26:23.034Z*
+*Last generated: 2026-12-20T00:33:29.509Z*
