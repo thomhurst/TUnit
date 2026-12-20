@@ -1643,6 +1643,20 @@ public class ImpactReachabilityTests
     }
 
     [Test]
+    [Arguments("Deconstruct", "internal static void Deconstruct(this string value, out int a, out int b) { a = 0; b = 0; }", true)]
+    [Arguments("GetEnumerator", "internal static System.Collections.Generic.IEnumerator<int> GetEnumerator(this string value) { yield break; }", true)]
+    [Arguments("GetAwaiter", "internal static System.Runtime.CompilerServices.TaskAwaiter GetAwaiter(this string value) => default;", true)]
+    [Arguments("a named helper", "internal static void Helper(this string value) { }", false)]
+    public async Task Removing_A_Generated_Method_That_CSharp_Calls_Implicitly_May_Have_Changed_Anything(string scenario, string helper, bool mayHaveDropped)
+    {
+        // var (a, b) = "", foreach and await call these without naming them, so no name tells where code binds to another one now.
+        const string generated = "static class Extensions { HELPER internal static void Other() { } }";
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(generated.Replace("HELPER", helper)).GetRoot(), CSharpSyntaxTree.ParseText(generated.Replace("HELPER", "")).GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsEqualTo(mayHaveDropped).Because(scenario);
+    }
+
+    [Test]
     public async Task A_Local_That_Hides_A_Removed_Generated_Method_Is_Not_Rebound()
     {
         // The local Create hides Factories.Create, which the file imports, so it never named the removed method.

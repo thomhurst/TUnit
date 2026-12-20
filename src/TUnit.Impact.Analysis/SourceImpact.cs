@@ -2262,7 +2262,9 @@ internal sealed class SourceImpact
                 // called by its name or declaring type; removing a regular helper method (such as MessagePack's
                 // ThrowNullValueForNonNullableMember when a type loses its last non-nullable property) cannot
                 // drop registrations of unrelated initializers (#8206).
-                if (IsModuleInitializer(method))
+                // A method that C# calls without naming it (Deconstruct, GetEnumerator, GetAwaiter, Add, ...) leaves no name to find where
+                // code now binds to another one, so like a [ModuleInitializer] it may have changed anything.
+                if (IsModuleInitializer(method) || PatternMembers.Contains(method.Identifier.ValueText))
                 {
                     Touched.MayHaveDropped = true;
                 }
