@@ -132,6 +132,151 @@ internal sealed class SourceImpact
 
     private void Opaque(string file, string reason) => _opaque.TryAdd(file, reason);
 
+    /// <summary>The changed files whose top-level statements, the body of <see cref="TopLevelEntryPoint"/>, changed.</summary>
+    internal IEnumerable<string> TopLevelFiles => _files.Where(pair => pair.Key.Length > 0 && pair.Value.Changed.Contains(TopLevelEntryPoint)).Select(pair => pair.Key);
+
+    // Methods that the new output of a generator no longer declares, by the key of their type and their name.
+    private readonly HashSet<(string Type, string Name)> _removedGenerated = [];
+    // Those that were extension methods, with their namespace: an extension call of the name where that namespace or the type was
+    // in scope could have named one.
+    private readonly HashSet<(string Name, string Namespace, string Type)> _removedExtensions = [];
+
+    /// <summary>
+    /// Code that still names a method that generated output removed, such as a method group in a registration, can bind to another
+    /// method now, such as one of a base type, though it reads the same. That code can be in another file, a part of a partial type or
+    /// a derived type. Marks the members that hold it changed, with no registration kept.
+    /// </summary>
+    internal void ResolveRemovedGenerated(Compilation compilation, CancellationToken token = default)
+    {
+        if (_removedGenerated.Count == 0)
+        {
+            return;
+        }
+
+        var names = _removedGenerated.Select(removed => removed.Name).ToHashSet(StringComparer.Ordinal);
+        List<ITypeSymbol>? globalImports = null;
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            SemanticModel? model = null;
+            List<ITypeSymbol>? imports = null;
+            foreach (var name in tree.GetRoot(token).DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
+            {
+                model ??= compilation.GetSemanticModel(tree);
+                var info = model.GetSymbolInfo(name, token);
+                // What the name binds to now, which can be a delegate-valued property or field of a base type.
+                // A local, parameter or range variable hides members, so it never named the removed method.
+                var bound = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+                if (bound is not (IMethodSymbol or IPropertySymbol or IFieldSymbol or IEventSymbol))
+                {
+                    continue;
+                }
+
+                // The types that the name is looked up in: those of the qualifier, or else the enclosing types and those that a using static
+                // directive imports, of the file or global. A directive of another namespace block of the file counts too, to stay safe.
+                IEnumerable<ITypeSymbol> lookups;
+                imports ??= StaticImports(model, directive => directive.GlobalKeyword.RawKind == 0);
+                globalImports ??= compilation.SyntaxTrees.SelectMany(other =>
+                    StaticImports(compilation.GetSemanticModel(other), directive => directive.GlobalKeyword.RawKind != 0)).ToList();
+                if (name.Parent is MemberAccessExpressionSyntax access && access.Name == name)
+                {
+                    lookups = (model.GetSymbolInfo(access.Expression, token).Symbol as INamedTypeSymbol ?? model.GetTypeInfo(access.Expression, token).Type) is { } qualifier ? [qualifier] : [];
+                }
+                else
+                {
+                    lookups = Enclosing(model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingType).Concat(imports).Concat(globalImports);
+                }
+
+                // An extension call is looked up in the static classes of the namespaces in scope, which no lookup type tells.
+                var extension = bound is IMethodSymbol { ReducedFrom: not null } && _removedExtensions.Any(removed => removed.Name == name.Identifier.ValueText &&
+                    (InScope(model, name, removed.Namespace) || imports.Concat(globalImports).Any(type => type.OriginalDefinition.ToDisplayString(KeyFormat) == removed.Type)));
+                if (!extension && !lookups.Any(type => Bases(type).Any(lookup => _removedGenerated.Contains((lookup.OriginalDefinition.ToDisplayString(KeyFormat), name.Identifier.ValueText)))))
+                {
+                    continue;
+                }
+
+                var member = model.GetEnclosingSymbol(name.SpanStart, token);
+                while (member is IMethodSymbol { MethodKind: MethodKind.LambdaMethod or MethodKind.LocalFunction })
+                {
+                    member = member.ContainingSymbol;
+                }
+
+                if (member is { ContainingType: not null })
+                {
+                    var key = Key(member);
+                    Touched.Members.Add(key);
+                    Touched.Kept[key] = new(StringComparer.Ordinal);
+                    if (Touched.DroppedTypes.Remove(key))
+                    {
+                        Touched.Dropped.Add(key);
+                    }
+                }
+            }
+        }
+
+        // The namespace encloses the name, or a using directive of its file (of any namespace block, to stay safe) or a global one imports it.
+        bool InScope(SemanticModel model, SyntaxNode name, string space)
+        {
+            if (space.Length == 0)
+            {
+                return true;
+            }
+
+            for (var enclosing = model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingNamespace; enclosing != null; enclosing = enclosing.ContainingNamespace)
+            {
+                if (!enclosing.IsGlobalNamespace && enclosing.ToDisplayString() == space)
+                {
+                    return true;
+                }
+            }
+
+            // A directive can name its namespace relative to the one it is in, so it is compared by what it binds to.
+            return compilation.SyntaxTrees.Where(tree => tree == model.SyntaxTree || tree.GetRoot(token) is CompilationUnitSyntax { Usings: var usings } &&
+                    usings.Any(directive => directive.GlobalKeyword.RawKind != 0))
+                .Any(tree =>
+                {
+                    var treeModel = tree == model.SyntaxTree ? model : compilation.GetSemanticModel(tree);
+                    return tree.GetRoot(token).DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()
+                        .Where(directive => directive.Alias == null && directive.StaticKeyword.RawKind == 0 && directive.NamespaceOrType != null &&
+                            (tree == model.SyntaxTree || directive.GlobalKeyword.RawKind != 0))
+                        .Any(directive => treeModel.GetSymbolInfo(directive.NamespaceOrType!, token).Symbol is INamespaceSymbol imported &&
+                            imported.ToDisplayString() == space);
+                });
+        }
+
+        List<ITypeSymbol> StaticImports(SemanticModel model, Func<UsingDirectiveSyntax, bool> filter) => model.SyntaxTree.GetRoot(token)
+            .DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax).OfType<UsingDirectiveSyntax>()
+            .Where(directive => directive.StaticKeyword.RawKind != 0 && directive.NamespaceOrType != null && filter(directive))
+            .Select(directive => model.GetSymbolInfo(directive.NamespaceOrType!, token).Symbol).OfType<ITypeSymbol>().ToList();
+
+        static IEnumerable<ITypeSymbol> Enclosing(INamedTypeSymbol? type)
+        {
+            for (; type != null; type = type.ContainingType)
+            {
+                yield return type;
+            }
+        }
+
+        static IEnumerable<ITypeSymbol> Bases(ITypeSymbol? type)
+        {
+            for (; type != null; type = type.BaseType)
+            {
+                yield return type;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The top-level statements of a test executable run before every test it hosts, though no test calls them. Marks the host's own
+    /// entry point changed, which only its own tests start from. Those of an application run only when a test calls its entry point.
+    /// </summary>
+    internal void ResolveEntryPoint(Compilation compilation)
+    {
+        if (Reachability.IsTestHost(compilation))
+        {
+            Touched.Members.Add(Reachability.EntryPointKey(compilation.AssemblyName));
+        }
+    }
+
     /// <summary>Whether indexing the sources could narrow the selection of some project.</summary>
     internal bool CanNarrow => Precise || _typeLevel || _analyzerFiles.Count > 0 || _resxFiles.Count > 0;
 
@@ -1006,6 +1151,9 @@ internal sealed class SourceImpact
         }
     }
 
+    /// <summary>The synthesized entry point key for C# top-level statements (<c>Program.&lt;Main&gt;$</c>).</summary>
+    internal const string TopLevelEntryPoint = "Program::<Main>$";
+
     /// <summary>The merge base version of each changed C# file, or null for an added file.</summary>
     internal Dictionary<string, string?> Originals { get; } = new(Repository.PathsComparer);
 
@@ -1040,6 +1188,16 @@ internal sealed class SourceImpact
             _file.Changed.Add(key);
             RecordRemoved(old, [method]);
             RecordDropped(key, old, method);
+        }
+
+        if (changes.TopLevelStatements is var (oldTopLevel, newTopLevel))
+        {
+            Changed.Add(TopLevelEntryPoint);
+            _file.Changed.Add(TopLevelEntryPoint);
+            foreach (var oldStatement in oldTopLevel)
+            {
+                RecordRemoved(oldStatement, newTopLevel);
+            }
         }
 
         foreach (var (old, current) in changes.Edits)
@@ -1108,6 +1266,18 @@ internal sealed class SourceImpact
         {
             if (node.Ancestors().FirstOrDefault(TypeChanges.IsType) is not { } type)
             {
+                if (node.FirstAncestorOrSelf<GlobalStatementSyntax>() != null)
+                {
+                    var entryKey = model.SyntaxTree.GetRoot(token) is CompilationUnitSyntax unit &&
+                        model.GetDeclaredSymbol(unit, token) is { ContainingType: not null } entry
+                        ? Key(entry)
+                        : TopLevelEntryPoint;
+                    Changed.Add(entryKey);
+                    change.Changed.Add(entryKey);
+                    _observable = null;
+                    continue;
+                }
+
                 Opaque(file, "a changed using directive changes code outside a type");
                 return;
             }
@@ -2022,10 +2192,33 @@ internal sealed class SourceImpact
     }
 
     /// <summary>
+    /// Whether <paramref name="old"/> declares a method with attributes (or a partial method, whose attributes can live
+    /// on another part) that has no matching overload in <paramref name="current"/>.
+    /// Used to avoid building a merge-base compilation unless a removed generated method could be a <c>[ModuleInitializer]</c>.
+    /// </summary>
+    internal static bool HasRemovedAttributedMethod(SyntaxNode old, SyntaxNode current)
+    {
+        var currentMethods = current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
+            .ToLookup(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal);
+        foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax &&
+                     (method.AttributeLists.Count > 0 || method.Modifiers.Any(SyntaxKind.PartialKeyword))))
+        {
+            var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
+            if (!currentMethods[key].Any(candidate => candidate.ParameterList.IsEquivalentTo(method.ParameterList) &&
+                    (candidate.TypeParameterList?.Parameters.Count ?? 0) == (method.TypeParameterList?.Parameters.Count ?? 0)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Records the methods of a generated file whose new output dropped a statement of the old one, and the registrations that it
     /// kept. Give an empty root for a file that only the new output has.
     /// </summary>
-    internal void RecordDropped(SyntaxNode old, SyntaxNode current)
+    internal void RecordDropped(SyntaxNode old, SyntaxNode current, SemanticModel? oldModel = null, CancellationToken token = default)
     {
         var methods = current.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax)
             .GroupBy(method => TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText, StringComparer.Ordinal)
@@ -2034,6 +2227,7 @@ internal sealed class SourceImpact
         var matched = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         var paired = new HashSet<MethodDeclarationSyntax>();
+        HashSet<string>? oldAliases = null;
         foreach (var method in old.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(method => method.Parent is TypeDeclarationSyntax))
         {
             var key = TypeChanges.Key(method.Parent!) + "::" + method.Identifier.ValueText;
@@ -2057,14 +2251,50 @@ internal sealed class SourceImpact
             }
             else
             {
-                // Renamed or gone, so what it registered cannot be told apart from what another initializer registers now.
-                Touched.MayHaveDropped = true;
+                // This key lost a declaration: if another overload or partial declaration shares it,
+                // it can no longer narrow as registration-only.
+                ambiguous.Add(key);
+                Touched.Kept[key] = new(StringComparer.Ordinal);
+                Touched.DroppedTypes.Remove(key);
+                Touched.Dropped.Add(key);
+
+                // Only a removed or renamed [ModuleInitializer] runs automatically at startup without being
+                // called by its name or declaring type; removing a regular helper method (such as MessagePack's
+                // ThrowNullValueForNonNullableMember when a type loses its last non-nullable property) cannot
+                // drop registrations of unrelated initializers (#8206).
+                // A method that C# calls without naming it (Deconstruct, GetEnumerator, GetAwaiter, Add, ...) leaves no name to find where
+                // code now binds to another one, so like a [ModuleInitializer] it may have changed anything.
+                if (IsModuleInitializer(method) || PatternMembers.Contains(method.Identifier.ValueText))
+                {
+                    Touched.MayHaveDropped = true;
+                }
+
+                _removedGenerated.Add((TypeChanges.Key(method.Parent!), method.Identifier.ValueText));
+                if (method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true)
+                {
+                    var space = string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().Reverse()
+                        .Select(declaration => string.Concat(declaration.Name.DescendantTokens().Select(token => token.Text))));
+                    _removedExtensions.Add((method.Identifier.ValueText, space, TypeChanges.Key(method.Parent!)));
+                }
             }
         }
 
         foreach (var (key, kept) in matched)
         {
-            Keep(key, ambiguous.Contains(key) ? new(StringComparer.Ordinal) : kept);
+            if (ambiguous.Contains(key))
+            {
+                // Which declaration dropped a branch cannot be told apart, so keep the drop as a signal on the whole key.
+                if (Touched.DroppedTypes.Remove(key))
+                {
+                    Touched.Dropped.Add(key);
+                }
+
+                Keep(key, new(StringComparer.Ordinal));
+            }
+            else
+            {
+                Keep(key, kept);
+            }
         }
 
         RecordAdded(old, current);
@@ -2081,6 +2311,43 @@ internal sealed class SourceImpact
                     Touched.Dropped.Add(key);
                 }
             }
+        }
+
+        bool IsModuleInitializer(MethodDeclarationSyntax method)
+        {
+            var isPartial = method.Modifiers.Any(SyntaxKind.PartialKeyword);
+            if (method.AttributeLists.Count == 0 && !isPartial)
+            {
+                return false;
+            }
+
+            if (oldModel != null)
+            {
+                var symbol = oldModel.GetDeclaredSymbol(method, token);
+                return symbol == null || symbol.GetAttributes().Any(attribute =>
+                    attribute.AttributeClass is null or IErrorTypeSymbol ||
+                    attribute.AttributeClass.ToDisplayString() == "System.Runtime.CompilerServices.ModuleInitializerAttribute");
+            }
+
+            if (method.AttributeLists.Count == 0)
+            {
+                return false;
+            }
+
+            oldAliases ??= old.DescendantNodes().OfType<UsingDirectiveSyntax>()
+                .Select(directive => directive.Alias?.Name.Identifier.ValueText)
+                .OfType<string>().ToHashSet(StringComparer.Ordinal);
+            foreach (var attribute in method.AttributeLists.SelectMany(list => list.Attributes))
+            {
+                var name = attribute.Name.DescendantTokens().LastOrDefault(t => t.IsKind(SyntaxKind.IdentifierToken)).ValueText;
+                if (name is "ModuleInitializer" or "ModuleInitializerAttribute" ||
+                    oldAliases.Contains(name) || oldAliases.Contains(name + "Attribute"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         static IEnumerable<string> Usings(SyntaxNode root) => root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
@@ -2137,6 +2404,10 @@ internal sealed class SourceImpact
         var types = changes.Types.Concat(changes.NestedTypes).ToHashSet(StringComparer.Ordinal);
         var members = changes.Bodies.Select(pair => TypeChanges.Key(pair.After.Parent!) + "::" + pair.After.Identifier.ValueText)
             .Concat(changes.ChangedMembers).ToHashSet(StringComparer.Ordinal);
+        if (changes.TopLevelStatements != null)
+        {
+            members.Add(TopLevelEntryPoint);
+        }
         Touched.MembersChanged.UnionWith(changes.MembersChanged);
         Touched.InterfaceMembersAdded.UnionWith(changes.InterfaceMembersAdded);
         return (types, members);
@@ -2665,15 +2936,37 @@ internal sealed class SourceImpact
                 }
             }
 
+            IndexBody(member, key, calls);
+        }
+
+        // Top-level statements compile to Program.<Main>$; index them like a static method body so
+        // static-state detection, extension names and process-leaving checks cover them too (#8207).
+        if (root is CompilationUnitSyntax topLevelUnit && topLevelUnit.Members.Any(SyntaxKind.GlobalStatement) &&
+            model.GetDeclaredSymbol(topLevelUnit, token) is { ContainingType: { } programType } topLevelMain)
+        {
+            var key = Key(topLevelMain);
+            var calls = Calls(key);
+            var ownerKey = programType.OriginalDefinition.ToDisplayString(KeyFormat) + "::";
+            Calls(ownerKey + ".cctor");
+            calls.Add(ownerKey + ".cctor");
+            foreach (var statement in topLevelUnit.Members.OfType<GlobalStatementSyntax>())
+            {
+                token.ThrowIfCancellationRequested();
+                IndexBody(statement, key, calls);
+            }
+        }
+
+        void IndexBody(SyntaxNode body, string key, HashSet<string> calls)
+        {
             // Disposal, enumeration and awaiters can invoke user code without
             // a corresponding explicit invocation in the syntax tree.
-            if (member.DescendantNodes().Any(n => n is UsingStatementSyntax or CommonForEachStatementSyntax
+            if (body.DescendantNodes().Any(n => n is UsingStatementSyntax or CommonForEachStatementSyntax
                 or AwaitExpressionSyntax or LocalDeclarationStatementSyntax { UsingKeyword.RawKind: not 0 }))
             {
                 _uncertain.Add(key);
             }
 
-            foreach (var node in member.DescendantNodes(n => n is not AttributeListSyntax))
+            foreach (var node in body.DescendantNodes(n => n is not AttributeListSyntax))
             {
                 // List patterns read the size and may index or slice without an explicit access.
                 if (node is ListPatternSyntax && model.GetOperation(node, token) is IListPatternOperation list)

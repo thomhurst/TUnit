@@ -1420,13 +1420,292 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything()
+    [Arguments("[System.Runtime.CompilerServices.ModuleInitializer]", true)]
+    [Arguments("[System.Runtime.CompilerServices.ModuleInitializerAttribute]", true)]
+    [Arguments("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]", false)]
+    [Arguments("", false)]
+    public async Task A_Generated_Initializer_That_Was_Renamed_May_Have_Dropped_Anything(string attribute, bool mayHaveDropped)
     {
-        // What the old Initialize registered cannot be matched with what Register registers now.
+        // Only a renamed or removed [ModuleInitializer] can have dropped startup registrations that another
+        // initializer cannot match. Removing a helper method (like MessagePack's ThrowNullValueForNonNullableMember
+        // when a renamed type's old name is reused for a slimmer type) must not poison unrelated initializers (#8206).
         var source = new SourceImpact();
-        source.RecordDropped(CSharpSyntaxTree.ParseText("static class Startup { internal static void Initialize() { Registry.Register<Widget>(F); Registry.Register<Gadget>(F); } }").GetRoot(),
-            CSharpSyntaxTree.ParseText("static class Startup { internal static void Register() { Registry.Register<Widget>(F); } }").GetRoot());
-        await Assert.That(source.Touched.MayHaveDropped).IsTrue();
+        source.RecordDropped(
+            CSharpSyntaxTree.ParseText($"static class Startup {{ {attribute} internal static void Initialize() {{ Registry.Register<Widget>(F); Registry.Register<Gadget>(F); }} }}").GetRoot(),
+            CSharpSyntaxTree.ParseText($"static class Startup {{ {attribute} internal static void Register() {{ Registry.Register<Widget>(F); }} }}").GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsEqualTo(mayHaveDropped);
+        // The removed method's own key is still marked dropped so another overload or partial declaration with that key cannot narrow.
+        await Assert.That(source.Touched.Dropped).Contains("Startup::Initialize");
+    }
+
+    [Test]
+    public async Task A_Removed_Overload_Of_A_Generated_Dispatcher_Marks_Its_Key_Dropped_Without_Poisoning_Other_Initializers()
+    {
+        var source = new SourceImpact();
+        source.RecordDropped(
+            CSharpSyntaxTree.ParseText("""
+                static class Factory
+                {
+                    public static object? Create(System.Type type) { if (type == typeof(Widget)) return new Widget(); return null; }
+                    public static object? Create(System.Type type, int extra) { if (type == typeof(Gadget)) return new Gadget(); return null; }
+                }
+                """).GetRoot(),
+            CSharpSyntaxTree.ParseText("""
+                static class Factory
+                {
+                    public static object? Create(System.Type type) { if (type == typeof(Widget)) return new Widget(); return null; }
+                }
+                """).GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsFalse();
+        await Assert.That(source.Touched.Dropped).Contains("Factory::Create");
+        await Assert.That(source.Touched.Kept["Factory::Create"]).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_Ambiguous_Generated_Key_That_Dropped_A_Branch_Stays_Dropped()
+    {
+        // Two explicit implementations share the key Factory::Create and the same parameters, so the comparison cannot tell
+        // which one dropped the Gadget branch. The drop must survive as a signal on the key instead of being discarded.
+        const string code = """
+            class Factory : I1, I2
+            {
+                object? I1.Create(System.Type type) { if (type == typeof(Widget)) return new Widget(); return null; }
+                object? I2.Create(System.Type type) { BODY }
+            }
+            """;
+        var source = new SourceImpact();
+        source.RecordDropped(
+            CSharpSyntaxTree.ParseText(code.Replace("BODY", "if (type == typeof(Gadget)) return new Gadget(); return null;")).GetRoot(),
+            CSharpSyntaxTree.ParseText(code.Replace("BODY", "return null;")).GetRoot());
+        await Assert.That(source.Touched.Dropped).Contains("Factory::Create");
+        await Assert.That(source.Touched.DroppedTypes.ContainsKey("Factory::Create")).IsFalse();
+        await Assert.That(source.Touched.Kept["Factory::Create"]).IsEmpty();
+    }
+
+    [Test]
+    public async Task Declared_Members_Of_Top_Level_Statements_Include_The_Entry_Point()
+    {
+        var tree = CSharpSyntaxTree.ParseText("System.Console.WriteLine(1); static class Helper { public static void Run() { } }");
+        var compilation = CSharpCompilation.Create("App", [tree], References, new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var members = Reachability.DeclaredMembers(compilation.GetSemanticModel(tree), CancellationToken.None).ToArray();
+        await Assert.That(members).Contains(SourceImpact.TopLevelEntryPoint);
+        await Assert.That(members).Contains("Helper::Run");
+    }
+
+    [Test]
+    public async Task Only_The_Executing_Test_Host_Starts_From_Its_Own_Entry_Point()
+    {
+        // Test host A has top-level statements. Test host B references A and has an explicit Main, so it never runs A's entry point.
+        var platform = CSharpCompilation.Create("Microsoft.Testing.Platform", [CSharpSyntaxTree.ParseText("namespace Microsoft.Testing.Platform { public class Host { } }")],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference();
+        var a = CSharpCompilation.Create("A", [CSharpSyntaxTree.ParseText(Usings + App + """
+            Environment.SetEnvironmentVariable("MODE", "new");
+            namespace A { public class ATests { [Test] public void Check() { } } }
+            """)], [.. References, platform], new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var b = CSharpCompilation.Create("B", [CSharpSyntaxTree.ParseText(Usings + """
+            namespace B
+            {
+                static class Entry { static void Main() { } }
+                public class BTests { [Test] public void Check() => _ = new A.ATests(); }
+            }
+            """)], [.. References, platform, a.ToMetadataReference()], new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+        var reach = new Reachability();
+        reach.Merge("A", Reachability.Index(a.GetSemanticModel(a.SyntaxTrees[0])));
+        reach.Merge("B", Reachability.Index(b.GetSemanticModel(b.SyntaxTrees[0])));
+        var touched = new Reachability.Touched();
+        touched.Members.Add(Reachability.EntryPointKey("A"));
+        await Assert.That(reach.Follow("A.ATests", "Check", ["A"], new HashSet<string>(), touched, hosts: ["A"]).Hit).IsEqualTo(Reachability.EntryPointKey("A"));
+        await Assert.That(reach.Follow("B.BTests", "Check", ["B", "A"], new HashSet<string>(), touched, hosts: ["B"]).Hit).IsNull();
+    }
+
+    [Test]
+    [Arguments("in the same file", "Registry.Register<Widget>(Create);", "", "UsesWidget")]
+    [Arguments("in another part of the partial type", "", "Registry.Register<Widget>(Create);", "UsesWidget")]
+    [Arguments("qualified by the type", "Registry.Register<Widget>(Startup.Create);", "", "UsesWidget")]
+    [Arguments("of another type with the same name", "Registry.Register<Gadget>(Other.Create);", "", "")]
+    public async Task Removing_A_Generated_Helper_Rebinds_Code_That_Still_Names_It(string scenario, string here, string elsewhere, string expected)
+    {
+        // With Startup.Create removed, Create names Base.Create, another factory, though the code reads the same.
+        const string generated = """
+            partial class Startup : Base
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() { REGISTER }
+                HELPER
+            }
+            """;
+        var before = Usings + generated.Replace("REGISTER", here).Replace("HELPER", "internal static new Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("REGISTER", here).Replace("HELPER", "");
+        var other = Usings + """
+            partial class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void RegisterMore() { REGISTER }
+            }
+            """.Replace("REGISTER", elsewhere);
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsFalse();
+
+        var code = Usings + App + """
+            class Widget { } class Gadget { }
+            class Base { internal static Widget Create() { App.Changed(); return new Widget(); } }
+            static class Other { internal static Gadget Create() => new Gadget(); }
+            class Tests { [Test] public void UsesWidget() => Registry.Resolve<Widget>(); [Test] public void UsesGadget() => Registry.Resolve<Gadget>(); }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after), CSharpSyntaxTree.ParseText(other)],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        source.ResolveRemovedGenerated(compilation);
+        var reach = new Reachability();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(tree)));
+        }
+
+        var kept = new[] { "UsesWidget", "UsesGadget" }.Where(test => reach.Follow("Tests", test, ["Fixture"], source.Changed, source.Touched).Hit != null);
+        await Assert.That(string.Join(",", kept)).IsEqualTo(expected).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("using static", "using static Factories;", true)]
+    [Arguments("global using static", "", true)]
+    [Arguments("no import", "", false)]
+    public async Task Removing_A_Generated_Helper_Rebinds_Calls_Through_A_Static_Import(string scenario, string directive, bool rebound)
+    {
+        // Startup imports the generated Factories and a Fallback; with Factories.Create removed, Create() picks Fallback.Create.
+        var generated = """
+            static partial class Factories
+            {
+                HELPER
+            }
+            """;
+        var before = Usings + generated.Replace("HELPER", "internal static Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("HELPER", "internal static void Other() { }");
+        var startup = Usings + directive + """
+
+            using static Fallback;
+            static class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(() => Create());
+            }
+            """;
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+
+        // A global using comes before the other directives of its file.
+        var code = (scenario == "global using static" ? "global using static Factories;\n" : "") + Usings + App + """
+            class Widget { }
+            static class Fallback { internal static Widget Create(int value = 0) { App.Changed(); return new Widget(); } }
+            class Tests { [Test] public void UsesWidget() => Registry.Resolve<Widget>(); }
+            """;
+
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after), CSharpSyntaxTree.ParseText(startup)],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
+        source.ResolveRemovedGenerated(compilation);
+        await Assert.That(source.Touched.Members.Contains("Startup::Register")).IsEqualTo(rebound).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("a removed extension method", "", "internal static Widget Create(this string value) => new Widget();", "", true)]
+    [Arguments("a removed method that was not an extension", "", "internal static Widget Create(string value) => new Widget();", "", false)]
+    [Arguments("a removed extension of an imported namespace", "Gen", "internal static Widget Create(this string value) => new Widget();", "using Gen;", true)]
+    [Arguments("a removed extension of a namespace not in scope", "Gen", "internal static Widget Create(this string value) => new Widget();", "", false)]
+    [Arguments("a removed extension of a namespace imported relatively", "Outer.Gen", "internal static Widget Create(this string value) => new Widget();", "namespace Outer { using Gen; }", true)]
+    public async Task Removing_A_Generated_Extension_Method_Rebinds_Extension_Calls_Of_Its_Name(string scenario, string space, string helper, string directive, bool rebound)
+    {
+        // With GeneratedFactories.Create removed, "".Create() picks FallbackFactories.Create(this object), though it reads the same.
+        var generated = "static class GeneratedFactories { HELPER internal static void Other() { } }";
+        if (space.Length > 0)
+        {
+            generated = $"namespace {space} {{ {generated} }}";
+        }
+
+        var before = Usings + generated.Replace("HELPER", helper);
+        var after = Usings + generated.Replace("HELPER", "");
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+
+        const string declarations = """
+            class Widget { }
+            static class FallbackFactories { internal static Widget Create(this object value) { App.Changed(); return new Widget(); } }
+            static class Startup { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(() => "".Create()); }
+            """;
+        // A directive in a namespace block names its namespace relative to that block.
+        var code = directive.StartsWith("namespace ", StringComparison.Ordinal)
+            ? Usings + App + directive.Replace("}", declarations + "}")
+            : directive + "\n" + Usings + App + declarations;
+        var registerKey = directive.StartsWith("namespace ", StringComparison.Ordinal) ? "Outer.Startup::Register" : "Startup::Register";
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty().Because(scenario);
+        source.ResolveRemovedGenerated(compilation);
+        await Assert.That(source.Touched.Members.Contains(registerKey)).IsEqualTo(rebound).Because(scenario);
+    }
+
+    [Test]
+    [Arguments("Deconstruct", "internal static void Deconstruct(this string value, out int a, out int b) { a = 0; b = 0; }", true)]
+    [Arguments("GetEnumerator", "internal static System.Collections.Generic.IEnumerator<int> GetEnumerator(this string value) { yield break; }", true)]
+    [Arguments("GetAwaiter", "internal static System.Runtime.CompilerServices.TaskAwaiter GetAwaiter(this string value) => default;", true)]
+    [Arguments("a named helper", "internal static void Helper(this string value) { }", false)]
+    public async Task Removing_A_Generated_Method_That_CSharp_Calls_Implicitly_May_Have_Changed_Anything(string scenario, string helper, bool mayHaveDropped)
+    {
+        // var (a, b) = "", foreach and await call these without naming them, so no name tells where code binds to another one now.
+        const string generated = "static class Extensions { HELPER internal static void Other() { } }";
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(generated.Replace("HELPER", helper)).GetRoot(), CSharpSyntaxTree.ParseText(generated.Replace("HELPER", "")).GetRoot());
+        await Assert.That(source.Touched.MayHaveDropped).IsEqualTo(mayHaveDropped).Because(scenario);
+    }
+
+    [Test]
+    public async Task A_Local_That_Hides_A_Removed_Generated_Method_Is_Not_Rebound()
+    {
+        // The local Create hides Factories.Create, which the file imports, so it never named the removed method.
+        const string generated = "static class Factories { HELPER internal static void Other() { } }";
+        var before = Usings + generated.Replace("HELPER", "internal static Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("HELPER", "");
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+
+        var code = "using static Factories;\n" + Usings + """
+            class Widget { }
+            static class Startup
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() { Func<Widget> Create = () => new Widget(); Registry.Register<Widget>(() => Create()); }
+                internal static void Run(Func<Widget> Create) => Create();
+            }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        source.ResolveRemovedGenerated(compilation);
+        await Assert.That(source.Touched.Members).IsEmpty();
+    }
+
+    [Test]
+    public async Task Removing_A_Generated_Helper_Rebinds_A_Call_To_An_Inherited_Delegate_Property()
+    {
+        // With Startup.Create() removed, Create() invokes the Func that Base.Create returns, though it reads the same.
+        const string generated = """
+            class Startup : Base
+            {
+                [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => Registry.Register<Widget>(() => Create());
+                HELPER
+            }
+            """;
+        var before = Usings + generated.Replace("HELPER", "internal static new Widget Create() => new Widget();");
+        var after = Usings + generated.Replace("HELPER", "");
+        var source = new SourceImpact();
+        source.RecordDropped(CSharpSyntaxTree.ParseText(before).GetRoot(), CSharpSyntaxTree.ParseText(after).GetRoot());
+
+        var code = Usings + App + """
+            class Widget { }
+            class Base { internal static Func<Widget> Create => () => { App.Changed(); return new Widget(); }; }
+            """;
+        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code), CSharpSyntaxTree.ParseText(after)], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        source.ResolveRemovedGenerated(compilation);
+        await Assert.That(source.Touched.Members).Contains("Startup::Register");
     }
 
     [Test]

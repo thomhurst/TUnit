@@ -40,7 +40,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var key = (project.Path, MethodKey(test));
         if (!_reached.TryGetValue(key, out var result))
         {
-            _reached[key] = result = source.Reach!.Follow(test.Class.Replace('+', '.'), test.Method, assemblies, source.Changed, source.Touched);
+            _reached[key] = result = source.Reach!.Follow(test.Class.Replace('+', '.'), test.Method, assemblies, source.Changed, source.Touched, project.Assemblies);
         }
 
         return result;

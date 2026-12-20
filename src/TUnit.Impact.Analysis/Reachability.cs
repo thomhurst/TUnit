@@ -326,9 +326,18 @@ internal sealed class Reachability
     /// </summary>
     /// <param name="type">The test class, with nested types separated by a dot.</param>
     /// <param name="assemblies">The assemblies the test host loads.</param>
+    /// <param name="hosts">The assemblies of the test host itself, whose own top-level statements run before every test.</param>
     internal (string? Hit, string? Unknown) Follow(string type, string method, IReadOnlyCollection<string> assemblies, IReadOnlySet<string> changed,
-        Touched? touched = null) =>
-        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? []), changed, touched ?? Nothing);
+        Touched? touched = null, IReadOnlyCollection<string>? hosts = null) =>
+        (_graph ??= new Graph(_all)).Follow(type, method, assemblies.SelectMany(a => _startup.GetValueOrDefault(a) ?? [])
+            .Concat((hosts ?? []).Select(EntryPointKey)), changed, touched ?? Nothing);
+
+    /// <summary>The key of a test host's own top-level statements, apart from the <c>Program::&lt;Main&gt;$</c> of other projects.</summary>
+    internal static string EntryPointKey(string? assembly) => "<entry " + assembly + ">::<Main>$";
+
+    /// <summary>Whether the compilation is a test executable, which runs its own entry point before its tests.</summary>
+    internal static bool IsTestHost(Compilation compilation) =>
+        compilation.ReferencedAssemblyNames.Any(name => name.Name == "Microsoft.Testing.Platform");
 
     private static readonly Touched Nothing = new();
 
@@ -1157,9 +1166,19 @@ internal sealed class Reachability
         "Microsoft.Interop.JavaScript.JSImportGenerator" or "Microsoft.Interop.SourceGeneration" or
         "TUnit.Core.SourceGenerator" or "TUnit.Assertions.SourceGenerator" or "TUnit.Assertions.Should.SourceGenerator" or "TUnit.Mocks.SourceGenerator", _, _];
 
-    internal static IEnumerable<string> DeclaredMembers(SemanticModel model, CancellationToken token) => model.SyntaxTree.GetRoot(token).DescendantNodes()
-        .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
-        .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
+    internal static IEnumerable<string> DeclaredMembers(SemanticModel model, CancellationToken token)
+    {
+        var root = model.SyntaxTree.GetRoot(token);
+        var members = root.DescendantNodes()
+            .Where(node => node is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax })
+            .Select(node => model.GetDeclaredSymbol(node, token)).OfType<ISymbol>().Where(symbol => symbol.ContainingType != null).Select(SourceImpact.Key);
+
+        // Top-level statements declare the synthesized entry point (Program.<Main>$) without a method declaration.
+        return root is CompilationUnitSyntax unit && unit.Members.Any(SyntaxKind.GlobalStatement) &&
+            model.GetDeclaredSymbol(unit, token) is { ContainingType: not null } entry
+            ? members.Append(SourceImpact.Key(entry))
+            : members;
+    }
 
     /// <summary>Whether code of the file leaves out an argument that the compiler fills in from where the call is, such as a line number.</summary>
     /// The code that can make a call, as SourceImpact.ResolveCallerLines finds it in source files, including the calls that C# makes without
@@ -1242,10 +1261,29 @@ internal sealed class Reachability
             // Top-level statements form the entry point.
             if (unit.Members.Any(SyntaxKind.GlobalStatement) && model.GetDeclaredSymbol(unit, token) is { ContainingType: { } program } main)
             {
-                part.Type(TypeKey(program)).Members.Add(Key(main));
+                var mainKey = Key(main);
+                var programKey = TypeKey(program);
+                part.Type(programKey).Members.Add(mainKey);
+                var mainMember = part.Member(mainKey);
+                AddUses(mainMember.Uses, program);
+                mainMember.Calls.Add(programKey + "::.cctor");
                 foreach (var statement in unit.Members.OfType<GlobalStatementSyntax>())
                 {
-                    AddCode(part.Member(Key(main)), statement);
+                    AddCode(mainMember, statement);
+                }
+
+                // A test host runs its own top-level statements before every test, though no test calls them. Every top-level entry
+                // point has the key Program::<Main>$, which merges across projects, so the host's also gets a key of its assembly,
+                // which only its own tests start from (see Follow).
+                if (IsTestHost(model.Compilation))
+                {
+                    var entry = part.Member(EntryPointKey(model.Compilation.AssemblyName));
+                    AddUses(entry.Uses, program);
+                    entry.Calls.Add(programKey + "::.cctor");
+                    foreach (var statement in unit.Members.OfType<GlobalStatementSyntax>())
+                    {
+                        AddCode(entry, statement);
+                    }
                 }
             }
 
@@ -2242,9 +2280,27 @@ internal sealed class Reachability
                     continue;
                 }
 
-                if (node is LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax)
+                if (node is LocalFunctionStatementSyntax local)
                 {
-                    AddBuilder(member, (node is LocalFunctionStatementSyntax ? model.GetDeclaredSymbol(node, token) : model.GetSymbolInfo(node, token).Symbol) as IMethodSymbol);
+                    if (model.GetDeclaredSymbol(local, token) is IMethodSymbol localMethod)
+                    {
+                        AddBuilder(member, localMethod);
+                        AddAttributes(member, localMethod.GetAttributes()
+                            .Concat(localMethod.GetReturnTypeAttributes())
+                            .Concat(localMethod.TypeParameters.SelectMany(parameter => parameter.GetAttributes()))
+                            .Concat(localMethod.Parameters.SelectMany(parameter => parameter.GetAttributes())), localMethod.ContainingType);
+                    }
+
+                    foreach (var attributes in local.AttributeLists
+                                 .Concat(local.ParameterList.Parameters.SelectMany(parameter => parameter.AttributeLists))
+                                 .Concat(local.TypeParameterList?.Parameters.SelectMany(parameter => parameter.AttributeLists) ?? []))
+                    {
+                        AddUses(member.Uses, attributes);
+                    }
+                }
+                else if (node is AnonymousFunctionExpressionSyntax)
+                {
+                    AddBuilder(member, model.GetSymbolInfo(node, token).Symbol as IMethodSymbol);
                 }
 
                 switch (node)
