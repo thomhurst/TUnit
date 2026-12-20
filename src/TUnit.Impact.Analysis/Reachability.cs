@@ -1262,6 +1262,13 @@ internal sealed class Reachability
                 {
                     AddCode(mainMember, statement);
                 }
+
+                // The entry point of a test executable runs before every test it hosts, though no test calls it. An application's
+                // entry point does not run in a test host that only loads its assembly, so it stays reachable only through calls.
+                if (model.Compilation.ReferencedAssemblyNames.Any(name => name.Name == "Microsoft.Testing.Platform"))
+                {
+                    part.Startup.Add(mainKey);
+                }
             }
 
             // The framework creates assembly attributes before any test runs.
