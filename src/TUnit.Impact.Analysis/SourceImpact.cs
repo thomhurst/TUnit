@@ -137,6 +137,8 @@ internal sealed class SourceImpact
 
     // Methods that the new output of a generator no longer declares, by the key of their type and their name.
     private readonly HashSet<(string Type, string Name)> _removedGenerated = [];
+    // The names of those that were extension methods, which any extension call of the name could have named.
+    private readonly HashSet<string> _removedExtensions = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Code that still names a method that generated output removed, such as a method group in a registration, can bind to another
@@ -160,7 +162,7 @@ internal sealed class SourceImpact
             {
                 model ??= compilation.GetSemanticModel(tree);
                 var info = model.GetSymbolInfo(name, token);
-                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol)
+                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol method)
                 {
                     continue;
                 }
@@ -180,7 +182,9 @@ internal sealed class SourceImpact
                     lookups = Enclosing(model.GetEnclosingSymbol(name.SpanStart, token)?.ContainingType).Concat(imports).Concat(globalImports);
                 }
 
-                if (!lookups.Any(type => Bases(type).Any(lookup => _removedGenerated.Contains((lookup.OriginalDefinition.ToDisplayString(KeyFormat), name.Identifier.ValueText)))))
+                // An extension call is looked up in every static class in scope, which no lookup type tells.
+                var extension = method.ReducedFrom != null && _removedExtensions.Contains(name.Identifier.ValueText);
+                if (!extension && !lookups.Any(type => Bases(type).Any(lookup => _removedGenerated.Contains((lookup.OriginalDefinition.ToDisplayString(KeyFormat), name.Identifier.ValueText)))))
                 {
                     continue;
                 }
@@ -2229,6 +2233,10 @@ internal sealed class SourceImpact
                 }
 
                 _removedGenerated.Add((TypeChanges.Key(method.Parent!), method.Identifier.ValueText));
+                if (method.ParameterList.Parameters.FirstOrDefault()?.Modifiers.Any(SyntaxKind.ThisKeyword) == true)
+                {
+                    _removedExtensions.Add(method.Identifier.ValueText);
+                }
             }
         }
 
