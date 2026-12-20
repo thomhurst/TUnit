@@ -1951,6 +1951,41 @@ public class ImpactTypeChangeTests
     }
 
     [Test]
+    [Arguments("an edited statement", "System.Environment.SetEnvironmentVariable(\"MODE\", \"old\");", "System.Environment.SetEnvironmentVariable(\"MODE\", \"new\");")]
+    [Arguments("a using that rebinds a statement", "using V1;", "using V2;")]
+    public async Task Top_Level_Statement_Edits_In_A_Test_Executable_Keep_Every_Test(string scenario, string old, string replacement)
+    {
+        // The test executable's own top-level statements run before every test, though no test calls Program.<Main>$.
+        var files = new Dictionary<string, string>
+        {
+            ["Versions.cs"] = """
+                namespace V1 { public static class Source { public static string Name() => "v1"; } }
+                namespace V2 { public static class Source { public static string Name() => "v2"; } }
+                """.ReplaceLineEndings("\n"),
+            ["Program.cs"] = """
+                using V1;
+                System.Environment.SetEnvironmentVariable("MODE", "old");
+                System.Console.WriteLine(Source.Name());
+                """.ReplaceLineEndings("\n"),
+            ["Lib.cs"] = Library.ReplaceLineEndings("\n"),
+            ["Suite.cs"] = """
+                using Lib;
+                using TUnit.Core;
+                namespace Suite;
+                public class AdderTests { [Test] public void Adds() => Adder.Add(1, 2); }
+                public class ModeTests { [Test] public void ReadsMode() => _ = System.Environment.GetEnvironmentVariable("MODE"); }
+                """.ReplaceLineEndings("\n")
+        };
+
+        var platform = CSharpCompilation.Create("Microsoft.Testing.Platform", [CSharpSyntaxTree.ParseText("namespace Microsoft.Testing.Platform { public class Host { } }")],
+            ImpactReachabilityTests.References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference();
+        var after = Edit(files, ("Program.cs", old, replacement));
+        await Assert.That(Select(files, after, references: [platform], outputKind: OutputKind.ConsoleApplication)).IsEqualTo("all").Because(scenario);
+        // An application's entry point runs only when a test calls it.
+        await Assert.That(Select(files, after, outputKind: OutputKind.ConsoleApplication)).IsEqualTo("").Because(scenario);
+    }
+
+    [Test]
     public async Task Rebinding_A_Top_Level_Statement_Through_A_Changed_Using_Selects_Only_Entry_Point_Tests()
     {
         // Changing a using directive in a top-level file without editing any statement still marks Program.<Main>$

@@ -1493,29 +1493,6 @@ public class ImpactReachabilityTests
     }
 
     [Test]
-    [Arguments(true, SourceImpact.TopLevelEntryPoint)]
-    [Arguments(false, null)]
-    public async Task Top_Level_Statements_Of_A_Test_Executable_Run_Before_Every_Test(bool testHost, string? hit)
-    {
-        // A test executable's own top-level statements, such as setting an environment variable before the platform starts,
-        // run before every test without a call from one. An application's entry point does not run in the test host.
-        var code = Usings + App + """
-            Environment.SetEnvironmentVariable("MODE", "new");
-            class Tests { [Test] public void Check() { } }
-            """;
-        MetadataReference[] references = testHost
-            ? [.. References, CSharpCompilation.Create("Microsoft.Testing.Platform", [CSharpSyntaxTree.ParseText("namespace Microsoft.Testing.Platform { public class Host { } }")],
-                References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference()]
-            : References;
-        var compilation = CSharpCompilation.Create("Fixture", [CSharpSyntaxTree.ParseText(code)], references, new CSharpCompilationOptions(OutputKind.ConsoleApplication));
-        var reach = new Reachability();
-        reach.Merge("Fixture", Reachability.Index(compilation.GetSemanticModel(compilation.SyntaxTrees[0])));
-        var touched = new Reachability.Touched();
-        touched.Members.Add(SourceImpact.TopLevelEntryPoint);
-        await Assert.That(reach.Follow("Tests", "Check", ["Fixture"], new HashSet<string> { SourceImpact.TopLevelEntryPoint }, touched).Hit).IsEqualTo(hit);
-    }
-
-    [Test]
     [Arguments("a constructor that no longer runs code", "Factory() { App.Other(); }", "Factory() { }", true)]
     [Arguments("a changed static initializer", "static readonly int Count = 1;", "static readonly int Count = 2;", true)]
     [Arguments("a changed method", "public void Handle() => App.Other();", "public void Handle() { }", false)]

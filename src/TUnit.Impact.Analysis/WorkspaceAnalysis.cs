@@ -309,6 +309,16 @@ internal sealed class WorkspaceAnalysis(bool reachable = false)
             }
         }
 
+        // After ResolveImports, which can mark the entry point of a file whose statements read the same.
+        var topLevel = source.TopLevelFiles.ToDictionary(Path.GetFullPath, file => file, Repository.PathsComparer);
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            if (topLevel.TryGetValue(tree.FilePath, out var file))
+            {
+                source.ResolveEntryPoint(file, compilation);
+            }
+        }
+
         if (!source.ComparesGenerated)
         {
             return;

@@ -132,6 +132,22 @@ internal sealed class SourceImpact
 
     private void Opaque(string file, string reason) => _opaque.TryAdd(file, reason);
 
+    /// <summary>The changed files whose top-level statements, the body of <see cref="TopLevelEntryPoint"/>, changed.</summary>
+    internal IEnumerable<string> TopLevelFiles => _files.Where(pair => pair.Key.Length > 0 && pair.Value.Changed.Contains(TopLevelEntryPoint)).Select(pair => pair.Key);
+
+    /// <summary>
+    /// The top-level statements of a test executable run before every test it hosts, though no test calls them, so a change to them
+    /// keeps project-level selection. Those of an application run only when a test calls its entry point.
+    /// Only the entry point of the executing host runs, so this is decided by the compilation that owns the file, not by reachability.
+    /// </summary>
+    internal void ResolveEntryPoint(string file, Compilation compilation)
+    {
+        if (compilation.ReferencedAssemblyNames.Any(name => name.Name == "Microsoft.Testing.Platform"))
+        {
+            Opaque(file, "top-level statements of a test executable changed, and they run before every test");
+        }
+    }
+
     /// <summary>Whether indexing the sources could narrow the selection of some project.</summary>
     internal bool CanNarrow => Precise || _typeLevel || _analyzerFiles.Count > 0 || _resxFiles.Count > 0;
 
