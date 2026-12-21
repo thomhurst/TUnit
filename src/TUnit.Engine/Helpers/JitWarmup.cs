@@ -3,19 +3,20 @@ using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Tracing;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Microsoft.Testing.Platform.Builder;
 using TUnit.Core;
 using TUnit.Engine.Configuration;
 
 namespace TUnit.Engine.Helpers;
 
 /// <summary>
-/// Compiles the engine's startup methods on a background thread while Microsoft.Testing.Platform
-/// is still bootstrapping on the main thread.
+/// Compiles the startup methods of the engine and Microsoft.Testing.Platform on background threads
+/// while the platform is still bootstrapping on the main thread.
 /// </summary>
 /// <remarks>
 /// A short test run is dominated by JIT time, and the JIT compiles each method on the thread that
 /// first calls it. The platform spends its bootstrap on one thread before any engine code runs,
-/// so the engine's methods can be compiled on otherwise idle cores in that window.
+/// so the methods both need can be compiled on otherwise idle cores in that window.
 /// <para>
 /// The methods come from <c>JitWarmupMethods.txt</c>, an embedded list in first-use order. Each
 /// line is <c>TypeFullName::SourceMethodName</c>; the lambdas, local functions and state machines
@@ -28,6 +29,10 @@ internal static class JitWarmup
 {
     private const string ResourceName = "TUnit.Engine.JitWarmupMethods.txt";
     private const string Separator = "::";
+    private const string PlatformNamespace = "Microsoft.Testing.Platform.";
+
+    // More threads than this compete with the main thread and with the first tests.
+    private const int MaxThreads = 3;
 
     private const BindingFlags DeclaredMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
@@ -60,42 +65,84 @@ internal static class JitWarmup
             return;
         }
 
-        // One thread is enough: it finishes the list before the platform hands over to the engine.
-        new Thread(static () =>
-        {
-            try
-            {
-                WarmEntries();
-            }
-            catch
-            {
-                // Best effort: a failed warm-up only means those methods compile on first use.
-            }
-        })
-        {
-            IsBackground = true,
-            Name = "TUnit JIT warm-up",
-        }.Start();
-    }
+        // Lazy so the list is read on whichever warm-up thread gets there first, not on the main thread.
+        var groups = new Lazy<List<List<string>>>(ReadEntriesByType);
+        var nextGroup = new StrongBox<int>(-1);
+        var threadCount = Math.Min(Environment.ProcessorCount - 1, MaxThreads);
 
-    private static void WarmEntries()
-    {
-        var membersByType = new Dictionary<Type, TypeMembers>();
-
-        foreach (var entry in ReadEntries())
+        for (var i = 0; i < threadCount; i++)
         {
-            foreach (var method in ResolveEntry(entry, membersByType))
+            new Thread(() =>
             {
                 try
                 {
-                    RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                    WarmGroups(groups.Value, nextGroup);
                 }
                 catch
                 {
-                    // Methods without a compilable body are not worth failing the warm-up over.
+                    // Best effort: a failed warm-up only means those methods compile on first use.
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "TUnit JIT warm-up",
+            }.Start();
+        }
+    }
+
+    private static void WarmGroups(List<List<string>> groups, StrongBox<int> nextGroup)
+    {
+        var membersByType = new Dictionary<Type, TypeMembers>();
+
+        while (Interlocked.Increment(ref nextGroup.Value) is var index && index < groups.Count)
+        {
+            foreach (var entry in groups[index])
+            {
+                foreach (var method in ResolveEntry(entry, membersByType))
+                {
+                    try
+                    {
+                        RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                    }
+                    catch
+                    {
+                        // Methods without a compilable body are not worth failing the warm-up over.
+                    }
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The entries grouped by type, with the types in first-use order. A type is warmed by a single
+    /// thread, so its members are only reflected once.
+    /// </summary>
+    internal static List<List<string>> ReadEntriesByType()
+    {
+        var groups = new List<List<string>>();
+        var groupsByType = new Dictionary<string, List<string>>();
+
+        foreach (var entry in ReadEntries())
+        {
+            var separator = entry.IndexOf(Separator, StringComparison.Ordinal);
+
+            if (separator < 0)
+            {
+                continue;
+            }
+
+            var typeName = entry[..separator];
+
+            if (!groupsByType.TryGetValue(typeName, out var group))
+            {
+                groupsByType[typeName] = group = [];
+                groups.Add(group);
+            }
+
+            group.Add(entry);
+        }
+
+        return groups;
     }
 
     internal static IEnumerable<string> ReadEntries()
@@ -128,7 +175,12 @@ internal static class JitWarmup
         }
 
         var typeName = entry[..separator];
-        var type = typeof(JitWarmup).Assembly.GetType(typeName) ?? typeof(TestContext).Assembly.GetType(typeName);
+        var assembly = typeName.StartsWith(PlatformNamespace, StringComparison.Ordinal)
+            ? typeof(ITestApplicationBuilder).Assembly
+            : typeName.StartsWith("TUnit.Core.", StringComparison.Ordinal)
+                ? typeof(TestContext).Assembly
+                : typeof(JitWarmup).Assembly;
+        var type = assembly.GetType(typeName);
 
         if (type is null || type.ContainsGenericParameters)
         {
@@ -252,7 +304,8 @@ internal static class JitWarmup
     internal static string? ToEntry(string typeName, string methodName)
     {
         if (!typeName.StartsWith("TUnit.Core.", StringComparison.Ordinal)
-            && !typeName.StartsWith("TUnit.Engine.", StringComparison.Ordinal))
+            && !typeName.StartsWith("TUnit.Engine.", StringComparison.Ordinal)
+            && !typeName.StartsWith(PlatformNamespace, StringComparison.Ordinal))
         {
             return null;
         }
