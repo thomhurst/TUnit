@@ -366,20 +366,21 @@ public class InfrastructureGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// Returns the containing type's metadata full name for DynamicDependencyAttribute's typeName
-    /// parameter, or null for types a trimmer cannot resolve from a name (nested types use a
-    /// different separator in metadata names than documentation-comment IDs).
+    /// Returns the containing type's documentation-comment ID without its "T:" prefix — the form
+    /// DynamicDependencyAttribute's typeName resolves against, with backtick arity for generic
+    /// containers ("Ns.Hooks`1", not "Ns.Hooks&lt;T&gt;") and dots for nested ones ("Ns.Outer.Inner")
+    /// — or null when the compiler cannot produce an ID.
     /// </summary>
     private static string? GetHookRootTypeName(INamedTypeSymbol containingType)
     {
-        var type = containingType.OriginalDefinition;
+        var typeId = containingType.OriginalDefinition.GetDocumentationCommentId();
 
-        if (type.ContainingType is not null)
+        if (typeId is null || !typeId.StartsWith("T:", StringComparison.Ordinal))
         {
             return null;
         }
 
-        return type.ToDisplayString();
+        return typeId.Substring(2);
     }
 
     private static IAssemblySymbol? FindTUnitCoreAssembly(Compilation compilation)

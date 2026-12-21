@@ -154,6 +154,55 @@ public class InfrastructureGeneratorIncrementalTests
     }
 
     [Test]
+    public async Task GenericAndNestedHookContainers_UseDocumentationCommentIdNames()
+    {
+        var compilation1 = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
+
+        // DynamicDependencyAttribute resolves typeName as a documentation-comment ID: generic
+        // containers need backtick arity ("Ns.Hooks`1", not "Ns.Hooks<T>") and nested containers
+        // are reachable too ("Ns.Outer.Inner"), so both shapes must root instead of falling back
+        // to the unpreserved by-name load.
+        var library = CSharpCompilation.Create(
+            "InternalHookLibrary",
+            [CSharpSyntaxTree.ParseText(
+                """
+                namespace InternalHookLibrary
+                {
+                    internal static class LibrarySessionHooks<T>
+                    {
+                        [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { }
+                    }
+
+                    internal static class Outer
+                    {
+                        internal static class Inner
+                        {
+                            [TUnit.Core.Before(TUnit.Core.HookType.TestSession)] public static void Setup() { }
+                        }
+                    }
+                }
+                """)],
+            compilation1.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var compilation2 = compilation1.AddReferences(library.ToMetadataReference());
+        var driver2 = TestHelper.GenerateTracked<InfrastructureGenerator>(compilation2);
+
+        var generated = GenerateInfrastructure(driver2);
+        await Assert.That(generated).Contains("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Setup()\", \"InternalHookLibrary.LibrarySessionHooks`1\", \"InternalHookLibrary\")]");
+        await Assert.That(generated).Contains("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Setup()\", \"InternalHookLibrary.Outer.Inner\", \"InternalHookLibrary\")]");
+
+        var generatedTree = driver2.GetRunResult().GeneratedTrees.Single(t => t.FilePath.EndsWith("TUnitInfrastructure.g.cs"));
+        var compiled = CSharpCompilation.Create(
+            "GeneratedInitializerCheck",
+            [generatedTree],
+            compilation2.References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var errors = compiled.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        await Assert.That(errors).IsEmpty().Because(string.Join(Environment.NewLine, errors.Select(d => d.ToString())));
+    }
+
+    [Test]
     public async Task LibraryWithPublicHookType_KeepsTypeofAnchor()
     {
         var consumer = Fixture.CreateLibrary(CSharpSyntaxTree.ParseText(DefaultSource, CSharpParseOptions.Default));
