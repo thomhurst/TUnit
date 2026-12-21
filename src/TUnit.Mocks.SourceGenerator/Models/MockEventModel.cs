@@ -71,6 +71,13 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
     /// </summary>
     public EquatableArray<MockParameterModel> RaiseParameterList { get; init; } = EquatableArray<MockParameterModel>.Empty;
 
+    /// <summary>
+    /// Whether every raise-parameter type can legally appear in a <c>public</c> member declaration.
+    /// False when a parameter's type (or a type argument of it) is internal — a public raiser
+    /// interface would then fail with CS0051, so the contract must stay internal.
+    /// </summary>
+    public bool RaiseParametersPubliclyNameable { get; init; } = true;
+
     /// <summary>The C# attribute syntax to copy onto generated event forwards when the
     /// source event carries <see cref="System.ObsoleteAttribute"/>. Empty when not obsolete.</summary>
     public string ObsoleteAttribute { get; init; } = "";

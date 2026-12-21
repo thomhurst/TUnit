@@ -88,4 +88,21 @@ public class Issue7974SurfaceReuseTests
         await Assert.That(clock.Now()).IsEqualTo(42);
         await Assert.That(heartbeat.Beat()).IsEqualTo(7);
     }
+
+    [Test]
+    public async Task Remapped_Primary_Id_Does_Not_Collide_With_Secondary_Setups()
+    {
+        // Remapping the primary's slots onto TargetLib's ids moves Uptime from 0 to 1 — the id
+        // this union had given the secondary ILocalHeartbeat.Beat(). Without moving Beat out of
+        // the reused range, both methods share one engine slot and the last setup controls both.
+        var mock = Mock.Of<GuardedClock, ILocalHeartbeat>();
+        mock.Uptime().Returns(42);
+        mock.Beat().Returns(7);
+
+        GuardedClock clock = mock.Object;
+        var heartbeat = (ILocalHeartbeat)mock.Object;
+
+        await Assert.That(clock.Uptime()).IsEqualTo(42);
+        await Assert.That(heartbeat.Beat()).IsEqualTo(7);
+    }
 }

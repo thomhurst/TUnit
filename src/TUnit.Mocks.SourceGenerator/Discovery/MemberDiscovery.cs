@@ -1191,6 +1191,7 @@ internal static class MemberDiscovery
             OverrideAccessModifier = GetOverrideAccessModifier(evt, compilationAssembly),
             IsSignatureAccessibleFromAssembly = TypeAccessibility.IsAccessibleFromAssembly(evt.Type, compilation),
             RaiseParameterList = raiseParameterList,
+            RaiseParametersPubliclyNameable = raiseParams.All(p => TypeAccessibility.IsEffectivelyPublic(p.Type)),
             ObsoleteAttribute = GetObsoleteAttributeSyntax(evt)
         };
     }

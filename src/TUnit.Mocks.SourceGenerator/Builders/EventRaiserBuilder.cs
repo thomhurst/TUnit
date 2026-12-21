@@ -62,8 +62,9 @@ internal static class EventRaiserBuilder
         // to THAT assembly's raiser interfaces; the implementation then satisfies those by name and
         // local copies must not exist — a same-named local declaration would shadow the referenced
         // interface in this compilation and unbind the implementation's explicit implementations.
-        // The interfaces are public (not internal) precisely so referenced consumers can implement
-        // them; names are per mocked type + event, so the widened visibility creates no collisions.
+        // Interfaces over publicly-nameable parameters are public (not internal) precisely so
+        // referenced consumers can implement them; names are per mocked type + event, so the
+        // widened visibility creates no collisions.
         if (model.MemberSurfaceDeclaredElsewhere)
         {
             return;
@@ -71,7 +72,12 @@ internal static class EventRaiserBuilder
 
         foreach (var evt in model.Events.Where(NeedsInterface))
         {
-            using (writer.Block($"public interface {GetInterfaceName(model, evt)}{MockImplBuilder.GetConstraintClauses(model)}"))
+            // A raise parameter whose type (or a type argument of it) is internal cannot appear on
+            // a public interface member (CS0051), so such contracts stay internal. An internal
+            // contract cannot be implemented from another assembly, but reuse is then refused by
+            // MockSurfaceReuse.RaiserInterfacesAccessible, and the consumer emits its own.
+            var visibility = evt.RaiseParametersPubliclyNameable ? "public" : "internal";
+            using (writer.Block($"{visibility} interface {GetInterfaceName(model, evt)}{MockImplBuilder.GetConstraintClauses(model)}"))
             {
                 writer.AppendLine($"void Raise({GetParameters(evt)});");
             }

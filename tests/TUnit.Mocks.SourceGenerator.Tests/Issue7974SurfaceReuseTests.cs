@@ -249,6 +249,166 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         await Assert.That(parsed.Events).IsEquivalentTo(["Changed|global::System.EventHandler"]);
     }
 
+    [Test]
+    public async Task Open_Generic_Receiver_Is_Reused_For_Closed_Constructions()
+    {
+        // The producer mocked the open generic, so its extension's receiver argument is the
+        // extension method's own T — a symbol this compilation cannot share. Requiring symbol
+        // identity would re-emit the surface and make every setup ambiguous (CS0121); matching
+        // the generic definitions keeps reuse working for every closed construction.
+        var reference = CreateExternalAssemblyReference("""
+            namespace ExternalLib
+            {
+                public interface Store<T>
+                {
+                    int Load(T item);
+                }
+            }
+
+            namespace TUnit.Mocks.Generated
+            {
+                public static class ExternalLib_Store_T__MockMemberExtensions
+                {
+                    public const string MemberSurfaceFingerprint =
+                        "mock-surface-v1;t=global::ExternalLib.Store<T>;M0:Load`0(0:T)|int;";
+
+                    public static global::TUnit.Mocks.MockMethodCall<int> Load<T>(this global::TUnit.Mocks.Mock<global::ExternalLib.Store<T>> mock, global::TUnit.Mocks.Arguments.Arg<T> item)
+                    {
+                        var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { item.Matcher };
+                        return new global::TUnit.Mocks.MockMethodCall<int>(global::TUnit.Mocks.MockRegistry.GetEngine(mock), 0, "Load", matchers);
+                    }
+                }
+            }
+            """);
+
+        var consumer = """
+            using TUnit.Mocks;
+            using TUnit.Mocks.Generated;
+
+            public class TestUsage
+            {
+                public void Run<TItem>() => Mock.Of<ExternalLib.Store<TItem>>().Load(default!).Returns(1);
+            }
+            """;
+
+        var sources = RunGenerator(consumer, [reference]);
+
+        await Assert.That(FindMemberSurfaceClass(sources)).IsNull();
+
+        // Without the definition-level receiver match the surface would be re-emitted and every
+        // setup call ambiguous (CS0121). The other generated files are not held to compile here:
+        // an open-generic mock's own implementation cannot bind the type parameter outside the
+        // generic context — a generator limitation unrelated to the reuse decision under test.
+        var ambiguities = GetGeneratedCompilationErrors(consumer, [reference])
+            .Where(diagnostic => diagnostic.Id == "CS0121")
+            .ToList();
+        await Assert.That(ambiguities).IsEmpty();
+    }
+
+    [Test]
+    public async Task Internal_Event_Parameter_Types_Keep_Raiser_Interface_Internal()
+    {
+        // A raiser interface exposing a raise parameter whose type is internal cannot be public
+        // (CS0051). The contract stays internal; cross-assembly reuse is then refused for that
+        // surface (RaiserInterfacesAccessible) and the consumer emits its own.
+        var consumer = """
+            using TUnit.Mocks;
+
+            namespace ConsumerNs;
+
+            internal class InternalPayload { }
+
+            internal delegate void InternalHandler(ref InternalPayload payload);
+
+            internal interface IInternalEvents
+            {
+                event InternalHandler Happened;
+            }
+
+            public class TestUsage
+            {
+                public void Run() => Mock.Of<IInternalEvents>();
+            }
+            """;
+
+        var sources = RunGenerator(consumer);
+
+        var raiserSource = sources.Single(source => source.Contains("void Raise(ref global::ConsumerNs.InternalPayload"));
+        await Assert.That(raiserSource).Contains("internal interface");
+        await Assert.That(raiserSource).DoesNotContain("public interface");
+    }
+
+    [Test]
+    public async Task Fingerprint_Field_Steps_Aside_From_Colliding_Member_Name()
+    {
+        // A mocked method named MemberSurfaceFingerprint generates an extension of that name in
+        // the same class as the const — CS0102 unless the const takes the next candidate name.
+        // The reader tries every candidate, so reuse survives the renamed field.
+        var harvestSource = """
+            using TUnit.Mocks;
+
+            namespace ExternalLib;
+
+            public interface IService
+            {
+                int MemberSurfaceFingerprint();
+            }
+
+            public class TestUsage
+            {
+                public void Run() => Mock.Of<IService>().MemberSurfaceFingerprint().Returns(1);
+            }
+            """;
+
+        var surface = FindMemberSurfaceClass(RunGenerator(harvestSource))
+            ?? throw new InvalidOperationException("The consumer run emitted no member surface class.");
+
+        // Candidate 1 is taken by the mocked method's extension, so the const moved to candidate 2.
+        await Assert.That(surface).Contains("public const string MemberSurfaceFingerprint2 =");
+        await Assert.That(surface).Contains("MemberSurfaceFingerprint(this");
+
+        var fingerprint = Regex.Match(surface, @"MemberSurfaceFingerprint2 = ""(?<fingerprint>.*)"";").Groups["fingerprint"].Value;
+        var reference = CreateExternalAssemblyReference($$"""
+            namespace ExternalLib
+            {
+                public interface IService
+                {
+                    int MemberSurfaceFingerprint();
+                }
+            }
+
+            namespace TUnit.Mocks.Generated
+            {
+                public static class ExternalLib_IService_MockMemberExtensions
+                {
+                    public const string MemberSurfaceFingerprint2 = {{SymbolDisplay.FormatLiteral(fingerprint, quote: true)}};
+
+                    public static global::TUnit.Mocks.MockMethodCall<int> MemberSurfaceFingerprint(this global::TUnit.Mocks.Mock<global::ExternalLib.IService> mock)
+                    {
+                        var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { };
+                        return new global::TUnit.Mocks.MockMethodCall<int>(global::TUnit.Mocks.MockRegistry.GetEngine(mock), 0, "MemberSurfaceFingerprint", matchers);
+                    }
+                }
+            }
+            """);
+
+        // The type now comes only from the producer reference, mirroring a real consumer.
+        var consumer = """
+            using TUnit.Mocks;
+            using TUnit.Mocks.Generated;
+
+            public class TestUsage
+            {
+                public void Run() => Mock.Of<ExternalLib.IService>().MemberSurfaceFingerprint().Returns(1);
+            }
+            """;
+
+        var reusedSources = RunGenerator(consumer, [reference]);
+
+        await Assert.That(FindMemberSurfaceClass(reusedSources)).IsNull();
+        AssertNoBindingOrAmbiguityErrors(consumer, [reference]);
+    }
+
     /// <summary>
     /// Compiles the greeter plus a hand-written referenced surface: the class the generator
     /// would emit (same name, same namespace, fingerprint constant, classic extension methods

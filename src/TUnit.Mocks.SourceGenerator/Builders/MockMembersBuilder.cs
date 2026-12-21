@@ -112,7 +112,10 @@ internal static class MockMembersBuilder
                     // extension bodies, call-wrapper names and out/ref setter-delegate names below
                     // (see MockSurfaceFingerprint.FieldName). Without it, a name match cannot prove
                     // the referenced surface addresses the same slots, and reuse is refused.
-                    writer.AppendLine($"public const string {MockSurfaceFingerprint.FieldName} = {SymbolDisplay.FormatLiteral(MockSurfaceFingerprint.Of(model), quote: true)};");
+                    // The field name steps aside when a mocked member would collide with the const
+                    // (CS0102) — the reader tries every candidate, so reuse survives the rename.
+                    var fingerprintFieldName = MockSurfaceFingerprint.ChooseFieldName(model);
+                    writer.AppendLine($"public const string {fingerprintFieldName} = {SymbolDisplay.FormatLiteral(MockSurfaceFingerprint.Of(model), quote: true)};");
 
                     if (model.IsSecondaryMemberSurface)
                     {

@@ -27,6 +27,61 @@ internal static class MockSurfaceFingerprint
     /// <summary>The name of the <c>public const string</c> field every extension class carries.</summary>
     public const string FieldName = "MemberSurfaceFingerprint";
 
+    // A mocked member sharing a candidate's name would make the generated extension collide with
+    // the const inside the extension class (CS0102), so emitters take the first candidate no
+    // member claims (ChooseFieldName) and readers try every candidate in order (ReadFingerprint).
+    // A reader that exhausts its candidates finds nothing and refuses reuse — the safe fallback.
+    public static readonly ImmutableArray<string> CandidateFieldNames =
+        ImmutableArray.Create(FieldName, $"{FieldName}2", $"{FieldName}3", $"{FieldName}4", $"{FieldName}5");
+
+    /// <summary>
+    /// Picks the fingerprint field name for an extension class: the first candidate none of the
+    /// model's members (or their generated extension names) would collide with.
+    /// </summary>
+    public static string ChooseFieldName(MockTypeModel model)
+    {
+        var taken = CollectEmittedNames(model);
+        foreach (var candidate in CandidateFieldNames)
+        {
+            if (!taken.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        // Exhausting every candidate would need a mocked type declaring members named
+        // MemberSurfaceFingerprint through MemberSurfaceFingerprint5 — keep the primary name.
+        return FieldName;
+    }
+
+    /// <summary>Every identifier the extension class can emit for this model's members.</summary>
+    private static HashSet<string> CollectEmittedNames(MockTypeModel model)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Item", "SetItem", // indexer extension pairs
+            "__Id",            // secondary surface's member-id resolver
+        };
+
+        foreach (var method in model.Methods)
+        {
+            names.Add(method.Name);
+        }
+
+        foreach (var property in model.Properties)
+        {
+            names.Add(property.Name);
+        }
+
+        foreach (var evt in model.Events)
+        {
+            names.Add(evt.Name);
+            names.Add($"Raise{evt.Name}");
+        }
+
+        return names;
+    }
+
     // Bumped whenever the encoding below changes meaning; consumers only reuse surfaces whose
     // format version they understand (string comparison covers this).
     private const string Version = "mock-surface-v1";
@@ -262,10 +317,12 @@ internal static class MockSurfaceReuse
     }
 
     private static string? ReadFingerprint(INamedTypeSymbol surfaceClass)
-        => surfaceClass.GetMembers(MockSurfaceFingerprint.FieldName)
-            .OfType<IFieldSymbol>()
-            .FirstOrDefault(field => field.IsConst && field.Type.SpecialType == SpecialType.System_String)
-            ?.ConstantValue as string;
+        => MockSurfaceFingerprint.CandidateFieldNames
+            .Select(name => surfaceClass.GetMembers(name)
+                .OfType<IFieldSymbol>()
+                .FirstOrDefault(field => field.IsConst && field.Type.SpecialType == SpecialType.System_String)
+                ?.ConstantValue as string)
+            .FirstOrDefault(value => value is not null);
 
     /// <summary>
     /// Whether the surface's extension methods extend this compilation's mocked type — not merely a
@@ -289,7 +346,7 @@ internal static class MockSurfaceReuse
             }
 
             sawMockReceiver = true;
-            if (SymbolEqualityComparer.Default.Equals(receiver.TypeArguments[0], mockedType))
+            if (ReceiverTypeArgumentMatches(receiver.TypeArguments[0], mockedType))
             {
                 return true;
             }
@@ -302,6 +359,38 @@ internal static class MockSurfaceReuse
         // fallback — its extensions would never be found by this compilation's call sites, and
         // suppressing this compilation's own surface would leave every setup unresolvable.
         return !sawMockReceiver;
+    }
+
+    /// <summary>
+    /// Whether the referenced extension's <c>Mock&lt;T&gt;</c> receiver argument accepts this
+    /// compilation's mocked type. An open argument — the extension's own type parameter, e.g.
+    /// <c>Mock&lt;IRemoteStore&lt;T&gt;&gt;</c> — accepts every construction of the same generic
+    /// definition, including one built from a different original-definition symbol for the same
+    /// open type (each compilation's type parameters are distinct symbols, so requiring symbol
+    /// identity here would re-emit the surface and resurrect CS0121 for generic interfaces). A
+    /// closed argument must be the exact symbol: only that construction binds.
+    /// </summary>
+    private static bool ReceiverTypeArgumentMatches(ITypeSymbol receiverArgument, INamedTypeSymbol mockedType)
+    {
+        if (SymbolEqualityComparer.Default.Equals(receiverArgument, mockedType))
+        {
+            return true;
+        }
+
+        if (receiverArgument is not INamedTypeSymbol namedArgument
+            || namedArgument.OriginalDefinition is not INamedTypeSymbol argumentDefinition
+            || mockedType.OriginalDefinition is not INamedTypeSymbol mockedDefinition)
+        {
+            return false;
+        }
+
+        var isOpen = namedArgument.TypeArguments.Any(argument => argument.TypeKind == TypeKind.TypeParameter);
+        if (!isOpen)
+        {
+            return false;
+        }
+
+        return SymbolEqualityComparer.Default.Equals(argumentDefinition, mockedDefinition);
     }
 
     /// <summary>
@@ -356,7 +445,132 @@ internal static class MockSurfaceReuse
             return multiModel;
         }
 
-        return remapped;
+        return DeconflictSecondaryMemberIds(remapped);
+    }
+
+    /// <summary>Every id a property's surface occupies: the getter's, plus the setter's when present.</summary>
+    private static IEnumerable<int> PropertyIds(MockMemberModel property)
+    {
+        yield return property.MemberId;
+        if (property.HasSetter)
+        {
+            yield return property.SetterMemberId;
+        }
+    }
+
+    /// <summary>
+    /// Remapping the primary's slots onto the referenced surface's ids can park a secondary
+    /// member's natural union id on an id the primary now occupies (secondary ids were assigned
+    /// against the pre-remap primary ids). Two members sharing one engine slot let the last setup
+    /// control both, so secondary ids that collide with a primary id — or with an earlier
+    /// secondary's — move above the model's highest id. Explicit slot aliases deliberately share
+    /// their partner's id, so they are not renumbered themselves but follow the partner's move
+    /// through the old→new map. Runs before the pair models and their standalone→union id maps
+    /// are computed, so renumbering stays consistent everywhere.
+    /// </summary>
+    private static MockTypeModel DeconflictSecondaryMemberIds(MockTypeModel model)
+    {
+        var used = new HashSet<int>();
+        var maxId = -1;
+
+        foreach (var id in model.Methods.Select(m => m.MemberId)
+                     .Concat(model.Properties.SelectMany(PropertyIds)))
+        {
+            used.Add(id);
+            maxId = Math.Max(maxId, id);
+        }
+
+        var nextId = maxId + 1;
+        var changed = false;
+        // Explicit slot aliases share their partner's OLD id; when the partner moves, the alias
+        // follows through this map. It must never be applied to members by id value alone — the
+        // primary's remapped id can equal a moved secondary's old id, and rewriting the primary
+        // again would recreate the very collision this pass removes.
+        var movedIds = new Dictionary<int, int>();
+
+        var methods = new List<MockMemberModel>(model.Methods.Length);
+        foreach (var loopMethod in model.Methods)
+        {
+            var method = loopMethod;
+            if (method.OwnerTypeIndex != 0
+                && !method.IsSharedSlotAlias
+                && !used.Add(method.MemberId))
+            {
+                movedIds[method.MemberId] = nextId;
+                method = method with { MemberId = nextId };
+                used.Add(nextId);
+                nextId++;
+                changed = true;
+            }
+            else if (method.OwnerTypeIndex != 0
+                && method.IsSharedSlotAlias
+                && movedIds.TryGetValue(method.MemberId, out var movedMethodId))
+            {
+                method = method with { MemberId = movedMethodId };
+            }
+            methods.Add(method);
+        }
+
+        var properties = new List<MockMemberModel>(model.Properties.Length);
+        foreach (var loopProperty in model.Properties)
+        {
+            var property = loopProperty;
+            if (property.OwnerTypeIndex != 0 && !property.IsSharedSlotAlias)
+            {
+                var getterId = property.MemberId;
+                var setterId = property.SetterMemberId;
+
+                if (!used.Add(getterId))
+                {
+                    movedIds[getterId] = nextId;
+                    used.Add(nextId);
+                    getterId = nextId;
+                    nextId++;
+                    changed = true;
+                }
+
+                if (property.HasSetter && !used.Add(setterId))
+                {
+                    movedIds[setterId] = nextId;
+                    used.Add(nextId);
+                    setterId = nextId;
+                    nextId++;
+                    changed = true;
+                }
+
+                if (getterId != property.MemberId || setterId != property.SetterMemberId)
+                {
+                    property = property with { MemberId = getterId, SetterMemberId = setterId };
+                }
+            }
+            else if (property.OwnerTypeIndex != 0 && property.IsSharedSlotAlias)
+            {
+                var aliasGetter = movedIds.TryGetValue(property.MemberId, out var movedGetter)
+                    ? movedGetter
+                    : property.MemberId;
+                var aliasSetter = property.HasSetter
+                    && movedIds.TryGetValue(property.SetterMemberId, out var movedSetter)
+                        ? movedSetter
+                        : property.SetterMemberId;
+
+                if (aliasGetter != property.MemberId || aliasSetter != property.SetterMemberId)
+                {
+                    property = property with { MemberId = aliasGetter, SetterMemberId = aliasSetter };
+                }
+            }
+            properties.Add(property);
+        }
+
+        if (!changed)
+        {
+            return model;
+        }
+
+        return model with
+        {
+            Methods = new EquatableArray<MockMemberModel>(methods.ToImmutableArray()),
+            Properties = new EquatableArray<MockMemberModel>(properties.ToImmutableArray()),
+        };
     }
 
     private static bool TryRemapMemberIds(MockTypeModel model, MockSurfaceFingerprint.Parsed parsed, int? ownerTypeIndex, out MockTypeModel remapped)
