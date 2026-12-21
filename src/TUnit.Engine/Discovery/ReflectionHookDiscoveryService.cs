@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Polyfills;
@@ -199,7 +200,7 @@ internal sealed class ReflectionHookDiscoveryService
         // the source generator emits for anchor-less assemblies (#7968). Without this, reflection
         // mode only scans already-loaded assemblies and would miss hooks declared in libraries that
         // source-gen mode collects.
-        LoadReferencedHookAssemblies();
+        LoadCandidateHookAssemblies();
 
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
 
@@ -213,14 +214,16 @@ internal sealed class ReflectionHookDiscoveryService
     }
 
     /// <summary>
-    /// Walks the transitive reference graph of the loaded non-framework assemblies and loads each
-    /// not-yet-loaded assembly by name, like the source generator walks the compilation's reference
-    /// graph when it decides which assemblies to initialize (#7968). Traversal follows every
-    /// reference (framework prefixes excluded) so hook libraries reached only through other
-    /// libraries are covered too; the later scan still filters to assemblies referencing TUnit.Core.
+    /// Loads every assembly that could carry global hooks but is not loaded yet, in two passes: a walk
+    /// of the transitive reference graph of the loaded non-framework assemblies, like the source
+    /// generator walks the compilation's reference graph when it decides which assemblies to initialize
+    /// (#7968); then a probe of the application directory for hook libraries no reference graph reaches.
+    /// Traversal follows every reference (framework prefixes excluded) so hook libraries reached only
+    /// through other libraries are covered too; the later scan still filters to assemblies referencing
+    /// TUnit.Core, and loading alone runs no module initializers.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Assembly.Load by name is reflection-based, but reflection mode is blocked under AOT")]
-    private static void LoadReferencedHookAssemblies()
+    private static void LoadCandidateHookAssemblies()
     {
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var queue = new Queue<Assembly>();
@@ -234,6 +237,35 @@ internal sealed class ReflectionHookDiscoveryService
             {
                 queue.Enqueue(assembly);
             }
+        }
+
+        // A ProjectReference the test project never binds to emits no AssemblyRef anywhere, so its
+        // hook library ships in the output folder without appearing in any dependency graph. Probing
+        // the application directory picks those up; skipping names already seen avoids reloading.
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory, "*.dll"))
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+
+                if (name.Length == 0 || name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase) || !visited.Add(name))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    queue.Enqueue(Assembly.Load(name));
+                }
+                catch
+                {
+                    // Native or unresolvable files fail to load; skip them.
+                }
+            }
+        }
+        catch
+        {
+            // The application directory may be unreadable; the reference walk above still runs.
         }
 
         while (queue.Count > 0)

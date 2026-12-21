@@ -111,15 +111,6 @@ file static class TUnitInfrastructure
         }
         catch { /* TUnit.Core not available - skip logging */ }
     }
-    // Loads an anchor-less assembly and runs its [ModuleInitializer]. The parameter annotation
-    // is what keeps the named assembly under trimming/AOT even when nothing else references it.
-    [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)]
-    private static void LoadAndInitialize([global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)] string assemblyName)
-    {
-        var assembly = global::System.Reflection.Assembly.Load(assemblyName);
-        // RunModuleConstructor runs the assembly's [ModuleInitializer], which performs the generated registrations
-        global::System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);
-    }
 }
 namespace TUnit.Generated
 {

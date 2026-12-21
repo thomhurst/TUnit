@@ -25,6 +25,13 @@ public sealed class AssemblyInfoModel : IEquatable<AssemblyInfoModel>
     /// </summary>
     public required EquatableArray<string> AssembliesToInitialize { get; init; }
 
+    /// <summary>
+    /// Linker roots for the anchor-less assemblies: hook members declared through assembly-level
+    /// [DynamicDependency] attributes, so a trimmer keeps each assembly even though no accessible
+    /// symbol in the consumer references it.
+    /// </summary>
+    public required EquatableArray<AssemblyHookRootModel> AnchorlessRoots { get; init; }
+
     public bool Equals(AssemblyInfoModel? other)
     {
         if (other is null)
@@ -39,7 +46,8 @@ public sealed class AssemblyInfoModel : IEquatable<AssemblyInfoModel>
 
         return AssemblyName == other.AssemblyName
             && TypesToReference.Equals(other.TypesToReference)
-            && AssembliesToInitialize.Equals(other.AssembliesToInitialize);
+            && AssembliesToInitialize.Equals(other.AssembliesToInitialize)
+            && AnchorlessRoots.Equals(other.AnchorlessRoots);
     }
 
     public override bool Equals(object? obj)
@@ -55,6 +63,7 @@ public sealed class AssemblyInfoModel : IEquatable<AssemblyInfoModel>
             hash = hash * 31 + (AssemblyName?.GetHashCode() ?? 0);
             hash = hash * 31 + TypesToReference.GetHashCode();
             hash = hash * 31 + AssembliesToInitialize.GetHashCode();
+            hash = hash * 31 + AnchorlessRoots.GetHashCode();
             return hash;
         }
     }

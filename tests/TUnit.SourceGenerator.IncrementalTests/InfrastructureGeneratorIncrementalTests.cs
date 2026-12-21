@@ -130,12 +130,14 @@ public class InfrastructureGeneratorIncrementalTests
         var driver2 = TestHelper.GenerateTracked<InfrastructureGenerator>(compilation2);
 
         // The library must still be loaded by name and its module initializer run, so its hook is
-        // registered before the engine collects the session hooks. The load goes through the
-        // [DynamicallyAccessedMembers]-annotated helper so the trimmer keeps the assembly even when
-        // nothing else references it.
+        // registered before the engine collects the session hooks. A bare by-name load keeps nothing
+        // under trimming, so the hook member is declared to the trimmer with [DynamicDependency] on
+        // the loader the module initializer calls, which roots the library without an accessible
+        // symbol in the consumer.
         var generated = GenerateInfrastructure(driver2);
         await Assert.That(generated).Contains("LoadAndInitialize(\"InternalHookLibrary\")");
-        await Assert.That(generated).Contains("[global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)]");
+        await Assert.That(generated).Contains("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Setup()\", \"InternalHookLibrary.LibrarySessionHooks\", \"InternalHookLibrary\")]");
+        await Assert.That(generated).DoesNotContain("DynamicallyAccessedMembers");
         await Assert.That(generated).Contains("global::System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor");
 
         // The by-name emission has no TUnit.TestProject snapshot coverage (that project's
