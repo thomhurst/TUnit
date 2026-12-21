@@ -6,6 +6,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ExternalLib_ExternalService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ExternalLib.ExternalService;M0:PublicMethod`0()|string;P1:PublicProperty[]|string;S2:PublicProperty[]|string;";
         public static global::TUnit.Mocks.MockMethodCall<string> PublicMethod(this global::TUnit.Mocks.Mock<global::ExternalLib.ExternalService> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

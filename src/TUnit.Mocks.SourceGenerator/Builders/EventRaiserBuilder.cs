@@ -10,10 +10,11 @@ namespace TUnit.Mocks.SourceGenerator.Builders;
 /// </summary>
 internal static class EventRaiserBuilder
 {
-    private static bool NeedsInterface(MockEventModel evt)
+    internal static bool NeedsInterface(MockEventModel evt)
         => evt.RequiresTypedRaise && evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
 
-    public static string GetInterfaceName(MockTypeModel model, MockEventModel evt)
+    /// <summary>The raiser interface's name without its type parameter list.</summary>
+    private static string GetInterfaceBaseName(MockTypeModel model, MockEventModel evt)
     {
         var surfaceName = IdentifierEscaping.StripAliasQualifier(model.FullyQualifiedName);
         if (model.IsSecondaryMemberSurface)
@@ -25,7 +26,22 @@ internal static class EventRaiserBuilder
             surfaceName += "_" + IdentifierEscaping.StripAliasQualifier(model.AdditionalInterfaceNames[evt.OwnerTypeIndex - 1]);
         }
 
-        return $"{MockImplBuilder.GetSafeName(surfaceName)}_{evt.Name}_Raiser{MockImplBuilder.GetTypeParameterList(model)}";
+        return $"{MockImplBuilder.GetSafeName(surfaceName)}_{evt.Name}_Raiser";
+    }
+
+    public static string GetInterfaceName(MockTypeModel model, MockEventModel evt)
+        => GetInterfaceBaseName(model, evt) + MockImplBuilder.GetTypeParameterList(model);
+
+    /// <summary>
+    /// The metadata name (<c>TUnit.Mocks.Generated.IName`arity</c>) a referenced assembly's raiser
+    /// interface is found under — the consumer's implementation implements that interface by name
+    /// when the surface is reused, because the reused raise extensions cast to the producing
+    /// assembly's interface (same-named interfaces in different assemblies are different types).
+    /// </summary>
+    public static string GetInterfaceMetadataName(MockTypeModel model, MockEventModel evt)
+    {
+        var arity = model.TypeParameters.Length;
+        return $"TUnit.Mocks.Generated.{GetInterfaceBaseName(model, evt)}{(arity > 0 ? "`" + arity.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}";
     }
 
     public static string GetInterfaceType(MockTypeModel model, MockEventModel evt)
@@ -42,9 +58,20 @@ internal static class EventRaiserBuilder
 
     public static void EmitInterfaces(CodeWriter writer, MockTypeModel model)
     {
+        // When the member surface is reused from a referenced assembly, its raise extensions cast
+        // to THAT assembly's raiser interfaces; the implementation then satisfies those by name and
+        // local copies must not exist — a same-named local declaration would shadow the referenced
+        // interface in this compilation and unbind the implementation's explicit implementations.
+        // The interfaces are public (not internal) precisely so referenced consumers can implement
+        // them; names are per mocked type + event, so the widened visibility creates no collisions.
+        if (model.MemberSurfaceDeclaredElsewhere)
+        {
+            return;
+        }
+
         foreach (var evt in model.Events.Where(NeedsInterface))
         {
-            using (writer.Block($"internal interface {GetInterfaceName(model, evt)}{MockImplBuilder.GetConstraintClauses(model)}"))
+            using (writer.Block($"public interface {GetInterfaceName(model, evt)}{MockImplBuilder.GetConstraintClauses(model)}"))
             {
                 writer.AppendLine($"void Raise({GetParameters(evt)});");
             }

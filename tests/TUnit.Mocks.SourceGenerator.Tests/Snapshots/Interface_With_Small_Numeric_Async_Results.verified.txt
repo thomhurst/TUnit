@@ -134,6 +134,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ISmallNumericService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ISmallNumericService;M0:GetByteAsync`0()|global::System.Threading.Tasks.Task<byte>;M1:GetShortAsync`0()|global::System.Threading.Tasks.ValueTask<short>;M2:GetUnsignedAsync`0()|global::System.Threading.Tasks.Task<ulong>;";
         public static ISmallNumericService_GetByteAsync_M0_MockCall GetByteAsync(this global::TUnit.Mocks.Mock<global::ISmallNumericService> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -203,7 +204,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ISmallNumericService_GetByteAsync_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<ISmallNumericService_GetByteAsync_M0_MockCall, byte>
     {
-        internal ISmallNumericService_GetByteAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ISmallNumericService_GetByteAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -243,7 +244,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ISmallNumericService_GetShortAsync_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<ISmallNumericService_GetShortAsync_M1_MockCall, short>
     {
-        internal ISmallNumericService_GetShortAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ISmallNumericService_GetShortAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -287,7 +288,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ISmallNumericService_GetUnsignedAsync_M2_MockCall : global::TUnit.Mocks.MockMethodCallBase<ISmallNumericService_GetUnsignedAsync_M2_MockCall, ulong>
     {
-        internal ISmallNumericService_GetUnsignedAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ISmallNumericService_GetUnsignedAsync_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>

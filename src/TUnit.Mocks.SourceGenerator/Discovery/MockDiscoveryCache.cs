@@ -121,15 +121,16 @@ internal sealed class MockDiscoveryCache
     }
 
     /// <summary>
-    /// Whether an accessible class named <paramref name="className"/> is declared in
-    /// <c>TUnit.Mocks.Generated</c> — the namespace the setup/verify surface lives in, which is
-    /// globally imported (see <c>MockImplBuilder.MemberSurfaceNamespace</c>), so an existing
+    /// The accessible class named <paramref name="className"/> declared in
+    /// <c>TUnit.Mocks.Generated</c>, if any — the namespace the setup/verify surface lives in, which
+    /// is globally imported (see <c>MockImplBuilder.MemberSurfaceNamespace</c>), so an existing
     /// declaration is a call-site clash (CS0121) rather than dead code. The generator never sees
     /// its own output, so the class comes from this compilation's source or from a referenced
     /// assembly that mocks the same type; only <c>TUnit.Mocks</c> referencers are walked (same
-    /// rationale as <see cref="ScanForStaticExtensions"/>).
+    /// rationale as <see cref="ScanForStaticExtensions"/>). Whether that class may be reused
+    /// instead of re-emitted is decided by <see cref="MockSurfaceReuse"/> on top of this lookup.
     /// </summary>
-    public bool IsMemberSurfaceDeclared(string className, Compilation compilation)
+    public INamedTypeSymbol? TryGetMemberExtensionClass(string className, Compilation compilation)
     {
         var index = Volatile.Read(ref _existingMemberExtensionClasses);
         if (index is null)
@@ -139,7 +140,7 @@ internal sealed class MockDiscoveryCache
             index = _existingMemberExtensionClasses!;
         }
 
-        return index.ContainsKey(className);
+        return index.TryGetValue(className, out var type) ? type : null;
     }
 
     private static Dictionary<string, INamedTypeSymbol> IndexMemberExtensionClasses(Compilation compilation)

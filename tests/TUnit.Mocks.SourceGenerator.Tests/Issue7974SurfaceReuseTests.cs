@@ -1,0 +1,333 @@
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using TUnit.Mocks.SourceGenerator.Discovery;
+using TUnit.Tests.Shared;
+
+namespace TUnit.Mocks.SourceGenerator.Tests;
+
+/// <summary>
+/// Locks in the cross-assembly member-surface reuse decision for #7974: a compilation whose
+/// referenced assembly already declares the <c>_MockMemberExtensions</c> surface for the mocked
+/// type reuses it (suppressing its own copy — the CS0121 fix) only when the referenced class's
+/// surface fingerprint agrees with the model, and re-emits its own surface otherwise.
+/// <para>
+/// The referenced surface cannot be produced by running the generator over a producer
+/// compilation here (the test-pinned Roslyn cannot parse the C# 14 <c>extension(...)</c> blocks
+/// the surface uses), so each test runs the generator once against a lone consumer of the same
+/// type, extracts the emitted <c>MemberSurfaceFingerprint</c> constant, and hand-writes a
+/// classic-extension producer surface around it — exactly the shape a compiled referenced
+/// assembly presents. The mocked type itself always comes from the producer reference, so the
+/// consumer compiles against exactly one declaration.
+/// </para>
+/// </summary>
+public class Issue7974SurfaceReuseTests : SnapshotTestBase
+{
+    /// <summary>The lone-consumer source used only to harvest the emitted fingerprint constant.</summary>
+    private const string FingerprintHarvestSource = """
+        using TUnit.Mocks;
+
+        namespace ExternalLib;
+
+        public interface Greeter
+        {
+            string Greet(string name);
+        }
+
+        public class TestUsage
+        {
+            public void Run() => Mock.Of<ExternalLib.Greeter>().Greet("x").Returns("y");
+        }
+        """;
+
+    private const string ConsumerUsageSource = """
+        using TUnit.Mocks;
+        using TUnit.Mocks.Generated;
+
+        public class TestUsage
+        {
+            public void Run() => Mock.Of<ExternalLib.Greeter>().Greet("x").Returns("y");
+        }
+        """;
+
+    [Test]
+    public async Task Referenced_Surface_With_Matching_Fingerprint_Is_Reused()
+    {
+        var reference = CreateProducerReference();
+
+        var sources = RunGenerator(ConsumerUsageSource, [reference]);
+
+        // The referenced surface's extension class must not be re-emitted locally (a second copy
+        // in the same globally-imported namespace makes every setup ambiguous — CS0121).
+        await Assert.That(FindMemberSurfaceClass(sources)).IsNull();
+        AssertNoBindingOrAmbiguityErrors(ConsumerUsageSource, [reference]);
+    }
+
+    [Test]
+    public async Task Referenced_Surface_With_Different_Fingerprint_Is_Not_Reused()
+    {
+        // A fingerprint this generator did not write (unknown format version) proves nothing
+        // about which slots the referenced extensions address; emitting the local surface
+        // preserves the pre-#7974 behavior instead of risking setups that silently retarget.
+        var reference = CreateProducerReference(fingerprint => "mock-surface-v0;t=global::ExternalLib.Greeter;");
+
+        var sources = RunGenerator(ConsumerUsageSource, [reference]);
+
+        await Assert.That(FindMemberSurfaceClass(sources)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Referenced_Surface_Missing_A_Member_Is_Not_Reused()
+    {
+        // The referenced surface predates a member this compilation discovers (its fingerprint
+        // has no entry for Greet at all): remap requires every id-bearing member to find its
+        // counterpart on the referenced surface, so reuse is refused.
+        var reference = CreateProducerReference(fingerprint =>
+            Regex.Replace(fingerprint, @"M\d+:[^;]*;?", string.Empty));
+
+        var sources = RunGenerator(ConsumerUsageSource, [reference]);
+
+        await Assert.That(FindMemberSurfaceClass(sources)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Member_Ids_Are_Remapped_Onto_Referenced_Surface_Ids()
+    {
+        // The referenced assembly's discovery assigned different member ids (e.g. an internal
+        // virtual member consumed id 0 there — a member this compilation never sees). Reuse must
+        // rewrite this model's ids onto the referenced ones so the reused extensions address the
+        // slots this implementation dispatches; the local surface stays suppressed.
+        var reference = CreateProducerReference(fingerprint => Regex.Replace(
+            fingerprint,
+            @"(?<kind>[MPS])(?<id>\d+):",
+            match => $"{match.Groups["kind"].Value}{int.Parse(match.Groups["id"].Value) + 3}:"));
+
+        var sources = RunGenerator(ConsumerUsageSource, [reference]);
+
+        var impl = sources.Single(source => source.Contains("class GreeterMockImpl"));
+        await Assert.That(impl).Contains("(3, \"Greet\"");
+        await Assert.That(impl).DoesNotContain("(0, \"Greet\"");
+        await Assert.That(FindMemberSurfaceClass(sources)).IsNull();
+        AssertNoBindingOrAmbiguityErrors(ConsumerUsageSource, [reference]);
+    }
+
+    [Test]
+    public async Task Referenced_Surface_Extending_A_Different_Type_Is_Not_Reused()
+    {
+        // The referenced assembly declares ITS OWN ExternalLib.Greeter with the same fully
+        // qualified name; its surface class therefore sanitizes to the same name but extends a
+        // different type symbol. Only an aliased reference keeps the two from being ambiguous at
+        // the Mock.Of call site — and only the source type is mocked.
+        var reference = CreateProducerReference();
+        var aliasedReference = reference.WithAliases(["Lib"]);
+
+        var source = """
+            extern alias Lib;
+
+            using TUnit.Mocks;
+            using TUnit.Mocks.Generated;
+
+            namespace ExternalLib;
+
+            public interface Greeter
+            {
+                string Greet(string name);
+            }
+
+            public class TestUsage
+            {
+                public void Run() => Mock.Of<ExternalLib.Greeter>().Greet("x").Returns("y");
+            }
+            """;
+
+        var sources = RunGenerator(source, [aliasedReference]);
+
+        await Assert.That(FindMemberSurfaceClass(sources)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Pair_Surface_Is_Not_Suppressed_By_Additional_Interface_Standalone_Surface()
+    {
+        // The referenced assembly mocks ExternalLib.Remote standalone. A Mock.Of<ILocal, Remote>()
+        // combo's pair surface targets Mock<ILocal> — not the referenced Mock<Remote> — so it must
+        // be emitted locally even though a referenced standalone surface for Remote exists.
+        var reference = CreateExternalAssemblyReference("""
+            namespace ExternalLib
+            {
+                public interface Remote
+                {
+                    int Ping();
+                }
+            }
+
+            namespace TUnit.Mocks.Generated
+            {
+                public static class ExternalLib_Remote_MockMemberExtensions
+                {
+                    public const string MemberSurfaceFingerprint =
+                        "mock-surface-v1;t=global::ExternalLib.Remote;M0:Ping`0()|global::System.Int32;";
+
+                    public static global::TUnit.Mocks.MockMethodCall<int> Ping(this global::TUnit.Mocks.Mock<global::ExternalLib.Remote> mock)
+                        => new global::TUnit.Mocks.MockMethodCall<int>(global::TUnit.Mocks.MockRegistry.GetEngine(mock), 0, "Ping", new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { });
+                }
+            }
+            """);
+
+        var source = """
+            using TUnit.Mocks;
+            using TUnit.Mocks.Generated;
+
+            public class TestUsage
+            {
+                public void Run()
+                {
+                    var mock = Mock.Of<ILocalGreeter, ExternalLib.Remote>();
+                    mock.Speak().Returns("x");
+                    mock.Ping().Returns(42);
+                }
+            }
+
+            public interface ILocalGreeter
+            {
+                string Speak();
+            }
+            """;
+
+        var sources = RunGenerator(source, [reference]);
+        var joined = string.Join(Environment.NewLine, sources);
+
+        // The pair surface (primary + additional interface) is emitted locally even though the
+        // referenced assembly declares a standalone surface for the additional interface.
+        await Assert.That(joined).Contains("ILocalGreeter__ExternalLib_Remote_MockMemberExtensions");
+        AssertNoBindingOrAmbiguityErrors(source, [reference]);
+    }
+
+    [Test]
+    public async Task Net8_Referenced_Assemblies_Are_Treated_As_Lacking_Net9_Control_Polyfills()
+    {
+        // A referenced surface compiled against net8.0 lacks the net9+ control polyfills (their
+        // source is #if NET9_0_OR_GREATER gated); under reuse they are re-emitted into their own
+        // class, or mock.Reset()/mock.Invocations would not exist. The version is read from the
+        // producer's TargetFramework attribute; assuming net9 when absent would duplicate every
+        // polyfill (CS0121), so a missing attribute also counts as "has polyfills".
+        await Assert.That(MockSurfaceReuse.TargetsNet9OrGreater(CompilationWithFramework(".NETCoreApp,Version=v8.0").Assembly)).IsFalse();
+        await Assert.That(MockSurfaceReuse.TargetsNet9OrGreater(CompilationWithFramework(".NETCoreApp,Version=v9.0.1").Assembly)).IsTrue();
+        await Assert.That(MockSurfaceReuse.TargetsNet9OrGreater(CompilationWithFramework(".NETFramework,Version=v4.8.1").Assembly)).IsFalse();
+        await Assert.That(MockSurfaceReuse.TargetsNet9OrGreater(CompilationWithFramework(null).Assembly)).IsTrue();
+        await Assert.That(MockSurfaceReuse.TargetsNet9OrGreater(null)).IsTrue();
+    }
+
+    private static CSharpCompilation CompilationWithFramework(string? frameworkName)
+    {
+        var attribute = frameworkName is null
+            ? string.Empty
+            : $"[assembly: System.Runtime.Versioning.TargetFramework(\"{frameworkName}\")]\n";
+        var source = CSharpSyntaxTree.ParseText($$"""
+            {{attribute}}
+            public class Marker;
+            """, GeneratorTestInput.ParseOptions);
+
+        return CSharpCompilation.Create(
+            "FrameworkProbe",
+            [source],
+            GetCachedReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    [Test]
+    public async Task Fingerprint_Parse_Rejects_Unknown_Format_Version()
+    {
+        await Assert.That(MockSurfaceFingerprint.TryParse("mock-surface-v0;t=global::ExternalLib.Greeter;", out var parsed)).IsFalse();
+
+        await Assert.That(MockSurfaceFingerprint.TryParse(
+            "mock-surface-v1;t=global::ExternalLib.Greeter;M0:Greet`1(0:global::System.String)|global::System.String;E:Changed|global::System.EventHandler",
+            out parsed)).IsTrue();
+        await Assert.That(parsed.MockedTypeFqn).IsEqualTo("global::ExternalLib.Greeter");
+        await Assert.That(parsed.TryGetMemberId('M', "Greet`1(0:global::System.String)|global::System.String", out var id)).IsTrue();
+        await Assert.That(id).IsEqualTo(0);
+        await Assert.That(parsed.TryGetMemberId('M', "Missing`0()|global::System.Void", out _)).IsFalse();
+        await Assert.That(parsed.Events).IsEquivalentTo(["Changed|global::System.EventHandler"]);
+    }
+
+    /// <summary>
+    /// Compiles the greeter plus a hand-written referenced surface: the class the generator
+    /// would emit (same name, same namespace, fingerprint constant, classic extension methods
+    /// with a <c>Mock&lt;T&gt;</c> receiver). <paramref name="transformFingerprint"/> rewrites
+    /// the extracted constant to model divergent producers.
+    /// </summary>
+    private MetadataReference CreateProducerReference(Func<string, string>? transformFingerprint = null)
+    {
+        var fingerprint = ExtractEmittedFingerprint();
+        if (transformFingerprint is not null)
+        {
+            fingerprint = transformFingerprint(fingerprint);
+        }
+
+        var producer = $$"""
+            namespace ExternalLib
+            {
+                public interface Greeter
+                {
+                    string Greet(string name);
+                }
+            }
+
+            namespace TUnit.Mocks.Generated
+            {
+                public static class ExternalLib_Greeter_MockMemberExtensions
+                {
+                    public const string MemberSurfaceFingerprint = {{SymbolDisplay.FormatLiteral(fingerprint, quote: true)}};
+
+                    public static global::TUnit.Mocks.MockMethodCall<string> Greet(this global::TUnit.Mocks.Mock<global::ExternalLib.Greeter> mock, global::TUnit.Mocks.Arguments.Arg<string> name)
+                    {
+                        var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { name.Matcher };
+                        return new global::TUnit.Mocks.MockMethodCall<string>(global::TUnit.Mocks.MockRegistry.GetEngine(mock), 0, "Greet", matchers);
+                    }
+                }
+            }
+            """;
+        return CreateExternalAssemblyReference(producer);
+    }
+
+    /// <summary>
+    /// Runs the generator against a lone consumer of the greeter and extracts the
+    /// <c>MemberSurfaceFingerprint</c> constant it emits — the exact value a real producer
+    /// compilation of the same type would carry.
+    /// </summary>
+    private static string ExtractEmittedFingerprint()
+    {
+        var surface = FindMemberSurfaceClass(RunGenerator(FingerprintHarvestSource));
+        if (surface is null)
+        {
+            throw new InvalidOperationException("The consumer-only run emitted no member surface class to extract a fingerprint from.");
+        }
+
+        return Regex.Match(surface, "MemberSurfaceFingerprint = \"(?<fingerprint>.*)\";").Groups["fingerprint"].Value;
+    }
+
+    /// <summary>The generated <c>_MockMemberExtensions</c> class text, if this compilation emits one.</summary>
+    private static string? FindMemberSurfaceClass(string[] sources)
+        => Array.Find(sources, source => source.Contains("_MockMemberExtensions"));
+
+    /// <summary>
+    /// Compiles the consumer source against the generated output and fails on the diagnostics
+    /// reuse decisions actually hinge on: ambiguous setups (CS0121), unresolvable ones (CS1061),
+    /// missing types (CS0246), duplicate members (CS0111). The generated static-extension bridge
+    /// uses C# 14 <c>extension(...)</c> members the test-pinned Roslyn cannot parse — those parse
+    /// errors are an infrastructure limitation, not generator output, and are ignored (the same
+    /// trade-off <see cref="Issue6634Tests"/> makes).
+    /// </summary>
+    private static void AssertNoBindingOrAmbiguityErrors(string source, MetadataReference[] references)
+    {
+        var relevantErrors = GetGeneratedCompilationErrors(source, references)
+            .Where(diagnostic => diagnostic.Id is "CS0121" or "CS1061" or "CS0246" or "CS0111" or "CS0535")
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+
+        if (relevantErrors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Generated compilation has binding/ambiguity errors:{Environment.NewLine}{string.Join(Environment.NewLine, relevantErrors)}");
+        }
+    }
+}

@@ -81,6 +81,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Sandbox_IFoo_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::Sandbox.IFoo<T>;P0:Value[]|T;";
         extension<T>(global::TUnit.Mocks.Mock<global::Sandbox.IFoo<T>> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<T> Value

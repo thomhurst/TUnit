@@ -95,6 +95,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class External_Configuration_IConfiguration_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::External.Configuration.IConfiguration;M0:GetSectionValue`0(0:string)|string?;P1:this[0:string]|string?;S2:this[0:string]|string?;";
         public static External_Configuration_IConfiguration_GetSectionValue_M0_MockCall GetSectionValue(this global::TUnit.Mocks.Mock<global::External.Configuration.IConfiguration> mock, global::TUnit.Mocks.Arguments.Arg<string> key)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher };
@@ -171,7 +172,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class External_Configuration_IConfiguration_GetSectionValue_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<External_Configuration_IConfiguration_GetSectionValue_M0_MockCall, string?>
     {
-        internal External_Configuration_IConfiguration_GetSectionValue_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public External_Configuration_IConfiguration_GetSectionValue_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

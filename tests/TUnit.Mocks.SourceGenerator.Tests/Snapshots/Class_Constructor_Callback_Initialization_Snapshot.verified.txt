@@ -105,6 +105,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ConstructorClient_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ConstructorClient;M0:Call`0()|void;";
         public static global::TUnit.Mocks.VoidMockMethodCall Call(this global::TUnit.Mocks.Mock<global::ConstructorClient> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -231,6 +232,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class WrappedConstructorClient_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::WrappedConstructorClient;M0:Call`0()|void;";
         public static global::TUnit.Mocks.VoidMockMethodCall Call(this global::TUnit.Mocks.Mock<global::WrappedConstructorClient> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

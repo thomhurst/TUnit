@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using TUnit.Mocks.SourceGenerator.Discovery;
 using TUnit.Mocks.SourceGenerator.Models;
 using static TUnit.Mocks.SourceGenerator.IdentifierEscaping;
 
@@ -95,14 +96,24 @@ internal static class MockMembersBuilder
             // already declares it (MemberSurfaceDeclaredElsewhere): both copies are public in this
             // globally-imported namespace, so a second one makes every setup call ambiguous
             // (CS0121). The referenced surface is receiver-based — the engine comes from the mock
-            // instance — so it also drives mocks this compilation creates. The raiser interfaces
-            // above stay: the impl implements them, and being internal they cannot clash across
-            // assemblies. See issue #7974.
+            // instance — so it also drives mocks this compilation creates. Reuse is only decided
+            // when the referenced surface's fingerprint matches this model (member ids and mocked
+            // type identity) and every contract the reused surface hands out — raiser interfaces,
+            // out/ref setter delegates, typed call wrappers — is accessible here. See issue #7974
+            // and MockSurfaceReuse.
             if (!model.MemberSurfaceDeclaredElsewhere)
             {
                 // Extension methods class
                 using (writer.Block($"{model.Visibility} static class {safeName}_MockMemberExtensions"))
                 {
+                    // The surface fingerprint this compilation's consumer logic reads back when a
+                    // LATER compilation considers reusing this class instead of emitting its own:
+                    // it pins the mocked type's identity and every member id baked into the
+                    // extension bodies, call-wrapper names and out/ref setter-delegate names below
+                    // (see MockSurfaceFingerprint.FieldName). Without it, a name match cannot prove
+                    // the referenced surface addresses the same slots, and reuse is refused.
+                    writer.AppendLine($"public const string {MockSurfaceFingerprint.FieldName} = {SymbolDisplay.FormatLiteral(MockSurfaceFingerprint.Of(model), quote: true)};");
+
                     if (model.IsSecondaryMemberSurface)
                     {
                         EmitSecondaryMemberIdResolver(writer, model, mockableType);
@@ -197,11 +208,30 @@ internal static class MockMembersBuilder
                     GenerateUnifiedSealedClass(writer, method, safeName, instanceEventArray, model.Visibility, model);
                 }
             }
+            else if (model.MemberSurfacePolyfillsMissing)
+            {
+                // A referenced surface built against a framework older than net9.0 carries no
+                // control polyfills in its compiled class (their source is #if NET9_0_OR_GREATER
+                // gated). Re-emit them here, in their own class: the referenced surface's class
+                // keeps its own copies, and a second copy inside a same-named class would make
+                // every polyfill call ambiguous (CS0121).
+                using (writer.Block($"{model.Visibility} static class {safeName}_MockMemberPolyfills"))
+                {
+                    GenerateMockControlPolyfills(writer, model, isFirstMember: true);
+                }
+            }
         }
 
         // The out/ref setter delegates stay beside the mocked type: the generated impl references
         // them through GetGlobalMockNamespacePrefix, and they are named from the type's short name.
-        EmitOutRefSetterDelegateNamespace(writer, model, mockNamespace);
+        // Under reuse they are NOT emitted: the referenced surface already declares them (its setup
+        // wrappers store them), and the implementation reads back through the referenced delegates —
+        // a local same-named declaration would shadow them and make every configured out/ref value
+        // silently ignored (the delegate type checks would never match).
+        if (!model.MemberSurfaceDeclaredElsewhere)
+        {
+            EmitOutRefSetterDelegateNamespace(writer, model, mockNamespace);
+        }
 
         return writer.ToString();
     }
@@ -212,12 +242,49 @@ internal static class MockMembersBuilder
             IsConfigurableMethod(m)
             && ShouldGenerateTypedWrapper(m, model, hasEvents));
 
-    private static bool IsConfigurableMethod(MockMemberModel method)
+    /// <summary>Surface-emission filter for methods, shared with <see cref="MockSurfaceFingerprint"/>.</summary>
+    internal static bool IsConfigurableMethod(MockMemberModel method)
         => method.IsSignatureAccessibleFromAssembly
             && (method.ExplicitInterfaceName is null || method.IsStaticAbstract);
 
     private static bool IsConfigurableEvent(MockEventModel evt)
         => evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
+
+    /// <summary>
+    /// Whether the member surface emits this property's/indexer's extensions at all — the same
+    /// filters the emission pass applies, exposed so <see cref="MockSurfaceFingerprint"/> can
+    /// describe exactly the ids the extensions bake in (a member omitted from the surface, e.g.
+    /// one whose signature type is inaccessible, must not appear in the fingerprint either: the
+    /// surface class is asserted in tests to omit such members, and reuse compares only what the
+    /// extensions actually address).
+    /// </summary>
+    internal static bool IsEmittedOnMemberSurface(MockMemberModel property)
+        => property.IsIndexer
+            ? property.IsSignatureAccessibleFromAssembly
+                && !property.IsSharedSlotAlias
+                && !property.IsStaticAbstract
+                && !property.IsRefStructReturn
+                && !property.IsReturnTypeStaticAbstractInterface
+            : property.IsSignatureAccessibleFromAssembly
+                && property.IsConfigurableSurfaceProperty
+                && (property.ExplicitInterfaceName is null || property.IsStaticAbstract);
+
+    /// <summary>Surface-emission filter for events, shared with <see cref="MockSurfaceFingerprint"/>.</summary>
+    internal static bool IsEmittedOnMemberSurface(MockEventModel evt)
+        => evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
+
+    /// <summary>
+    /// The metadata name (<c>TUnit.Mocks.Generated.{name}`arity</c>) of the typed call wrapper a
+    /// generic model's wrapper surface constructs — the class the reused referenced surface
+    /// provides, whose constructor must be accessible (see MockSurfaceReuse).
+    /// </summary>
+    internal static string GetWrapperMetadataName(MockTypeModel model, MockMemberModel method)
+    {
+        var safeName = MockImplBuilder.GetCompositeSafeName(model);
+        var name = $"{safeName}_{method.Name}_M{method.MemberId.ToString(CultureInfo.InvariantCulture)}_MockCall";
+        var arity = method.TypeParameters.Length + model.TypeParameters.Length;
+        return $"TUnit.Mocks.Generated.{name}{(arity > 0 ? "`" + arity.ToString(CultureInfo.InvariantCulture) : "")}";
+    }
 
     private static void EmitOutRefSetterDelegateNamespace(CodeWriter writer, MockTypeModel model, string mockNamespace)
     {
@@ -356,7 +423,7 @@ internal static class MockMembersBuilder
         }
     }
 
-    private static bool ShouldGenerateTypedWrapper(MockMemberModel method, MockTypeModel model, bool hasEvents)
+    internal static bool ShouldGenerateTypedWrapper(MockMemberModel method, MockTypeModel model, bool hasEvents)
     {
         // Async methods need a typed wrapper for the generated ReturnsAsync() method, so they are
         // emitted regardless of parameter count (bypassing the MaxTypedParams ceiling below). The
@@ -2608,7 +2675,11 @@ internal static class MockMembersBuilder
             ? ", global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments"
             : "";
         var typeArgumentsArgument = isGenericMethod ? "typeArguments" : "default";
-        writer.AppendLine($"internal {wrapperCtorName}(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers{typeArgumentsCtorParameter})");
+        // The constructor is public, not internal: when this surface is reused from a referenced
+        // assembly (#7974), the CONSUMER's generated wrapper class still constructs these typed
+        // call wrappers by name, and an internal constructor would be invisible across that
+        // assembly boundary (CS0122). The class itself is already public and EditorBrowsable(Never).
+        writer.AppendLine($"public {wrapperCtorName}(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers{typeArgumentsCtorParameter})");
         writer.AppendLine($"    : base(engine, memberId, memberName, matchers, {typeArgumentsArgument}) {{ }}");
     }
 

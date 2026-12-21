@@ -116,6 +116,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IConstrained_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IConstrained;M0:GetNotnull`1(0:string)|T;M1:GetNew`1()|T;M2:GetUnmanaged`1()|T;M3:GetDisposable`1()|T;M4:GetClassNew`1()|T;M5:GetStructDisposable`1()|T;";
         public static IConstrained_GetNotnull_M0_MockCall<T> GetNotnull<T>(this global::TUnit.Mocks.Mock<global::IConstrained> mock, global::TUnit.Mocks.Arguments.Arg<string> key) where T : notnull
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher };
@@ -210,7 +211,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IConstrained_GetNotnull_M0_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IConstrained_GetNotnull_M0_MockCall<T>, T> where T : notnull
     {
-        internal IConstrained_GetNotnull_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IConstrained_GetNotnull_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

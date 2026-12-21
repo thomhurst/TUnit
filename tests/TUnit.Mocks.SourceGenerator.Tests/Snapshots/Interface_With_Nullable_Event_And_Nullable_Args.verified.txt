@@ -131,6 +131,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IFoo_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IFoo;;E:Something|global::System.EventHandler<string?>?";
         public static void RaiseSomething(this global::TUnit.Mocks.Mock<global::IFoo> mock, string? e)
         {
             ((global::TUnit.Mocks.IRaisable)global::TUnit.Mocks.MockRegistry.GetEngine(mock).Raisable!).RaiseEvent("Something", (object?)e);

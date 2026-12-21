@@ -88,6 +88,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IMyService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IMyService;M0:GetValue`0(0:string)|string;M1:GetConfigProvider`0()|global::IConfigProvider;";
         public static IMyService_GetValue_M0_MockCall GetValue(this global::TUnit.Mocks.Mock<global::IMyService> mock, global::TUnit.Mocks.Arguments.Arg<string> key)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher };
@@ -164,7 +165,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IMyService_GetValue_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IMyService_GetValue_M0_MockCall, string>
     {
-        internal IMyService_GetValue_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IMyService_GetValue_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

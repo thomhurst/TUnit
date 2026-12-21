@@ -96,6 +96,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IRepository_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IRepository;P0:Name[]|string;S1:Name[]|string;P2:Count[]|int;P3:IsOpen[]|bool;S4:IsOpen[]|bool;";
         extension(global::TUnit.Mocks.Mock<global::IRepository> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<string> Name

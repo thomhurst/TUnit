@@ -206,6 +206,14 @@ internal static class SecondarySurfaceFactory
             IsPublic = primary.IsPublic && standalone.IsPublic,
             UseFallbackNamespace = primary.UseFallbackNamespace,
             IsSecondaryMemberSurface = true,
+            // Pair models must never inherit the standalone model's MemberSurfaceDeclaredElsewhere:
+            // a referenced assembly mocking the additional interface suppresses the STANDALONE
+            // surface (which targets Mock<Tn>), not the pair surface (which targets Mock<T1>).
+            // Inheriting the flag left secondary-interface setups unresolvable (CS1061) whenever the
+            // referenced assembly also mocked Tn. Pair surfaces are never reused — see
+            // MockSurfaceReuse.Decide — so the flag is cleared rather than recomputed.
+            MemberSurfaceDeclaredElsewhere = false,
+            MemberSurfacePolyfillsMissing = false,
             SecondaryMemberIdMaps = EquatableArray<EquatableArray<int>>.Empty
         };
     }
