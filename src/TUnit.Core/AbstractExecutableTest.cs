@@ -30,6 +30,14 @@ public abstract class AbstractExecutableTest
     // avoiding a per-test scan over ParallelConstraints in the hot path.
     internal bool RequiresGlobalNotInParallelLock { get; set; }
 
+    // Set once at grouping time for keyed [NotInParallel] tests. TestRunner takes these keys
+    // when it runs the test inline as another test's dependency, which bypasses the keyed
+    // scheduler.
+    internal IReadOnlyList<string> ConstraintKeys { get; set; } = [];
+
+    // ConstraintKeys of this test and of everything it depends on. Cached by ConstraintKeyGate.
+    internal IReadOnlyList<string>? SubtreeConstraintKeys { get; set; }
+
     // Set by the scheduler for tests that either have dependencies or are the target of
     // another test's dependency. These tests can be reached from both the scheduler and
     // dependency recursion, so TestRunner must keep using its execution dedup ledger.

@@ -341,8 +341,9 @@ internal sealed class TestGroupingService : ITestGroupingService
         }
         else
         {
-            // NotInParallel without keys means sequential within the group
-            group.Keyed.Add((test, className, new List<string> { "__global__" }, testPriority));
+            // NotInParallel without keys means sequential within the group: a key of the
+            // group's own, which no [NotInParallel("key")] and no other group can name.
+            group.Keyed.Add((test, className, new List<string> { ConstraintReport.ParallelGroupKey(parallelGroup.Group) }, testPriority));
         }
     }
 }
