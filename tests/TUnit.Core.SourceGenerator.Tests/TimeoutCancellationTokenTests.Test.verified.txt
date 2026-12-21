@@ -177,7 +177,7 @@ internal static class TUnit_TestProject_TimeoutCancellationTokenTests__TestSourc
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.MethodDataSourceAttribute("DataSource")
                 {
@@ -358,7 +358,7 @@ internal static class TUnit_TestProject_TimeoutDoesNotFireTests__TestSource
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.MethodDataSourceAttribute("DataSource")
                 {
@@ -466,7 +466,7 @@ internal static class TUnit_TestProject_CancellationTokenTriggeredTests__TestSou
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.MethodDataSourceAttribute("DataSource")
                 {

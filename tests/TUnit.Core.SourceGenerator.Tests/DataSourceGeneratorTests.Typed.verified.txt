@@ -110,7 +110,7 @@ internal static class TUnit_TestProject_DataSourceGeneratorTests__TestSource
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute<int, string, bool>(),
                 new global::TUnit.TestProject.Attributes.AutoFixtureGeneratorAttribute(),

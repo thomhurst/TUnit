@@ -451,7 +451,7 @@ internal static class TUnit_TestProject_Bugs__7782_CustomClassDataSourceRowSetti
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 global::TUnit.Core.Helpers.DataSourceRowMetadataReaders.Register(new global::TUnit.TestProject.Bugs._7782.RowSettingsSourceAttribute()
             {DisplayName = "class row from a custom source",}, static a => (a.DisplayName, a.Skip, a.Categories)),

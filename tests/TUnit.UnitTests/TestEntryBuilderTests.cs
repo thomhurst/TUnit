@@ -16,7 +16,7 @@ public class TestEntryBuilderTests
         Parent = null,
     };
 
-    private static TestEntryBuilder<object> Builder(IDataSourceAttribute[]? sources = null) =>
+    private static TestEntryBuilder<object> Builder(Func<IDataSourceAttribute[]>? sources = null) =>
         new(Metadata, static (_, _) => new object(), static (_, _, _, _) => default, static _ => [], "main.cs", sources);
 
     [Test]
@@ -29,16 +29,15 @@ public class TestEntryBuilderTests
     }
 
     [Test]
-    public async Task ClassSourcesAreSharedByPlainAndFullEntries()
+    public async Task PlainAndFullEntriesCreateIndependentClassSources()
     {
-        IDataSourceAttribute[] sources = [new ArgumentsAttribute(1)];
-        var builder = Builder(sources);
+        var builder = Builder(static () => [new ArgumentsAttribute(1)]);
         var plain = builder.CreateVoid("M", "C.M", 1, 2, 3, 4, 5, 6);
         var full = builder.Create("M", "C.M", 1, 2, 3, 4, 5, 6, repeatCount: 2);
-        await Check(plain, typeof(void), classSources: sources);
-        await Check(full, typeof(Task), classSources: sources, repeatCount: 2);
-        await Assert.That(plain.ClassDataSources).IsSameReferenceAs(sources);
-        await Assert.That(full.ClassDataSources).IsSameReferenceAs(sources);
+        await Check(plain, typeof(void), classSources: plain.ClassDataSources);
+        await Check(full, typeof(Task), classSources: full.ClassDataSources, repeatCount: 2);
+        await Assert.That(plain.ClassDataSources).IsNotSameReferenceAs(full.ClassDataSources);
+        await Assert.That(plain.ClassDataSources[0]).IsNotSameReferenceAs(full.ClassDataSources[0]);
     }
 
     [Test]

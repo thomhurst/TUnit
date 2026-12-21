@@ -3760,7 +3760,7 @@ internal static class TUnit_TestProject_EntryChunking_SharedClassEntryTests__Tes
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ClassDataSourceAttribute<global::TUnit.TestProject.EntryChunking.SharedClassEntryTests.Data>(),
             },

@@ -31,7 +31,7 @@ internal class EntryChunkingTests : TestsBase
 
             var shared = Source("SharedClassEntryTests");
             await Assert.That(shared).Contains("var __builder = new global::TUnit.Core.TestEntryBuilder<");
-            await Assert.That(shared.Split(["classDataSources:"], StringSplitOptions.None).Length).IsEqualTo(2);
+            await Assert.That(shared.Split(["createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]"], StringSplitOptions.None).Length).IsEqualTo(2);
             await Assert.That(shared.Split(["__builder.CreateVoid("], StringSplitOptions.None).Length).IsEqualTo(3);
         });
 }

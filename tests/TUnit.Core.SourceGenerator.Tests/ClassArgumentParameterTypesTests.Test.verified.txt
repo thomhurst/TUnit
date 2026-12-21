@@ -1545,7 +1545,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstructorArgumentTes
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ArgumentsAttribute(3m),
                 new global::TUnit.Core.ArgumentsAttribute(3L),
@@ -1662,7 +1662,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalConstantConstructorArg
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ArgumentsAttribute(0.10000000000000001d),
                 new global::TUnit.Core.ArgumentsAttribute(0.100000001f),
@@ -1778,7 +1778,7 @@ internal static class TUnit_TestProject_Bugs__7440_DecimalStringConstantConstruc
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ArgumentsAttribute("3\n"),
             },
@@ -1880,7 +1880,7 @@ internal static class TUnit_TestProject_Bugs__7440_OptionalOnlyArrayConstructorA
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ArgumentsAttribute(),
             },
@@ -1974,7 +1974,7 @@ internal static class TUnit_TestProject_Bugs__7440_ConvertedArrayConstructorArgu
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.TestProject.Bugs._7440.ConstructorArrayRowsAttribute(),
             },
@@ -2072,7 +2072,7 @@ internal static class TUnit_TestProject_Bugs__7440_GenericAttributeDecimalConstr
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ArgumentsAttribute<int>(3),
             },
@@ -2173,7 +2173,7 @@ internal static class TUnit_TestProject_Bugs__7440_KeywordRequiredFieldTests__Te
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ArgumentsAttribute(1),
             },

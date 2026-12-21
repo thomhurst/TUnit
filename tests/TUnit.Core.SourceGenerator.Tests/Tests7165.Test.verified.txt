@@ -184,7 +184,7 @@ internal static class TUnit_TestProject_Bugs__7165_DynamicParameterTests__TestSo
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.ArgumentsAttribute("ctor"),
             },

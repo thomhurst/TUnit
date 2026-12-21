@@ -156,7 +156,7 @@ internal static class TUnit_TestProject_Bugs__7367_NonGenericSingleTuple__TestSo
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.MethodDataSourceAttribute("Rows")
                 {
@@ -257,7 +257,7 @@ internal static class TUnit_TestProject_Bugs__7367_WrappedReferenceTuple__TestSo
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.MethodDataSourceAttribute("Rows")
                 {
@@ -359,7 +359,7 @@ internal static class TUnit_TestProject_Bugs__7367_SpreadTuple__TestSource
             createInstance: __CreateInstance,
             invokeBody: __Invoke,
             createAttributes: __Attributes,
-            classDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+            createClassDataSources: static () => new global::TUnit.Core.IDataSourceAttribute[]
             {
                 new global::TUnit.Core.MethodDataSourceAttribute("Rows")
                 {

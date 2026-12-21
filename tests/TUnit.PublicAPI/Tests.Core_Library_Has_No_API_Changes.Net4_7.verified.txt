@@ -1604,7 +1604,7 @@ namespace
     public readonly struct TestEntryBuilder<T>
         where T :  class
     {
-        public TestEntryBuilder(.ClassMetadata classMetadata, <[], object?[], T> createInstance, <T, int, object?[], .CancellationToken, .> invokeBody, <int, []> createAttributes, string filePath = "", .IDataSourceAttribute[]? classDataSources = null) { }
+        public TestEntryBuilder(.ClassMetadata classMetadata, <[], object?[], T> createInstance, <T, int, object?[], .CancellationToken, .> invokeBody, <int, []> createAttributes, string filePath = "", <.IDataSourceAttribute[]>? createClassDataSources = null) { }
         public .TestEntry<T> Create(
                     string methodName,
                     string fullyQualifiedName,

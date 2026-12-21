@@ -5454,7 +5454,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             writer.AppendLine("createAttributes: __Attributes,");
             if (classGroup.ClassDataSourcesCode != null)
             {
-                writer.AppendRaw($"classDataSources: {classGroup.ClassDataSourcesCode},");
+                writer.AppendRaw($"createClassDataSources: static () => {classGroup.ClassDataSourcesCode},");
             }
             writer.AppendLine($"filePath: {SymbolDisplay.FormatLiteral(classGroup.ClassFilePath, quote: true)});");
             writer.Unindent();

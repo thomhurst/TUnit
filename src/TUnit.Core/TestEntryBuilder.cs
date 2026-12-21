@@ -17,7 +17,7 @@ public readonly struct TestEntryBuilder<
     private readonly Func<T, int, object?[], CancellationToken, ValueTask> _invokeBody;
     private readonly Func<int, Attribute[]> _createAttributes;
     private readonly string _filePath;
-    private readonly IDataSourceAttribute[] _classDataSources;
+    private readonly Func<IDataSourceAttribute[]>? _createClassDataSources;
 
     public TestEntryBuilder(
         ClassMetadata classMetadata,
@@ -25,14 +25,14 @@ public readonly struct TestEntryBuilder<
         Func<T, int, object?[], CancellationToken, ValueTask> invokeBody,
         Func<int, Attribute[]> createAttributes,
         string filePath = "",
-        IDataSourceAttribute[]? classDataSources = null)
+        Func<IDataSourceAttribute[]>? createClassDataSources = null)
     {
         _classMetadata = classMetadata;
         _createInstance = createInstance;
         _invokeBody = invokeBody;
         _createAttributes = createAttributes;
         _filePath = filePath;
-        _classDataSources = classDataSources ?? [];
+        _createClassDataSources = createClassDataSources;
     }
 
     public TestEntry<T> CreateVoid(
@@ -80,24 +80,28 @@ public readonly struct TestEntryBuilder<
         int attributeGroupIndex,
         int startColumnNumber,
         int endLineNumber,
-        int endColumnNumber) => new()
+        int endColumnNumber)
     {
-        MethodName = methodName,
-        FullyQualifiedName = fullyQualifiedName,
-        FilePath = _filePath,
-        LineNumber = lineNumber,
-        StartColumnNumber = startColumnNumber,
-        EndLineNumber = endLineNumber,
-        EndColumnNumber = endColumnNumber,
-        MethodMetadata = MethodMetadataFactory.Create(methodName, typeof(T), returnType, _classMetadata),
-        CreateInstance = _createInstance,
-        InvokeBody = _invokeBody,
-        MethodIndex = methodIndex,
-        CreateAttributes = _createAttributes,
-        AttributeGroupIndex = attributeGroupIndex,
-        ClassDataSources = _classDataSources,
-        HasDataSource = _classDataSources.Length > 0,
-    };
+        var classDataSources = _createClassDataSources?.Invoke() ?? [];
+        return new()
+        {
+            MethodName = methodName,
+            FullyQualifiedName = fullyQualifiedName,
+            FilePath = _filePath,
+            LineNumber = lineNumber,
+            StartColumnNumber = startColumnNumber,
+            EndLineNumber = endLineNumber,
+            EndColumnNumber = endColumnNumber,
+            MethodMetadata = MethodMetadataFactory.Create(methodName, typeof(T), returnType, _classMetadata),
+            CreateInstance = _createInstance,
+            InvokeBody = _invokeBody,
+            MethodIndex = methodIndex,
+            CreateAttributes = _createAttributes,
+            AttributeGroupIndex = attributeGroupIndex,
+            ClassDataSources = classDataSources,
+            HasDataSource = classDataSources.Length > 0,
+        };
+    }
 
     public TestEntry<T> Create(
         string methodName,
@@ -116,13 +120,16 @@ public readonly struct TestEntryBuilder<
         string[]? dependsOn = null,
         TestDependency[]? dependencies = null,
         IDataSourceAttribute[]? testDataSources = null,
-        string? filePath = null) =>
-        TestEntryFactory.CreateWithClassMetadata(
+        string? filePath = null)
+    {
+        var classDataSources = _createClassDataSources?.Invoke() ?? [];
+        return TestEntryFactory.CreateWithClassMetadata(
             methodName, fullyQualifiedName, filePath ?? _filePath, lineNumber, _classMetadata,
             _createInstance, _invokeBody, methodIndex, _createAttributes, attributeGroupIndex,
             returnType ?? TestEntryFactory.TaskReturnType, parameters: parameters,
             startColumnNumber: startColumnNumber, endLineNumber: endLineNumber, endColumnNumber: endColumnNumber,
-            hasDataSource: testDataSources is { Length: > 0 } || _classDataSources.Length > 0,
+            hasDataSource: testDataSources is { Length: > 0 } || classDataSources.Length > 0,
             repeatCount: repeatCount, categories: categories, properties: properties, dependsOn: dependsOn,
-            dependencies: dependencies, testDataSources: testDataSources, classDataSources: _classDataSources);
+            dependencies: dependencies, testDataSources: testDataSources, classDataSources: classDataSources);
+    }
 }
