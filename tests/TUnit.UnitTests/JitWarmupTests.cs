@@ -89,6 +89,13 @@ public class JitWarmupTests
                     "--results-directory", directory.FullName,
                 },
             };
+            // Settings for this run are not the child's: Impact recording adds startup methods that a
+            // plain run does not compile, and a shared report directory would collect its results.
+            foreach (var name in startInfo.Environment.Keys.Where(name => name.StartsWith("TUNIT_", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                startInfo.Environment.Remove(name);
+            }
+
             startInfo.Environment["TUNIT_JIT_WARMUP_RECORD"] = recordPath;
             startInfo.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";
             // The child must not add its own results to the CI job's summary.
