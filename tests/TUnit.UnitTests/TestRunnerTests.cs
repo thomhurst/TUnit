@@ -262,6 +262,80 @@ public class TestRunnerTests
         }
     }
 
+    // #8223: tests queued behind an exclusive test must not hold the slots that a dynamic test,
+    // which a running test waits for, needs to start.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task QueuedForExecutionLock_LeavesItsSlotToOtherTests(bool exclusive)
+    {
+        using var executionLock = new NotInParallelLock();
+        executionLock.Enable();
+        var limiter = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, executionLock, limiter);
+        var queued = CreateTest("queued-for-lock");
+        queued.RequiresGlobalNotInParallelLock = exclusive;
+        var lockHolder = await executionLock.EnterAsync(exclusive: true, CancellationToken.None);
+
+        await limiter.WaitAsync(CancellationToken.None);
+        queued.HoldsParallelSlot = true;
+        var execution = runner.ExecuteTestAsync(queued, slotOwner: queued, CancellationToken.None).AsTask();
+
+        await Assert.That(queued.HoldsParallelSlot).IsFalse();
+        await limiter.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+
+        // Admitted to the lock, it still needs a slot before it runs.
+        lockHolder.Dispose();
+        await Assert.That(coordinator.GetCallCount(queued)).IsEqualTo(0);
+
+        limiter.Release();
+        await execution.WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(queued)).IsEqualTo(1);
+        await Assert.That(queued.HoldsParallelSlot).IsTrue();
+    }
+
+    // #8223: in one dynamic batch, tests that must queue behind an exclusive test come before the
+    // test a running test waits for. They fill every worker they can get, and it must still run.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DynamicBatch_TestsQueuedForExecutionLock_DoNotHoldBackTheAwaitedTest(bool resizable)
+    {
+        using var executionLock = new NotInParallelLock();
+        executionLock.Enable();
+        var limiter = new MaxParallelismLimiter(() => resizable ? new ParallelismLimits(2, 1, 4) : ParallelismLimits.Fixed(2));
+        var runner = CreateRunner(out var coordinator, executionLock, limiter);
+
+        var adder = CreateTest("running-adder");
+        var adderScope = await executionLock.EnterAsync(exclusive: false, CancellationToken.None);
+        adder.IsInsideSharedLock = true;
+        var exclusive = executionLock.EnterAsync(exclusive: true, CancellationToken.None).AsTask();
+
+        var finishedAdder = CreateTest("finished-adder");
+        var queued = Enumerable.Range(0, 8).Select(i => CreateTest($"queued-{i}", addedBy: finishedAdder)).ToArray();
+        var awaited = CreateTest("awaited", addedBy: adder);
+        var awaitedRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var batch = ParallelLimiterLanes.RunAsync([.. queued, awaited], limiter, async (test, token) =>
+        {
+            await runner.ExecuteTestAsync(test, slotOwner: test, token);
+            if (test == awaited)
+            {
+                awaitedRan.TrySetResult();
+            }
+        }, CancellationToken.None);
+
+        await awaitedRan.Task.WaitAsync(HangTimeout);
+        await Assert.That(queued.Sum(coordinator.GetCallCount)).IsEqualTo(0);
+        await Assert.That(exclusive.IsCompleted).IsFalse();
+
+        adder.IsInsideSharedLock = false;
+        adderScope.Dispose();
+        (await exclusive.WaitAsync(HangTimeout)).Dispose();
+        await batch.WaitAsync(HangTimeout);
+        await Assert.That(queued.Sum(coordinator.GetCallCount)).IsEqualTo(queued.Length);
+    }
+
     [Test, Timeout(5_000)]
     public async Task DependencySkip_WaitsForExecutionLock(CancellationToken cancellationToken)
     {
@@ -967,7 +1041,7 @@ public class TestRunnerTests
     internal static AbstractExecutableTest CreateTest(
         string testId,
         AbstractExecutableTest[]? dependencies = null,
-        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null)
+        TestDependency[]? dependencyMetadata = null, IServiceProvider? services = null, AbstractExecutableTest? addedBy = null)
     {
         var metadata = CreateMetadata(testId, dependencyMetadata);
         var beforeDiscoveryContext = new BeforeTestDiscoveryContext { TestFilter = null };
@@ -997,6 +1071,7 @@ public class TestRunnerTests
             Metadata = metadata,
             Arguments = [],
             Context = context,
+            AddedBy = addedBy,
             Dependencies = dependencies?.Select(CreateResolvedDependency).ToArray() ?? []
         };
 
