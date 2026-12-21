@@ -47,7 +47,8 @@ done
 
 # A runner image lists the same Xcode under several names (for example Xcode_27.3.app as a link
 # to Xcode_27.3_Release_Candidate.app), so match on the version each bundle reports. Prefer a
-# final release to a beta or release candidate of the same version.
+# final release to a beta or release candidate of the same version, going by the name of the
+# bundle a link points to: the link's own name does not say that it is a prerelease.
 selected=""
 installed=()
 shopt -s nullglob
@@ -59,7 +60,8 @@ for app in "$search_dir"/Xcode*.app; do
   if [[ "$(cut -d. -f1-2 <<< "$app_version")" != "$required" ]]; then
     continue
   fi
-  if [[ "$(basename "$app")" =~ [Bb]eta|Release_Candidate|RC ]]; then
+  bundle=$(basename "$(cd -P "$app" && pwd)")
+  if [[ "$bundle" =~ [Bb]eta|Release_Candidate|RC ]]; then
     [[ -n "$selected" ]] || selected="$app"
   else
     selected="$app"

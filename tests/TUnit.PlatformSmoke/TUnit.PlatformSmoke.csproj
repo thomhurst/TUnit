@@ -23,6 +23,9 @@
     <RuntimeIdentifier Condition="'$(SmokePlatform)' == 'iOS'">iossimulator-arm64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(SmokePlatform)' == 'tvOS'">tvossimulator-arm64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(SmokePlatform)' == 'MacCatalyst'">maccatalyst-arm64</RuntimeIdentifier>
+    <!-- Defaults to the version of the workload's SDK, which can be newer than every simulator
+         runtime on the runner. A simulator refuses to install an app that needs a newer OS. -->
+    <SupportedOSPlatformVersion Condition="'$(SmokePlatform)' == 'iOS' or '$(SmokePlatform)' == 'tvOS'">27.0</SupportedOSPlatformVersion>
     <RunWithOpen>false</RunWithOpen>
     <MtouchLink Condition="'$(SmokePlatform)' != 'Android'">None</MtouchLink>
     <!-- MT7199 requires a UIKit scene manifest from the 27.x SDKs. This app never starts UIKit
