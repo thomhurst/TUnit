@@ -435,8 +435,7 @@ public sealed class TestRunner
                     {
                         // The parallel slot goes to a test that can run while this one waits
                         // (#7890). It is taken again before the global [NotInParallel] lock
-                        // below: tests queued behind that lock hold their slots, so a test
-                        // must never wait for a slot while it is inside the lock.
+                        // below, so that a test does not keep others out while it waits.
                         var gaveSlotBack = TryGiveSlotBack(slotOwner);
 
                         // Counted as waiting for the limiter, which is how adaptive
@@ -488,9 +487,19 @@ public sealed class TestRunner
                 // can surface the NIP test mid–parallel-phase. Acquired after dep
                 // recursion so a global-NIP test depending on a Parallel test does not
                 // deadlock against its own dependency.
-                using var lockScope = await _notInParallelLock
-                    .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken)
-                    .ConfigureAwait(false);
+                //
+                // A test that has to queue here gives its slot back: a dynamic test that a
+                // running test waits for needs one, and that running test may be what the
+                // queue waits for (#8223). Taking the slot again inside the lock is safe,
+                // because no test that is queued for the lock holds one.
+                var enteringLock = _notInParallelLock
+                    .EnterAsync(test.RequiresGlobalNotInParallelLock, cancellationToken, test.AddedBy);
+                var gaveSlotBackForLock = !enteringLock.IsCompleted && TryGiveSlotBack(slotOwner);
+                using var lockScope = await enteringLock.ConfigureAwait(false);
+                if (gaveSlotBackForLock)
+                {
+                    await TakeSlotAgainAsync(slotOwner!, cancellationToken, observeSlotWait).ConfigureAwait(false);
+                }
 
                 if (!test.TryStartExecution())
                 {
@@ -510,12 +519,15 @@ public sealed class TestRunner
                 var limiterEpoch = recordTelemetry && acquiredLimiter is not null ? acquiredLimiter.LimitChanges : -1;
 
                 // TestCoordinator handles sending InProgress message
+                test.IsInsideSharedLock = !test.RequiresGlobalNotInParallelLock;
                 try
                 {
                     await _testCoordinator.ExecuteTestAsync(test, cancellationToken).ConfigureAwait(false);
                 }
                 finally
                 {
+                    test.IsInsideSharedLock = false;
+
                     if (recordTelemetry)
                     {
                         var elapsedTicks = Stopwatch.GetTimestamp() - executionStartTicks;

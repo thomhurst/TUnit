@@ -262,6 +262,38 @@ public class TestRunnerTests
         }
     }
 
+    // #8223: tests queued behind an exclusive test must not hold the slots that a dynamic test,
+    // which a running test waits for, needs to start.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task QueuedForExecutionLock_LeavesItsSlotToOtherTests(bool exclusive)
+    {
+        using var executionLock = new NotInParallelLock();
+        executionLock.Enable();
+        var limiter = new MaxParallelismLimiter(() => 1);
+        var runner = CreateRunner(out var coordinator, executionLock, limiter);
+        var queued = CreateTest("queued-for-lock");
+        queued.RequiresGlobalNotInParallelLock = exclusive;
+        var lockHolder = await executionLock.EnterAsync(exclusive: true, CancellationToken.None);
+
+        await limiter.WaitAsync(CancellationToken.None);
+        queued.HoldsParallelSlot = true;
+        var execution = runner.ExecuteTestAsync(queued, slotOwner: queued, CancellationToken.None).AsTask();
+
+        await Assert.That(queued.HoldsParallelSlot).IsFalse();
+        await limiter.WaitAsync(CancellationToken.None).WaitAsync(HangTimeout);
+
+        // Admitted to the lock, it still needs a slot before it runs.
+        lockHolder.Dispose();
+        await Assert.That(coordinator.GetCallCount(queued)).IsEqualTo(0);
+
+        limiter.Release();
+        await execution.WaitAsync(HangTimeout);
+        await Assert.That(coordinator.GetCallCount(queued)).IsEqualTo(1);
+        await Assert.That(queued.HoldsParallelSlot).IsTrue();
+    }
+
     [Test, Timeout(5_000)]
     public async Task DependencySkip_WaitsForExecutionLock(CancellationToken cancellationToken)
     {

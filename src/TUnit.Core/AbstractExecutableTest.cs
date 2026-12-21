@@ -49,6 +49,14 @@ public abstract class AbstractExecutableTest
     // and takes one again afterwards. Only the flow that runs the test reads or writes this.
     internal bool HoldsParallelSlot { get; set; }
 
+    // The test that added this one while it ran, or null. It can be waiting for this test, so
+    // NotInParallelLock lets this test join it ahead of a queued global [NotInParallel] test.
+    internal AbstractExecutableTest? AddedBy { get; init; }
+
+    // Whether this test runs inside the shared side of NotInParallelLock. TestRunner clears it
+    // before the test leaves the lock; other tests' flows read it, under the lock's state lock.
+    internal volatile bool IsInsideSharedLock;
+
     // Stopwatch ticks spent inside [Before(Test)] hooks for this execution, read by
     // TestRunner when adaptive telemetry is active.
     internal long BeforeHookTicks { get; set; }

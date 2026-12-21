@@ -1,3 +1,5 @@
+using TUnit.Core;
+
 namespace TUnit.Engine.Scheduling;
 
 /// <summary>
@@ -13,6 +15,10 @@ namespace TUnit.Engine.Scheduling;
 /// Acquisition must happen <em>after</em> dependency recursion, otherwise a
 /// global-NIP test that depends on a Parallel test would deadlock against its
 /// own dependency.
+///
+/// A queued writer keeps new readers out, with one exception: a dynamic test may join the
+/// running test that added it. That test can be waiting for it, and the writer waits for that
+/// test, so keeping the dynamic test out could block all three for good (#8223).
 ///
 /// Suites with no global <c>[NotInParallel]</c> tests pay no overhead: the lock
 /// stays disabled and Enter/Exit short-circuit. <see cref="TestScheduler"/>
@@ -43,7 +49,8 @@ internal sealed class NotInParallelLock : IDisposable
 
     public void Dispose() => _writerGate.Dispose();
 
-    public ValueTask<Scope> EnterAsync(bool exclusive, CancellationToken cancellationToken)
+    /// <param name="addedBy">The running test that added the test that enters, if any.</param>
+    public ValueTask<Scope> EnterAsync(bool exclusive, CancellationToken cancellationToken, AbstractExecutableTest? addedBy = null)
     {
         if (!_enabled)
         {
@@ -62,7 +69,31 @@ internal sealed class NotInParallelLock : IDisposable
             // Enabled in between: leave the uncounted path and queue behind any writer.
             ExitUnlocked();
         }
+
+        if (!exclusive && addedBy is not null && TryJoin(addedBy))
+        {
+            return new ValueTask<Scope>(new Scope(this, ScopeKind.Shared));
+        }
+
         return EnterEnabledAsync(exclusive, cancellationToken);
+    }
+
+    // Enters the shared side without queueing, as long as the given test is still inside it.
+    // That test clears its flag before it leaves, and a writer only starts once it has seen,
+    // under _stateLock, that no reader is left. So while the flag is set here no writer runs,
+    // and the writer that is queued sees the reader counted below.
+    private bool TryJoin(AbstractExecutableTest insider)
+    {
+        lock (_stateLock)
+        {
+            if (!insider.IsInsideSharedLock)
+            {
+                return false;
+            }
+
+            _activeReaders++;
+            return true;
+        }
     }
 
     private async ValueTask<Scope> EnterEnabledAsync(bool exclusive, CancellationToken cancellationToken)
