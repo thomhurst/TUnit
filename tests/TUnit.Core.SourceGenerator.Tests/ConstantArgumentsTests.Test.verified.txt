@@ -7,18 +7,6 @@ namespace TUnit.Generated;
 [global::System.CodeDom.Compiler.GeneratedCode("TUnit", "VERSION_SCRUBBED")]
 internal static class TUnit_TestProject_ConstantArgumentsTests__TestSource
 {
-    private static readonly global::TUnit.Core.ClassMetadata __classMetadata = global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ConstantArgumentsTests", new global::TUnit.Core.ClassMetadata
-    {
-        Type = typeof(global::TUnit.TestProject.ConstantArgumentsTests),
-        TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConstantArgumentsTests)),
-        Name = "ConstantArgumentsTests",
-        Namespace = "TUnit.TestProject",
-        Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
-        Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
-        Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
-        Parent = null
-    });
-    private static readonly global::System.Type __classType = typeof(global::TUnit.TestProject.ConstantArgumentsTests);
     private static global::TUnit.TestProject.ConstantArgumentsTests __CreateInstance(global::System.Type[] typeArgs, object?[] args)
     {
         return new global::TUnit.TestProject.ConstantArgumentsTests();
@@ -138,159 +126,127 @@ internal static class TUnit_TestProject_ConstantArgumentsTests__TestSource
                 throw new global::System.ArgumentOutOfRangeException(nameof(groupIndex));
         }
     }
-    private static readonly global::System.Func<global::System.Type[], object?[], global::TUnit.TestProject.ConstantArgumentsTests> __createInstance = __CreateInstance;
-    private static readonly global::System.Func<global::TUnit.TestProject.ConstantArgumentsTests, int, object?[], global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask> __invoke = __Invoke;
-    private static readonly global::System.Func<int, global::System.Attribute[]> __attributes = __Attributes;
-    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ConstantArgumentsTests>[] Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ConstantArgumentsTests>[]
+    public static readonly global::TUnit.Core.TestEntry<global::TUnit.TestProject.ConstantArgumentsTests>[] Entries;
+    static TUnit_TestProject_ConstantArgumentsTests__TestSource()
     {
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ConstantArgumentsTests>(
-            methodName: "String1",
-            fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.String1",
-            filePath: "",
-            lineNumber: 16,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+        var __builder = new global::TUnit.Core.TestEntryBuilder<global::TUnit.TestProject.ConstantArgumentsTests>(
+            classMetadata: global::TUnit.Core.ClassMetadata.GetOrAdd("TestsBase`1:global::TUnit.TestProject.ConstantArgumentsTests", new global::TUnit.Core.ClassMetadata
+            {
+                Type = typeof(global::TUnit.TestProject.ConstantArgumentsTests),
+                TypeInfo = new global::TUnit.Core.ConcreteType(typeof(global::TUnit.TestProject.ConstantArgumentsTests)),
+                Name = "ConstantArgumentsTests",
+                Namespace = "TUnit.TestProject",
+                Assembly = global::TUnit.Core.AssemblyMetadata.GetOrAdd("TestsBase`1", "TestsBase`1"),
+                Parameters = global::System.Array.Empty<global::TUnit.Core.ParameterMetadata>(),
+                Properties = global::System.Array.Empty<global::TUnit.Core.PropertyMetadata>(),
+                Parent = null
+            }),
+            createInstance: __CreateInstance,
+            invokeBody: __Invoke,
+            createAttributes: __Attributes,
+            filePath: "");
+        Entries = new global::TUnit.Core.TestEntry<global::TUnit.TestProject.ConstantArgumentsTests>[]
+        {
+            __builder.Create(
+                methodName: "String1",
+                fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.String1",
+                lineNumber: 16,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute("123"),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "String1", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "dummy", new global::TUnit.Core.ConcreteType(typeof(string)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 0,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ConstantArgumentsTests>(
-            methodName: "Int",
-            fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Int",
-            filePath: "",
-            lineNumber: 23,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "String1", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(string), "dummy", new global::TUnit.Core.ConcreteType(typeof(string)), false)
+                }),
+                methodIndex: 0,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "Int",
+                fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Int",
+                lineNumber: 23,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(123),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Int", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "dummy", new global::TUnit.Core.ConcreteType(typeof(int)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 1,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ConstantArgumentsTests>(
-            methodName: "Double",
-            fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Double",
-            filePath: "",
-            lineNumber: 30,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Int", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(int), "dummy", new global::TUnit.Core.ConcreteType(typeof(int)), false)
+                }),
+                methodIndex: 1,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "Double",
+                fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Double",
+                lineNumber: 30,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1.23d),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Double", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "dummy", new global::TUnit.Core.ConcreteType(typeof(double)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 2,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ConstantArgumentsTests>(
-            methodName: "Float",
-            fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Float",
-            filePath: "",
-            lineNumber: 37,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Double", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(double), "dummy", new global::TUnit.Core.ConcreteType(typeof(double)), false)
+                }),
+                methodIndex: 2,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "Float",
+                fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Float",
+                lineNumber: 37,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(1.23000002f),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Float", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(float), "dummy", new global::TUnit.Core.ConcreteType(typeof(float)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 3,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ConstantArgumentsTests>(
-            methodName: "Long",
-            fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Long",
-            filePath: "",
-            lineNumber: 44,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Float", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(float), "dummy", new global::TUnit.Core.ConcreteType(typeof(float)), false)
+                }),
+                methodIndex: 3,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "Long",
+                fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.Long",
+                lineNumber: 44,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(123L),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Long", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(long), "dummy", new global::TUnit.Core.ConcreteType(typeof(long)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 4,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ConstantArgumentsTests>(
-            methodName: "UInt",
-            fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.UInt",
-            filePath: "",
-            lineNumber: 51,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "Long", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(long), "dummy", new global::TUnit.Core.ConcreteType(typeof(long)), false)
+                }),
+                methodIndex: 4,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "UInt",
+                fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.UInt",
+                lineNumber: 51,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(123U),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "UInt", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(uint), "dummy", new global::TUnit.Core.ConcreteType(typeof(uint)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 5,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-        global::TUnit.Core.TestEntryFactory.CreateWithClassMetadata<global::TUnit.TestProject.ConstantArgumentsTests>(
-            methodName: "ULong",
-            fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.ULong",
-            filePath: "",
-            lineNumber: 58,
-            hasDataSource: true,
-            testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "UInt", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(uint), "dummy", new global::TUnit.Core.ConcreteType(typeof(uint)), false)
+                }),
+                methodIndex: 5,
+                attributeGroupIndex: 0),
+            __builder.Create(
+                methodName: "ULong",
+                fullyQualifiedName: "TUnit.TestProject.ConstantArgumentsTests.ULong",
+                lineNumber: 58,
+                testDataSources: new global::TUnit.Core.IDataSourceAttribute[]
 {
     new global::TUnit.Core.ArgumentsAttribute(123UL),
 },
-            returnType: typeof(global::System.Threading.Tasks.Task),
-            parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "ULong", false, new global::TUnit.Core.ParameterMetadata[]
-            {
-            global::TUnit.Core.ParameterMetadataFactory.Create(typeof(ulong), "dummy", new global::TUnit.Core.ConcreteType(typeof(ulong)), false)
-            }),
-            classMetadata: __classMetadata,
-            createInstance: __createInstance,
-            invokeBody: __invoke,
-            methodIndex: 6,
-            createAttributes: __attributes,
-            attributeGroupIndex: 0),
-    };
+                parameters: global::TUnit.Core.ParameterMetadataFactory.ForMethod(typeof(global::TUnit.TestProject.ConstantArgumentsTests), "ULong", false, new global::TUnit.Core.ParameterMetadata[]
+                {
+                global::TUnit.Core.ParameterMetadataFactory.Create(typeof(ulong), "dummy", new global::TUnit.Core.ConcreteType(typeof(ulong)), false)
+                }),
+                methodIndex: 6,
+                attributeGroupIndex: 0),
+        };
+    }
 }
 internal static partial class TUnit_TestRegistration
 {
