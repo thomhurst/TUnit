@@ -385,10 +385,13 @@ internal sealed class TestBuilder : ITestBuilder
                                         var (classDataUnwrapped, classRowMetadata) = await unclaimedClassRow.TakeOrFetchAsync(classDataFactory, contextAccessor.Current);
                                         classData = classDataUnwrapped;
 
-                                        object?[] methodRow;
+                                        object?[] methodData;
+                                        TestDataRowMetadata? methodRowMetadata;
                                         try
                                         {
-                                            methodRow = await methodDataFactory() ?? [];
+                                            // Unwrapping runs the factory inside a TestDataRow<Func<T>>, so it can throw too.
+                                            (methodData, methodRowMetadata) = DataUnwrapper.UnwrapWithTypesAndMetadata(
+                                                await methodDataFactory() ?? [], metadata.MethodMetadata.Parameters);
                                         }
                                         catch (GenericTypeResolutionException ex) when (methodDataSource is GenericConstraintViolationDataSource)
                                         {
@@ -406,8 +409,6 @@ internal sealed class TestBuilder : ITestBuilder
                                             failedClassData = unclaimedClassRow.WithLentObjects(classData);
                                             break;
                                         }
-
-                                        var (methodData, methodRowMetadata) = DataUnwrapper.UnwrapWithTypesAndMetadata(methodRow, metadata.MethodMetadata.Parameters);
 
 #if NET
                                     // Re-register: classDataFactory() may have been called again above and
@@ -592,7 +593,19 @@ internal sealed class TestBuilder : ITestBuilder
                             {
                                 if (methodRows is not null)
                                 {
-                                    await methodRows.DisposeAsync();
+                                    try
+                                    {
+                                        await methodRows.DisposeAsync();
+                                    }
+                                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                                    {
+                                        // An earlier failure of the source is the one worth reporting.
+                                        if (sourceFailure is null)
+                                        {
+                                            sourceFailure = ex;
+                                            failedClassData = unclaimedClassRow.TakeUnclaimedObjects();
+                                        }
+                                    }
                                 }
                             }
 

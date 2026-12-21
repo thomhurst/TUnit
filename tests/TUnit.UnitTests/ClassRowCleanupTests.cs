@@ -1176,6 +1176,43 @@ public class ClassRowCleanupTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task EnumeratorDisposalFailureDoesNotStopLaterSources(bool enumerationFails)
+    {
+        var tests = await BuildRowsAsync(new DelegateSource(_ => [new object()]),
+            new ThrowingDisposalSource(enumerationFails), new ArgumentsAttribute());
+        try
+        {
+            await Assert.That(tests.Length).IsEqualTo(2);
+            await Assert.That(tests[0].Result!.Exception!.Message).IsEqualTo(enumerationFails ? "enumeration" : "disposal");
+            await Assert.That(tests[1].Result?.Exception).IsNull();
+        }
+        finally
+        {
+            Release(tests);
+        }
+    }
+
+    [Test]
+    public async Task WrappedRowFactoryFailureDoesNotStopLaterSources()
+    {
+        var tests = await BuildRowsAsync(new DelegateSource(_ => [new object()]),
+            new DelegateSource(_ => [new TestDataRow<Func<int>>(() => throw new InvalidOperationException("wrapped"))]),
+            new ArgumentsAttribute());
+        try
+        {
+            await Assert.That(tests.Length).IsEqualTo(2);
+            await Assert.That(tests[0].Result!.Exception!.ToString()).Contains("wrapped");
+            await Assert.That(tests[1].Result?.Exception).IsNull();
+        }
+        finally
+        {
+            Release(tests);
+        }
+    }
+
+    [Test]
     public async Task SourceAfterAFailedOneSeesClassRowStateButNotTheFailedSourcesState()
     {
         TestBuilderContextAccessor? accessor = null;
@@ -1234,6 +1271,17 @@ public class ClassRowCleanupTests
             test.Context.RemoveFromRegistry();
             test.Context.Dispose();
         }
+    }
+
+    private sealed class ThrowingDisposalSource(bool enumerationFails) : Attribute, IDataSourceAttribute, IAsyncEnumerable<Func<Task<object?[]?>>>, IAsyncEnumerator<Func<Task<object?[]?>>>
+    {
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+        public Func<Task<object?[]?>> Current => throw new InvalidOperationException("No rows");
+        public IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata) => this;
+        public IAsyncEnumerator<Func<Task<object?[]?>>> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+        public ValueTask<bool> MoveNextAsync() => enumerationFails ? throw new InvalidOperationException("enumeration") : new(false);
+        public ValueTask DisposeAsync() => throw new InvalidOperationException("disposal");
     }
 
     private sealed class DelegateSource(
