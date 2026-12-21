@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -28,6 +29,13 @@ public class DynamicKestrelTests : WebApplicationTest<DynamicKestrelTests.Kestre
     public class KestrelFactory : TestWebApplicationFactory<Program>
     {
         public KestrelFactory() => UseKestrel();
+    }
+
+    [Test]
+    public async Task ClientWithSeparateOptionsTargetsTheListener()
+    {
+        using var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        await KestrelClientChecks.CheckAsync(Factory, client);
     }
 
     [Test]
@@ -86,6 +94,25 @@ public class BuilderKestrelTests : WebApplicationTest<BuilderKestrelTests.Kestre
 
         await Assert.That(await client.GetStringAsync("/external-redirect?port=" + new Uri(destination.Urls.Single()).Port))
             .IsEqualTo("external");
+    }
+
+    [Test]
+    public async Task ClientWithSeparateOptionsTargetsTheListener()
+    {
+        // The first client starts the host, so nothing has set the listener's address before it.
+        using var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
+        await KestrelClientChecks.CheckAsync(Factory, client);
+        await ClientOptionsTests.AssertCookieRoundTrip(client, expected: "<none>");
+        using var response = await client.GetAsync("/redirect");
+        await Assert.That(response.StatusCode).IsEqualTo(System.Net.HttpStatusCode.Redirect);
+    }
+
+    [Test]
+    public async Task ClientWithSeparateOptionsKeepsAnExplicitAddress()
+    {
+        var address = new Uri("http://tunit.test/");
+        using var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = address });
+        await Assert.That(client.BaseAddress).IsEqualTo(address);
     }
 }
 

@@ -21,6 +21,8 @@ namespace TUnit.AspNetCore;
 public sealed class TracedWebApplicationFactory<TEntryPoint> : IAsyncDisposable, IDisposable
     where TEntryPoint : class
 {
+    private static readonly Uri DefaultBaseAddress = new WebApplicationFactoryClientOptions().BaseAddress;
+
     private readonly WebApplicationFactory<TEntryPoint> _inner;
 
     public TracedWebApplicationFactory(WebApplicationFactory<TEntryPoint> inner)
@@ -50,8 +52,26 @@ public sealed class TracedWebApplicationFactory<TEntryPoint> : IAsyncDisposable,
     /// tracing and test context propagation. Honors cookie handling, auto-redirect and base address
     /// settings the same way as <see cref="WebApplicationFactory{TEntryPoint}.CreateClient(WebApplicationFactoryClientOptions)"/>.
     /// </summary>
-    public HttpClient CreateClient(WebApplicationFactoryClientOptions options) =>
-        TUnitHttpClientFilter.CreateClient(CreateClientCore, options);
+    public HttpClient CreateClient(WebApplicationFactoryClientOptions options)
+    {
+        var client = TUnitHttpClientFilter.CreateClient(CreateClientCore, options);
+
+        // Creating the client puts the listener's address in the factory's own options. Options from
+        // the caller still have the TestServer default, which no Kestrel listener serves.
+        if (UsesKestrelListener && options.BaseAddress == DefaultBaseAddress)
+        {
+            client.BaseAddress = _inner.ClientOptions.BaseAddress;
+        }
+
+        return client;
+    }
+
+    private bool UsesKestrelListener =>
+#if NET10_0_OR_GREATER
+        IsolatedTransport<TEntryPoint>.UsesKestrel(_inner);
+#else
+        _inner.Server is KestrelTestServer;
+#endif
 
     private HttpClient CreateClientCore(DelegatingHandler[] handlers)
     {
@@ -69,6 +89,17 @@ public sealed class TracedWebApplicationFactory<TEntryPoint> : IAsyncDisposable,
         if (IsolatedTransport<TEntryPoint>.UsesKestrel(_inner))
         {
             result.BaseAddress = _inner.ClientOptions.BaseAddress;
+
+            // As with TestServer, the MVC Testing handlers in the chain own cookie and redirect
+            // policy. The network transport's own would apply even when the options turn them off.
+            if (handlers is [.., { InnerHandler: HttpClientHandler transport }])
+            {
+                transport.AllowAutoRedirect = false;
+                if (!OperatingSystem.IsBrowser())
+                {
+                    transport.UseCookies = false;
+                }
+            }
         }
 #endif
         return result;
