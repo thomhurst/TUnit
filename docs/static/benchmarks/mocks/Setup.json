@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-20T02:49:41.584Z",
+  "timestamp": "2026-12-21T02:21:43.398Z",
   "category": "Setup",
   "description": "Mock behavior configuration (returns, matchers)",
   "environment": {
@@ -10,108 +10,108 @@
   "results": [
     {
       "Method": "TUnit.Mocks",
-      "Mean": "241.2 ns",
-      "Error": "3.42 ns",
-      "StdDev": "3.03 ns",
+      "Mean": "200.8 ns",
+      "Error": "1.69 ns",
+      "StdDev": "1.50 ns",
       "Gen0": "0.0753",
-      "Gen1": "-",
+      "Gen1": "0.0002",
       "Allocated": "1264 B"
     },
     {
       "Method": "Imposter",
-      "Mean": "308.2 ns",
-      "Error": "2.90 ns",
-      "StdDev": "2.71 ns",
+      "Mean": "260.7 ns",
+      "Error": "1.42 ns",
+      "StdDev": "1.25 ns",
       "Gen0": "0.0811",
       "Gen1": "-",
       "Allocated": "1360 B"
     },
     {
       "Method": "Mockolate",
-      "Mean": "170.5 ns",
-      "Error": "1.56 ns",
-      "StdDev": "1.30 ns",
+      "Mean": "134.7 ns",
+      "Error": "0.91 ns",
+      "StdDev": "0.81 ns",
       "Gen0": "0.0362",
       "Gen1": "-",
       "Allocated": "608 B"
     },
     {
       "Method": "Moq",
-      "Mean": "258,379.0 ns",
-      "Error": "1,721.40 ns",
-      "StdDev": "1,610.20 ns",
-      "Gen0": "1.4648",
-      "Gen1": "0.9766",
-      "Allocated": "29209 B"
+      "Mean": "118,985.8 ns",
+      "Error": "1,132.22 ns",
+      "StdDev": "945.46 ns",
+      "Gen0": "1.7090",
+      "Gen1": "1.5869",
+      "Allocated": "29337 B"
     },
     {
       "Method": "NSubstitute",
-      "Mean": "6,124.3 ns",
-      "Error": "36.74 ns",
-      "StdDev": "34.37 ns",
+      "Mean": "4,649.8 ns",
+      "Error": "91.95 ns",
+      "StdDev": "86.01 ns",
       "Gen0": "0.5417",
       "Gen1": "0.0076",
       "Allocated": "9184 B"
     },
     {
       "Method": "FakeItEasy",
-      "Mean": "7,350.5 ns",
-      "Error": "53.88 ns",
-      "StdDev": "47.76 ns",
-      "Gen0": "0.6180",
+      "Mean": "5,503.2 ns",
+      "Error": "79.58 ns",
+      "StdDev": "66.45 ns",
+      "Gen0": "0.6256",
       "Gen1": "0.0153",
-      "Allocated": "10386 B"
+      "Allocated": "10506 B"
     },
     {
       "Method": "'TUnit.Mocks (Multiple)'",
-      "Mean": "470.9 ns",
-      "Error": "2.03 ns",
-      "StdDev": "1.80 ns",
+      "Mean": "378.6 ns",
+      "Error": "7.49 ns",
+      "StdDev": "7.36 ns",
       "Gen0": "0.1211",
       "Gen1": "0.0005",
       "Allocated": "2032 B"
     },
     {
       "Method": "'Imposter (Multiple)'",
-      "Mean": "566.8 ns",
-      "Error": "6.12 ns",
-      "StdDev": "5.43 ns",
+      "Mean": "482.1 ns",
+      "Error": "9.41 ns",
+      "StdDev": "10.83 ns",
       "Gen0": "0.1507",
       "Gen1": "0.0010",
       "Allocated": "2536 B"
     },
     {
       "Method": "'Mockolate (Multiple)'",
-      "Mean": "277.5 ns",
-      "Error": "1.74 ns",
-      "StdDev": "1.63 ns",
+      "Mean": "231.3 ns",
+      "Error": "3.87 ns",
+      "StdDev": "3.62 ns",
       "Gen0": "0.0615",
       "Gen1": "-",
       "Allocated": "1032 B"
     },
     {
       "Method": "'Moq (Multiple)'",
-      "Mean": "69,383.9 ns",
-      "Error": "367.38 ns",
-      "StdDev": "343.65 ns",
-      "Gen0": "0.8545",
-      "Gen1": "0.7324",
-      "Allocated": "16271 B"
+      "Mean": "34,653.6 ns",
+      "Error": "176.86 ns",
+      "StdDev": "165.43 ns",
+      "Gen0": "0.9155",
+      "Gen1": "0.8545",
+      "Allocated": "16273 B"
     },
     {
       "Method": "'NSubstitute (Multiple)'",
-      "Mean": "11,999.5 ns",
-      "Error": "77.13 ns",
-      "StdDev": "72.15 ns",
-      "Gen0": "1.2207",
+      "Mean": "9,369.4 ns",
+      "Error": "174.38 ns",
+      "StdDev": "171.27 ns",
+      "Gen0": "1.2360",
       "Gen1": "0.0458",
-      "Allocated": "20652 B"
+      "Allocated": "20819 B"
     },
     {
       "Method": "'FakeItEasy (Multiple)'",
-      "Mean": "7,254.3 ns",
-      "Error": "76.09 ns",
-      "StdDev": "71.18 ns",
+      "Mean": "5,516.2 ns",
+      "Error": "107.78 ns",
+      "StdDev": "140.15 ns",
       "Gen0": "0.6943",
       "Gen1": "0.0153",
       "Allocated": "11637 B"
