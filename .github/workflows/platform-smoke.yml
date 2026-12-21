@@ -91,9 +91,10 @@ jobs:
   apple-smoke:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Apple smoke tests
-    # The .NET 11 Apple workloads require the Xcode minor they were built against (27.2 workloads
-    # need Xcode 27.2), which only the xcode-27 image has. The workloads are unpinned, so when a
-    # .NET servicing release moves them on, move the Xcode and iOS runtime below with them.
+    # The .NET 11 Apple workloads require the Xcode minor they were built against, and only the
+    # xcode-27 image has the Xcode 27 releases. The workloads are unpinned: the job reads the Xcode
+    # they need on every run and selects it, so servicing releases need no workflow change. Only a
+    # move to a new Xcode major needs a new image here.
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -106,24 +107,23 @@ jobs:
           path: ~/.nuget/packages
           key: platform-smoke-${{ runner.os }}-${{ runner.arch }}-Apple-${{ hashFiles('global.json', 'Directory.Packages.props', 'tests/TUnit.PlatformSmoke/TUnit.PlatformSmoke.csproj') }}
           restore-keys: platform-smoke-${{ runner.os }}-${{ runner.arch }}-Apple-
-      - name: Select the installed Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.2.app
-      # Boots in the background while the workloads install and the app builds.
+      - name: Install the Apple workloads
+        id: workloads
+        run: dotnet workload install ios tvos maccatalyst
+      # The workloads only build with the Xcode minor they name, so this follows them.
+      - name: Select the Xcode the workloads require
+        id: xcode
+        run: scripts/Select-WorkloadXcode.sh
+      # Boots in the background while the app builds.
       - name: Start the iOS simulator
         id: ios-simulator
         run: |
-          device=$(xcrun simctl list devices available --json | jq -er '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"] | map(select(.name == "iPhone 17")) | first | .udid // error("Required preinstalled simulator is missing")')
-          xcrun simctl boot "$device"
+          device=$(scripts/Start-AppleSimulator.sh iOS)
           echo "IosDevice=$device" >> "$GITHUB_ENV"
-      # Runs even when the iOS simulator fails to boot, so tvOS and Mac Catalyst still run.
-      - name: Install the Apple workloads
-        id: workloads
-        if: ${{ !cancelled() }}
-        run: dotnet workload install ios tvos maccatalyst
 
       - name: Build the iOS smoke test
         id: ios-build
-        if: ${{ !cancelled() && steps.workloads.outcome == 'success' && steps.ios-simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' && steps.ios-simulator.outcome == 'success' }}
         env:
           SmokePlatform: iOS
         run: dotnet build tests/TUnit.PlatformSmoke -c Debug
@@ -134,26 +134,18 @@ jobs:
         env:
           SmokePlatform: iOS
         run: scripts/Run-AppleSimulatorSmoke.sh "$IosDevice" ios
-      # One simulator at a time: the runner has 7 GB of memory.
-      # Runners on the same image don't all list the same simulators, so take any tvOS device and
-      # create one if the runner has none.
+      # One simulator at a time: the runner has 7 GB of memory. Runs even when the iOS steps
+      # fail, so tvOS and Mac Catalyst still run.
       - name: Swap the iOS simulator for the tvOS one
         id: tvos-simulator
-        if: ${{ !cancelled() && steps.workloads.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         run: |
-          xcrun simctl shutdown "$IosDevice" || true
-          device=$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries[] | select(.key | contains(".SimRuntime.tvOS-")) | .value[]] | first | .udid // empty')
-          if [ -z "$device" ]; then
-            runtime=$(xcrun simctl list runtimes available --json | jq -ec '[.runtimes[] | select(.platform == "tvOS")] | last // error("No tvOS simulator runtime is available")')
-            runtime_id=$(jq -er '.identifier' <<< "$runtime")
-            device_type=$(jq -er '.supportedDeviceTypes[0].identifier' <<< "$runtime")
-            device=$(xcrun simctl create "TUnit tvOS smoke" "$device_type" "$runtime_id")
-          fi
-          xcrun simctl boot "$device"
+          if [ -n "${IosDevice:-}" ]; then xcrun simctl shutdown "$IosDevice" || true; fi
+          device=$(scripts/Start-AppleSimulator.sh tvOS)
           echo "TvosDevice=$device" >> "$GITHUB_ENV"
       - name: Build the tvOS smoke test
         id: tvos-build
-        if: ${{ !cancelled() && steps.workloads.outcome == 'success' && steps.tvos-simulator.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' && steps.tvos-simulator.outcome == 'success' }}
         env:
           SmokePlatform: tvOS
         run: dotnet build tests/TUnit.PlatformSmoke -c Debug
@@ -167,7 +159,7 @@ jobs:
 
       - name: Build the Mac Catalyst smoke test
         id: maccatalyst-build
-        if: ${{ !cancelled() && steps.workloads.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         env:
           SmokePlatform: MacCatalyst
         run: dotnet build tests/TUnit.PlatformSmoke -c Debug
