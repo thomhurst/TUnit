@@ -72,6 +72,30 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Projection_Does_Not_Charge_Memory_Left_By_Completed_Tests_To_The_Rest()
+    {
+        var projection = new TestMemoryProjection();
+        projection.Observe(0.1, 0);
+        // 0.075 for each test, so three more fit below 95%.
+        await Assert.That(projection.Observe(0.7, 8)).IsEqualTo(11);
+        await Assert.That(projection.Observe(0.7, 1)).IsEqualTo(4);
+        await Assert.That(projection.Observe(0.7, 1)).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Projection_Measures_An_Allocation_Hidden_By_Memory_Released_On_Completion()
+    {
+        var projection = new TestMemoryProjection();
+        projection.Observe(0.1, 0);
+        projection.Observe(0.3, 2);
+        projection.Observe(0.3, 1);
+        projection.Observe(0.2, 1);
+
+        // 0.1 measured before the completion and 0.4 since: one more test does not fit.
+        await Assert.That(projection.Observe(0.6, 1)).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Projection_Stops_Measuring_When_The_Whole_Wave_Has_Completed()
     {
         var projection = new TestMemoryProjection();
