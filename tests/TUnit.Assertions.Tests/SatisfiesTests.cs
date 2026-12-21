@@ -90,7 +90,7 @@ public class SatisfiesTests
                 await Assert.That(myModel)
                     .Satisfies(model => model.Value!, assert => assert.IsEqualTo("Blah")!)
             ).Throws<AssertionException>()
-            .WithMessageMatching("""
+            .And.WithMessageMatching("""
                                  *to satisfy*
                                  *received "Hello"*
                                  """);
@@ -122,7 +122,7 @@ public class SatisfiesTests
                         )
                     )
             ).Throws<AssertionException>()
-            .WithMessageMatching(
+            .And.WithMessageMatching(
                 """
                 *to satisfy*
                 *received "Baz"*
@@ -142,7 +142,7 @@ public class SatisfiesTests
                 await Assert.That(myModel)
                     .SatisfiesAsync(async model => await model.Value!, assert => assert.IsEqualTo("Blah")!)
             ).Throws<AssertionException>()
-            .WithMessageMatching("""
+            .And.WithMessageMatching("""
                                  *to satisfy*
                                  *received "Hello"*
                                  """);
@@ -174,7 +174,7 @@ public class SatisfiesTests
                         )
                     )
             ).Throws<AssertionException>()
-            .WithMessageMatching(
+            .And.WithMessageMatching(
                 """
                 *received "Blah"*
                 """
@@ -226,7 +226,7 @@ public class SatisfiesTests
 
         await Assert.That(async () =>
                 await Assert.That(models).All().Satisfy(model => model!.Value, item => item.Contains("o")!)
-        ).Throws<AssertionException>().WithMessageMatching("""
+        ).Throws<AssertionException>().And.WithMessageMatching("""
                                                            *to satisfy*
                                                            *index 1*
                                                            """);
@@ -261,7 +261,7 @@ public class SatisfiesTests
             await Assert.That(users)
                 .All()
                 .Satisfy(u => u.Age, age => age.IsGreaterThan(18))
-        ).Throws<AssertionException>().WithMessageMatching("""
+        ).Throws<AssertionException>().And.WithMessageMatching("""
                                                            *to satisfy*
                                                            *index 1*
                                                            """);
@@ -321,7 +321,7 @@ public class SatisfiesTests
                 l => l.First(),
                 item => item.IsNotNull()
                     .And.Member(i => i.Id, v => v.EqualTo(1)))
-        ).Throws<AssertionException>().WithMessageMatching("""
+        ).Throws<AssertionException>().And.WithMessageMatching("""
                                                            *to satisfy*
                                                            """);
     }

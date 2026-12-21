@@ -137,7 +137,7 @@ public class CollectionAssertionTests
         await Assert.That(async () =>
             await Assert.That(nullItems).IsNotNull().And.Contains(1)
         ).Throws<AssertionException>()
-        .WithMessageContaining("to not be null");
+        .And.WithMessageContaining("to not be null");
     }
 
     [Test]
@@ -148,7 +148,7 @@ public class CollectionAssertionTests
         await Assert.That(async () =>
             await Assert.That(items).IsNull().Or.Contains(99)
         ).Throws<AssertionException>()
-        .WithMessageContaining("to be null");
+        .And.WithMessageContaining("to be null");
     }
 
     [Test]
@@ -322,7 +322,7 @@ public class CollectionAssertionTests
         await Assert.That(async () =>
             await Assert.That(items).All(x => x > 0)
         ).Throws<AssertionException>()
-        .WithMessageContaining("index 2")
+        .And.WithMessageContaining("index 2")
         // Values are formatted with the current culture (e.g. U+2212 MINUS SIGN under sv-SE).
         .And.WithMessageContaining($"[{-5}]");
     }
@@ -335,7 +335,7 @@ public class CollectionAssertionTests
         await Assert.That(async () =>
             await Assert.That(names).All(x => !string.IsNullOrEmpty(x))
         ).Throws<AssertionException>()
-        .WithMessageContaining("index 2")
+        .And.WithMessageContaining("index 2")
         .And.WithMessageContaining("[]");
     }
 
@@ -347,7 +347,7 @@ public class CollectionAssertionTests
         await Assert.That(async () =>
             await Assert.That(items).All(x => x > 0)
         ).Throws<AssertionException>()
-        .WithMessageContaining("index 3")
+        .And.WithMessageContaining("index 3")
         .And.WithMessageContaining($"[{-1}]");
     }
 }

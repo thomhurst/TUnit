@@ -55,7 +55,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("Foo").IsBlankDocumentedStyle())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to be null or empty");
+            .And.WithMessageContaining("Expected to be null or empty");
     }
 
     [Test]
@@ -63,7 +63,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("").IsNotBlankDocumentedStyle())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to not be null or empty");
+            .And.WithMessageContaining("Expected to not be null or empty");
     }
 
     [Test]
@@ -71,7 +71,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That(" ").HasTextDocumentedStyle())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to not be null, empty, or whitespace");
+            .And.WithMessageContaining("Expected to not be null, empty, or whitespace");
     }
 
     [Test]
@@ -79,7 +79,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").BeginsWithTextDocumentedStyle("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to start with 'xyz'");
+            .And.WithMessageContaining("Expected to start with 'xyz'");
     }
 
     [Test]
@@ -87,7 +87,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").LacksTextDocumentedStyle("ell"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to not contain 'ell'");
+            .And.WithMessageContaining("Expected to not contain 'ell'");
     }
 
     [Test]
@@ -95,7 +95,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").HasText("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to contain {text} (xyz)");
+            .And.WithMessageContaining("Expected to contain {text} (xyz)");
     }
 
     [Test]
@@ -103,7 +103,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").HasSuffix("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to end with {suffix}");
+            .And.WithMessageContaining("Expected to end with {suffix}");
     }
 
     [Test]
@@ -111,7 +111,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("Foo").IsEmptyText())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to be \"blank\" \\ empty");
+            .And.WithMessageContaining("Expected to be \"blank\" \\ empty");
     }
 
     [Test]
@@ -119,11 +119,11 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").HasTextSharingMethod("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to contain 'xyz'");
+            .And.WithMessageContaining("Expected to contain 'xyz'");
 
         await Assert.That(async () => await Assert.That("hello").LacksTextDocumentedStyle("ell"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to not contain 'ell'");
+            .And.WithMessageContaining("Expected to not contain 'ell'");
     }
 
     [Test]
@@ -131,11 +131,11 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("Foo").IsVacant())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to be vacant");
+            .And.WithMessageContaining("Expected to be vacant");
 
         await Assert.That(async () => await Assert.That("Foo").IsBlankDocumentedStyle())
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to be null or empty");
+            .And.WithMessageContaining("Expected to be null or empty");
     }
 
     [Test]
@@ -143,7 +143,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").HasWanted("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to contain xyz");
+            .And.WithMessageContaining("Expected to contain xyz");
     }
 
     [Test]
@@ -151,7 +151,7 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").HasPrefix("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to start with xyz");
+            .And.WithMessageContaining("Expected to start with xyz");
     }
 
     [Test]
@@ -159,15 +159,15 @@ public class AssertionFromExpectationMessageTests
     {
         await Assert.That(async () => await Assert.That("hello").EndsWithFirst("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to end with xyz (first)");
+            .And.WithMessageContaining("Expected to end with xyz (first)");
 
         await Assert.That(async () => await Assert.That("hello").EndsWithSecond("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to end with xyz (second)");
+            .And.WithMessageContaining("Expected to end with xyz (second)");
 
         await Assert.That(async () => await Assert.That("hello").EndsWithThird("xyz"))
             .Throws<AssertionException>()
-            .WithMessageContaining("Expected to end with xyz (third)");
+            .And.WithMessageContaining("Expected to end with xyz (third)");
     }
 
     [Test]

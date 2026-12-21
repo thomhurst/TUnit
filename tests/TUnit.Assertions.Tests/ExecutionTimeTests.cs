@@ -23,7 +23,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(action).CompletesWithin(TimeSpan.FromMilliseconds(250))
         ).Throws<AssertionException>()
-        .WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
+        .And.WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
 
         var duration = stopwatch.Elapsed;
 
@@ -50,7 +50,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(action).CompletesWithin(TimeSpan.FromMilliseconds(250))
         ).Throws<AssertionException>()
-        .WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
+        .And.WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
 
         var duration = stopwatch.Elapsed;
 
@@ -94,7 +94,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(() => neverCompletes).CompletesWithin(TimeSpan.FromMilliseconds(250))
         ).Throws<AssertionException>()
-        .WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
+        .And.WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
 
         static async Task<IEnumerable<int>> GetItemsAsync()
         {
@@ -123,7 +123,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(func).CompletesWithin(TimeSpan.FromMilliseconds(250))
         ).Throws<AssertionException>()
-        .WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
+        .And.WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
 
         await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(5));
     }
@@ -145,12 +145,12 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(blocks).CompletesWithin(TimeSpan.FromMilliseconds(50))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but it took too long to complete");
+        .And.WithMessageContaining("but it took too long to complete");
 
         await Assert.That(
             async () => await Assert.That(blocksWithAResult).CompletesWithin(TimeSpan.FromMilliseconds(50))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but it took too long to complete");
+        .And.WithMessageContaining("but it took too long to complete");
     }
 
     [Test]
@@ -170,14 +170,14 @@ public class ExecutionTimeTests
         var exception = await Assert.That(
             async () => await Assert.That(blocksThenFaults).CompletesWithin(TimeSpan.FromMilliseconds(50))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but it took too long to complete");
+        .And.WithMessageContaining("but it took too long to complete");
 
         await Assert.That(exception!.InnerException).IsTypeOf<InvalidOperationException>();
 
         var exceptionWithAResult = await Assert.That(
             async () => await Assert.That(blocksThenFaultsWithAResult).CompletesWithin(TimeSpan.FromMilliseconds(50))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but it took too long to complete");
+        .And.WithMessageContaining("but it took too long to complete");
 
         await Assert.That(exceptionWithAResult!.InnerException).IsTypeOf<InvalidOperationException>();
     }
@@ -190,7 +190,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(neverCompletes).CompletesWithin(TimeSpan.FromMilliseconds(50)).Or.IsNull()
         ).Throws<AssertionException>()
-        .WithMessageContaining("but threw TUnit.Assertions.Conditions.CompletesWithinTimeoutException");
+        .And.WithMessageContaining("but threw TUnit.Assertions.Conditions.CompletesWithinTimeoutException");
     }
 
     [Test]
@@ -213,7 +213,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(pending).CompletesWithin(limit)
         ).Throws<AssertionException>()
-        .WithMessageContaining("but it took too long to complete");
+        .And.WithMessageContaining("but it took too long to complete");
     }
 
     [Test]
@@ -224,7 +224,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(action).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but threw System.OperationCanceledException");
+        .And.WithMessageContaining("but threw System.OperationCanceledException");
     }
 
     [Test]
@@ -235,7 +235,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(() => canceled).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but threw System.Threading.Tasks.TaskCanceledException");
+        .And.WithMessageContaining("but threw System.Threading.Tasks.TaskCanceledException");
     }
 
     [Test]
@@ -246,7 +246,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(canceled).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but threw System.Threading.Tasks.TaskCanceledException");
+        .And.WithMessageContaining("but threw System.Threading.Tasks.TaskCanceledException");
     }
 
     [Test]
@@ -259,7 +259,7 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(neverCompletes).CompletesWithin(TimeSpan.FromMilliseconds(250))
         ).Throws<AssertionException>()
-        .WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
+        .And.WithMessageMatching(StringMatcher.AsRegex(@"Expected action to complete within 250 milliseconds\s+but it took too long to complete"));
 
         await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(5));
     }
@@ -273,12 +273,12 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(faulted).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but threw System.InvalidOperationException: boom");
+        .And.WithMessageContaining("but threw System.InvalidOperationException: boom");
 
         await Assert.That(
             async () => await Assert.That(throwsAtOnce).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("but threw System.InvalidOperationException: at once");
+        .And.WithMessageContaining("but threw System.InvalidOperationException: at once");
     }
 
     [Test]
@@ -328,17 +328,17 @@ public class ExecutionTimeTests
         await Assert.That(
             async () => await Assert.That(action).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("at Assert.That(action).CompletesWithin(TimeSpan.FromSeconds(10))");
+        .And.WithMessageContaining("at Assert.That(action).CompletesWithin(TimeSpan.FromSeconds(10))");
 
         await Assert.That(
             async () => await Assert.That(() => faulted).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("at Assert.That(() => faulted).CompletesWithin(TimeSpan.FromSeconds(10))");
+        .And.WithMessageContaining("at Assert.That(() => faulted).CompletesWithin(TimeSpan.FromSeconds(10))");
 
         await Assert.That(
             async () => await Assert.That(faultedWithResult).CompletesWithin(TimeSpan.FromSeconds(10))
         ).Throws<AssertionException>()
-        .WithMessageContaining("at Assert.That(faultedWithResult).CompletesWithin(TimeSpan.FromSeconds(10))");
+        .And.WithMessageContaining("at Assert.That(faultedWithResult).CompletesWithin(TimeSpan.FromSeconds(10))");
     }
 
     [Test]

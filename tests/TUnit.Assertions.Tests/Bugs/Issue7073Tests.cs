@@ -596,7 +596,7 @@ public class Issue7073Tests
         await Assert.That(() => { _ = EqualsAssertionExtensions.IsEqualTo<string, OneWaySentinelWrapper>(Assert.That("x"), OneWaySentinelWrapper.None); })
 #pragma warning restore TUnitAssertions0002
             .Throws<InvalidOperationException>()
-            .WithMessage("The sentinel has no string value.");
+            .And.WithMessage("The sentinel has no string value.");
     }
 
     // C# runs `implicit operator RoundTripSentinel(string?)` on a null actual value, giving the None
