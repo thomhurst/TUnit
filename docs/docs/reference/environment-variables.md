@@ -205,7 +205,7 @@ export TUNIT_DISABLE_THREADPOOL_TUNING=1
 
 ### TUNIT_DISABLE_JIT_WARMUP
 
-When a test run starts, TUnit compiles the engine's own startup code on a background thread while the test platform is still initializing. This shortens startup, which matters most for short runs. It is skipped on single-core machines and under Native AOT. Set this variable to `1`, `true` or `yes` to turn the behavior off.
+When a test run starts, TUnit compiles its own startup code and the test platform's on up to three background threads while the test platform is still initializing. This shortens startup, which matters most for short runs. It is skipped on single-core machines and under Native AOT. Set this variable to `1`, `true` or `yes` to turn the behavior off.
 
 ```bash
 export TUNIT_DISABLE_JIT_WARMUP=1
@@ -402,7 +402,7 @@ When the same setting is configured in multiple places, TUnit follows this prior
 | `TUNIT_ADAPTIVE_PROFILE` | `--adaptive-profile` | Path to a cross-run adaptive profile file (or `auto`). Experimental |
 | `TUNIT_AUDIT_PARALLEL_CONSTRAINTS` | `--audit-parallel-constraints` | Runs with `[NotInParallel]` and `[ParallelLimiter]` disabled to audit load-only constraints (`1` to enable). Experimental |
 | `TUNIT_DISABLE_THREADPOOL_TUNING` | - | Disables the thread pool starvation monitor (`1` to disable) |
-| `TUNIT_DISABLE_JIT_WARMUP` | - | Disables background compilation of the engine's startup code (`1` to disable) |
+| `TUNIT_DISABLE_JIT_WARMUP` | - | Disables background compilation of startup code (`1` to disable) |
 | `TUNIT_EXECUTION_MODE` | `--reflection` | Selects source-generation (`sourcegeneration`/`aot`) or `reflection` execution mode |
 | `TUNIT_LOG_LEVEL` | `--log-level` | Minimum log level when the flag is not passed |
 | `TUNIT_DISCOVERY_DIAGNOSTICS` | - | Enables discovery-time diagnostics (`1` to enable) |

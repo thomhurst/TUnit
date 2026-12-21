@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using TUnit.Engine.Helpers;
 
@@ -17,6 +18,8 @@ public class JitWarmupTests
     [Arguments("TUnit.Engine.TestExecutor+<<ExecuteAsync>g__Local|3_0>d", "MoveNext", "TUnit.Engine.TestExecutor::ExecuteAsync")]
     [Arguments("TUnit.Engine.TestExecutor+<>c__DisplayClass3_0+<<ExecuteAsync>b__0>d", "MoveNext", "TUnit.Engine.TestExecutor::ExecuteAsync")]
     [Arguments("TUnit.Core.GlobalContext+<>c", "<.cctor>b__2_0", "TUnit.Core.GlobalContext::.cctor")]
+    // The platform's bootstrap is warmed too.
+    [Arguments("Microsoft.Testing.Platform.Builder.TestApplication", "RunAsync", "Microsoft.Testing.Platform.Builder.TestApplication::RunAsync")]
     public async Task ToEntry_Maps_Compiled_Method_To_Source_Method(string typeName, string methodName, string expected)
     {
         await Assert.That(JitWarmup.ToEntry(typeName, methodName)).IsEqualTo(expected);
@@ -25,6 +28,7 @@ public class JitWarmupTests
     [Test]
     // Other assemblies, including generated test sources.
     [Arguments("System.String", "Concat")]
+    [Arguments("Microsoft.Testing.Extensions.TrxReport.TrxReportEngine", "GenerateReportAsync")]
     [Arguments("TUnit.Generated.MyTests__TestSource", ".cctor")]
     // Generic instantiations cannot be prepared from an open type.
     [Arguments("TUnit.Core.TestEntry`1[System.__Canon]", ".ctor")]
@@ -49,6 +53,82 @@ public class JitWarmupTests
 
         await Assert.That(entries.Count).IsGreaterThan(0);
         await Assert.That((double) resolved / entries.Count).IsGreaterThanOrEqualTo(0.9);
+    }
+
+    [Test]
+    public async Task ReadEntriesByType_Keeps_Every_Entry_In_One_Group_Per_Type()
+    {
+        var groups = JitWarmup.ReadEntriesByType();
+        var types = groups.Select(group => group.Select(TypeName).Distinct().Single()).ToList();
+
+        await Assert.That(groups.Sum(group => group.Count)).IsEqualTo(JitWarmup.ReadEntries().Count());
+        // One group per type, in the order the list first mentions them.
+        await Assert.That(types.SequenceEqual(JitWarmup.ReadEntries().Select(TypeName).Distinct())).IsTrue();
+
+        static string TypeName(string entry) => entry[..entry.IndexOf("::", StringComparison.Ordinal)];
+    }
+
+    // New startup code is not in the list until it is re-recorded, and then compiles on the main
+    // thread. This records a real run and compares, so the list cannot quietly fall behind.
+    [Test]
+    public async Task Embedded_Entries_Cover_What_A_Run_Compiles()
+    {
+        var directory = Directory.CreateTempSubdirectory("tunit-jit-warmup-");
+
+        try
+        {
+            var recordPath = Path.Combine(directory.FullName, "recorded.txt");
+            var startInfo = new ProcessStartInfo("dotnet")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                ArgumentList =
+                {
+                    typeof(JitWarmupTests).Assembly.Location,
+                    "--treenode-filter", $"/*/*/{nameof(JitWarmupTests)}/{nameof(ToEntry_Maps_Compiled_Method_To_Source_Method)}*",
+                    "--results-directory", directory.FullName,
+                },
+            };
+            startInfo.Environment["TUNIT_JIT_WARMUP_RECORD"] = recordPath;
+            startInfo.Environment["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = "1";
+            // The child must not add its own results to the CI job's summary.
+            startInfo.Environment.Remove("GITHUB_ACTIONS");
+            startInfo.Environment.Remove("GITHUB_STEP_SUMMARY");
+
+            using var process = Process.Start(startInfo)!;
+            // Only bounds a hang; a healthy run takes a second or two.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            string output;
+
+            try
+            {
+                var standardOutput = process.StandardOutput.ReadToEndAsync(timeout.Token);
+                var standardError = process.StandardError.ReadToEndAsync(timeout.Token);
+                await process.WaitForExitAsync(timeout.Token);
+                output = await standardOutput + await standardError;
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+
+            await Assert.That(process.ExitCode).IsEqualTo(0).Because($"the recorded run should pass. Output:\n{output}");
+
+            var embedded = JitWarmup.ReadEntries().ToHashSet();
+            var recorded = await File.ReadAllLinesAsync(recordPath);
+            var missing = recorded.Where(entry => !embedded.Contains(entry)).ToList();
+
+            await Assert.That(recorded).IsNotEmpty();
+            await Assert.That((double) missing.Count / recorded.Length).IsLessThanOrEqualTo(0.1)
+                .Because($"JitWarmupMethods.txt should be re-recorded; {missing.Count} of {recorded.Length} startup methods are missing:\n{string.Join('\n', missing)}");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Test]
