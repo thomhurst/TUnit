@@ -9,6 +9,10 @@
     <Import Project="..\..\eng\TestProject.props" />
 
     <ItemGroup>
+        <Compile Include="..\SharedTestHelpers\DotNetCli.cs" Link="Shared\DotNetCli.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
         <ProjectReference Include="../../src/TUnit.Impact.Analysis/TUnit.Impact.Analysis.csproj" Aliases="analysis" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" />
         <!-- Runs source generators in an in-memory workspace, as the Impact semantic analysis does. -->

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using TUnit.Engine.Helpers;
+using TUnit.Tests.Shared;
 
 namespace TUnit.UnitTests;
 
@@ -61,7 +62,8 @@ public class JitWarmupTests
         var groups = JitWarmup.ReadEntriesByType();
         var types = groups.Select(group => group.Select(TypeName).Distinct().Single()).ToList();
 
-        await Assert.That(groups.Sum(group => group.Count)).IsEqualTo(JitWarmup.ReadEntries().Count());
+        await Assert.That(groups.SelectMany(group => group).Order(StringComparer.Ordinal)
+            .SequenceEqual(JitWarmup.ReadEntries().Order(StringComparer.Ordinal))).IsTrue();
         // One group per type, in the order the list first mentions them.
         await Assert.That(types.SequenceEqual(JitWarmup.ReadEntries().Select(TypeName).Distinct())).IsTrue();
 
@@ -78,7 +80,7 @@ public class JitWarmupTests
         try
         {
             var recordPath = Path.Combine(directory.FullName, "recorded.txt");
-            var startInfo = new ProcessStartInfo("dotnet")
+            var startInfo = new ProcessStartInfo(DotNetCli.Path)
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
