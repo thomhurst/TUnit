@@ -60,6 +60,57 @@ public class AdaptiveParallelismPolicyTests
     }
 
     [Test]
+    public async Task Projection_Measures_A_Delayed_Allocation_After_Another_Test_Completes()
+    {
+        var projection = new TestMemoryProjection();
+        projection.Observe(0.1, 0);
+        await Assert.That(projection.Observe(0.1, 2)).IsEqualTo(int.MaxValue);
+        await Assert.That(projection.Observe(0.1, 1)).IsEqualTo(int.MaxValue);
+
+        // The remaining test's browser takes 60% of memory. A second one does not fit.
+        await Assert.That(projection.Observe(0.7, 1)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Projection_Stops_Measuring_When_The_Whole_Wave_Has_Completed()
+    {
+        var projection = new TestMemoryProjection();
+        projection.Observe(0.1, 0);
+        projection.Observe(0.1, 2);
+        projection.Observe(0.1, 0);
+
+        await Assert.That(projection.Observe(0.7, 0)).IsEqualTo(int.MaxValue);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Cap_During_A_Raise_On_Trial_Puts_The_Whole_Raise_Back(bool memory)
+    {
+        var simulation = new Simulation(new ParallelismLimits(8, 1, 32));
+        simulation.RunUntilChange();
+        var raised = simulation.Policy.Limit;
+        await Assert.That(simulation.Policy.IsProbing).IsTrue();
+        await Assert.That(raised).IsGreaterThan(9);
+
+        // Room for part of the raise only.
+        if (memory)
+        {
+            simulation.MemoryCeiling = raised - 1;
+        }
+        else
+        {
+            simulation.SharedCeiling = raised - 1;
+        }
+        simulation.Step();
+
+        await Assert.That(simulation.Policy.Limit).IsEqualTo(8);
+        await Assert.That(simulation.Policy.IsProbing).IsFalse();
+        await Assert.That(simulation.Changes[^1].Change)
+            .IsEqualTo(memory ? AdaptiveLimitChange.ProjectedMemoryCap : AdaptiveLimitChange.SharedBudgetCap);
+    }
+
+    [Test]
     public async Task Projection_Needs_A_Measured_Increase_And_A_Current_Reading()
     {
         var projection = new TestMemoryProjection();
@@ -2058,6 +2109,8 @@ public class AdaptiveParallelismPolicyTests
 
         public int MemoryCeiling { get; set; } = int.MaxValue;
 
+        public int SharedCeiling { get; set; } = int.MaxValue;
+
         public double MemoryLoad { get; set; } = 0.3;
 
         public TimeSpan QueueDelay { get; set; }
@@ -2106,6 +2159,7 @@ public class AdaptiveParallelismPolicyTests
                 OwnCoresChangedBasis,
                 BudgetMembers,
                 ProcessShareCountsChildProcesses,
+                SharedCeiling: SharedCeiling,
                 MemoryCeiling: MemoryCeiling));
 
             if (decision.Change == AdaptiveLimitChange.None)

@@ -855,6 +855,13 @@ internal sealed class AdaptiveParallelismPolicy
         var capped = Math.Max(_limits.Minimum, Math.Min(sample.SharedCeiling, _memoryCeiling));
         if (capped < _limit)
         {
+            // A clipped raise was never measured at the limit it is clipped to, and dropping the
+            // trial drops the check for failing tests with it, so none of the raise is kept.
+            if (_trial == AdaptiveLimitChange.Probe)
+            {
+                capped = Math.Min(capped, _limitBeforeTrial);
+            }
+
             _trial = AdaptiveLimitChange.None;
             _physicsTrial = false;
             EndLoweringRun();

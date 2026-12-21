@@ -32,14 +32,18 @@ internal sealed class TestMemoryProjection
             }
             _samplesLeft = 8; // Two seconds at the controller's sampling interval.
         }
-        else if (slots < _previousSlots)
+        else if (slots <= _baselineSlots)
         {
+            // No more tests run than before the wave, so growth has no test to be charged to.
             _samplesLeft = 0;
         }
 
+        // The tests that are left can still allocate, so the wave is watched past a completion.
+        // The reading that comes with one is skipped: its memory may not have been released yet.
+        var testCompleted = slots < _previousSlots;
         _previousSlots = slots;
         _previousUse = used;
-        if (_samplesLeft > 0)
+        if (_samplesLeft > 0 && !testCompleted)
         {
             _samplesLeft--;
             var growth = (used - _baselineUse) / (slots - _baselineSlots);
