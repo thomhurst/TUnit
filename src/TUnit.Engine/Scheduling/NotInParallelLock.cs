@@ -70,7 +70,8 @@ internal sealed class NotInParallelLock : IDisposable
             ExitUnlocked();
         }
 
-        if (!exclusive && addedBy is not null && TryJoin(addedBy))
+        // A cancelled test takes the path below, which observes the token.
+        if (!exclusive && addedBy is not null && !cancellationToken.IsCancellationRequested && TryJoin(addedBy))
         {
             return new ValueTask<Scope>(new Scope(this, ScopeKind.Shared));
         }

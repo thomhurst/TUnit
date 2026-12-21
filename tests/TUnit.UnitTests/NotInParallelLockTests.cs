@@ -126,6 +126,20 @@ public class NotInParallelLockTests
     }
 
     [Test]
+    public async Task ReaderAddedByRunningTest_DoesNotEnterACancelledRun()
+    {
+        using var notInParallel = new NotInParallelLock();
+        notInParallel.Enable();
+        var adder = TestRunnerTests.CreateTest("adder-of-cancelled");
+        using var adderScope = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+        adder.IsInsideSharedLock = true;
+
+        var added = notInParallel.EnterAsync(exclusive: false, new CancellationToken(canceled: true), adder).AsTask();
+
+        await Assert.That(async () => await added.WaitAsync(HangTimeout)).Throws<OperationCanceledException>();
+    }
+
+    [Test]
     public async Task ReaderAddedByFinishedTest_QueuesBehindWriter()
     {
         using var notInParallel = new NotInParallelLock();
