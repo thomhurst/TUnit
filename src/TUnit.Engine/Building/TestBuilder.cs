@@ -333,17 +333,45 @@ internal sealed class TestBuilder : ITestBuilder
 
                             var methodDataLoopIndex = 0;
                             var hasAnyMethodData = false;
+
+                            // A source that throws leaves no state behind for the sources after it.
+                            var contextBeforeSource = contextAccessor.Current.HasStateBag
+                                ? contextAccessor.Current.CreateChild(classDataSource, null)
+                                : null;
+                            Exception? sourceFailure = null;
+                            object?[]? failedClassData = null;
+                            object?[]? failedMethodData = null;
+                            IAsyncEnumerator<Func<Task<object?[]?>>>? methodRows = null;
                             try
                             {
-                                await foreach (var methodDataFactory in GetInitializedDataRowsAsync(
-                                    methodDataSource,
-                                    metadata,
-                                    generatorType: DataGeneratorType.TestParameters,
-                                    testClassInstance: methodDataSource is IAccessesInstanceData ? instanceForMethodDataSources : null,
-                                    classInstanceArguments: classData,
-                                    contextAccessor,
-                                    cancellationToken))
+                                // Not await foreach: only what the source and its rows throw is this source's
+                                // failure. Anything else ends the build of the class row, as it does elsewhere.
+                                while (sourceFailure is null)
                                 {
+                                    try
+                                    {
+                                        methodRows ??= GetInitializedDataRowsAsync(
+                                            methodDataSource,
+                                            metadata,
+                                            generatorType: DataGeneratorType.TestParameters,
+                                            testClassInstance: methodDataSource is IAccessesInstanceData ? instanceForMethodDataSources : null,
+                                            classInstanceArguments: classData,
+                                            contextAccessor,
+                                            cancellationToken).GetAsyncEnumerator(CancellationToken.None);
+
+                                        if (!await methodRows.MoveNextAsync())
+                                        {
+                                            break;
+                                        }
+                                    }
+                                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                                    {
+                                        sourceFailure = ex;
+                                        failedClassData = unclaimedClassRow.TakeUnclaimedObjects();
+                                        break;
+                                    }
+
+                                    var methodDataFactory = methodRows.Current;
                                     hasAnyMethodData = true;
                                     methodDataLoopIndex++;
 
@@ -372,6 +400,12 @@ internal sealed class TestBuilder : ITestBuilder
                                             tests.Add(CreateFailedTestForDataRowError(metadata, reportedException, classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, methodDataLoopIndex, i, unclaimedClassRow.WithLentObjects(classData), rowData, contextAccessor.Current));
                                             continue;
                                         }
+                                        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                                        {
+                                            sourceFailure = ex;
+                                            failedClassData = unclaimedClassRow.WithLentObjects(classData);
+                                            break;
+                                        }
 
                                         var (methodData, methodRowMetadata) = DataUnwrapper.UnwrapWithTypesAndMetadata(methodRow, metadata.MethodMetadata.Parameters);
 
@@ -391,7 +425,17 @@ internal sealed class TestBuilder : ITestBuilder
                                         var finalMetadata = DataSourceMetadataExtractor.Merge(mergedMethodMetadata, mergedClassMetadata);
 
                                         // Initialize method data objects (ObjectInitializer is phase-aware)
-                                        await InitializeClassDataAsync(methodData);
+                                        try
+                                        {
+                                            await InitializeClassDataAsync(methodData);
+                                        }
+                                        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                                        {
+                                            sourceFailure = ex;
+                                            failedClassData = unclaimedClassRow.WithLentObjects(classData);
+                                            failedMethodData = methodData;
+                                            break;
+                                        }
 
                                         // For concrete generic instantiations, check if the data is compatible with the expected types
                                         if (metadata.GenericMethodTypeArguments is { Length: > 0 })
@@ -537,21 +581,32 @@ internal sealed class TestBuilder : ITestBuilder
                                         tests.Add(test);
                                     }
 
-                                    // Resume enumeration against its own context, without factory-written row state.
-                                    contextAccessor.Current = enumerationContext.CreateChild(classDataSource, methodDataSource);
+                                    if (sourceFailure is null)
+                                    {
+                                        // Resume enumeration against its own context, without factory-written row state.
+                                        contextAccessor.Current = enumerationContext.CreateChild(classDataSource, methodDataSource);
+                                    }
                                 }
                             }
-                            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                            finally
+                            {
+                                if (methodRows is not null)
+                                {
+                                    await methodRows.DisposeAsync();
+                                }
+                            }
+
+                            if (sourceFailure is not null)
                             {
                                 // Row indices start at one. Reserve zero for the source itself, even if
                                 // it yielded rows before throwing, so their failures keep distinct IDs.
                                 var failureContext = rowLifetime.ClaimFailureContext();
-                                tests.Add(CreateFailedTestForDataRowError(metadata, ex,
+                                tests.Add(CreateFailedTestForDataRowError(metadata, sourceFailure,
                                     classDataAttributeIndex, classDataLoopIndex, methodDataAttributeIndex, 0, 0,
-                                    methodData: unclaimedClassRow.TakeLentObjects(), rowContext: failureContext));
+                                    failedClassData, failedMethodData, failureContext));
 
-                                // The failed test owns its callbacks and state. Resume from the class source.
-                                contextAccessor.Current = classSourceContext.CreateChild(classDataSource, null);
+                                // The failed test owns its callbacks and state.
+                                contextAccessor.Current = contextBeforeSource ?? classSourceContext.CreateChild(classDataSource, null);
                                 continue;
                             }
 
@@ -617,9 +672,10 @@ internal sealed class TestBuilder : ITestBuilder
                     {
                         // Enumeration may resume on a context whose class cleanup already belongs
                         // to a runnable row. Only the unclaimed row may lend cleanup to this failure.
+                        var unclaimedObjects = unclaimedClassRow.TakeUnclaimedObjects();
                         var failureContext = rowLifetime.ClaimFailureContext();
                         var failedTest = CreateFailedTestForDataGenerationError(metadata, ex,
-                            new TestDataCombination(), methodData: unclaimedClassRow.TakeLentObjects(),
+                            new TestDataCombination(), unclaimedObjects,
                             rowContext: failureContext);
                         tests.Add(failedTest);
                         return tests;
@@ -1320,7 +1376,14 @@ internal sealed class TestBuilder : ITestBuilder
         {
             if (_pending)
             {
+                // The saved events replace the target's. They have no cleanup of their own, so keep
+                // what a method source registered before it failed.
+                var methodCleanup = target.EventsIfCreated?.OnDispose;
                 ApplySavedContextTo(target);
+                if (methodCleanup is not null)
+                {
+                    target.Events.OnDispose = methodCleanup;
+                }
                 ClaimCleanupTo(target);
             }
         }
@@ -1370,6 +1433,18 @@ internal sealed class TestBuilder : ITestBuilder
             var lent = _lent ?? [];
             _lent = null;
             return lent;
+        }
+
+        /// <summary>
+        /// Takes every object of the row that no test holds, fetched or lent, for a failed test to track
+        /// without receiving them. Call it before claiming the row's cleanup, which gives the row up.
+        /// </summary>
+        public object?[]? TakeUnclaimedObjects()
+        {
+            var unclaimed = _data;
+            _data = null;
+            _metadata = null;
+            return WithLentObjects(unclaimed);
         }
 
         /// <summary>

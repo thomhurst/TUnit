@@ -1085,6 +1085,174 @@ public class ClassRowCleanupTests
         }
     }
 
+    [Test]
+    public async Task ConstructorRefetchFailureIsReportedOnceAndNotAgainstMethodSources()
+    {
+        var fetches = 0;
+        var tests = await BuildRowsAsync(
+            new DelegateSource(_ => ++fetches == 1 ? [new object()] : throw new InvalidOperationException("constructor")),
+            new ArgumentsAttribute(), new ArgumentsAttribute(), new ArgumentsAttribute());
+        try
+        {
+            await Assert.That(tests.Length).IsEqualTo(2);
+            await Assert.That(tests[0].Result?.Exception).IsNull();
+            await Assert.That(tests[1].Result!.Exception!.Message).IsEqualTo("constructor");
+        }
+        finally
+        {
+            Release(tests);
+        }
+    }
+
+    [Test]
+    public async Task FailedMethodSourceKeepsItsOwnDisposeCallback()
+    {
+        var disposals = 0;
+        var tests = await BuildRowsAsync(
+            new DelegateSource(context =>
+            {
+                context.Events.OnTestStart += (_, _) => default;
+                return [new object()];
+            }),
+            new DelegateSource(_ => [], context =>
+            {
+                context.Events.OnDispose += (_, _) => { disposals++; return default; };
+                throw new InvalidOperationException("source");
+            }));
+        try
+        {
+            var events = tests.Single().Context.InternalEventsIfCreated!;
+            await Assert.That(events.OnTestStart).IsNotNull();
+            foreach (var callback in events.OnDispose!.InvocationList)
+            {
+                await callback.InvokeAsync(tests[0].Context, tests[0].Context);
+            }
+            await Assert.That(disposals).IsEqualTo(1);
+        }
+        finally
+        {
+            Release(tests);
+        }
+    }
+
+    [Test]
+    [Arguments("enumeration")]
+    [Arguments("factory")]
+    [Arguments("initializer")]
+    public async Task FailedMethodSourceTracksTheObjectsFetchedForIt(string failure)
+    {
+        var constructorArguments = new List<object>();
+        var methodArgument = new DiscoveryInitializer(() => throw new InvalidOperationException(failure));
+        var tests = await BuildRowsAsync(
+            new DelegateSource(_ =>
+            {
+                constructorArguments.Add(new object());
+                return [constructorArguments[^1]];
+            }),
+            new DelegateSource(
+                _ => failure == "factory" ? throw new InvalidOperationException(failure) : [methodArgument],
+                _ =>
+                {
+                    if (failure == "enumeration") throw new InvalidOperationException(failure);
+                }),
+            new ArgumentsAttribute());
+        try
+        {
+            await Assert.That(tests.Length).IsEqualTo(2);
+            await Assert.That(tests[0].Result!.Exception!.Message).IsEqualTo(failure);
+            var tracked = tests[0].Context.TestDetails.UnreceivedDataRowObjects;
+            object[] expected = failure == "initializer" ? [constructorArguments[0], methodArgument] : [constructorArguments[0]];
+            await Assert.That(tracked.SequenceEqual(expected)).IsTrue();
+
+            // The next source gets a constructor argument of its own.
+            await Assert.That(tests[1].Result?.Exception).IsNull();
+            await Assert.That(constructorArguments.Count).IsEqualTo(2);
+            await Assert.That(tests[1].Context.TestDetails.TestClassArguments.Single()).IsSameReferenceAs(constructorArguments[1]);
+        }
+        finally
+        {
+            Release(tests);
+        }
+    }
+
+    [Test]
+    public async Task SourceAfterAFailedOneSeesClassRowStateButNotTheFailedSourcesState()
+    {
+        TestBuilderContextAccessor? accessor = null;
+        bool? sawReady = null;
+        bool? sawFailed = null;
+        var tests = await BuildRowsAsync(
+            new DelegateSource(_ => [new DiscoveryInitializer(() => accessor!.Current.StateBag["ready"] = true)], onMetadata: metadata => accessor = metadata.TestBuilderContext),
+            new DelegateSource(_ => [], context =>
+            {
+                context.StateBag["failed"] = true;
+                throw new InvalidOperationException("source");
+            }),
+            new DelegateSource(_ => [], context =>
+            {
+                sawReady = context.StateBag.ContainsKey("ready");
+                sawFailed = context.StateBag.ContainsKey("failed");
+            }));
+        try
+        {
+            await Assert.That(tests.Length).IsEqualTo(2);
+            await Assert.That(sawReady).IsEqualTo(true);
+            await Assert.That(sawFailed).IsEqualTo(false);
+        }
+        finally
+        {
+            Release(tests);
+        }
+    }
+
+    private static async Task<AbstractExecutableTest[]> BuildRowsAsync(IDataSourceAttribute classSource, params IDataSourceAttribute[] methodSources)
+    {
+        var current = TestContext.Current!;
+        var builder = (ITestBuilder)current.ServiceProvider.GetService(typeof(ITestBuilder))!;
+        var metadata = new TestMetadata<ClassRowCleanupTests>
+        {
+            TestClassType = typeof(ClassRowCleanupTests),
+            TestMethodName = current.TestDetails.MethodName,
+            TestName = "Rows of " + current.TestDetails.MethodName,
+            FilePath = "Unknown",
+            LineNumber = 0,
+            AttributeFactory = () => [],
+            MethodMetadata = current.TestDetails.MethodMetadata,
+            DataSources = methodSources,
+            ClassDataSources = [classSource],
+            PropertyDataSources = [],
+            InstanceFactory = (_, _) => new ClassRowCleanupTests(),
+            InvokeTypedTest = (_, _, _) => ValueTask.CompletedTask
+        };
+        return (await builder.BuildTestsFromMetadataAsync(metadata, new TestBuildingContext(false, null))).ToArray();
+    }
+
+    private static void Release(AbstractExecutableTest[] tests)
+    {
+        foreach (var test in tests)
+        {
+            test.Context.RemoveFromRegistry();
+            test.Context.Dispose();
+        }
+    }
+
+    private sealed class DelegateSource(
+        Func<TestBuilderContext, object?[]> factory,
+        Action<TestBuilderContext>? enumerate = null,
+        Action<DataGeneratorMetadata>? onMetadata = null) : Attribute, IDataSourceAttribute
+    {
+        public bool SkipIfEmpty { get; set; }
+        public bool DeferEnumeration { get; set; }
+
+        public async IAsyncEnumerable<Func<Task<object?[]?>>> GetDataRowsAsync(DataGeneratorMetadata metadata)
+        {
+            await Task.CompletedTask;
+            onMetadata?.Invoke(metadata);
+            enumerate?.Invoke(metadata.TestBuilderContext.Current);
+            yield return () => Task.FromResult<object?[]?>(factory(metadata.TestBuilderContext.Current));
+        }
+    }
+
     private sealed class ThrowingIteratorSource(string message = "Class iterator failure", bool yieldBeforeThrow = false) : Attribute, IDataSourceAttribute
     {
         public bool SkipIfEmpty { get; set; }
