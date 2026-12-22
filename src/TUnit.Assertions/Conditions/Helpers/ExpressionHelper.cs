@@ -41,9 +41,9 @@ internal static class ExpressionHelper
         return "value";
     }
 
-    // The index of the bracket that closes the one before start, or the length of the code. Brackets of nested calls and
-    // inside strings and characters do not count.
-    private static int FindClosingBracket(string code, int start)
+    // The index of the bracket that closes the one before start, or the length of the code. Brackets of nested calls, inside
+    // strings and characters, and in the format of an interpolation, which is text, do not count.
+    private static int FindClosingBracket(string code, int start, bool isInterpolation = false)
     {
         var depth = 0;
         for (var i = start; i < code.Length; i++)
@@ -64,6 +64,9 @@ internal static class ExpressionHelper
                 case '"' or '\'':
                     i = FindClosingQuote(code, i);
                     break;
+                case ':' when isInterpolation && depth == 0:
+                    var end = code.IndexOf('}', i);
+                    return end < 0 ? code.Length : end;
             }
         }
 
@@ -96,7 +99,7 @@ internal static class ExpressionHelper
             }
             else if (isInterpolated && code[i] == '{')
             {
-                i = isDoubled ? i + 1 : FindClosingBracket(code, i + 1);
+                i = isDoubled ? i + 1 : FindClosingBracket(code, i + 1, isInterpolation: true);
             }
         }
 
@@ -107,17 +110,42 @@ internal static class ExpressionHelper
             start > 0 && code[start - 1] == prefix || (start > 1 && code[start - 1] is '@' or '$' && code[start - 2] == prefix);
     }
 
-    // A raw string ends at as many quotes as it starts with.
+    // A raw string ends at as many quotes as it starts with. An interpolation in it starts with as many braces as the string
+    // has $ in front; fewer braces are text.
     private static int FindClosingRawQuotes(string code, int start)
     {
-        var contentStart = start;
-        while (contentStart < code.Length && code[contentStart] == '"')
+        var quotes = CountRepeated(code, start);
+        var dollars = 0;
+        while (dollars < start && code[start - dollars - 1] == '$')
         {
-            contentStart++;
+            dollars++;
         }
 
-        var quotes = code.Substring(start, contentStart - start);
-        var end = code.IndexOf(quotes, contentStart, StringComparison.Ordinal);
-        return end < 0 ? code.Length : end + quotes.Length - 1;
+        for (var i = start + quotes; i < code.Length;)
+        {
+            var count = CountRepeated(code, i);
+            if (code[i] == '"' && count >= quotes)
+            {
+                return i + quotes - 1;
+            }
+
+            i = dollars > 0 && code[i] == '{' && count >= dollars
+                ? FindClosingBracket(code, i + count, isInterpolation: true)
+                : i + count;
+        }
+
+        return code.Length;
+    }
+
+    // How many times the character at start is repeated.
+    private static int CountRepeated(string code, int start)
+    {
+        var end = start;
+        while (end < code.Length && code[end] == code[start])
+        {
+            end++;
+        }
+
+        return end - start;
     }
 }

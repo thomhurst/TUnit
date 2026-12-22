@@ -1034,8 +1034,7 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// The generated expression for the failure text. A string, or a type that can hold one, gets quotes when its text
-    /// is blank, which would otherwise show as nothing.
+    /// The generated expression for the failure text. A blank string, which would otherwise show as nothing, gets quotes.
     /// </summary>
     private static string GetFoundMessage(TargetTypeData targetType)
     {
@@ -1045,7 +1044,8 @@ public sealed class MethodAssertionGenerator : IIncrementalGenerator
             return found;
         }
 
-        var foundOrBlank = $"string.IsNullOrWhiteSpace($\"{{value}}\") ? $\"found \\\"{{value}}\\\"\" : {found}";
+        // No pattern variable: an inlined method body can have one with the same name
+        var foundOrBlank = $"value is string && string.IsNullOrWhiteSpace(value as string) ? $\"found \\\"{{value}}\\\"\" : {found}";
         return targetType.IsNullable ? foundOrBlank : $"value is null ? \"found null\" : {foundOrBlank}";
     }
 

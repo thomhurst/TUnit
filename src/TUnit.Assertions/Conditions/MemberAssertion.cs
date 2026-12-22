@@ -185,7 +185,7 @@ internal class TypeErasedAssertion<T> : Assertion<object?>
         return AssertionResult.Passed;
     }
 
-    protected override string GetExpectation() => _innerAssertion.InternalGetExpectation();
+    protected override string GetExpectation() => _innerAssertion.GetExpectationWithReason();
 }
 
 /// <summary>
@@ -304,7 +304,7 @@ internal class CombinedAndAssertion<TObject> : Assertion<object?>
 
     protected override string GetExpectation()
     {
-        return $"{_pendingAssertion.InternalGetExpectation()} AND {_memberAssertion.InternalGetExpectation()}";
+        return $"{_pendingAssertion.GetExpectationWithReason()} AND {_memberAssertion.InternalGetExpectation()}";
     }
 }
 
@@ -358,14 +358,16 @@ internal class CombinedOrAssertion<TObject> : Assertion<object?>
         catch (Exception secondException)
         {
             // Both failed, throw combined error
+            var failures = $"1) {firstException.Message}\n2) {secondException.Message}";
             throw AssertionException.Create(
-                $"Both conditions failed:\n1) {firstException.Message}\n2) {secondException.Message}",
-                AssertionException.GetCause(firstException) ?? AssertionException.GetCause(secondException));
+                $"Both conditions failed:\n{failures}",
+                AssertionException.GetCause(firstException) ?? AssertionException.GetCause(secondException),
+                failure: $"both conditions failed:\n{failures}");
         }
     }
 
     protected override string GetExpectation()
     {
-        return $"{_pendingAssertion.InternalGetExpectation()} OR {_memberAssertion.InternalGetExpectation()}";
+        return $"{_pendingAssertion.GetExpectationWithReason()} OR {_memberAssertion.InternalGetExpectation()}";
     }
 }

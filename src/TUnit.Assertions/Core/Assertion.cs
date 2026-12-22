@@ -258,12 +258,12 @@ public abstract class Assertion<TValue> : IAssertion
     protected Exception CreateException(AssertionResult result)
     {
         var failure = $"""
-            but {result.Message}
+            {result.Message}
 
             at {Context.ExpressionBuilder}
             """;
 
-        return AssertionException.Create(GetExpectationWithReason(), failure, result.Exception);
+        return AssertionException.CreateFromExpectation(GetExpectationWithReason(), failure, result.Exception);
     }
 
     /// <summary>

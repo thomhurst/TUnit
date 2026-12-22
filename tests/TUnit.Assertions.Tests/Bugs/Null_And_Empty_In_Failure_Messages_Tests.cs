@@ -70,6 +70,15 @@ public class Null_And_Empty_In_Failure_Messages_Tests
     }
 
     [Test]
+    public async Task Generated_Assertion_Formats_The_Value_Once()
+    {
+        var value = new CountedToString();
+
+        await AssertMessage(async () => await Assert.That((object)value).IsNull(), "to be null", "found text 1");
+        await AssertMessage(async () => await Assert.That(value).HasGenericText<CountedToString>(), "to have text", "found text 2");
+    }
+
+    [Test]
     public async Task Satisfies()
     {
         await AssertMessage(async () => await Assert.That(Null).Satisfies(value => value == "a"), "to satisfy value => value == \"a\"", "received null");
@@ -198,6 +207,13 @@ public class Null_And_Empty_In_Failure_Messages_Tests
         {
             yield return item;
         }
+    }
+
+    private sealed class CountedToString
+    {
+        private int _calls;
+
+        public override string ToString() => $"text {++_calls}";
     }
 
     private sealed class Formattable : IFormattable

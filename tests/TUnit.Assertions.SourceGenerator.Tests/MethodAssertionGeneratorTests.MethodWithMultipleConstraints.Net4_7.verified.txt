@@ -46,7 +46,7 @@ public sealed class String_HasProperty_T_Assertion<T> : Assertion<string>
         var result = value!.HasProperty<T>(_value);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()

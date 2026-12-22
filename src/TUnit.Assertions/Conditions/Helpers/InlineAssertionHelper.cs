@@ -26,7 +26,9 @@ internal static class InlineAssertionHelper
         }
         catch (Exception ex)
         {
-            return (AssertionResult.Failed(ex.Message, AssertionException.GetCause(ex)), resultingAssertion);
+            // The caller shows the expectation of the inner assertion as its own.
+            var message = (ex as AssertionException)?.Failure ?? ex.Message;
+            return (AssertionResult.Failed(message, AssertionException.GetCause(ex)), resultingAssertion);
         }
     }
 }

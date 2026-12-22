@@ -327,7 +327,7 @@ public class CollectionCountWithInlineAssertionAssertion<TCollection, TItem> : C
     {
         if (_innerAssertion != null)
         {
-            return $"count {_innerAssertion.InternalGetExpectation()}";
+            return $"count {_innerAssertion.GetExpectationWithReason()}";
         }
 
         return "to satisfy count assertion";

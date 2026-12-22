@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using TUnit.Assertions.Core;
 
 namespace TUnit.Assertions.Tests.Bugs;
 
@@ -95,6 +97,56 @@ public class Failure_Message_Wording_Tests
             "Expected to be greater than 1, because one\n\tand to be less than 9, because two\n\tand to be 6, because three\nbut found 5");
     }
 
+    // The failure of a member chain has both failures in it, each with its own "but ".
+    [Test]
+    public async Task Chain_After_A_Member_Or_Shows_Both_Failures()
+    {
+        var order = new Order(5);
+
+        var exception = await Assert.ThrowsAsync<AssertionException>(async () =>
+        {
+            using (Assert.Multiple())
+            {
+                await Assert.That(order).IsNull().Because("one").Or.Member(x => x.Id, id => id.IsEqualTo(6).Because("two")).And.IsNotNull().Because("three");
+            }
+        });
+
+        var at = "\n\nat " + exception!.Message.NormalizeLineEndings().Split("\n\nat ")[^1];
+        await Assert.That(exception.Message.NormalizeLineEndings()).IsEqualTo(
+            "Expected to be null, because one OR to be 6, because two\n\tand to not be null, because three\nbut both conditions failed:\n" +
+            $"1) Expected to be null, because one\nbut found Order {{ Id = 5 }}{at}\n" +
+            $"2) Expected to be 6, because two\nbut found 5{at}");
+    }
+
+    [Test]
+    public async Task Chain_Shows_The_Reason_Inside_A_Member_Count_Or_Length()
+    {
+        var order = new Order(5);
+        string[] names = ["a", "b"];
+
+        await AssertMessage(
+            async () => await Assert.That(order).IsNull().Or.Member(x => x.Id, id => id.IsEqualTo(6).Because("one")).Or.IsNull().Because("two"),
+            "Expected to be null OR to be 6, because one\n\tor to be null, because two\nbut found Order { Id = 5 }");
+
+        await AssertMessage(
+            async () =>
+            {
+                using (Assert.Multiple())
+                {
+                    await Assert.That(order).IsNotNull().Because("one").And.Member(x => x.Id, id => id.IsEqualTo(6).Because("two")).And.IsNotNull();
+                }
+            },
+            "Expected to not be null, because one AND to be 6, because two\n\tand to not be null\nbut found 5");
+
+        await AssertMessage(
+            async () => await Assert.That(names).Count((IAssertionSource<int> count) => count.IsEqualTo(3).Because("one")),
+            "Expected count to be 3, because one\nbut found 2");
+
+        await AssertMessage(
+            async () => await Assert.That("ab").Length(length => length.IsEqualTo(3).Because("one")),
+            "Expected length to be 3, because one\nbut found 2");
+    }
+
     // A failure without an expectation of its own stays as it is, also when its text has "but ", and keeps its stack trace.
     [Test]
     public async Task Chain_Keeps_A_Failure_Without_An_Expectation()
@@ -110,6 +162,8 @@ public class Failure_Message_Wording_Tests
         await Assert.That(or.StackTrace!).Contains(nameof(FailWithBut));
     }
 
+    // Inlined, it would not be in the stack trace.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool FailWithBut()
     {
         Assert.Fail("everything but this");
@@ -140,12 +194,19 @@ public class Failure_Message_Wording_Tests
         await AssertSource(async () => await Assert.That(GetOrder(5, @"\")).IsEquivalentTo(new Order(6)), "GetOrder(5, @\"\\\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, @""")")).IsEquivalentTo(new Order(6)), "GetOrder(5, @\"\"\")\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, """a")""")).IsEquivalentTo(new Order(6)), "GetOrder(5, \"\"\"a\")\"\"\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, """a" b(c""")).IsEquivalentTo(new Order(6)), "GetOrder(5, \"\"\"a\" b(c\"\"\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, $"{Text(")")})")).IsEquivalentTo(new Order(6)), "GetOrder(5, $\"{Text(\")\")})\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, $"{{){name}")).IsEquivalentTo(new Order(6)), "GetOrder(5, $\"{{){name}\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, $@"\{name})")).IsEquivalentTo(new Order(6)), "GetOrder(5, $@\"\\{name})\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, @$"\{name})")).IsEquivalentTo(new Order(6)), "GetOrder(5, @$\"\\{name})\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, $@"{Text(")")})")).IsEquivalentTo(new Order(6)), "GetOrder(5, $@\"{Text(\")\")})\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, @$"{name}\")).IsEquivalentTo(new Order(6)), "GetOrder(5, @$\"{name}\\\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $"""{Text(""" ) """)})""")).IsEquivalentTo(new Order(6)), "GetOrder(5, $\"\"\"{Text(\"\"\" ) \"\"\")})\"\"\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $$"""{({{Text("""{""")}}}""")).IsEquivalentTo(new Order(6)), "GetOrder(5, $$\"\"\"{({{Text(\"\"\"{\"\"\")}}}\"\"\")");
+        await AssertSource(async () => await Assert.That(name == "a" ? GetOrder(id: 5) : GetOrder(6)).IsEquivalentTo(new Order(6)), "name == \"a\" ? GetOrder(id: 5) : GetOrder(6)");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $"{Text(text: "})")}")).IsEquivalentTo(new Order(6)), "GetOrder(5, $\"{Text(text: \"})\")}\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $"{name:(}")).IsEquivalentTo(new Order(6)), "GetOrder(5, $\"{name:(}\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $$"""{{name:(}}""")).IsEquivalentTo(new Order(6)), "GetOrder(5, $$\"\"\"{{name:(}}\"\"\")");
         await AssertSource(async () => await Assert.That(GetOrder(5, ')', '\'', '"')).IsEquivalentTo(new Order(6)), "GetOrder(5, ')', '\\'', '\"')");
         await AssertSource(async () => await Assert.That(new[] { GetOrder(5) }[0]).IsEquivalentTo(new Order(6)), "new[] { GetOrder(5) }[0]");
     }
