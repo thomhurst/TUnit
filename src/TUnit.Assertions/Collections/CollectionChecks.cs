@@ -474,8 +474,8 @@ public static class CollectionChecks
     /// <summary>
     /// Counts the items of a sequence in one pass, up to <paramref name="limit"/> items. When reaching the limit fails the
     /// assertion, it reads on to count the items for the message, up to <see cref="CountedForMessage"/> and one more that
-    /// shows that the sequence goes on. The first items are kept for the message, up to one whose <c>Current</c> throws;
-    /// the others are only counted, without reading the current item.
+    /// shows that the sequence goes on. From the limit on, the assertion has failed already: an exception of the sequence is
+    /// named in the message. Before it, and in an assertion that passes at the limit, it is thrown.
     /// </summary>
     private static CountedItems<TItem> ReadUpTo<TItem>(ICollectionAdapter<TItem> adapter, long limit, bool failsAtLimit)
     {
@@ -485,36 +485,75 @@ public static class CollectionChecks
         }
 
         var readLimit = failsAtLimit ? Math.Max(limit, CountedForMessage + 1) : limit;
+        var (counted, thrown) = Read(adapter, readLimit, capacity: (int) Math.Min(limit, PreviewItems));
+
+        if (thrown is not null && (!failsAtLimit || counted.Count < limit || thrown is OperationCanceledException))
+        {
+            ExceptionDispatchInfo.Capture(thrown).Throw();
+        }
+
+        return counted;
+    }
+
+    /// <summary>
+    /// Reads a sequence up to <paramref name="readLimit"/> items and disposes its enumerator. The first items are kept for
+    /// the message, up to one whose <c>Current</c> throws; the others are only counted, without reading the current item.
+    /// An exception of the sequence itself is returned, not thrown.
+    /// </summary>
+    private static (CountedItems<TItem> Counted, Exception? Thrown) Read<TItem>(ICollectionAdapter<TItem> adapter, long readLimit, int capacity)
+    {
+        IEnumerator<TItem>? enumerator = null;
         List<TItem>? firstItems = null;
         Exception? itemError = null;
+        Exception? thrown = null;
         var read = 0L;
+        var isTotal = false;
+
         try
         {
-            using var enumerator = adapter.AsEnumerable().GetEnumerator();
+            enumerator = adapter.AsEnumerable().GetEnumerator();
             while (read < readLimit)
             {
                 if (!enumerator.MoveNext())
                 {
-                    return new CountedItems<TItem>(read, IsTotal: true, firstItems, itemError);
+                    isTotal = true;
+                    break;
                 }
 
                 if (read < PreviewItems && itemError is null)
                 {
-                    firstItems ??= new List<TItem>((int) Math.Min(limit, PreviewItems));
+                    firstItems ??= new List<TItem>(capacity);
                     itemError = AddCurrent(enumerator, firstItems);
                 }
 
                 read++;
             }
         }
-        catch (Exception exception) when (failsAtLimit && read >= limit && exception is not OperationCanceledException)
+        catch (Exception exception)
         {
-            // The assertion has failed already: the sequence ends here, and the message names the exception. At the read
-            // limit only disposing the enumerator can throw: the sequence goes on.
-            return new CountedItems<TItem>(read, IsTotal: read < readLimit, firstItems, itemError ?? exception);
+            thrown = exception;
+            isTotal = true;
         }
 
-        return new CountedItems<TItem>(read, IsTotal: false, firstItems, itemError);
+        thrown = Dispose(enumerator, thrown);
+        return (new CountedItems<TItem>(read, isTotal, firstItems, itemError ?? thrown), thrown);
+    }
+
+    /// <summary>
+    /// Disposes the enumerator, and returns the exception that counts: a cancellation, otherwise the first one. A
+    /// <c>using</c> would replace the exception of the read, also a cancellation, by the one of the disposal.
+    /// </summary>
+    private static Exception? Dispose(IDisposable? enumerator, Exception? thrown)
+    {
+        try
+        {
+            enumerator?.Dispose();
+            return thrown;
+        }
+        catch (Exception exception)
+        {
+            return thrown is null || exception is OperationCanceledException ? exception : thrown;
+        }
     }
 
     /// <summary>
@@ -572,21 +611,13 @@ public static class CollectionChecks
     /// </summary>
     private static CountedItems<TItem> ReadFirstItems<TItem>(ICollectionAdapter<TItem> adapter, long count)
     {
-        var items = new List<TItem>(PreviewItems);
-        try
+        var (read, thrown) = Read(adapter, PreviewItems, capacity: PreviewItems);
+        if (thrown is OperationCanceledException)
         {
-            using var enumerator = adapter.AsEnumerable().GetEnumerator();
-            while (items.Count < PreviewItems && enumerator.MoveNext())
-            {
-                items.Add(enumerator.Current);
-            }
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return new CountedItems<TItem>(count, IsTotal: true, items, exception);
+            ExceptionDispatchInfo.Capture(thrown).Throw();
         }
 
-        return new CountedItems<TItem>(count, IsTotal: true, items);
+        return new CountedItems<TItem>(count, IsTotal: true, read.FirstItems ?? [], read.ReadError);
     }
 
     /// <summary>

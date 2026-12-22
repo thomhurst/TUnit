@@ -112,20 +112,22 @@ public class Count_Assertion_Failure_Message_Tests
         private readonly bool _throwsAtEnd = throwsAtEnd;
     }
 
-    /// <summary>A sequence of 1, 2, 3, ... that throws when its enumerator is disposed.</summary>
-    private class ThrowsWhenDisposed(int count, Exception? exception = null) : IEnumerable<int>
+    /// <summary>
+    /// A sequence of 1, 2, 3, ... that throws when its enumerator is disposed, and optionally already after its last item.
+    /// </summary>
+    private class ThrowsWhenDisposed(int count, Exception? exception = null, Exception? atEnd = null) : IEnumerable<int>
     {
-        public IEnumerator<int> GetEnumerator() => new Enumerator(count, exception ?? new InvalidOperationException("disposed"));
+        public IEnumerator<int> GetEnumerator() => new Enumerator(count, exception ?? new InvalidOperationException("disposed"), atEnd);
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-        private sealed class Enumerator(int last, Exception exception) : IEnumerator<int>
+        private sealed class Enumerator(int last, Exception exception, Exception? atEnd) : IEnumerator<int>
         {
             public int Current { get; private set; }
 
             object System.Collections.IEnumerator.Current => Current;
 
-            public bool MoveNext() => ++Current <= last;
+            public bool MoveNext() => ++Current <= last || (atEnd is null ? false : throw atEnd);
 
             public void Reset() => Current = 0;
 
@@ -134,7 +136,7 @@ public class Count_Assertion_Failure_Message_Tests
     }
 
     /// <summary>A collection that knows its count and throws when its enumerator is disposed.</summary>
-    private sealed class CollectionThatThrowsWhenDisposed(int count) : ThrowsWhenDisposed(count), IReadOnlyCollection<int>
+    private sealed class CollectionThatThrowsWhenDisposed(int count, Exception? atEnd = null) : ThrowsWhenDisposed(count, atEnd: atEnd), IReadOnlyCollection<int>
     {
         public int Count { get; } = count;
     }
@@ -487,6 +489,41 @@ public class Count_Assertion_Failure_Message_Tests
         await Assert.That(async () => await Assert.That(endless).HasAtMost(2)).Throws<OperationCanceledException>();
         await Assert.That(async () => await Assert.That(endless).HasSingleItem()).Throws<OperationCanceledException>();
         await Assert.That(async () => await Assert.That(endless).IsEmpty()).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task A_Cancellation_Is_Not_Hidden_By_An_Exception_When_Disposed()
+    {
+        var canceled = new OperationCanceledException("canceled");
+        var lazy = new ThrowsWhenDisposed(3, atEnd: canceled);
+
+        await Assert.That(async () => await Assert.That(lazy).HasAtMost(2)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(lazy).HasAtMost(2).Or.HasAtLeast(0)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(lazy).HasCount(5)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(new CollectionThatThrowsWhenDisposed(3, atEnd: canceled)).HasAtMost(2))
+            .Throws<OperationCanceledException>();
+
+        // Also the other way around: canceled when disposed, after an exception of the sequence.
+        var canceledWhenDisposed = new ThrowsWhenDisposed(3, canceled, atEnd: new InvalidOperationException("read too far"));
+        await Assert.That(async () => await Assert.That(canceledWhenDisposed).HasAtMost(2)).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task The_Exception_Of_The_Sequence_Is_Not_Replaced_When_Disposed()
+    {
+        var atEnd = new InvalidOperationException("read too far");
+
+        var failure = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(new ThrowsWhenDisposed(3, atEnd: atEnd)).HasAtMost(2));
+        await Assert.That(failure!.InnerException).IsSameReferenceAs(atEnd);
+
+        failure = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(new CollectionThatThrowsWhenDisposed(3, atEnd: atEnd)).HasAtMost(2));
+        await Assert.That(failure!.InnerException).IsSameReferenceAs(atEnd);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await Assert.That(new ThrowsWhenDisposed(3, atEnd: atEnd)).HasCount(5));
+        await Assert.That(thrown).IsSameReferenceAs(atEnd);
     }
 
     [Test]
