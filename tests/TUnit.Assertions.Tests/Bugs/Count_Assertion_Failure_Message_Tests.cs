@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using TUnit.Assertions.Abstractions;
+using TUnit.Assertions.Adapters;
+using TUnit.Assertions.Collections;
 
 namespace TUnit.Assertions.Tests.Bugs;
 
@@ -68,7 +71,7 @@ public class Count_Assertion_Failure_Message_Tests
     }
 
     /// <summary>A sequence of 0, 1, 2, ... that counts how often its Current is read, and throws there from an item on.</summary>
-    private sealed class CurrentCounting(int count, int throwsFrom) : IEnumerable<int>
+    private sealed class CurrentCounting(int count, int throwsFrom, Exception? exception = null, bool throwsAtEnd = false) : IEnumerable<int>
     {
         public int CurrentReads { get; private set; }
 
@@ -85,13 +88,13 @@ public class Count_Assertion_Failure_Message_Tests
                 get
                 {
                     owner.CurrentReads++;
-                    return _index >= owner._throwsFrom ? throw new InvalidOperationException("current") : _index;
+                    return _index >= owner._throwsFrom ? throw owner._exception : _index;
                 }
             }
 
             object System.Collections.IEnumerator.Current => Current;
 
-            public bool MoveNext() => ++_index < owner._count;
+            public bool MoveNext() => ++_index < owner._count || (owner._throwsAtEnd ? throw new InvalidOperationException("end") : false);
 
             public void Reset() => _index = -1;
 
@@ -103,6 +106,65 @@ public class Count_Assertion_Failure_Message_Tests
         private readonly int _count = count;
 
         private readonly int _throwsFrom = throwsFrom;
+
+        private readonly Exception _exception = exception ?? new InvalidOperationException("current");
+
+        private readonly bool _throwsAtEnd = throwsAtEnd;
+    }
+
+    /// <summary>A sequence of 1, 2, 3, ... that throws when its enumerator is disposed.</summary>
+    private class ThrowsWhenDisposed(int count, Exception? exception = null) : IEnumerable<int>
+    {
+        public IEnumerator<int> GetEnumerator() => new Enumerator(count, exception ?? new InvalidOperationException("disposed"));
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private sealed class Enumerator(int last, Exception exception) : IEnumerator<int>
+        {
+            public int Current { get; private set; }
+
+            object System.Collections.IEnumerator.Current => Current;
+
+            public bool MoveNext() => ++Current <= last;
+
+            public void Reset() => Current = 0;
+
+            public void Dispose() => throw exception;
+        }
+    }
+
+    /// <summary>A collection that knows its count and throws when its enumerator is disposed.</summary>
+    private sealed class CollectionThatThrowsWhenDisposed(int count) : ThrowsWhenDisposed(count), IReadOnlyCollection<int>
+    {
+        public int Count { get; } = count;
+    }
+
+    /// <summary>An adapter of another library that counts by reading the sequence.</summary>
+    private sealed class CountingAdapter<T>(IEnumerable<T> source) : ICollectionAdapter<T>
+    {
+        public int Count => source.Count();
+
+        public bool IsEmpty => !source.Any();
+
+        public string? Description => null;
+
+        public IEnumerable<T> AsEnumerable() => source;
+    }
+
+    /// <summary>An adapter with an index, whose items need not be enumerated to count them.</summary>
+    private sealed class IndexedAdapter(int count) : ICollectionAdapter<int>, IIndexable<int>
+    {
+        public int Count => count;
+
+        public int Length => count;
+
+        public bool IsEmpty => count == 0;
+
+        public string? Description => null;
+
+        public int this[int index] => index;
+
+        public IEnumerable<int> AsEnumerable() => throw new InvalidOperationException("enumerated");
     }
 
     private static IEnumerable<int> ThreeItemsThenCanceled()
@@ -134,13 +196,13 @@ public class Count_Assertion_Failure_Message_Tests
         throw new InvalidOperationException("read too far");
     }
 
-    private static IEnumerable<int> Once(params int[] items)
+    private static IEnumerable<T> Once<T>(params T[] items)
     {
         var reads = 0;
 
         return Read();
 
-        IEnumerable<int> Read()
+        IEnumerable<T> Read()
         {
             if (++reads > 1)
             {
@@ -373,6 +435,103 @@ public class Count_Assertion_Failure_Message_Tests
     }
 
     [Test]
+    public async Task A_Sequence_That_Throws_When_Disposed_Is_Named_With_Its_Exception()
+    {
+        const string threw = ", then the sequence threw InvalidOperationException";
+        const string goesOn = $"[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...]{threw}";
+        var endless = new ThrowsWhenDisposed(int.MaxValue - 1);
+        var three = new ThrowsWhenDisposed(3);
+
+        // Disposed at the item that shows that the sequence goes on.
+        await AssertMessage(async () => await Assert.That(endless).HasAtMost(2), "to have at most 2 item(s)", $"found more than 1000: {goesOn}");
+        await AssertMessage(async () => await Assert.That(endless).HasCount(3), "to have count 3", $"received more than 1000: {goesOn}");
+        await AssertMessage(async () => await Assert.That(endless).HasCountBetween(1, 2), "to have count between 1 and 2",
+            $"found more than 1000: {goesOn}");
+        await AssertMessage(async () => await Assert.That(endless).HasSingleItem(), "to have exactly one item",
+            $"received more than 1000 item(s): {goesOn}");
+        await AssertMessage(async () => await Assert.That(endless).IsEmpty(), "to be empty", $"collection contains items: {goesOn}");
+
+        // Disposed at the end of the sequence.
+        await AssertMessage(async () => await Assert.That(three).HasAtMost(2), "to have at most 2 item(s)", $"found 3: [1, 2, 3]{threw}");
+
+        // A collection that knows its count, read for the message only.
+        await AssertMessage(async () => await Assert.That(new CollectionThatThrowsWhenDisposed(15)).HasAtMost(2), "to have at most 2 item(s)",
+            $"found 15: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, and 5 more...]{threw}");
+        await AssertMessage(async () => await Assert.That(new CollectionThatThrowsWhenDisposed(3)).HasAtMost(2), "to have at most 2 item(s)",
+            $"found 3: [1, 2, 3]{threw}");
+
+        var exception = await Assert.ThrowsAsync<AssertionException>(async () => await Assert.That(endless).HasAtMost(2));
+        await Assert.That(exception!.InnerException).IsTypeOf<InvalidOperationException>();
+        await Assert.That(exception.InnerException!.Message).IsEqualTo("disposed");
+    }
+
+    [Test]
+    public async Task An_Exception_When_Disposed_Is_Not_Hidden_By_A_Passing_Assertion()
+    {
+        var three = new ThrowsWhenDisposed(3);
+
+        await Assert.That(async () => await Assert.That(three).HasAtLeast(2)).Throws<InvalidOperationException>();
+        await Assert.That(async () => await Assert.That(three).HasAtLeast(3)).Throws<InvalidOperationException>();
+        await Assert.That(async () => await Assert.That(three).HasAtMost(3)).Throws<InvalidOperationException>();
+        await Assert.That(async () => await Assert.That(three).HasCount(3)).Throws<InvalidOperationException>();
+        await Assert.That(async () => await Assert.That(three).HasCountBetween(1, 3)).Throws<InvalidOperationException>();
+        await Assert.That(async () => await Assert.That(new ThrowsWhenDisposed(1)).HasSingleItem()).Throws<InvalidOperationException>();
+        await Assert.That(async () => await Assert.That(new ThrowsWhenDisposed(0)).IsEmpty()).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task A_Cancellation_When_Disposed_Is_Not_Caught()
+    {
+        var endless = new ThrowsWhenDisposed(int.MaxValue - 1, new OperationCanceledException("disposed"));
+
+        await Assert.That(async () => await Assert.That(endless).HasAtMost(2)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(endless).HasSingleItem()).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(endless).IsEmpty()).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task An_Adapter_Widened_To_A_Base_Type_Reads_A_Lazy_Sequence_Once()
+    {
+        // ICollectionAdapter<out TItem> is covariant, so the checks can get an EnumerableAdapter<string> as adapter of object.
+        ICollectionAdapter<object> Widened(params string[] items) => new EnumerableAdapter<string>(Once(items));
+
+        await Assert.That(CollectionChecks.CheckHasSingleItem(Widened("a"), out var item).IsPassed).IsTrue();
+        await Assert.That(item).IsEqualTo("a");
+        await Assert.That(CollectionChecks.CheckHasAtLeast(Widened("a", "b"), 2).IsPassed).IsTrue();
+        await Assert.That(CollectionChecks.CheckHasAtMost(Widened("a", "b"), 1).Message).IsEqualTo("found 2: [a, b]");
+        await Assert.That(CollectionChecks.CheckIsEmpty(Widened("a", "b")).Message).IsEqualTo("collection contains items: [a, b]");
+
+        ICollectionAdapter<object> endless = new EnumerableAdapter<string>(Endless().Select(number => $"{number}"));
+        await Assert.That(CollectionChecks.CheckHasAtLeast(endless, 2).IsPassed).IsTrue();
+    }
+
+    [Test]
+    public async Task An_Adapter_That_Counts_By_Reading_Is_Read_Once()
+    {
+        await Assert.That(CollectionChecks.CheckHasSingleItem(new CountingAdapter<int>(Once(7)), out var item).IsPassed).IsTrue();
+        await Assert.That(item).IsEqualTo(7);
+        await Assert.That(CollectionChecks.CheckHasAtMost(new CountingAdapter<int>(Once(1, 2)), 1).Message).IsEqualTo("found 2: [1, 2]");
+        await Assert.That(CollectionChecks.CheckHasAtLeast(new CountingAdapter<int>(Endless()), 2).IsPassed).IsTrue();
+    }
+
+    [Test]
+    public async Task An_Adapter_With_An_Index_Knows_Its_Count()
+    {
+        ICollectionAdapter<object> memory = new ReadOnlyMemoryAdapter<string>(new[] { "a", "b" });
+        ICollectionAdapter<object> list = new ListAdapter<string>(["a", "b"]);
+
+        foreach (var adapter in new[] { memory, list })
+        {
+            await Assert.That(CollectionChecks.CheckHasAtLeast(adapter, 2).IsPassed).IsTrue();
+            await Assert.That(CollectionChecks.CheckHasAtMost(adapter, 1).Message).IsEqualTo("found 2: [a, b]");
+        }
+
+        // Memory copies its items when it is enumerated: the length decides.
+        await Assert.That(CollectionChecks.CheckHasAtLeast(new IndexedAdapter(2), 2).IsPassed).IsTrue();
+        await Assert.That(CollectionChecks.CheckIsEmpty(new IndexedAdapter(0)).IsPassed).IsTrue();
+    }
+
+    [Test]
     public async Task A_Sequence_That_Can_Be_Read_Once()
     {
         await AssertMessage(async () => await Assert.That(Once(1, 2, 3)).IsEmpty(), "to be empty", "collection contains items: [1, 2, 3]");
@@ -469,7 +628,7 @@ public class Count_Assertion_Failure_Message_Tests
         await Assert.That(sequence).HasCount(1000);
         await Assert.That(sequence.CurrentReads).IsEqualTo(10);
 
-        // An item past the first ten whose Current throws is never read: the checks pass, as when Current is not read.
+        // An item past the first ten is never read.
         await Assert.That(lateThrowing).HasCount(15);
         await Assert.That(lateThrowing).HasAtMost(15);
         await Assert.That(lateThrowing).HasAtLeast(15);
@@ -496,18 +655,65 @@ public class Count_Assertion_Failure_Message_Tests
             "found 15: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, and 5 more...]");
         await Assert.That(lateThrowing.CurrentReads).IsEqualTo(10);
         await AssertMessage(async () => await Assert.That(earlyThrowing).HasAtMost(1), "to have at most 1 item(s)",
-            "found 3: [0, 1, 2], then the sequence threw InvalidOperationException");
+            "found 15: [0, 1, 2], then the sequence threw InvalidOperationException");
+        await Assert.That(earlyThrowing.CurrentReads).IsEqualTo(4);
     }
 
     [Test]
-    public async Task An_Item_Whose_Current_Throws_Is_Not_Counted_In_The_Message()
+    [Arguments(0)]
+    [Arguments(2)]
+    public async Task An_Item_Whose_Current_Throws_Does_Not_Change_What_Passes(int throwsFrom)
     {
-        var sequence = new CurrentCounting(count: 5, throwsFrom: 2);
+        var sequence = new CurrentCounting(count: 5, throwsFrom);
 
-        await AssertMessage(
-            async () => await Assert.That(sequence).HasSingleItem(),
-            "to have exactly one item",
-            "received 2 item(s): [0, 1], then the sequence threw InvalidOperationException");
+        await Assert.That(sequence).HasCount(5);
+        await Assert.That(sequence).HasAtLeast(1);
+        await Assert.That(sequence).HasAtLeast(5);
+        await Assert.That(sequence).HasAtMost(5);
+        await Assert.That(sequence).HasCountBetween(1, 5);
+    }
+
+    [Test]
+    public async Task An_Item_Whose_Current_Throws_Ends_The_List_But_Not_The_Count()
+    {
+        const string threw = ", then the sequence threw InvalidOperationException";
+        var two = new CurrentCounting(count: 5, throwsFrom: 2);
+        var none = new CurrentCounting(count: 5, throwsFrom: 0);
+        var endless = new CurrentCounting(count: int.MaxValue, throwsFrom: 2);
+
+        await AssertMessage(async () => await Assert.That(two).HasSingleItem(), "to have exactly one item", $"received 5 item(s): [0, 1]{threw}");
+        await AssertMessage(async () => await Assert.That(two).HasAtLeast(6), "to have at least 6 item(s)", $"found 5: [0, 1]{threw}");
+        await AssertMessage(async () => await Assert.That(two).HasCount(4), "to have count 4", $"received 5: [0, 1]{threw}");
+        await AssertMessage(async () => await Assert.That(two).IsEmpty(), "to be empty", $"collection contains items: [0, 1]{threw}");
+        await AssertMessage(async () => await Assert.That(none).HasAtMost(4), "to have at most 4 item(s)", $"found 5{threw}");
+        await AssertMessage(async () => await Assert.That(endless).HasAtMost(4), "to have at most 4 item(s)", $"found more than 1000: [0, 1]{threw}");
+
+        var exception = await Assert.ThrowsAsync<AssertionException>(async () => await Assert.That(two).HasAtMost(4));
+        await Assert.That(exception!.InnerException!.Message).IsEqualTo("current");
+
+        // Of two exceptions, the first is named.
+        exception = await Assert.ThrowsAsync<AssertionException>(
+            async () => await Assert.That(new CurrentCounting(count: 5, throwsFrom: 2, throwsAtEnd: true)).HasAtMost(4));
+        await Assert.That(exception!.InnerException!.Message).IsEqualTo("current");
+    }
+
+    [Test]
+    public async Task A_Cancellation_Thrown_By_Current_Is_Not_Caught()
+    {
+        var sequence = new CurrentCounting(count: 5, throwsFrom: 2, new OperationCanceledException("current"));
+
+        await Assert.That(async () => await Assert.That(sequence).HasAtMost(1)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(sequence).HasAtMost(5)).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task A_Single_Item_Whose_Current_Throws_Cannot_Be_Returned()
+    {
+        // HasSingleItem returns the item: there is one, so the exception is not a wrong count.
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await Assert.That(new CurrentCounting(count: 1, throwsFrom: 0)).HasSingleItem());
+
+        await Assert.That(exception!.Message).IsEqualTo("current");
     }
 
     [Test]
