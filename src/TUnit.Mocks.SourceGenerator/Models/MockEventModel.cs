@@ -95,6 +95,7 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             && OverrideAccessModifier == other.OverrideAccessModifier
             && IsStaticAbstract == other.IsStaticAbstract
             && IsSignatureAccessibleFromAssembly == other.IsSignatureAccessibleFromAssembly
+            && RaiseParametersPubliclyNameable == other.RaiseParametersPubliclyNameable
             && OwnerTypeIndex == other.OwnerTypeIndex
             && RaiseParameterList == other.RaiseParameterList
             && ObsoleteAttribute == other.ObsoleteAttribute;
@@ -113,6 +114,7 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             hash = hash * 31 + AdditionalExplicitInterfaceNames.GetHashCode();
             hash = hash * 31 + OverrideAccessModifier.GetHashCode();
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
+            hash = hash * 31 + RaiseParametersPubliclyNameable.GetHashCode();
             hash = hash * 31 + ObsoleteAttribute.GetHashCode();
             hash = hash * 31 + OwnerTypeIndex;
             return hash;
