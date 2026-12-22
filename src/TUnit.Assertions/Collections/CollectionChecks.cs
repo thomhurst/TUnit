@@ -230,17 +230,11 @@ public static class CollectionChecks
     public static AssertionResult CheckHasSingleItem<TItem>(ICollectionAdapter<TItem> adapter, out TItem? singleItem)
     {
         singleItem = default;
-        var counted = CountUpTo(adapter, limit: 2, failsAtLimit: true);
+        var counted = CountUpTo(adapter, limit: 2, failsAtLimit: true, needsFirstItem: true);
         if (counted is { Count: 1, FirstItems: null })
         {
-            // A collection that knows its count: its item is still to be read.
-            counted = ReadUpTo(UnreadItems(adapter, counted), limit: 2, failsAtLimit: true);
-        }
-
-        if (counted is { IsTotal: true, Count: 1, ReadError: { } readError })
-        {
-            // There is one item, but it cannot be returned.
-            ExceptionDispatchInfo.Capture(readError).Throw();
+            // A collection that knows its count: only its item is still to be read.
+            counted = ReadUpTo(UnreadItems(adapter, counted), limit: 1, failsAtLimit: false, needsFirstItem: true) with { IsTotal = true };
         }
 
         if (counted is not { IsTotal: true, Count: 1, FirstItems: [var item] })
@@ -480,10 +474,11 @@ public static class CollectionChecks
     /// Counts the items of a collection: with its own count when it knows it, otherwise with
     /// <see cref="ReadUpTo{TItem}"/>.
     /// </summary>
-    private static CountedItems<TItem> CountUpTo<TItem>(ICollectionAdapter<TItem> adapter, long limit, bool failsAtLimit)
+    private static CountedItems<TItem> CountUpTo<TItem>(
+        ICollectionAdapter<TItem> adapter, long limit, bool failsAtLimit, bool needsFirstItem = false)
         => TryGetCount(adapter, out var count, out var source)
             ? new CountedItems<TItem>(count, IsTotal: true, source)
-            : ReadUpTo(source, limit, failsAtLimit);
+            : ReadUpTo(source, limit, failsAtLimit, needsFirstItem);
 
     /// <summary>
     /// The items of a collection that knows its count, of which none is read yet.
@@ -507,7 +502,7 @@ public static class CollectionChecks
     /// shows that the sequence goes on. From the limit on, the assertion has failed already, so an exception of the sequence
     /// is for the message. Before it, and in an assertion that passes at the limit, the count is not known: it throws.
     /// </summary>
-    private static CountedItems<TItem> ReadUpTo<TItem>(IEnumerable<TItem> source, long limit, bool failsAtLimit)
+    private static CountedItems<TItem> ReadUpTo<TItem>(IEnumerable<TItem> source, long limit, bool failsAtLimit, bool needsFirstItem = false)
     {
         if (limit <= 0)
         {
@@ -515,11 +510,11 @@ public static class CollectionChecks
         }
 
         var readLimit = failsAtLimit ? Math.Max(limit, CountedForMessage + 1) : limit;
-        var (counted, sequenceThrew) = Read(source, readLimit, capacity: (int) Math.Min(limit, PreviewItems));
+        var (counted, thrown) = Read(source, limit, readLimit, needsFirstItem);
 
-        if (sequenceThrew && (!failsAtLimit || counted.Count < limit))
+        if (thrown is not null && (!failsAtLimit || counted.Count < limit))
         {
-            ExceptionDispatchInfo.Capture(counted.ReadError!).Throw();
+            ExceptionDispatchInfo.Capture(thrown).Throw();
         }
 
         return counted;
@@ -527,12 +522,16 @@ public static class CollectionChecks
 
     /// <summary>
     /// Reads a sequence up to <paramref name="readLimit"/> items and disposes its enumerator. The first items are kept for
-    /// the message, up to one whose <c>Current</c> throws; the others are only counted, without reading the current item.
-    /// Nothing is thrown: the exception that counts is returned with the items, and whether the sequence itself threw, not
-    /// only <c>Current</c>, which a count does not need.
+    /// the message; the others are only counted, without reading <c>Current</c>. A count does not need <c>Current</c>, so
+    /// when it throws, the list ends there and the count goes on to <paramref name="limit"/>. Past the limit, items are only
+    /// read for the message, so that ends as well. An exception of the sequence itself is returned, not thrown.
     /// </summary>
-    private static (CountedItems<TItem> Counted, bool SequenceThrew) Read<TItem>(
-        IEnumerable<TItem> source, long readLimit, int capacity, bool stopAtItemError = false)
+    /// <param name="source">The sequence.</param>
+    /// <param name="limit">The number of items that decides the assertion.</param>
+    /// <param name="readLimit">The number of items to read at most.</param>
+    /// <param name="needsFirstItem">Whether the assertion returns the first item: then its <c>Current</c> is part of the sequence.</param>
+    private static (CountedItems<TItem> Counted, Exception? Thrown) Read<TItem>(
+        IEnumerable<TItem> source, long limit, long readLimit, bool needsFirstItem = false)
     {
         IEnumerator<TItem>? enumerator = null;
         List<TItem>? firstItems = null;
@@ -544,7 +543,7 @@ public static class CollectionChecks
         try
         {
             enumerator = source.GetEnumerator();
-            while (read < readLimit && !(stopAtItemError && itemError is not null))
+            while (read < readLimit && (itemError is null || read < limit))
             {
                 if (!enumerator.MoveNext())
                 {
@@ -554,8 +553,13 @@ public static class CollectionChecks
 
                 if (read < PreviewItems && itemError is null)
                 {
-                    firstItems ??= new List<TItem>(capacity);
+                    firstItems ??= new List<TItem>((int) Math.Min(limit, PreviewItems));
                     itemError = AddCurrent(enumerator, firstItems);
+                    if (itemError is not null && needsFirstItem && read == 0)
+                    {
+                        thrown = itemError;
+                        break;
+                    }
                 }
 
                 read++;
@@ -577,7 +581,7 @@ public static class CollectionChecks
             thrown = CancellationOrFirst(thrown, exception);
         }
 
-        return (new CountedItems<TItem>(read, isTotal, source, firstItems, CancellationOrFirst(itemError, thrown)), thrown is not null);
+        return (new CountedItems<TItem>(read, isTotal, source, firstItems, CancellationOrFirst(itemError, thrown)), thrown);
     }
 
     /// <summary>
@@ -629,8 +633,8 @@ public static class CollectionChecks
         if (counted.FirstItems is null)
         {
             // Not more items than the count: another thread may have added some since.
-            var listed = (int) Math.Min(counted.Count, PreviewItems);
-            read = Read(UnreadItems(adapter, counted), listed, listed, stopAtItemError: true).Counted with { Count = counted.Count, IsTotal = true };
+            var listed = Math.Min(counted.Count, PreviewItems);
+            read = Read(UnreadItems(adapter, counted), limit: 0, readLimit: listed).Counted with { Count = counted.Count, IsTotal = true };
         }
 
         if (read.ReadError is OperationCanceledException)
