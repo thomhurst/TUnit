@@ -22,7 +22,11 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
     private readonly Dictionary<string, bool> _canFollow = new(Repository.PathsComparer);
     private readonly ChangeScope _scope = new(projects, changes, source);
     // Without an analyzed change, such as in a full run, any type can have changed.
-    private readonly bool _typesUnknown = source.MayRebind || source.Changed.Count == 0 && source.Touched.Types.Count == 0 && changes.All(f => !source.IsOpaque(f)) ||
+    private readonly bool _typesUnknown = source.MayRebind ||
+        source.Changed.Count == 0 && source.Touched.Types.Count == 0 && source.Touched.Members.Count == 0 &&
+        source.Touched.MembersChanged.Count == 0 && source.Touched.Resources.Count == 0 &&
+        !source.HasAnalyzerInputChanges && !source.HasResxChanges &&
+        changes.All(f => !source.IsOpaque(f)) ||
         new ChangeScope(projects, changes, source).TypesUnknown;
 
     private (string? Hit, string? Unknown) Follow(ProjectInfo project, ImpactTest test)
@@ -36,7 +40,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var key = (project.Path, MethodKey(test));
         if (!_reached.TryGetValue(key, out var result))
         {
-            _reached[key] = result = source.Reach!.Follow(test.Class.Replace('+', '.'), test.Method, assemblies, source.Changed, source.Touched);
+            _reached[key] = result = source.Reach!.Follow(test.Class.Replace('+', '.'), test.Method, assemblies, source.Changed, source.Touched, project.Assemblies);
         }
 
         return result;
@@ -110,7 +114,7 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var follow = !_full && !testEdits && CanFollow(project);
         if (_full || !testEdits && !follow && _affected.ContainsKey(project.Path) && changes.Any(project.Inputs.Contains))
         {
-            return "Project input or build graph changed";
+            return "Project input or build graph changed" + (Why(project) is { } changed ? $" ({changed})" : "");
         }
 
         if (changes.Length == 0 && active.Count == 0)
@@ -123,7 +127,8 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         var reached = follow ? Follow(project, test) : default;
         if (reached.Hit != null)
         {
-            return reached.Hit.Contains("::", StringComparison.Ordinal) ? $"Can run changed {reached.Hit}" : $"Can use changed type {reached.Hit}";
+            return reached.Hit.StartsWith(Reachability.AssemblyAttributes, StringComparison.Ordinal) ? $"Can run changed assembly attributes of {reached.Hit[Reachability.AssemblyAttributes.Length..]}"
+                : reached.Hit.Contains("::", StringComparison.Ordinal) ? $"Can run changed {reached.Hit}" : $"Can use changed type {reached.Hit}";
         }
 
         var reaches = !follow && (semantic || coverage) ? source.ReachesChange(MethodKey(test), out unresolved) : null;
@@ -197,10 +202,24 @@ internal sealed class TestPlanner(ProjectInfo[] projects, ImpactConfig config, S
         }
 
         return selected.Reason + (!pruneSemantic ? "" :
-            !Precise(project) ? " (semantic analysis cannot narrow this change)" :
+            !Precise(project) ? " (semantic analysis cannot narrow this change" + (Why(project) is { } why ? ": " + why : "") + ")" :
             Unresolved(project) ? " (the project or a dependency could not be analyzed)" :
             sharedSetup ? " (a hook, constructor, data source or dispatched member may reach the change)" :
             unresolved != null ? $" (cannot follow every call in {unresolved})" : "");
+    }
+
+    /// <summary>Which changed file keeps the project from being narrowed, and why. Null when no single file does.</summary>
+    private string? Why(ProjectInfo project)
+    {
+        if (_scope.ChangesBuild(project))
+        {
+            return "a project that takes part in its build changed";
+        }
+
+        var relevant = _scope.Relevant(project);
+        var file = relevant.Where(file => source.OpaqueReason(file) != null).Order(StringComparer.Ordinal).FirstOrDefault();
+        return file != null ? $"{file} cannot be compared: {source.OpaqueReason(file)}"
+            : pruneSemantic ? source.ModelConfigurationReason(relevant) : null;
     }
 
     private bool MatchesType(string name) => _typesUnknown || name.Contains('`') || source.TouchesLink(name) ||

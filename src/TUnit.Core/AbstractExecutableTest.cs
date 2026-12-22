@@ -30,6 +30,14 @@ public abstract class AbstractExecutableTest
     // avoiding a per-test scan over ParallelConstraints in the hot path.
     internal bool RequiresGlobalNotInParallelLock { get; set; }
 
+    // Set once at grouping time for keyed [NotInParallel] tests. TestRunner takes these keys
+    // when it runs the test inline as another test's dependency, which bypasses the keyed
+    // scheduler.
+    internal IReadOnlyList<string> ConstraintKeys { get; set; } = [];
+
+    // ConstraintKeys of this test and of everything it depends on. Cached by ConstraintKeyGate.
+    internal IReadOnlyList<string>? SubtreeConstraintKeys { get; set; }
+
     // Set by the scheduler for tests that either have dependencies or are the target of
     // another test's dependency. These tests can be reached from both the scheduler and
     // dependency recursion, so TestRunner must keep using its execution dedup ledger.
@@ -40,6 +48,14 @@ public abstract class AbstractExecutableTest
     // it runs inline, waits for a [ParallelLimiter] or for a test that is already running,
     // and takes one again afterwards. Only the flow that runs the test reads or writes this.
     internal bool HoldsParallelSlot { get; set; }
+
+    // The test that added this one while it ran, or null. It can be waiting for this test, so
+    // NotInParallelLock lets this test join it ahead of a queued global [NotInParallel] test.
+    internal AbstractExecutableTest? AddedBy { get; init; }
+
+    // Whether this test runs inside the shared side of NotInParallelLock. TestRunner clears it
+    // before the test leaves the lock; other tests' flows read it, under the lock's state lock.
+    internal volatile bool IsInsideSharedLock;
 
     // Stopwatch ticks spent inside [Before(Test)] hooks for this execution, read by
     // TestRunner when adaptive telemetry is active.

@@ -25,6 +25,8 @@ internal sealed record ProjectInfo
     public HashSet<string> Assemblies { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Outputs { get; } = [];
     public HashSet<string> RestoreAssets { get; } = new(Repository.PathsComparer);
+    // Assemblies that the project references by path, such as a HintPath.
+    public HashSet<string> BinaryReferences { get; } = new(Repository.PathsComparer);
     public Dictionary<string, FrameworkPackageReferences> FrameworkPackages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Packages { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Sources { get; } = [];
@@ -40,8 +42,30 @@ internal sealed record ProjectInfo
     // Inputs and references that only the merge base has. They select tests, but do not describe the current sources.
     public HashSet<string> BaselineInputs { get; } = new(Repository.PathsComparer);
     public HashSet<string> BaselineReferences { get; } = new(Repository.PathsComparer);
+    // Compile items that only the merge base has, such as a deleted wildcard file: restoring it rebuilds the merge base's compilation.
+    public HashSet<string> BaselineSources { get; } = new(Repository.PathsComparer);
     // References that the output does not load, such as source generators.
     public HashSet<string> BuildReferences { get; } = new(Repository.PathsComparer);
+    // Compile-time-only inputs read by analyzers or source generators (AdditionalFiles, EditorConfigFiles, GlobalAnalyzerConfigFiles).
+    public HashSet<string> AnalyzerInputs { get; } = new(Repository.PathsComparer);
+    // The roles within AnalyzerInputs, as the evaluation listed them: analyzer configs (EditorConfigFiles, GlobalAnalyzerConfigFiles
+    // and the .editorconfig files above the project) and AdditionalFiles. A file can have both. Restoring a deleted file uses these.
+    public HashSet<string> AnalyzerConfigs { get; } = new(Repository.PathsComparer);
+    public HashSet<string> AdditionalFiles { get; } = new(Repository.PathsComparer);
+    // Inputs that can be read at run time (EmbeddedResource, Content, RepositoryInput, CopyToOutputDirectory None, custom inputItems).
+    public HashSet<string> RuntimeInputs { get; } = new(Repository.PathsComparer);
+    // Embedded .resx files mapped to their neutral resource base names (e.g. "Lib.Messages"). A file can have several: one per
+    // target framework that names it differently, or the names of both naming conventions when the evaluation cannot tell which applies.
+    public Dictionary<string, HashSet<string>> EmbeddedResources { get; } = new(Repository.PathsComparer);
+    // .resx files that a project also uses as something other than an embedded resource, such as copied Content: code can read
+    // them from disk, so an entry-level comparison does not describe every use.
+    public HashSet<string> NonEmbeddedResx { get; } = new(Repository.PathsComparer);
+    // Source files whose contents decide an evaluated value, such as the C# file that names a dependent .resx. A content edit
+    // to one changes the evaluation, so the graph cache re-evaluates the project when one changes.
+    public HashSet<string> NamingInputs { get; } = new(Repository.PathsComparer);
+    // The SHA-256 of each naming input's bytes as evaluation read them, so the graph cache stores the digest of the text that
+    // decided the name, not of a later edit.
+    public Dictionary<string, string> NamingDigests { get; } = new(Repository.PathsComparer);
 }
 
 internal sealed record Component

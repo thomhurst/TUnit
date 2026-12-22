@@ -54,8 +54,8 @@
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.Zipkin" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <PackageVersion Include="OpenTelemetry" Version="1.20.1" />
@@ -81,7 +81,7 @@
     <PackageVersion Include="Grpc.Core.Api" Version="2.85.0" />
     <PackageVersion Include="MassTransit" Version="9.3.1" />
     <PackageVersion Include="Serilog.Sinks.Seq" Version="9.2.0" />
-    <PackageVersion Include="AWSSDK.SQS" Version="4.1.100" />
+    <PackageVersion Include="AWSSDK.SQS" Version="4.1.100.1" />
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
     <!-- Public Aspire libraries retain .NET 8 support; integration tests override this to exercise Aspire 17. -->
@@ -99,7 +99,7 @@
     <PackageVersion Include="FsCheck" Version="3.6.0" />
     <PackageVersion Include="FSharp.Core" Version="10.1.405" />
     <PackageVersion Include="Humanizer" Version="3.0.10" />
-    <PackageVersion Include="MessagePack" Version="4.1.1" />
+    <PackageVersion Include="MessagePack" Version="4.1.2" />
     <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="9.0.10" />
     <PackageVersion Include="Microsoft.Build" Version="18.9.6" />
     <PackageVersion Include="Microsoft.Build.Locator" Version="1.11.2" />
@@ -119,7 +119,7 @@
     <PackageVersion Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.7.23" />
     <PackageVersion Include="Microsoft.Kiota.Abstractions" Version="2.2.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <PackageVersion Include="Microsoft.Playwright" Version="1.66.0" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />
     <PackageVersion Include="Microsoft.TemplateEngine.Authoring.TemplateVerifier" Version="11.0.101" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CrashDump" Version="2.5.3" />
@@ -136,9 +136,9 @@
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <PackageVersion Include="Moq" Version="4.21.0" />
     <PackageVersion Include="System.Threading.Channels" Version="9.0.0" />
-    <PackageVersion Include="ModularPipelines.DotNet" Version="4.2.0" />
-    <PackageVersion Include="ModularPipelines.Git" Version="4.2.0" />
-    <PackageVersion Include="ModularPipelines.GitHub" Version="4.2.0" />
+    <PackageVersion Include="ModularPipelines.DotNet" Version="4.2.1" />
+    <PackageVersion Include="ModularPipelines.Git" Version="4.2.1" />
+    <PackageVersion Include="ModularPipelines.GitHub" Version="4.2.1" />
     <PackageVersion Include="MSTest" Version="4.5.3" />
     <PackageVersion Include="MSTest.TestAdapter" Version="4.5.3" />
     <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
@@ -155,7 +155,7 @@
     <PackageVersion Include="PublicApiGenerator" Version="11.5.4" />
     <PackageVersion Include="RandomDataGenerator.Net" Version="1.0.19.1" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
-    <PackageVersion Include="StackExchange.Redis" Version="3.5.15" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.6.0" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
     <PackageVersion Include="Sourcy.DotNet" Version="1.1.1">
       <PrivateAssets>all</PrivateAssets>
@@ -175,14 +175,14 @@
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
     <PackageVersion Include="trxparser" Version="0.5.0" />
-    <PackageVersion Include="TUnit.Assertions.FSharp" Version="1.95.3" />
+    <PackageVersion Include="TUnit.Assertions.FSharp" Version="1.95.10" />
     <PackageVersion Include="Verify" Version="33.9.4" />
     <PackageVersion Include="Verify.NUnit" Version="33.9.4" />
-    <PackageVersion Include="TUnit" Version="1.95.3" />
-    <PackageVersion Include="TUnit.AspNetCore" Version="1.95.3" />
-    <PackageVersion Include="TUnit.Core" Version="1.95.3" />
-    <PackageVersion Include="TUnit.Engine" Version="1.95.3" />
-    <PackageVersion Include="TUnit.Assertions" Version="1.95.3" />
+    <PackageVersion Include="TUnit" Version="1.95.10" />
+    <PackageVersion Include="TUnit.AspNetCore" Version="1.95.10" />
+    <PackageVersion Include="TUnit.Core" Version="1.95.10" />
+    <PackageVersion Include="TUnit.Engine" Version="1.95.10" />
+    <PackageVersion Include="TUnit.Assertions" Version="1.95.10" />
     <PackageVersion Include="Verify.TUnit" Version="33.9.4" />
     <PackageVersion Include="Vogen" Version="8.0.7" />
     <PackageVersion Include="xunit" Version="2.9.3" />

@@ -95,6 +95,64 @@ public class NotInParallelLockTests
         (await writer.WaitAsync(HangTimeout)).Dispose();
     }
 
+    // #8223: a running test can wait for a dynamic test it added, so a queued writer must not
+    // keep that test out. The writer still waits for both.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ReaderAddedByRunningTest_JoinsAheadOfQueuedWriter(bool enabledBeforeAdder)
+    {
+        using var notInParallel = new NotInParallelLock();
+        if (enabledBeforeAdder)
+        {
+            notInParallel.Enable();
+        }
+
+        var adder = TestRunnerTests.CreateTest("adder");
+        var adderScope = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+        adder.IsInsideSharedLock = true;
+        notInParallel.Enable();
+        var writer = notInParallel.EnterAsync(exclusive: true, CancellationToken.None).AsTask();
+
+        var added = notInParallel.EnterAsync(exclusive: false, CancellationToken.None, adder);
+        await Assert.That(added.IsCompleted).IsTrue();
+
+        adder.IsInsideSharedLock = false;
+        adderScope.Dispose();
+        await Assert.That(writer.IsCompleted).IsFalse();
+
+        (await added).Dispose();
+        (await writer.WaitAsync(HangTimeout)).Dispose();
+    }
+
+    [Test]
+    public async Task ReaderAddedByRunningTest_DoesNotEnterACancelledRun()
+    {
+        using var notInParallel = new NotInParallelLock();
+        notInParallel.Enable();
+        var adder = TestRunnerTests.CreateTest("adder-of-cancelled");
+        using var adderScope = await notInParallel.EnterAsync(exclusive: false, CancellationToken.None);
+        adder.IsInsideSharedLock = true;
+
+        var added = notInParallel.EnterAsync(exclusive: false, new CancellationToken(canceled: true), adder).AsTask();
+
+        await Assert.That(async () => await added.WaitAsync(HangTimeout)).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task ReaderAddedByFinishedTest_QueuesBehindWriter()
+    {
+        using var notInParallel = new NotInParallelLock();
+        notInParallel.Enable();
+        var writerScope = await notInParallel.EnterAsync(exclusive: true, CancellationToken.None);
+
+        var added = notInParallel.EnterAsync(exclusive: false, CancellationToken.None, TestRunnerTests.CreateTest("finished")).AsTask();
+        await Assert.That(added.IsCompleted).IsFalse();
+
+        writerScope.Dispose();
+        (await added.WaitAsync(HangTimeout)).Dispose();
+    }
+
     [Test]
     public async Task ExclusiveWhileDisabled_DoesNotWait()
     {

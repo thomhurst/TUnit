@@ -53,8 +53,8 @@ internal readonly record struct ParallelismLimits(int Initial, int Minimum, int 
 /// A slot holder never waits for anything a test without a slot may hold. Before it waits
 /// for a [ParallelLimiter], or for a test that is already running, <see cref="TestRunner"/>
 /// gives the slot back (<see cref="ReleaseWhileWaiting"/>) and takes one again afterwards.
-/// So the order is always limiter, then slot, then the global [NotInParallel] lock, and a
-/// waiting test leaves its slot to a test that can run (#7890).
+/// So a waiting test leaves its slot to a test that can run (#7890). It does the same while it
+/// queues for the global [NotInParallel] lock, and takes the slot again inside the lock (#8223).
 /// </para>
 /// <para>
 /// With adaptive parallelism the budget is resized while tests run (see
@@ -327,7 +327,7 @@ internal sealed class MaxParallelismLimiter
 
     /// <summary>
     /// Returns the slot of a test that is about to wait for something other than a slot: a
-    /// [ParallelLimiter], or another test that is already running. A waiting test does no
+    /// [ParallelLimiter], the global [NotInParallel] lock, or another test that is already running. A waiting test does no
     /// work, so its slot goes to a test that can. The caller waits for a slot again afterwards.
     /// </summary>
     public void ReleaseWhileWaiting() => _semaphore.Value.Release(count: false);

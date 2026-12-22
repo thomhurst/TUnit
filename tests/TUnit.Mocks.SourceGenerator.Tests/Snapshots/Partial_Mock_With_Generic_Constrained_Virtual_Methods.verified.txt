@@ -22,7 +22,7 @@ file sealed class BaseServiceMockImpl : global::BaseService, global::TUnit.Mocks
 
     public override T GetById<T>(int id)
     {
-        if (_engine.TryHandleCallWithReturn<T, int>(0, "GetById", id, default!, out var __result))
+        if (_engine.TryHandleCallWithReturn<T>(0, "GetById", new object?[] { id }, default!, out var __result, null, global::TUnit.Mocks.TypeArguments.Of<T>.Value))
         {
             return __result;
         }
@@ -31,7 +31,7 @@ file sealed class BaseServiceMockImpl : global::BaseService, global::TUnit.Mocks
 
     public override void Save<T>(T entity)
     {
-        if (_engine.TryHandleCall<T>(1, "Save", entity))
+        if (_engine.TryHandleCall(1, "Save", new object?[] { entity }, global::TUnit.Mocks.TypeArguments.Of<T>.Value))
         {
             return;
         }
@@ -40,7 +40,7 @@ file sealed class BaseServiceMockImpl : global::BaseService, global::TUnit.Mocks
 
     public override TResult Transform<TInput, TResult>(TInput input)
     {
-        if (_engine.TryHandleCallWithReturn<TResult, TInput>(2, "Transform", input, default, out var __result))
+        if (_engine.TryHandleCallWithReturn<TResult>(2, "Transform", new object?[] { input }, default, out var __result, null, global::TUnit.Mocks.TypeArguments.Of<TInput, TResult>.Value))
         {
             return __result;
         }

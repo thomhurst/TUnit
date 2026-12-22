@@ -6,7 +6,18 @@ internal static class ProjectReader
 {
     private static readonly HashSet<string> InputItems = new(StringComparer.OrdinalIgnoreCase)
     {
-        "RepositoryInput", "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles", "Analyzer", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
+        "RepositoryInput", "Compile", "Content", "None", "EmbeddedResource", "AdditionalFiles",
+        "GlobalAnalyzerConfigFiles", "EditorConfigFiles", "Analyzer", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
+    };
+
+    private static readonly HashSet<string> AnalyzerItemTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AdditionalFiles", "GlobalAnalyzerConfigFiles", "EditorConfigFiles"
+    };
+
+    private static readonly HashSet<string> RuntimeItemTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "RepositoryInput", "Content", "EmbeddedResource", "Protobuf", "OpenApiReference", "OpenApiProjectReference"
     };
 
     // Called only after MSBuildLocator registers the SDK. Evaluate without executing build targets.
@@ -105,9 +116,118 @@ internal static class ProjectReader
                             }
                         }
                     }
-                    else if (fileItems.Contains(item.ItemType))
+                    else
                     {
-                        info.Inputs.Add(Relative(item.GetMetadataValue("FullPath")));
+                        if (item.ItemType.Equals("Reference", StringComparison.OrdinalIgnoreCase) &&
+                            item.GetMetadataValue("HintPath") is { Length: > 0 } hint)
+                        {
+                            info.BinaryReferences.Add(Relative(Path.GetFullPath(hint, project.DirectoryPath)));
+                        }
+
+                        if (fileItems.Contains(item.ItemType))
+                        {
+                            var fullItemPath = item.GetMetadataValue("FullPath");
+                            var relative = Relative(fullItemPath);
+                            info.Inputs.Add(relative);
+                            if (AnalyzerItemTypes.Contains(item.ItemType))
+                            {
+                                info.AnalyzerInputs.Add(relative);
+                                (item.ItemType.Equals("AdditionalFiles", StringComparison.OrdinalIgnoreCase) ? info.AdditionalFiles : info.AnalyzerConfigs).Add(relative);
+                            }
+                            else if (RuntimeItemTypes.Contains(item.ItemType) || inputItems.Contains(item.ItemType, StringComparer.OrdinalIgnoreCase))
+                            {
+                                info.RuntimeInputs.Add(relative);
+                                if (item.ItemType.Equals("EmbeddedResource", StringComparison.OrdinalIgnoreCase) &&
+                                    fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    var rootNamespace = project.GetPropertyValue("RootNamespace");
+                                    if (string.IsNullOrWhiteSpace(rootNamespace))
+                                    {
+                                        rootNamespace = project.GetPropertyValue("AssemblyName");
+                                    }
+
+                                    var manifestResourceName = item.GetMetadataValue("ManifestResourceName");
+                                    var logicalName = item.GetMetadataValue("LogicalName");
+                                    if (!info.EmbeddedResources.TryGetValue(relative, out var baseNames))
+                                    {
+                                        info.EmbeddedResources.Add(relative, baseNames = new(StringComparer.OrdinalIgnoreCase));
+                                    }
+
+                                    baseNames.Add(ResxImpact.BaseName(
+                                        project.DirectoryPath,
+                                        fullItemPath,
+                                        rootNamespace,
+                                        manifestResourceName,
+                                        logicalName,
+                                        item.GetMetadataValue("Link"),
+                                        item.GetMetadataValue("WithCulture"),
+                                        item.GetMetadataValue("Culture")));
+
+                                    // The SDK names a .resx that sits beside a same-named .cs after the first class in that file. It decides
+                                    // so when building, not when evaluating, so both names are kept.
+                                    if (string.IsNullOrWhiteSpace(manifestResourceName) && string.IsNullOrWhiteSpace(logicalName))
+                                    {
+                                        if (ResxImpact.DependentTypeName(fullItemPath, item.GetMetadataValue("DependentUpon"),
+                                                IsTrue("EmbeddedResourceUseDependentUponConvention"), out var dependentSource, out var dependentDigest) is { } dependentName)
+                                        {
+                                            baseNames.Add(dependentName);
+                                        }
+
+                                        if (dependentSource != null)
+                                        {
+                                            // The name comes from the C# file's contents, which the graph cache must watch.
+                                            var naming = Relative(dependentSource);
+                                            info.NamingInputs.Add(naming);
+                                            // A file read twice with different contents, or not read, gets a digest no file has.
+                                            info.NamingDigests[naming] = dependentDigest == null ||
+                                                info.NamingDigests.TryGetValue(naming, out var seen) && seen != dependentDigest ? "" : dependentDigest;
+                                        }
+                                    }
+                                }
+                                else if (fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    info.NonEmbeddedResx.Add(relative);
+                                }
+                            }
+                            else if (item.ItemType.Equals("None", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var copyOutput = item.GetMetadataValue("CopyToOutputDirectory");
+                                var copyPublish = item.GetMetadataValue("CopyToPublishDirectory");
+                                if ((!string.IsNullOrEmpty(copyOutput) && !copyOutput.Equals("Never", StringComparison.OrdinalIgnoreCase)) ||
+                                    (!string.IsNullOrEmpty(copyPublish) && !copyPublish.Equals("Never", StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    info.RuntimeInputs.Add(relative);
+                                    if (fullItemPath.EndsWith(".resx", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        info.NonEmbeddedResx.Add(relative);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Track .editorconfig files along the directory chain up to the repository root as compile-time analyzer inputs.
+                var repoRootFull = Path.GetFullPath(repository.Root);
+                for (var dir = Path.GetFullPath(project.DirectoryPath); dir != null; dir = Path.GetDirectoryName(dir))
+                {
+                    if (!dir.StartsWith(repoRootFull, Repository.PathComparison))
+                    {
+                        break;
+                    }
+
+                    var editorConfig = Path.Combine(dir, ".editorconfig");
+                    if (File.Exists(editorConfig))
+                    {
+                        var relConfig = Relative(editorConfig);
+                        info.Inputs.Add(relConfig);
+                        info.AnalyzerInputs.Add(relConfig);
+                        info.AnalyzerConfigs.Add(relConfig);
+                    }
+
+                    if (Repository.PathsComparer.Equals(dir, repoRootFull))
+                    {
+                        break;
                     }
                 }
 

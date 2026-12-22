@@ -9,7 +9,7 @@ sidebar_position: 8
 > Expensive test fixtures with setup/teardown overhead
 
 :::info Last Updated
-This benchmark was automatically generated on **2026-12-13** from the latest CI run.
+This benchmark was automatically generated on **2026-12-20** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 :::
@@ -18,12 +18,12 @@ This benchmark was automatically generated on **2026-12-13** from the latest CI 
 
 | Framework | Version | Mean | Median | StdDev |
 |-----------|---------|------|--------|--------|
-| **TUnit** | 1.92.1 | 429.23 ms | 428.83 ms | 17.001 ms |
-| NUnit | 5.0.0 | 1,045.54 ms | 1,042.20 ms | 42.101 ms |
-| MSTest | 4.5.3 | 961.95 ms | 951.70 ms | 22.832 ms |
-| xUnit3 | 4.0.4 | 628.29 ms | 624.28 ms | 23.130 ms |
-| **TUnit (AOT)** | 1.92.1 | 97.41 ms | 97.33 ms | 0.854 ms |
-| xUnit3_AOT | 4.0.4 | 174.61 ms | 174.69 ms | 1.551 ms |
+| **TUnit** | 1.95.8 | 385.44 ms | 388.41 ms | 14.379 ms |
+| NUnit | 5.0.0 | 946.39 ms | 941.88 ms | 20.083 ms |
+| MSTest | 4.5.3 | 890.72 ms | 885.56 ms | 19.519 ms |
+| xUnit3 | 4.0.4 | 573.18 ms | 571.06 ms | 22.972 ms |
+| **TUnit (AOT)** | 1.95.8 | 94.57 ms | 94.59 ms | 0.309 ms |
+| xUnit3_AOT | 4.0.4 | 170.89 ms | 170.61 ms | 1.167 ms |
 
 ## 📈 Visual Comparison
 
@@ -61,8 +61,8 @@ This benchmark was automatically generated on **2026-12-13** from the latest CI 
 xychart-beta
   title "SetupTeardownTests Performance Comparison"
   x-axis ["TUnit", "NUnit", "MSTest", "xUnit3", "TUnit_AOT", "xUnit3_AOT"]
-  y-axis "Time (ms)" 0 --> 1255
-  bar [429.23, 1045.54, 961.95, 628.29, 97.41, 174.61]
+  y-axis "Time (ms)" 0 --> 1136
+  bar [385.44, 946.39, 890.72, 573.18, 94.57, 170.89]
 ```
 
 ## 🎯 Key Insights
@@ -75,4 +75,4 @@ This benchmark compares TUnit's performance against NUnit, MSTest, xUnit3, xUnit
 View the [benchmarks overview](/docs/benchmarks) for methodology details and environment information.
 :::
 
-*Last generated: 2026-12-13T00:26:23.033Z*
+*Last generated: 2026-12-20T00:33:29.509Z*

@@ -742,14 +742,25 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public bool TryHandleCall(int memberId, string memberName, object?[] args)
+        => TryHandleCallCore(memberId, memberName, args, default);
+
+    /// <summary>
+    /// Handles a void generic virtual method call for a partial/wrap mock. <paramref name="typeArguments"/>
+    /// are the concrete closed type arguments, used to discriminate setups and recorded calls by type argument.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryHandleCall(int memberId, string memberName, object?[] args, ImmutableArray<Type> typeArguments)
+        => TryHandleCallCore(memberId, memberName, args, typeArguments);
+
+    private bool TryHandleCallCore(int memberId, string memberName, object?[] args, ImmutableArray<Type> typeArguments)
     {
         RawReturnContext.Clear();
-        var callRecord = RecordCall(memberId, memberName, args);
+        var callRecord = RecordCall(memberId, memberName, args, typeArguments);
 
         // Only a single-argument setter is a plain property; indexers (index + value) are not tracked.
         if (args.Length == 1 && TracksSkippedSetters) StoreAutoTrackedSetter(memberName, args[0]);
 
-        var (setupFound, behavior, matchedSetup) = FindMatchingSetup(memberId, args);
+        var (setupFound, behavior, matchedSetup) = FindMatchingSetup(memberId, args, typeArguments);
 
         if (behavior is not null)
         {
@@ -793,11 +804,23 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public bool TryHandleCallWithReturn<TReturn>(int memberId, string memberName, object?[] args, TReturn defaultValue, out TReturn result, Func<MockBehavior, IMock>? autoMockFactory)
+        => TryHandleCallWithReturnCore(memberId, memberName, args, defaultValue, out result, autoMockFactory, default);
+
+    /// <summary>
+    /// Handles a generic virtual method call with a return value for a partial/wrap mock.
+    /// <paramref name="typeArguments"/> are the concrete closed type arguments, used to discriminate
+    /// setups and recorded calls by type argument.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryHandleCallWithReturn<TReturn>(int memberId, string memberName, object?[] args, TReturn defaultValue, out TReturn result, Func<MockBehavior, IMock>? autoMockFactory, ImmutableArray<Type> typeArguments)
+        => TryHandleCallWithReturnCore(memberId, memberName, args, defaultValue, out result, autoMockFactory, typeArguments);
+
+    private bool TryHandleCallWithReturnCore<TReturn>(int memberId, string memberName, object?[] args, TReturn defaultValue, out TReturn result, Func<MockBehavior, IMock>? autoMockFactory, ImmutableArray<Type> typeArguments)
     {
         RawReturnContext.Clear();
-        var callRecord = RecordCall(memberId, memberName, args);
+        var callRecord = RecordCall(memberId, memberName, args, typeArguments);
 
-        var (setupFound, behavior, matchedSetup) = FindMatchingSetup(memberId, args);
+        var (setupFound, behavior, matchedSetup) = FindMatchingSetup(memberId, args, typeArguments);
 
         if (behavior is not null)
         {
@@ -1404,12 +1427,10 @@ public sealed partial class MockEngine<T> : IMockEngineAccess, ITypeArgumentVeri
 
     // The typed FindMatchingSetup<T1..T8> family deliberately omits a TypeArgumentsMatch check.
     // Typed dispatch never carries call-side type arguments, and per TypeArgumentMatching.Matches a
-    // default call side matches any setup — so the check would be a constant `true`. Two paths land
-    // here: non-generic methods (their setups never carry type arguments), and virtual/partial/wrap
-    // generic methods, which use the documented graceful-degradation path where setups are matched by
-    // arguments only, regardless of configured type arguments. Interface generic methods never use
-    // typed dispatch (see MockMembersBuilder.ShouldGenerateTypedWrapper) and are fully discriminated
-    // via the object?[] overloads above.
+    // default call side matches any setup — so the check would be a constant `true`. Only non-generic
+    // methods land here (their setups never carry type arguments). Generic methods, whether interface,
+    // abstract, partial-mock virtual or wrap virtual, never use typed dispatch and are fully
+    // discriminated via the object?[] overloads above (#8170).
     private (bool SetupFound, IBehavior? Behavior, MethodSetup? Setup) FindMatchingSetup<T1>(int memberId, T1 arg1)
     {
         if (_hasStaleSetups) RebuildStaleSnapshots();

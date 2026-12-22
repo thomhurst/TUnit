@@ -13,9 +13,10 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
     internal IReadOnlyDictionary<string, string[]> Excluded => _excluded;
     internal readonly Dictionary<string, Dictionary<string, string>> Included = [];
 
-    internal static bool Discovers(string command, int scope) => command == "run" || command == "explore" && scope == 1;
+    internal static bool Discovers(string command, int scope, bool exportPlans = false) =>
+        command == "run" || exportPlans || command == "explore" && scope == 1;
 
-    public async Task<Selection[]> SelectAsync(string command, bool semantic, bool coverage, string? manifest, ImpactManifest? native, bool shadow)
+    public async Task<Selection[]> SelectAsync(string command, bool semantic, bool coverage, string? manifest, ImpactManifest? native, bool shadow, bool exportPlans = false)
     {
         var selections = build.ToDictionary(p => p.Project, Repository.PathsComparer);
         foreach (var project in projects.Where(p => p.IsTest))
@@ -36,7 +37,7 @@ internal sealed class Runner(ProjectInfo[] projects, TestIndex index, TestPlanne
 
             var hasLinks = project.Sources.Where(File.Exists).Any(f => File.ReadLines(f).Any(Impact.DeclaresLink));
             var candidate = hasLinks || recorded || semantic || coverage || shadow;
-            var discover = Discovers(command, projects.Length) && (candidate || command == "explore");
+            var discover = Discovers(command, projects.Length, exportPlans) && (candidate || command == "explore" || (exportPlans && selections.ContainsKey(project.Path)));
             var tests = native?.Tests ?? await index.LoadAsync(project, discover, false);
             if (tests == null || tests.Length == 0 && native == null)
             {

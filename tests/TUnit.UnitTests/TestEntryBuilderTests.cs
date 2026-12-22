@@ -1,0 +1,81 @@
+using TUnit.Core;
+
+namespace TUnit.UnitTests;
+
+public class TestEntryBuilderTests
+{
+    private static readonly ClassMetadata Metadata = new()
+    {
+        Type = typeof(object),
+        TypeInfo = new ConcreteType(typeof(object)),
+        Name = nameof(Object),
+        Namespace = "System",
+        Assembly = AssemblyMetadata.GetOrAdd(nameof(TestEntryBuilderTests), nameof(TestEntryBuilderTests)),
+        Parameters = [],
+        Properties = [],
+        Parent = null,
+    };
+
+    private static TestEntryBuilder<object> Builder(Func<IDataSourceAttribute[]>? sources = null) =>
+        new(Metadata, static (_, _) => new object(), static (_, _, _, _) => default, static _ => [], "main.cs", sources);
+
+    [Test]
+    public async Task PlainEntriesMatchFactory()
+    {
+        var builder = Builder();
+        await Check(builder.CreateVoid("M", "C.M", 1, 2, 3, 4, 5, 6), typeof(void));
+        await Check(builder.CreateTask("M", "C.M", 1, 2, 3, 4, 5, 6), typeof(Task));
+        await Check(builder.CreateValueTask("M", "C.M", 1, 2, 3, 4, 5, 6), typeof(ValueTask));
+    }
+
+    [Test]
+    public async Task PlainAndFullEntriesCreateIndependentClassSources()
+    {
+        var builder = Builder(static () => [new ArgumentsAttribute(1)]);
+        var plain = builder.CreateVoid("M", "C.M", 1, 2, 3, 4, 5, 6);
+        var full = builder.Create("M", "C.M", 1, 2, 3, 4, 5, 6, repeatCount: 2);
+        await Check(plain, typeof(void), classSources: plain.ClassDataSources);
+        await Check(full, typeof(Task), classSources: full.ClassDataSources, repeatCount: 2);
+        await Assert.That(plain.ClassDataSources).IsNotSameReferenceAs(full.ClassDataSources);
+        await Assert.That(plain.ClassDataSources[0]).IsNotSameReferenceAs(full.ClassDataSources[0]);
+    }
+
+    [Test]
+    public async Task FullEntrySupportsPartialFileAndCustomReturnType()
+    {
+        IDataSourceAttribute[] sources = [new ArgumentsAttribute(2)];
+        var entry = Builder().Create("M", "C.M", 1, 2, 3, 4, 5, 6, returnType: typeof(Task<int>),
+            testDataSources: sources, filePath: "partial.cs");
+        await Check(entry, typeof(Task<int>), "partial.cs", methodSources: sources);
+        await Assert.That(entry.TestDataSources).IsSameReferenceAs(sources);
+    }
+
+    private static async Task Check(TestEntry<object> actual, Type returnType, string filePath = "main.cs",
+        IDataSourceAttribute[]? classSources = null, IDataSourceAttribute[]? methodSources = null, int repeatCount = 0)
+    {
+        var expected = TestEntryFactory.CreateWithClassMetadata("M", "C.M", filePath, 1, Metadata,
+            actual.CreateInstance, actual.InvokeBody, 2, actual.CreateAttributes, 3, returnType,
+            startColumnNumber: 4, endLineNumber: 5, endColumnNumber: 6,
+            hasDataSource: classSources != null || methodSources != null, repeatCount: repeatCount,
+            testDataSources: methodSources, classDataSources: classSources);
+        await Assert.That(actual.MethodMetadata.ReturnType).IsEqualTo(expected.MethodMetadata.ReturnType);
+        await Assert.That(actual.MethodMetadata.ReturnTypeInfo).IsEqualTo(expected.MethodMetadata.ReturnTypeInfo);
+        await Assert.That(actual.MethodMetadata.Name).IsEqualTo(expected.MethodMetadata.Name);
+        await Assert.That(actual.MethodMetadata.Class).IsSameReferenceAs(Metadata);
+        await Assert.That(actual.MethodMetadata.Type).IsEqualTo(expected.MethodMetadata.Type);
+        await Assert.That(actual.MethodMetadata.TypeInfo).IsEqualTo(expected.MethodMetadata.TypeInfo);
+        await Assert.That(actual.MethodMetadata.GenericTypeCount).IsEqualTo(expected.MethodMetadata.GenericTypeCount);
+        await Assert.That(actual.MethodMetadata.Parameters).IsEmpty();
+        await Assert.That(actual.MethodName).IsEqualTo(expected.MethodName);
+        await Assert.That(actual.FullyQualifiedName).IsEqualTo(expected.FullyQualifiedName);
+        await Assert.That(actual.LineNumber).IsEqualTo(expected.LineNumber);
+        await Assert.That(actual.FilePath).IsEqualTo(expected.FilePath);
+        await Assert.That(actual.HasDataSource).IsEqualTo(expected.HasDataSource);
+        await Assert.That(actual.RepeatCount).IsEqualTo(expected.RepeatCount);
+        await Assert.That(actual.MethodIndex).IsEqualTo(expected.MethodIndex);
+        await Assert.That(actual.AttributeGroupIndex).IsEqualTo(expected.AttributeGroupIndex);
+        await Assert.That(actual.StartColumnNumber).IsEqualTo(expected.StartColumnNumber);
+        await Assert.That(actual.EndLineNumber).IsEqualTo(expected.EndLineNumber);
+        await Assert.That(actual.EndColumnNumber).IsEqualTo(expected.EndColumnNumber);
+    }
+}
