@@ -6,6 +6,7 @@ internal sealed record MockTypeParameterModel : IEquatable<MockTypeParameterMode
 {
     public string Name { get; init; } = "";
     public string Constraints { get; init; } = "";
+    public string DynamicallyAccessedMembersAttribute { get; init; } = "";
     public bool HasReferenceTypeConstraint { get; init; }
     public bool IsReferenceType { get; init; }
     public bool HasValueTypeConstraint { get; init; }
@@ -16,6 +17,7 @@ internal sealed record MockTypeParameterModel : IEquatable<MockTypeParameterMode
         if (other is null) return false;
         return Name == other.Name
             && Constraints == other.Constraints
+            && DynamicallyAccessedMembersAttribute == other.DynamicallyAccessedMembersAttribute
             && HasReferenceTypeConstraint == other.HasReferenceTypeConstraint
             && IsReferenceType == other.IsReferenceType
             && HasValueTypeConstraint == other.HasValueTypeConstraint
@@ -29,6 +31,7 @@ internal sealed record MockTypeParameterModel : IEquatable<MockTypeParameterMode
             int hash = 17;
             hash = hash * 31 + Name.GetHashCode();
             hash = hash * 31 + Constraints.GetHashCode();
+            hash = hash * 31 + DynamicallyAccessedMembersAttribute.GetHashCode();
             hash = hash * 31 + HasReferenceTypeConstraint.GetHashCode();
             hash = hash * 31 + IsReferenceType.GetHashCode();
             hash = hash * 31 + HasValueTypeConstraint.GetHashCode();

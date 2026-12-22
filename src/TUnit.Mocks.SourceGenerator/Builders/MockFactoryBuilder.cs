@@ -64,7 +64,7 @@ internal static class MockFactoryBuilder
             }
 
             {
-                var typeParams = MockImplBuilder.GetTypeParameterList(model);
+                var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
                 var constraints = MockImplBuilder.GetConstraintClauses(model);
                 using (writer.Block($"internal static global::TUnit.Mocks.Mock<{mockableType}> CreateAutoMock{typeParams}(global::TUnit.Mocks.MockBehavior behavior){constraints}"))
                 {

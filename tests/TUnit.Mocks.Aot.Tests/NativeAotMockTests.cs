@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using TUnit.Mocks.Arguments;
 using TUnit.Mocks.Exceptions;
 
@@ -31,6 +32,25 @@ public interface IService
     string Describe(string value);
     IClock Clock { get; }
     event EventHandler<int>? Changed;
+}
+
+public interface IOptionsSource<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TOptions>
+    where TOptions : class
+{
+    TOptions Value { get; }
+    TOptions Get(string? name);
+    TService Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TService>();
+    event EventHandler<TOptions>? Changed;
+}
+
+public abstract class ServiceResolver
+{
+    public abstract TService Resolve<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TService>();
+}
+
+public sealed class Settings
+{
+    public string Name { get; set; } = "";
 }
 
 public readonly record struct Money(decimal Amount, string Currency);
@@ -98,6 +118,37 @@ public class NativeAotMockTests
         mock.Find(2).Returns(2.5);
 
         await Assert.That(mock.Object.Find(2)).IsEqualTo(2.5);
+    }
+
+    [Test]
+    public async Task Generic_Interface_With_Dynamically_Accessed_Members()
+    {
+        var mock = Mock.Of<IOptionsSource<Settings>>();
+        var value = new Settings { Name = "value" };
+        var named = new Settings { Name = "named" };
+        Settings? changed = null;
+        mock.Value.Returns(value);
+        mock.Get("named").Returns(named);
+        mock.Object.Changed += (_, settings) => changed = settings;
+
+        mock.RaiseChanged(named);
+
+        await Assert.That(mock.Object.Value).IsSameReferenceAs(value);
+        await Assert.That(mock.Object.Get("named")).IsSameReferenceAs(named);
+        await Assert.That(changed).IsSameReferenceAs(named);
+    }
+
+    [Test]
+    public async Task Generic_Methods_With_Dynamically_Accessed_Members()
+    {
+        var settings = new Settings();
+        var source = IOptionsSource<Settings>.Mock();
+        source.Resolve<Settings>().Returns(settings);
+        var resolver = Mock.Of<ServiceResolver>();
+        resolver.Resolve<Settings>().Returns(settings);
+
+        await Assert.That(source.Object.Resolve<Settings>()).IsSameReferenceAs(settings);
+        await Assert.That(resolver.Object.Resolve<Settings>()).IsSameReferenceAs(settings);
     }
 
     [Test]

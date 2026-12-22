@@ -14,6 +14,9 @@ internal static class EventRaiserBuilder
         => evt.RequiresTypedRaise && evt.IsSignatureAccessibleFromAssembly && !evt.IsStaticAbstract;
 
     public static string GetInterfaceName(MockTypeModel model, MockEventModel evt)
+        => MockImplBuilder.GetGeneratedTypeName(GetInterfaceBaseName(model, evt), model);
+
+    private static string GetInterfaceBaseName(MockTypeModel model, MockEventModel evt)
     {
         var surfaceName = IdentifierEscaping.StripAliasQualifier(model.FullyQualifiedName);
         if (model.IsSecondaryMemberSurface)
@@ -25,7 +28,7 @@ internal static class EventRaiserBuilder
             surfaceName += "_" + IdentifierEscaping.StripAliasQualifier(model.AdditionalInterfaceNames[evt.OwnerTypeIndex - 1]);
         }
 
-        return $"{MockImplBuilder.GetSafeName(surfaceName)}_{evt.Name}_Raiser{MockImplBuilder.GetTypeParameterList(model)}";
+        return $"{MockImplBuilder.GetSafeName(surfaceName)}_{evt.Name}_Raiser";
     }
 
     public static string GetInterfaceType(MockTypeModel model, MockEventModel evt)
@@ -44,7 +47,7 @@ internal static class EventRaiserBuilder
     {
         foreach (var evt in model.Events.Where(NeedsInterface))
         {
-            using (writer.Block($"internal interface {GetInterfaceName(model, evt)}{MockImplBuilder.GetConstraintClauses(model)}"))
+            using (writer.Block($"internal interface {MockImplBuilder.GetGeneratedTypeDeclaration(GetInterfaceBaseName(model, evt), model)}{MockImplBuilder.GetConstraintClauses(model)}"))
             {
                 writer.AppendLine($"void Raise({GetParameters(evt)});");
             }
