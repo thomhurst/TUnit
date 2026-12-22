@@ -147,6 +147,35 @@ public class Failure_Message_Wording_Tests
             "Expected length to be 3, because one\nbut found 2");
     }
 
+    [Test]
+    public async Task Chain_Inside_A_Member_Count_Or_Length_Is_Shown_Whole()
+    {
+        var order = new Order(5);
+        string[] names = ["a", "b"];
+
+        await AssertMessage(
+            async () => await Assert.That("ab").Length(length => length.IsEqualTo(1).And.IsEqualTo(2)),
+            "Expected length to be 1\n\tand to be 2\nbut found 2");
+
+        await AssertMessage(
+            async () => await Assert.That(names).Count((IAssertionSource<int> count) => count.IsEqualTo(1).Because("one").Or.IsEqualTo(3).Because("two")),
+            "Expected count to be 1, because one\n\tor to be 3, because two\nbut found 2");
+
+        await AssertMessage(
+            async () => await Assert.That(order).IsNull().Or.Member(x => x.Id, id => id.IsEqualTo(1).Or.IsEqualTo(2)).Or.IsNull(),
+            "Expected to be null OR to be 1\n\tor to be 2\n\tor to be null\nbut found Order { Id = 5 }");
+
+        await AssertMessage(
+            async () =>
+            {
+                using (Assert.Multiple())
+                {
+                    await Assert.That("ab").Length(length => length.IsGreaterThan(1).And.IsLessThan(9)).And.StartsWith("b");
+                }
+            },
+            "Expected length to be greater than 1\n\tand to be less than 9\n\tand to start with \"b\"\nbut received \"ab\"");
+    }
+
     // A failure without an expectation of its own stays as it is, also when its text has "but ", and keeps its stack trace.
     [Test]
     public async Task Chain_Keeps_A_Failure_Without_An_Expectation()

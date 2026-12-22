@@ -69,6 +69,13 @@ public class Null_And_Empty_In_Failure_Messages_Tests
         await AssertMessage(async () => await Assert.That(Empty).HasTextAsync(), "to have text", "found \"\"");
     }
 
+    // The generated code looks for a string, which this type can never be, and must compile all the same.
+    [Test]
+    public async Task Generated_Assertion_For_A_Class_Constraint()
+    {
+        await AssertMessage(async () => await Assert.That(Stream.Null).IsClosed<Stream>(), "to be closed", $"found {Stream.Null}");
+    }
+
     [Test]
     public async Task Generated_Assertion_Formats_The_Value_Once()
     {
@@ -228,6 +235,9 @@ public static partial class BlankValueAssertions
 {
     [GenerateAssertion(ExpectationMessage = "have text")]
     public static bool HasGenericText<T>(this T value) => false;
+
+    [GenerateAssertion(ExpectationMessage = "to be closed")]
+    public static bool IsClosed<T>(this T value) where T : Stream => !value.CanRead;
 
     [GenerateAssertion(ExpectationMessage = "to have text")]
     public static Task<bool> HasTextAsync(this string value) => Task.FromResult(false);

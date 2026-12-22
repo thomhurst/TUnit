@@ -107,6 +107,12 @@ public abstract class Assertion<TValue> : IAssertion
     }
 
     /// <summary>
+    /// The expectation of the whole And/Or chain that ends with this assertion, for an assertion that runs the chain as
+    /// its own check, such as an inline Length or Member.
+    /// </summary>
+    internal string GetChainExpectation() => (_wrappedExecution ?? this).GetExpectationWithReason();
+
+    /// <summary>
     /// Adds a custom message explaining why this assertion should pass.
     /// This message will be included in the error message if the assertion fails.
     /// </summary>

@@ -564,7 +564,7 @@ public class StringLengthWithInlineAssertionAssertion : Assertion<string>
     {
         if (_innerAssertion != null)
         {
-            return $"length {_innerAssertion.GetExpectationWithReason()}";
+            return $"length {_innerAssertion.GetChainExpectation()}";
         }
 
         return "to satisfy length assertion";

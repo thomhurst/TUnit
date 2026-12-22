@@ -185,7 +185,7 @@ internal class TypeErasedAssertion<T> : Assertion<object?>
         return AssertionResult.Passed;
     }
 
-    protected override string GetExpectation() => _innerAssertion.GetExpectationWithReason();
+    protected override string GetExpectation() => _innerAssertion.GetChainExpectation();
 }
 
 /// <summary>
