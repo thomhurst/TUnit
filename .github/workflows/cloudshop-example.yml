@@ -25,6 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
+      # The AppHost starts postgres and redis containers; a shared runner out of
+      # anonymous Docker Hub pulls fails them with 429 before a test runs (#8122).
+      # The tags come from the Aspire hosting packages, so only the daemon mirror
+      # is configured here — no pinned tags to keep in sync.
+      - uses: ./.github/actions/docker-hub-resilience
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v6.1.0
         with:
