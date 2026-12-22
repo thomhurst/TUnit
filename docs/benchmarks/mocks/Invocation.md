@@ -4,7 +4,7 @@
 
 Last Updated
 
-This benchmark was automatically generated on **2026-12-21** from the latest CI run.
+This benchmark was automatically generated on **2026-12-22** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 
@@ -14,27 +14,27 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 ### 100 calls[​](#100-calls "Direct link to 100 calls")
 
-| Library         | Mean      | Error      | StdDev   | Allocated |
-| --------------- | --------- | ---------- | -------- | --------- |
-| **TUnit.Mocks** | 54.30 ns  | 58.079 ns  | 3.183 ns | 101 B     |
-| Imposter        | 13.15 ns  | 13.605 ns  | 0.746 ns | 48 B      |
-| Mockolate       | 13.59 ns  | 8.792 ns   | 0.482 ns | 56 B      |
-| Moq             | 155.09 ns | 25.636 ns  | 1.405 ns | 396 B     |
-| NSubstitute     | 122.71 ns | 27.654 ns  | 1.516 ns | 309 B     |
-| FakeItEasy      | 482.21 ns | 116.788 ns | 6.402 ns | 981 B     |
+| Library         | Mean      | Error       | StdDev    | Allocated |
+| --------------- | --------- | ----------- | --------- | --------- |
+| **TUnit.Mocks** | 79.55 ns  | 24.04 ns    | 1.318 ns  | 101 B     |
+| Imposter        | 20.45 ns  | 18.87 ns    | 1.034 ns  | 48 B      |
+| Mockolate       | 21.97 ns  | 14.05 ns    | 0.770 ns  | 56 B      |
+| Moq             | 255.46 ns | 23.20 ns    | 1.272 ns  | 396 B     |
+| NSubstitute     | 274.19 ns | 1,351.98 ns | 74.107 ns | 309 B     |
+| FakeItEasy      | 313.05 ns | 50.10 ns    | 2.746 ns  | 981 B     |
 
 <!-- -->
 
 ***
 
-| Library         | Mean      | Error     | StdDev   | Allocated |
-| --------------- | --------- | --------- | -------- | --------- |
-| **TUnit.Mocks** | 51.33 ns  | 4.704 ns  | 0.258 ns | 108 B     |
-| Imposter        | 13.09 ns  | 2.285 ns  | 0.125 ns | 48 B      |
-| Mockolate       | 19.04 ns  | 88.500 ns | 4.851 ns | 56 B      |
-| Moq             | 160.23 ns | 57.602 ns | 3.157 ns | 392 B     |
-| NSubstitute     | 206.81 ns | 33.886 ns | 1.857 ns | 320 B     |
-| FakeItEasy      | 187.79 ns | 74.759 ns | 4.098 ns | 992 B     |
+| Library         | Mean      | Error    | StdDev   | Allocated |
+| --------------- | --------- | -------- | -------- | --------- |
+| **TUnit.Mocks** | 80.80 ns  | 24.41 ns | 1.338 ns | 108 B     |
+| Imposter        | 20.83 ns  | 19.13 ns | 1.048 ns | 48 B      |
+| Mockolate       | 36.22 ns  | 21.75 ns | 1.192 ns | 56 B      |
+| Moq             | 258.49 ns | 14.81 ns | 0.812 ns | 392 B     |
+| NSubstitute     | 201.56 ns | 27.66 ns | 1.516 ns | 320 B     |
+| FakeItEasy      | 320.36 ns | 50.13 ns | 2.748 ns | 992 B     |
 
 <!-- -->
 
@@ -42,14 +42,14 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 ### String[​](#string "Direct link to String")
 
-| Library         | Mean      | Error     | StdDev   | Allocated |
-| --------------- | --------- | --------- | -------- | --------- |
-| **TUnit.Mocks** | 40.31 ns  | 13.332 ns | 0.731 ns | 98 B      |
-| Imposter        | 15.81 ns  | 66.453 ns | 3.643 ns | 48 B      |
-| Mockolate       | 14.76 ns  | 0.648 ns  | 0.036 ns | 56 B      |
-| Moq             | 76.03 ns  | 20.382 ns | 1.117 ns | 312 B     |
-| NSubstitute     | 127.01 ns | 23.901 ns | 1.310 ns | 344 B     |
-| FakeItEasy      | 147.18 ns | 34.223 ns | 1.876 ns | 832 B     |
+| Library         | Mean      | Error    | StdDev   | Allocated |
+| --------------- | --------- | -------- | -------- | --------- |
+| **TUnit.Mocks** | 66.80 ns  | 18.84 ns | 1.033 ns | 98 B      |
+| Imposter        | 19.86 ns  | 18.88 ns | 1.035 ns | 48 B      |
+| Mockolate       | 23.94 ns  | 10.71 ns | 0.587 ns | 56 B      |
+| Moq             | 175.74 ns | 35.80 ns | 1.962 ns | 312 B     |
+| NSubstitute     | 174.27 ns | 31.39 ns | 1.721 ns | 288 B     |
+| FakeItEasy      | 265.31 ns | 55.54 ns | 3.044 ns | 832 B     |
 
 <!-- -->
 
@@ -63,4 +63,4 @@ Methodology
 
 View the [mock benchmarks overview](/docs/benchmarks/mocks/.md) for methodology details and environment information.
 
-*Last generated: 2026-12-21T02:21:43.398Z*
+*Last generated: 2026-12-22T02:21:23.867Z*
