@@ -65,15 +65,27 @@ public class Count_Assertion_Failure_Message_Tests
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
+    /// <summary>A collection that another thread fills: it has more items by the time it is read.</summary>
+    private sealed class FilledAfterCounting(int count, int items) : IReadOnlyCollection<int>
+    {
+        public int Count => count;
+
+        public IEnumerator<int> GetEnumerator() => Enumerable.Range(1, items).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private sealed class CanceledWhenPrinted
     {
         public override string ToString() => throw new OperationCanceledException("printing");
     }
 
     /// <summary>A sequence of 0, 1, 2, ... that counts how often its Current is read, and throws there from an item on.</summary>
-    private sealed class CurrentCounting(int count, int throwsFrom, Exception? exception = null, bool throwsAtEnd = false) : IEnumerable<int>
+    private class CurrentCounting(int count, int throwsFrom, Exception? exception = null, bool throwsAtEnd = false) : IEnumerable<int>
     {
         public int CurrentReads { get; private set; }
+
+        public int Moves { get; private set; }
 
         public IEnumerator<int> GetEnumerator() => new Enumerator(this);
 
@@ -94,7 +106,11 @@ public class Count_Assertion_Failure_Message_Tests
 
             object System.Collections.IEnumerator.Current => Current;
 
-            public bool MoveNext() => ++_index < owner._count || (owner._throwsAtEnd ? throw new InvalidOperationException("end") : false);
+            public bool MoveNext()
+            {
+                owner.Moves++;
+                return ++_index < owner._count || (owner._throwsAtEnd ? throw new InvalidOperationException("end") : false);
+            }
 
             public void Reset() => _index = -1;
 
@@ -110,6 +126,12 @@ public class Count_Assertion_Failure_Message_Tests
         private readonly Exception _exception = exception ?? new InvalidOperationException("current");
 
         private readonly bool _throwsAtEnd = throwsAtEnd;
+    }
+
+    /// <summary>A collection that knows its count, with an item whose Current throws.</summary>
+    private sealed class CollectionWhoseCurrentThrows(int count, int throwsFrom) : CurrentCounting(count, throwsFrom), IReadOnlyCollection<int>
+    {
+        public int Count { get; } = count;
     }
 
     /// <summary>
@@ -135,22 +157,36 @@ public class Count_Assertion_Failure_Message_Tests
         }
     }
 
-    /// <summary>A collection that knows its count and throws when its enumerator is disposed.</summary>
-    private sealed class CollectionThatThrowsWhenDisposed(int count, Exception? atEnd = null) : ThrowsWhenDisposed(count, atEnd: atEnd), IReadOnlyCollection<int>
+    /// <summary>
+    /// A collection that knows its count and throws when its enumerator is disposed, and optionally already instead of
+    /// giving its last item.
+    /// </summary>
+    private sealed class CollectionThatThrowsWhenDisposed(int count, Exception? atLast = null) : ThrowsWhenDisposed(atLast is null ? count : count - 1, atEnd: atLast), IReadOnlyCollection<int>
     {
         public int Count { get; } = count;
     }
 
-    /// <summary>An adapter of another library that counts by reading the sequence.</summary>
+    /// <summary>An adapter of another library that counts by reading the sequence, and gives it only once.</summary>
     private sealed class CountingAdapter<T>(IEnumerable<T> source) : ICollectionAdapter<T>
     {
+        private bool _taken;
+
         public int Count => source.Count();
 
         public bool IsEmpty => !source.Any();
 
         public string? Description => null;
 
-        public IEnumerable<T> AsEnumerable() => source;
+        public IEnumerable<T> AsEnumerable()
+        {
+            if (_taken)
+            {
+                throw new InvalidOperationException("taken twice");
+            }
+
+            _taken = true;
+            return source;
+        }
     }
 
     /// <summary>An adapter with an index, whose items need not be enumerated to count them.</summary>
@@ -500,7 +536,7 @@ public class Count_Assertion_Failure_Message_Tests
         await Assert.That(async () => await Assert.That(lazy).HasAtMost(2)).Throws<OperationCanceledException>();
         await Assert.That(async () => await Assert.That(lazy).HasAtMost(2).Or.HasAtLeast(0)).Throws<OperationCanceledException>();
         await Assert.That(async () => await Assert.That(lazy).HasCount(5)).Throws<OperationCanceledException>();
-        await Assert.That(async () => await Assert.That(new CollectionThatThrowsWhenDisposed(3, atEnd: canceled)).HasAtMost(2))
+        await Assert.That(async () => await Assert.That(new CollectionThatThrowsWhenDisposed(3, atLast: canceled)).HasAtMost(2))
             .Throws<OperationCanceledException>();
 
         // Also the other way around: canceled when disposed, after an exception of the sequence.
@@ -518,7 +554,7 @@ public class Count_Assertion_Failure_Message_Tests
         await Assert.That(failure!.InnerException).IsSameReferenceAs(atEnd);
 
         failure = await Assert.ThrowsAsync<AssertionException>(
-            async () => await Assert.That(new CollectionThatThrowsWhenDisposed(3, atEnd: atEnd)).HasAtMost(2));
+            async () => await Assert.That(new CollectionThatThrowsWhenDisposed(3, atLast: atEnd)).HasAtMost(2));
         await Assert.That(failure!.InnerException).IsSameReferenceAs(atEnd);
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -549,6 +585,11 @@ public class Count_Assertion_Failure_Message_Tests
         await Assert.That(item).IsEqualTo(7);
         await Assert.That(CollectionChecks.CheckHasAtMost(new CountingAdapter<int>(Once(1, 2)), 1).Message).IsEqualTo("found 2: [1, 2]");
         await Assert.That(CollectionChecks.CheckHasAtLeast(new CountingAdapter<int>(Endless()), 2).IsPassed).IsTrue();
+
+        // Also when the sequence knows its count, and is read for the message or to return its item.
+        await Assert.That(CollectionChecks.CheckHasAtMost(new CountingAdapter<int>([1, 2]), 1).Message).IsEqualTo("found 2: [1, 2]");
+        await Assert.That(CollectionChecks.CheckHasSingleItem(new CountingAdapter<int>([7]), out item).IsPassed).IsTrue();
+        await Assert.That(item).IsEqualTo(7);
     }
 
     [Test]
@@ -563,9 +604,13 @@ public class Count_Assertion_Failure_Message_Tests
             await Assert.That(CollectionChecks.CheckHasAtMost(adapter, 1).Message).IsEqualTo("found 2: [a, b]");
         }
 
-        // Memory copies its items when it is enumerated: the length decides.
+        // Memory copies all its items when it is enumerated, so the index is used, also for the message.
         await Assert.That(CollectionChecks.CheckHasAtLeast(new IndexedAdapter(2), 2).IsPassed).IsTrue();
         await Assert.That(CollectionChecks.CheckIsEmpty(new IndexedAdapter(0)).IsPassed).IsTrue();
+        await Assert.That(CollectionChecks.CheckHasSingleItem(new IndexedAdapter(1), out var item).IsPassed).IsTrue();
+        await Assert.That(item).IsEqualTo(0);
+        await Assert.That(CollectionChecks.CheckHasAtMost(new IndexedAdapter(15), 1).Message)
+            .IsEqualTo("found 15: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, and 5 more...]");
     }
 
     [Test]
@@ -670,6 +715,7 @@ public class Count_Assertion_Failure_Message_Tests
         await Assert.That(lateThrowing).HasAtMost(15);
         await Assert.That(lateThrowing).HasAtLeast(15);
         await Assert.That(lateThrowing).HasCountBetween(1, 15);
+        await Assert.That(lateThrowing.CurrentReads).IsEqualTo(4 * 10);
     }
 
     [Test]
@@ -735,12 +781,26 @@ public class Count_Assertion_Failure_Message_Tests
     }
 
     [Test]
-    public async Task A_Cancellation_Thrown_By_Current_Is_Not_Caught()
+    public async Task A_Cancellation_Thrown_By_Current_Is_Thrown_Only_When_The_Message_Needs_The_Item()
     {
         var sequence = new CurrentCounting(count: 5, throwsFrom: 2, new OperationCanceledException("current"));
 
+        await Assert.That(sequence).HasAtMost(5);
+        await Assert.That(sequence).HasCount(5);
         await Assert.That(async () => await Assert.That(sequence).HasAtMost(1)).Throws<OperationCanceledException>();
-        await Assert.That(async () => await Assert.That(sequence).HasAtMost(5)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(sequence).HasAtLeast(6)).Throws<OperationCanceledException>();
+        await Assert.That(async () => await Assert.That(sequence).HasSingleItem()).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task A_Collection_Is_Not_Read_Past_An_Item_Whose_Current_Throws()
+    {
+        // The count is known, so further items would only be for the list, which has ended.
+        var collection = new CollectionWhoseCurrentThrows(count: 15, throwsFrom: 2);
+
+        await AssertMessage(async () => await Assert.That(collection).HasAtMost(4), "to have at most 4 item(s)",
+            "found 15: [0, 1], then the sequence threw InvalidOperationException");
+        await Assert.That(collection.Moves).IsEqualTo(3);
     }
 
     [Test]
@@ -751,6 +811,46 @@ public class Count_Assertion_Failure_Message_Tests
             async () => await Assert.That(new CurrentCounting(count: 1, throwsFrom: 0)).HasSingleItem());
 
         await Assert.That(exception!.Message).IsEqualTo("current");
+    }
+
+    [Test]
+    public async Task An_Exception_Of_Current_Is_Not_Replaced_By_A_Later_One()
+    {
+        // The sequence throws at its end as well, before the item that decides.
+        var throws = new CurrentCounting(count: 1, throwsFrom: 0, throwsAtEnd: true);
+        var cancels = new CurrentCounting(count: 1, throwsFrom: 0, new OperationCanceledException("current"), throwsAtEnd: true);
+
+        foreach (var assertion in new Func<IEnumerable<int>, Task>[]
+        {
+            async sequence => await Assert.That(sequence).HasSingleItem(),
+            async sequence => await Assert.That(sequence).HasAtLeast(2),
+            async sequence => await Assert.That(sequence).HasAtMost(2),
+        })
+        {
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(async () => await assertion(throws));
+            await Assert.That(exception!.Message).IsEqualTo("current");
+            await Assert.That(async () => await assertion(cancels)).Throws<OperationCanceledException>();
+        }
+    }
+
+    [Test]
+    public async Task A_Message_Does_Not_List_More_Items_Than_It_Counted()
+    {
+        await AssertMessage(async () => await Assert.That(new FilledAfterCounting(count: 1, items: 3)).HasAtLeast(2), "to have at least 2 item(s)",
+            "found 1: [1]");
+        await AssertMessage(async () => await Assert.That(new FilledAfterCounting(count: 3, items: 15)).HasAtMost(2), "to have at most 2 item(s)",
+            "found 3: [1, 2, 3]");
+    }
+
+    [Test]
+    public async Task A_Sequence_With_More_Items_Than_An_Int_Can_Count()
+    {
+        // The count of this query overflows, so it is read as a lazy sequence.
+        var query = Enumerable.Range(0, int.MaxValue).Concat(Enumerable.Range(0, 5));
+
+        await Assert.That(query).HasAtLeast(3);
+        await AssertMessage(async () => await Assert.That(query).HasSingleItem(), "to have exactly one item",
+            "received more than 1000 item(s): [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ...]");
     }
 
     [Test]
