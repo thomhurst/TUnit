@@ -44,7 +44,7 @@ public sealed class String_ContainsMessage_DefaultInterpolatedStringHandler_Asse
         var result = value!.Contains(_message);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
@@ -86,7 +86,7 @@ public sealed class String_EndsWithMessage_DefaultInterpolatedStringHandler_Asse
         var result = value!.EndsWith(_suffix);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()

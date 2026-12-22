@@ -293,6 +293,8 @@ For `[AssertionFrom]`, the message is the phrase that follows "Expected to". Wri
 - For compatibility, a leading "to" is ignored (`"to be null or empty"` renders the same as `"be null or empty"`), and a phrase that already starts with "not" (`"to not contain '{value}'"`) is used as written rather than negated again.
 - `{paramName}` is replaced with that parameter's value. Everything else is literal text: write `{{` and `}}` for literal braces, and a placeholder that names no parameter is printed as is.
 
+For `[GenerateAssertion]`, the generator adds "to" when it is missing: `"be positive"` and `"to be positive"` both render as "to be positive".
+
 ### Referencing Methods on Different Types
 
 ```csharp

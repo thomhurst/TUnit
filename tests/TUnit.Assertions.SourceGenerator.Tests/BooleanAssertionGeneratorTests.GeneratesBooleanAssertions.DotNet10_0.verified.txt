@@ -187,7 +187,7 @@ public sealed class Object_IsTrue_Assertion : Assertion<object>
         var result = value! is true;
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
@@ -226,7 +226,7 @@ public sealed class Object_IsFalse_Assertion : Assertion<object>
         var result = value! is false;
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()

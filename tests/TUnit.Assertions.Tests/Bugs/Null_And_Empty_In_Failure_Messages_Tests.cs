@@ -1,3 +1,4 @@
+using TUnit.Assertions.Attributes;
 using TUnit.Assertions.Enums;
 
 namespace TUnit.Assertions.Tests.Bugs;
@@ -50,6 +51,22 @@ public class Null_And_Empty_In_Failure_Messages_Tests
         await AssertMessage(async () => await Assert.That(Null).IsNotEqualTo(Null), "to not be equal to null", "received null");
         await AssertMessage(async () => await Assert.That(Empty).IsNotEqualTo(Empty), "to not be equal to \"\"", "received \"\"");
         await AssertMessage(async () => await Assert.That(NoNumber).IsNotEqualTo(NoNumber), "to not be equal to null", "received null");
+    }
+
+    [Test]
+    public async Task Generated_Assertion()
+    {
+        object blank = " ";
+
+        await AssertMessage(async () => await Assert.That(Empty).IsNull(), "to be null", "found \"\"");
+        await AssertMessage(async () => await Assert.That(blank).IsNull(), "to be null", "found \" \"");
+        await AssertMessage(async () => await Assert.That(blank).IsTrue(), "to be true", "found \" \"");
+        await AssertMessage(async () => await Assert.That("a").IsNull(), "to be null", "found a");
+        await AssertMessage(async () => await Assert.That(Empty).HasGenericText<string>(), "to have text", "found \"\"");
+        await AssertMessage(async () => await Assert.That(Null).HasGenericText<string?>(), "to have text", "found null");
+        await AssertMessage(async () => await Assert.That("a").HasGenericText<string>(), "to have text", "found a");
+        await AssertMessage(async () => await Assert.That(5).HasGenericText<int>(), "to have text", "found 5");
+        await AssertMessage(async () => await Assert.That(Empty).HasTextAsync(), "to have text", "found \"\"");
     }
 
     [Test]
@@ -189,4 +206,13 @@ public class Null_And_Empty_In_Failure_Messages_Tests
 
         public string ToString(string? format, IFormatProvider? formatProvider) => "formatted";
     }
+}
+
+public static partial class BlankValueAssertions
+{
+    [GenerateAssertion(ExpectationMessage = "have text")]
+    public static bool HasGenericText<T>(this T value) => false;
+
+    [GenerateAssertion(ExpectationMessage = "to have text")]
+    public static Task<bool> HasTextAsync(this string value) => Task.FromResult(false);
 }

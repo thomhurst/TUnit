@@ -46,7 +46,7 @@ public sealed class String_ContainsAny_String_StringArray_Assertion : Assertion<
         var result = value!.ContainsAny(_label, _candidates);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
@@ -131,7 +131,7 @@ public sealed class String_MeetsLength_Int_StringArray_Assertion : Assertion<str
         var result = value!.MeetsLength(_minLength, _suffixes);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
@@ -171,7 +171,7 @@ public sealed class T_IsOneOfWithDefault_T_TArray_Assertion<T> : Assertion<T>
         var result = value!.IsOneOfWithDefault<T>(_fallback, _alternatives);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is null ? "found null" : string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
@@ -215,7 +215,7 @@ public sealed class String_StartsWithAny_String_StringArray_Assertion : Assertio
         var result = _suffixes.Length >= 0 && value!.StartsWith(_prefix);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
@@ -257,7 +257,7 @@ public sealed class String_ContainsExactly_StringArray_Assertion : Assertion<str
         var result = value!.ContainsExactly(_required);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(string.IsNullOrWhiteSpace($"{value}") ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
