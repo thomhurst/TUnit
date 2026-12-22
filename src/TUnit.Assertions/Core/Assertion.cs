@@ -90,9 +90,21 @@ public abstract class Assertion<TValue> : IAssertion
     internal Task<AssertionResult> InternalCheckAsync(EvaluationMetadata<TValue> metadata) => CheckAsync(metadata);
 
     /// <summary>
-    /// Internal accessor for the because message, used by And/OrAssertion to build combined error messages.
+    /// The expectation followed by the reason given with <see cref="Because"/>, if any, as failure messages show it.
     /// </summary>
-    internal string? InternalBecauseMessage => _becauseMessage;
+    internal string GetExpectationWithReason()
+    {
+        var expectation = GetExpectation();
+        if (_becauseMessage is null)
+        {
+            return expectation;
+        }
+
+        var reason = _becauseMessage.StartsWith("because ", StringComparison.OrdinalIgnoreCase)
+            ? _becauseMessage
+            : $"because {_becauseMessage}";
+        return $"{expectation}, {reason}";
+    }
 
     /// <summary>
     /// Adds a custom message explaining why this assertion should pass.
@@ -245,25 +257,13 @@ public abstract class Assertion<TValue> : IAssertion
     /// </summary>
     protected Exception CreateException(AssertionResult result)
     {
-        var expectation = GetExpectation();
-
-        if (_becauseMessage != null)
-        {
-            // Append because message inline with the expectation
-            var becausePrefix = _becauseMessage.StartsWith("because ", StringComparison.OrdinalIgnoreCase)
-                ? _becauseMessage
-                : $"because {_becauseMessage}";
-            expectation = $"{expectation}, {becausePrefix}";
-        }
-
-        var message = $"""
-            Expected {expectation}
+        var failure = $"""
             but {result.Message}
 
             at {Context.ExpressionBuilder}
             """;
 
-        return AssertionException.Create(message, result.Exception);
+        return AssertionException.Create(GetExpectationWithReason(), failure, result.Exception);
     }
 
     /// <summary>

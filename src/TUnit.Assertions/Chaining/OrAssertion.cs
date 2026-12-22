@@ -76,22 +76,7 @@ public class OrAssertion<TValue> : Assertion<TValue>
                 var secondException = currentScope.GetLastException();
 
                 currentScope.RemoveLastExceptions(2);
-
-                var combinedExpectation = BuildCombinedExpectation();
-                var butIndex = secondException.Message.IndexOf("but ");
-                if (butIndex >= 0)
-                {
-                    var restOfMessage = secondException.Message.Substring(butIndex);
-                    var combinedException = AssertionException.Create($"""
-                        Expected {combinedExpectation}
-                        {restOfMessage}
-                        """, secondException.InnerException ?? firstException.InnerException);
-                    currentScope.AddException(combinedException);
-                }
-                else
-                {
-                    currentScope.AddException((AssertionException)secondException);
-                }
+                currentScope.AddException(secondException.WithExpectation(BuildCombinedExpectation(), firstException.InnerException));
 
                 return default;
             }
@@ -111,40 +96,16 @@ public class OrAssertion<TValue> : Assertion<TValue>
                 // Second passed - return success (first failed but Or means at least one passes)
                 return result;
             }
-            catch (AssertionException ex)
+            catch (AssertionException ex) when (ex.Failure is not null)
             {
                 // Both failed - throw combined exception
-                var combinedExpectation = BuildCombinedExpectation();
-                var butIndex = ex.Message.IndexOf("but ");
-                if (butIndex >= 0)
-                {
-                    var restOfMessage = ex.Message.Substring(butIndex);
-                    throw AssertionException.Create($"""
-                        Expected {combinedExpectation}
-                        {restOfMessage}
-                        """, ex.InnerException ?? firstException.InnerException);
-                }
-                throw;
+                throw ex.WithExpectation(BuildCombinedExpectation(), firstException.InnerException);
             }
         }
     }
 
-    private string BuildCombinedExpectation()
-    {
-        var firstExpectation = _first.InternalGetExpectation();
-        var firstBecause = _first.InternalBecauseMessage;
-        var secondExpectation = _second.InternalGetExpectation();
-
-        if (firstBecause != null)
-        {
-            var becausePrefix = firstBecause.StartsWith("because ", StringComparison.OrdinalIgnoreCase)
-                ? firstBecause
-                : $"because {firstBecause}";
-            return $"{firstExpectation}, {becausePrefix}\n\tor {secondExpectation}";
-        }
-
-        return $"{firstExpectation}\n\tor {secondExpectation}";
-    }
+    private string BuildCombinedExpectation() =>
+        $"{_first.GetExpectationWithReason()}\n\tor {_second.GetExpectationWithReason()}";
 
     protected override string GetExpectation() => BuildCombinedExpectation();
 }

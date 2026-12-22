@@ -68,17 +68,5 @@ internal sealed class MappedLinkAssertion<TPrevious, TValue> : Assertion<TValue>
         return AssertionResult.Passed;
     }
 
-    protected override string GetExpectation()
-    {
-        var expectation = _previous.InternalGetExpectation();
-        if (_previous.InternalBecauseMessage is not { } because)
-        {
-            return expectation;
-        }
-
-        var becausePrefix = because.StartsWith("because ", StringComparison.OrdinalIgnoreCase)
-            ? because
-            : $"because {because}";
-        return $"{expectation}, {becausePrefix}";
-    }
+    protected override string GetExpectation() => _previous.GetExpectationWithReason();
 }
