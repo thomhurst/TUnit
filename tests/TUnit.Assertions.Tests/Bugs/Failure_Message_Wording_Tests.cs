@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace TUnit.Assertions.Tests.Bugs;
 
 /// <summary>
@@ -113,4 +115,99 @@ public class Failure_Message_Wording_Tests
         Assert.Fail("everything but this");
         return true;
     }
+
+    [Test]
+    public async Task Equivalent_Objects_Show_The_Whole_Source()
+    {
+        await AssertMessage(
+            async () => await Assert.That(GetOrder(5)).IsEquivalentTo(new Order(6)),
+            "Expected GetOrder(5) to be equivalent to new Order(6)\nbut Property Id did not match\nExpected: 6\nReceived: 5");
+
+        await AssertMessage(
+            async () => await Assert.That(GetOrder(5)).IsNotEquivalentTo(new Order(5)),
+            "Expected GetOrder(5) to not be equivalent to new Order(5)\nbut objects are equivalent");
+    }
+
+    // The source ended at the first closing bracket, also one of a nested call or inside a string.
+    [Test]
+    public async Task Equivalent_Objects_Show_A_Source_With_Brackets()
+    {
+        var name = "a";
+
+        await AssertSource(async () => await Assert.That(GetOrder(Next(4))).IsEquivalentTo(new Order(6)), "GetOrder(Next(4))");
+        await AssertSource(async () => await Assert.That(GetOrder(5, ")")).IsEquivalentTo(new Order(6)), "GetOrder(5, \")\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, "\")")).IsEquivalentTo(new Order(6)), "GetOrder(5, \"\\\")\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, @"\")).IsEquivalentTo(new Order(6)), "GetOrder(5, @\"\\\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, @""")")).IsEquivalentTo(new Order(6)), "GetOrder(5, @\"\"\")\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, """a")""")).IsEquivalentTo(new Order(6)), "GetOrder(5, \"\"\"a\")\"\"\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $"{Text(")")})")).IsEquivalentTo(new Order(6)), "GetOrder(5, $\"{Text(\")\")})\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $"{{){name}")).IsEquivalentTo(new Order(6)), "GetOrder(5, $\"{{){name}\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $@"\{name})")).IsEquivalentTo(new Order(6)), "GetOrder(5, $@\"\\{name})\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, @$"\{name})")).IsEquivalentTo(new Order(6)), "GetOrder(5, @$\"\\{name})\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, $@"{Text(")")})")).IsEquivalentTo(new Order(6)), "GetOrder(5, $@\"{Text(\")\")})\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, @$"{name}\")).IsEquivalentTo(new Order(6)), "GetOrder(5, @$\"{name}\\\")");
+        await AssertSource(async () => await Assert.That(GetOrder(5, ')', '\'', '"')).IsEquivalentTo(new Order(6)), "GetOrder(5, ')', '\\'', '\"')");
+        await AssertSource(async () => await Assert.That(new[] { GetOrder(5) }[0]).IsEquivalentTo(new Order(6)), "new[] { GetOrder(5) }[0]");
+    }
+
+    // A comment is not code: its quote has no end, and the message must still be the failure.
+    [Test]
+    public async Task Equivalent_Objects_With_A_Quote_In_A_Comment()
+    {
+        await AssertSource(async () => await Assert.That(GetOrder(5 /* it's five */)).IsEquivalentTo(new Order(6)), "value");
+    }
+
+    private static Task AssertSource(Func<Task> assertion, string source) => AssertMessage(
+        assertion,
+        $"Expected {source} to be equivalent to new Order(6)\nbut Property Id did not match\nExpected: 6\nReceived: 5");
+
+    [Test]
+    public async Task DateTime_Within()
+    {
+        var actual = new DateTime(2026, 1, 1);
+        var expected = new DateTime(2026, 1, 2);
+        var tolerance = TimeSpan.FromHours(1);
+
+        await AssertMessage(
+            async () => await Assert.That(actual).IsEqualTo(expected).Within(tolerance),
+            $"Expected to be within 01:00:00 of {expected}\nbut found {actual}, which differs by 1.00:00:00");
+    }
+
+    [Test]
+    public async Task DateTime_EqualsExact()
+    {
+        await AssertMessage(
+            async () => await Assert.That(new DateTime(2026, 1, 1)).EqualsExact(new DateTime(2026, 1, 2)),
+            "Expected to exactly equal 2026-01-02T00:00:00.0000000\nbut received 2026-01-01T00:00:00.0000000");
+    }
+
+    // The text depended on the name of the variable: "regex" gave another one than "pattern".
+    [Test]
+    public async Task Matches_Shows_The_Pattern()
+    {
+        var pattern = "^b";
+        var regex = new Regex("^b");
+
+        await AssertMessage(async () => await Assert.That("abc").Matches(pattern), "Expected to match pattern \"^b\"\nbut received \"abc\"");
+        await AssertMessage(async () => await Assert.That("abc").Matches(regex), "Expected to match pattern \"^b\"\nbut received \"abc\"");
+        await AssertMessage(
+            async () => await Assert.That("bcd").DoesNotMatch(regex),
+            "Expected to not match pattern \"^b\"\nbut received \"bcd\" which matches the pattern \"^b\"");
+    }
+
+    [Test]
+    public async Task WithParameterName_On_Another_Exception()
+    {
+        await AssertMessage(
+            async () => await Assert.That(() => throw new InvalidOperationException()).Throws<InvalidOperationException>().WithParameterName("p"),
+            "Expected ArgumentException to have parameter name \"p\"\nbut InvalidOperationException has no parameter name");
+    }
+
+    private static int Next(int number) => number + 1;
+
+    private static string Text(string text) => text;
+
+    private static Order GetOrder(int id, params object[] _) => new(id);
+
+    private sealed record Order(int Id);
 }
