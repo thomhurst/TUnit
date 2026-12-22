@@ -1,3 +1,4 @@
+using TUnit.Assertions.Exceptions;
 using TUnit.Assertions.Should;
 using TUnit.Assertions.Should.Extensions;
 
@@ -136,6 +137,35 @@ public class CollectionTests
     {
         var list = new List<int> { 1, 2, 3 };
         await list.Should().HaveCount(3);
+    }
+
+    [Test]
+    public async Task Count_assertions_stop_reading_an_endless_sequence()
+    {
+        await Endless().Should().HaveAtLeast(3);
+        await Endless().Should().NotBeEmpty();
+
+        await Assert.That(async () => await Endless().Should().HaveAtMost(2))
+            .Throws<AssertionException>().WithMessageContaining("found more than 1000: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...]");
+        await Assert.That(async () => await Endless().Should().HaveCount(2))
+            .Throws<AssertionException>().WithMessageContaining("received more than 1000: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...]");
+        await Assert.That(async () => await Endless().Should().HaveCountBetween(1, 2))
+            .Throws<AssertionException>().WithMessageContaining("found more than 1000: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...]");
+        await Assert.That(async () => await Endless().Should().HaveSingleItem())
+            .Throws<AssertionException>().WithMessageContaining("received more than 1000 item(s): [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...]");
+        await Assert.That(async () => await Endless().Should().BeEmpty())
+            .Throws<AssertionException>().WithMessageContaining("collection contains items: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...]");
+    }
+
+    // Endless for the assertions: one that reads to the end fails instead of running for minutes.
+    private static IEnumerable<int> Endless()
+    {
+        for (var i = 1; i <= 1_000_000; i++)
+        {
+            yield return i;
+        }
+
+        throw new InvalidOperationException("read to the end");
     }
 
     [Test]
