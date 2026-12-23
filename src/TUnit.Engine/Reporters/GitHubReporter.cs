@@ -148,6 +148,9 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
                 case PassedTestNodeStateProperty:
                     passedCount++;
                     break;
+                case ErrorTestNodeStateProperty when TestCancelledException.IsCancelled(state):
+                    cancelled.Add(kvp);
+                    break;
                 case FailedTestNodeStateProperty or ErrorTestNodeStateProperty:
                     failed.Add(kvp);
                     break;
@@ -159,11 +162,6 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
                     break;
                 case InProgressTestNodeStateProperty:
                     inProgress.Add(kvp);
-                    break;
-#pragma warning disable CS0618, MTP0001 // Retained for TUnit's GitHub cancellation reporting
-                case CancelledTestNodeStateProperty:
-#pragma warning restore CS0618, MTP0001
-                    cancelled.Add(kvp);
                     break;
             }
         }
@@ -307,8 +305,10 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
             var timingProp = props.OfType<TimingProperty>().FirstOrDefault();
             var duration = FormatDuration(timingProp?.GlobalTiming.Duration);
 
-            var isFailed = stateProperty is FailedTestNodeStateProperty or ErrorTestNodeStateProperty
-                or TimeoutTestNodeStateProperty;
+            // A cancelled test is reported as an ErrorTestNodeStateProperty, but it belongs with the
+            // other non-passing tests, not under "Failures by Cause".
+            var isFailed = !TestCancelledException.IsCancelled(stateProperty)
+                && stateProperty is FailedTestNodeStateProperty or ErrorTestNodeStateProperty or TimeoutTestNodeStateProperty;
 
             if (isFailed)
             {
@@ -565,12 +565,9 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
 
     private string GetDetails(IProperty? stateProperty, PropertyBag properties)
     {
-#pragma warning disable CS0618, MTP0001 // Retained for TUnit's GitHub cancellation reporting
         if (stateProperty is FailedTestNodeStateProperty
             or ErrorTestNodeStateProperty
-            or TimeoutTestNodeStateProperty
-            or CancelledTestNodeStateProperty)
-#pragma warning restore CS0618, MTP0001
+            or TimeoutTestNodeStateProperty)
         {
             return $"<pre>{AggregatedSummaryWriter.Html(GetError(stateProperty))}</pre>";
         }
@@ -596,14 +593,12 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
     {
         return stateProperty switch
         {
+            _ when TestCancelledException.IsCancelled(stateProperty) => TestCancelledException.CancelledMessage,
             FailedTestNodeStateProperty failedTestNodeStateProperty =>
                 GetTruncatedExceptionMessage(TUnitFailedException.Unwrap(failedTestNodeStateProperty.Exception)) ?? "Test failed",
             ErrorTestNodeStateProperty errorTestNodeStateProperty =>
                 GetTruncatedExceptionMessage(TUnitFailedException.Unwrap(errorTestNodeStateProperty.Exception)) ?? "Test failed",
             TimeoutTestNodeStateProperty timeoutTestNodeStateProperty => timeoutTestNodeStateProperty.Explanation,
-#pragma warning disable CS0618, MTP0001 // Retained for TUnit's GitHub cancellation reporting
-            CancelledTestNodeStateProperty => "Test was cancelled",
-#pragma warning restore CS0618, MTP0001
             _ => null
         };
     }
@@ -631,9 +626,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
     {
         return stateProperty switch
         {
-#pragma warning disable CS0618, MTP0001 // Retained for TUnit's GitHub cancellation reporting
-            CancelledTestNodeStateProperty => "Cancelled",
-#pragma warning restore CS0618, MTP0001
+            _ when TestCancelledException.IsCancelled(stateProperty) => "Cancelled",
             ErrorTestNodeStateProperty => "Failed",
             FailedTestNodeStateProperty => "Failed",
             InProgressTestNodeStateProperty => "In Progress (never finished)",

@@ -130,9 +130,7 @@ internal class TUnitMessageBus(IExtension extension, ICommandLineOptions command
 #if NET
         Impact?.Skipped(testContext, cancelled: true);
 #endif
-#pragma warning disable CS0618, MTP0001 // Retained for TUnit's own cancellation reporters
-        var testNode = testContext.ToTestNode(new CancelledTestNodeStateProperty(), artifacts);
-#pragma warning restore CS0618, MTP0001
+        var testNode = testContext.ToTestNode(TestCancelledException.CreateStateProperty(), artifacts);
 
         return new ValueTask(context.MessageBus.PublishAsync(this, CreateUpdateMessage(testContext, testNode)));
     }
