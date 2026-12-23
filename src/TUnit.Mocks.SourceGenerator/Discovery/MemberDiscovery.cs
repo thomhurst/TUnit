@@ -902,7 +902,8 @@ internal static class MemberDiscovery
         {
             MemberId = shared.MemberId,
             SetterMemberId = shared.SetterMemberId,
-            IsSharedSlotAlias = true
+            IsSharedSlotAlias = true,
+            SharedSlotPartnerOwnerTypeIndex = shared.OwnerTypeIndex
         };
     }
 

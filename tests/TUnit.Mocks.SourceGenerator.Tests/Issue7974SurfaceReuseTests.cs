@@ -153,6 +153,8 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
 
             public interface IView
             {
+                int Other { get; set; }
+
                 string Value { get; init; }
             }
             """;
@@ -170,6 +172,14 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         await Assert.That(impl).Contains("HandleCall(4, \"set_Value\"");
         // The alias no longer keeps the natural setter id — it followed the primary's move.
         await Assert.That(impl).DoesNotContain("HandleCall(1, \"set_Value\"");
+
+        // Secondary deconfliction renumbers the secondary member (its setter collided with the
+        // primary's remapped getter id) and records that move by value. The alias — riding the
+        // PRIMARY's remapped getter id, which the primary kept — must stay there: following the
+        // same-valued secondary move would strand its getter on a slot the primary's setups
+        // never configure, so reading Value through IView would miss its configured return.
+        await Assert.That(impl).Contains("HandleCallWithReturn<string>(3, \"get_Value\"");
+        await Assert.That(impl).DoesNotContain("(6, \"get_Value\"");
     }
 
     /// <summary>
@@ -349,6 +359,114 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
 
+    /// <summary>The lone-consumer source used only to harvest the ISpanProcessor fingerprint constant.</summary>
+    private const string SpanProcessorFingerprintHarvestSource = """
+        using TUnit.Mocks;
+
+        namespace ExternalLib;
+
+        public ref struct PayloadBuffer
+        {
+            public byte First;
+        }
+
+        public interface ISpanProcessor
+        {
+            void Process(PayloadBuffer data);
+        }
+
+        public class TestUsage
+        {
+            public void Run() => Mock.Of<ExternalLib.ISpanProcessor>();
+        }
+        """;
+
+    [Test]
+    public async Task Net8_Referenced_Surface_Without_Ref_Struct_Matcher_Overloads_Is_Not_Reused()
+    {
+        // Setup overloads for ref-struct parameters are #if NET9_0_OR_GREATER gated: a net8
+        // producer's surface accepts only the value-shaped call (the matcher slot is omitted
+        // entirely), while this consumer's own net9 surface would also accept RefStructArg
+        // matchers. The fingerprint keys on member signatures alone — identical across the
+        // framework gap — so reuse must be refused on it: suppressing the consumer's surface
+        // would leave every ref-struct setup unresolvable (#7974 review). A producer that did
+        // target net9+ keeps reusing: its surface carries the same matcher overloads.
+        var fingerprint = ExtractEmittedSpanProcessorFingerprint();
+        var consumer = """
+            using TUnit.Mocks;
+            using TUnit.Mocks.Generated;
+
+            public class TestUsage
+            {
+                public void Run() => Mock.Of<ExternalLib.ISpanProcessor>().Process(new ExternalLib.PayloadBuffer { First = 1 });
+            }
+            """;
+
+        var net8Reference = CreateSpanProcessorProducerReference(fingerprint, declareNet8Framework: true);
+        var refusedSources = RunGenerator(consumer, [net8Reference]);
+        await Assert.That(FindMemberSurfaceClass(refusedSources)).IsNotNull();
+
+        var net9Reference = CreateSpanProcessorProducerReference(fingerprint, declareNet8Framework: false);
+        var reusedSources = RunGenerator(consumer, [net9Reference]);
+        await Assert.That(FindMemberSurfaceClass(reusedSources)).IsNull();
+    }
+
+    /// <summary>
+    /// Compiles the span processor plus a hand-written referenced surface carrying the harvested
+    /// fingerprint, shaped as a net8 producer's member surface: the extension accepts only the
+    /// value-shaped call, with no RefStructArg matcher overload.
+    /// </summary>
+    private MetadataReference CreateSpanProcessorProducerReference(string fingerprint, bool declareNet8Framework)
+    {
+        var attribute = declareNet8Framework
+            ? "[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v8.0\")]\n\n"
+            : string.Empty;
+
+        var producer = $$"""
+            {{attribute}}namespace ExternalLib
+            {
+                public ref struct PayloadBuffer
+                {
+                    public byte First;
+                }
+
+                public interface ISpanProcessor
+                {
+                    void Process(PayloadBuffer data);
+                }
+            }
+
+            namespace TUnit.Mocks.Generated
+            {
+                public static class ExternalLib_ISpanProcessor_MockMemberExtensions
+                {
+                    public const string MemberSurfaceFingerprint = {{SymbolDisplay.FormatLiteral(fingerprint, quote: true)}};
+
+                    public static void Process(this global::TUnit.Mocks.Mock<global::ExternalLib.ISpanProcessor> mock, global::ExternalLib.PayloadBuffer data)
+                    {
+                        _ = data.First;
+                    }
+                }
+            }
+            """;
+        return CreateExternalAssemblyReference(producer);
+    }
+
+    /// <summary>
+    /// Runs the generator against a lone consumer of the span processor and extracts the
+    /// <c>MemberSurfaceFingerprint</c> constant it emits.
+    /// </summary>
+    private static string ExtractEmittedSpanProcessorFingerprint()
+    {
+        var surface = FindMemberSurfaceClass(RunGenerator(SpanProcessorFingerprintHarvestSource));
+        if (surface is null)
+        {
+            throw new InvalidOperationException("The consumer-only run emitted no member surface class to extract a fingerprint from.");
+        }
+
+        return Regex.Match(surface, "MemberSurfaceFingerprint = \"(?<fingerprint>.*)\";").Groups["fingerprint"].Value;
+    }
+
     [Test]
     public async Task Fingerprint_Parse_Rejects_Unknown_Format_Version()
     {
@@ -449,6 +567,48 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         var sources = RunGenerator(consumer);
 
         var raiserSource = sources.Single(source => source.Contains("void Raise(ref global::ConsumerNs.InternalPayload"));
+        await Assert.That(raiserSource).Contains("internal interface");
+        await Assert.That(raiserSource).DoesNotContain("public interface");
+    }
+
+    [Test]
+    public async Task Internal_Constraint_Types_Keep_Raiser_Interface_Internal()
+    {
+        // The raiser interface copies the mocked type's constraint clauses verbatim; a public
+        // interface whose constraint names an internal type fails with CS0703. The raise
+        // parameters here are all public (the ref-struct payload keeps the typed raise), so the
+        // constraint is the only thing forcing the contract internal — cross-assembly reuse is
+        // then refused for that surface (RaiserInterfacesAccessible) and the consumer emits its
+        // own (#7974 review).
+        var consumer = """
+            using TUnit.Mocks;
+
+            namespace ConsumerNs;
+
+            internal class InternalConstraint { }
+
+            public ref struct PayloadBuffer
+            {
+                public byte First;
+            }
+
+            public delegate void PublicHandler(PayloadBuffer value);
+
+            public interface IConstrainedEvents<T> where T : InternalConstraint
+            {
+                event PublicHandler Happened;
+            }
+
+            public class TestUsage
+            {
+                public void Run<TPayload>() where TPayload : InternalConstraint
+                    => Mock.Of<IConstrainedEvents<TPayload>>();
+            }
+            """;
+
+        var sources = RunGenerator(consumer);
+
+        var raiserSource = sources.Single(source => source.Contains("void Raise(") && source.Contains("interface"));
         await Assert.That(raiserSource).Contains("internal interface");
         await Assert.That(raiserSource).DoesNotContain("public interface");
     }

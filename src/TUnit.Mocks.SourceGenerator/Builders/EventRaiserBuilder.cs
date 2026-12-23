@@ -73,10 +73,15 @@ internal static class EventRaiserBuilder
         foreach (var evt in model.Events.Where(NeedsInterface))
         {
             // A raise parameter whose type (or a type argument of it) is internal cannot appear on
-            // a public interface member (CS0051), so such contracts stay internal. An internal
-            // contract cannot be implemented from another assembly, but reuse is then refused by
+            // a public interface member (CS0051), and neither can a constraint clause naming an
+            // internal type (CS0703) — the clauses are copied from the mocked type's own type
+            // parameters — so such contracts stay internal. An internal contract cannot be
+            // implemented from another assembly, but reuse is then refused by
             // MockSurfaceReuse.RaiserInterfacesAccessible, and the consumer emits its own.
-            var visibility = evt.RaiseParametersPubliclyNameable ? "public" : "internal";
+            var visibility = evt.RaiseParametersPubliclyNameable
+                && model.TypeParameters.All(tp => tp.ConstraintsPubliclyNameable)
+                ? "public"
+                : "internal";
             using (writer.Block($"{visibility} interface {GetInterfaceName(model, evt)}{MockImplBuilder.GetConstraintClauses(model)}"))
             {
                 writer.AppendLine($"void Raise({GetParameters(evt)});");

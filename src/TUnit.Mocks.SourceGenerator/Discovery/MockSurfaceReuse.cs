@@ -245,7 +245,10 @@ internal static class MockSurfaceFingerprint
 /// <item>every referenced type the reused surface hands out — typed event raiser interfaces,
 ///       non-span ref-struct out/ref setter delegates, and the typed call wrappers the generic
 ///       wrapper surface constructs — is accessible from this compilation at the exact name this
-///       compilation will reference.</item>
+///       compilation will reference;</item>
+/// <item>the referenced surface was built by a compilation that could emit the same ref-struct
+///       matcher overloads this one would (a net9+ consumer reusing a net8 producer's surface
+///       would lose every ref-struct setup overload).</item>
 /// </list>
 /// <para>
 /// If any check fails the model keeps its own ids and emits its own surface, preserving the
@@ -292,6 +295,11 @@ internal static class MockSurfaceReuse
         }
 
         if (!EventsMatch(producerFingerprint, effective))
+        {
+            return model;
+        }
+
+        if (ReferencedSurfaceLacksRefStructMatcherOverloads(model, surfaceClass, compilation))
         {
             return model;
         }
@@ -464,9 +472,11 @@ internal static class MockSurfaceReuse
     /// against the pre-remap primary ids). Two members sharing one engine slot let the last setup
     /// control both, so secondary ids that collide with a primary id — or with an earlier
     /// secondary's — move above the model's highest id. Explicit slot aliases deliberately share
-    /// their partner's id, so they are not renumbered themselves but follow the partner's move
-    /// through the old→new map. Runs before the pair models and their standalone→union id maps
-    /// are computed, so renumbering stays consistent everywhere.
+    /// their partner's id, so they are not renumbered themselves: an alias of a secondary partner
+    /// follows the partner's move through the old→new map, while an alias of a primary partner
+    /// stays put — the primary kept its (remapped) id, and the map is keyed by value alone, so a
+    /// same-valued secondary move must not drag the alias off it. Runs before the pair models and
+    /// their standalone→union id maps are computed, so renumbering stays consistent everywhere.
     /// </summary>
     private static MockTypeModel DeconflictSecondaryMemberIds(MockTypeModel model)
     {
@@ -504,6 +514,7 @@ internal static class MockSurfaceReuse
             }
             else if (method.OwnerTypeIndex != 0
                 && method.IsSharedSlotAlias
+                && method.SharedSlotPartnerOwnerTypeIndex != 0
                 && movedIds.TryGetValue(method.MemberId, out var movedMethodId))
             {
                 method = method with { MemberId = movedMethodId };
@@ -545,17 +556,25 @@ internal static class MockSurfaceReuse
             }
             else if (property.OwnerTypeIndex != 0 && property.IsSharedSlotAlias)
             {
-                var aliasGetter = movedIds.TryGetValue(property.MemberId, out var movedGetter)
-                    ? movedGetter
-                    : property.MemberId;
-                var aliasSetter = property.HasSetter
-                    && movedIds.TryGetValue(property.SetterMemberId, out var movedSetter)
-                        ? movedSetter
-                        : property.SetterMemberId;
-
-                if (aliasGetter != property.MemberId || aliasSetter != property.SetterMemberId)
+                // movedIds is keyed by value alone: a secondary member whose natural id equals a
+                // primary's remapped id records its move against that id too. An alias riding a
+                // PRIMARY partner must not follow it — the primary kept the id, and following
+                // would strand the alias on a slot the primary's setups never configure (#7974
+                // review). Only aliases of secondary partners ride their partner's move.
+                if (property.SharedSlotPartnerOwnerTypeIndex != 0)
                 {
-                    property = property with { MemberId = aliasGetter, SetterMemberId = aliasSetter };
+                    var aliasGetter = movedIds.TryGetValue(property.MemberId, out var movedGetter)
+                        ? movedGetter
+                        : property.MemberId;
+                    var aliasSetter = property.HasSetter
+                        && movedIds.TryGetValue(property.SetterMemberId, out var movedSetter)
+                            ? movedSetter
+                            : property.SetterMemberId;
+
+                    if (aliasGetter != property.MemberId || aliasSetter != property.SetterMemberId)
+                    {
+                        property = property with { MemberId = aliasGetter, SetterMemberId = aliasSetter };
+                    }
                 }
             }
             properties.Add(property);
@@ -841,6 +860,23 @@ internal static class MockSurfaceReuse
     /// </summary>
     private static bool ReferencedSurfaceLacksNet9Polyfills(INamedTypeSymbol surfaceClass)
         => !TargetsNet9OrGreater(surfaceClass.ContainingAssembly);
+
+    /// <summary>
+    /// Setup overloads for methods with (non-out) ref-struct parameters are emitted only on net9+
+    /// — the <c>RefStructArg&lt;T&gt;</c> matcher needs the <c>allows ref struct</c> anti-constraint —
+    /// while the fingerprint keys on member signatures alone, which agree across framework versions.
+    /// A net8 producer's surface therefore accepts only the value-shaped call for such a method
+    /// (<c>Process(mock)</c> — the matcher slot is omitted entirely), and reusing it under a net9
+    /// consumer would suppress the matcher overloads the consumer's own surface would have emitted,
+    /// stopping its ref-struct setups from compiling (#7974 review). Refusing the pairing is the
+    /// safer contract than preserving the layout: the consumer emits its own surface. The reverse
+    /// direction keeps reusing — a net8 consumer resolves the net8-flavored asset and never sees
+    /// the net9-only overloads.
+    /// </summary>
+    private static bool ReferencedSurfaceLacksRefStructMatcherOverloads(MockTypeModel model, INamedTypeSymbol surfaceClass, Compilation compilation)
+        => TargetsNet9OrGreater(compilation.Assembly)
+            && model.Methods.Any(method => MockMembersBuilder.IsConfigurableMethod(method) && method.HasRefStructParams)
+            && !TargetsNet9OrGreater(surfaceClass.ContainingAssembly);
 
     /// <summary>
     /// Whether <paramref name="assembly"/> targets .NET 9 or later — internal so tests can pin the

@@ -731,7 +731,12 @@ internal static class MockTypeDiscovery
                 HasReferenceTypeConstraint = tp.HasReferenceTypeConstraint,
                 IsReferenceType = tp.IsReferenceType,
                 HasValueTypeConstraint = tp.HasValueTypeConstraint,
-                HasAnnotatedNullableUsage = false
+                HasAnnotatedNullableUsage = false,
+                // The raiser interfaces restate this clause on their own declarations; a constraint
+                // naming an internal type cannot sit on a public interface (CS0703), so
+                // EventRaiserBuilder keeps those contracts internal, like it does for internal
+                // raise parameter types (#7974 review).
+                ConstraintsPubliclyNameable = tp.ConstraintTypes.All(TypeAccessibility.IsEffectivelyPublic)
             })
             .ToImmutableArray();
     }
