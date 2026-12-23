@@ -111,6 +111,121 @@ public class Issue7974SurfaceReuseTests : SnapshotTestBase
         AssertNoBindingOrAmbiguityErrors(ConsumerUsageSource, [reference]);
     }
 
+    /// <summary>The lone-consumer source used only to harvest the IStore fingerprint constant.</summary>
+    private const string StoreFingerprintHarvestSource = """
+        using TUnit.Mocks;
+
+        namespace ExternalLib;
+
+        public interface IStore
+        {
+            string Value { get; set; }
+        }
+
+        public class TestUsage
+        {
+            public void Run() => Mock.Of<ExternalLib.IStore>();
+        }
+        """;
+
+    [Test]
+    public async Task Union_Shared_Slot_Alias_Follows_The_Primary_Remapped_Ids()
+    {
+        // A set/init redeclaration across the combo's interfaces makes the secondary's slot an
+        // explicit alias copying the primary property's natural ids. The primary's ids remap onto
+        // the referenced surface's (its producer saw members this compilation does not), so the
+        // alias must follow its partner's move: an alias left on the natural ids no longer
+        // dispatches to the slot the primary's setups configure, and the pair surface omits the
+        // shared property, so no setup could repair the emitted accessor.
+        var reference = CreateStoreProducerReference(fingerprint => Regex.Replace(
+            fingerprint,
+            @"(?<kind>[MPS])(?<id>\d+):",
+            match => $"{match.Groups["kind"].Value}{int.Parse(match.Groups["id"].Value) + 3}:"));
+
+        var source = """
+            using TUnit.Mocks;
+            using TUnit.Mocks.Generated;
+
+            public class TestUsage
+            {
+                public void Run() => Mock.Of<ExternalLib.IStore, IView>();
+            }
+
+            public interface IView
+            {
+                string Value { get; init; }
+            }
+            """;
+
+        var sources = RunGenerator(source, [reference]);
+        var joined = string.Join(Environment.NewLine, sources);
+
+        // The primary's standalone surface was reused (not re-emitted), so the union really
+        // remapped onto the referenced ids rather than keeping its own.
+        await Assert.That(joined).DoesNotContain("class ExternalLib_IStore_MockMemberExtensions");
+
+        var impl = sources.Single(source => source.Contains("MockImpl") && source.Contains("IView"));
+
+        // The primary part of the union dispatches the referenced surface's ids.
+        await Assert.That(impl).Contains("HandleCall(4, \"set_Value\"");
+        // The alias no longer keeps the natural setter id — it followed the primary's move.
+        await Assert.That(impl).DoesNotContain("HandleCall(1, \"set_Value\"");
+    }
+
+    /// <summary>
+    /// Compiles the IStore interface plus a hand-written referenced surface carrying the
+    /// harvested fingerprint (optionally rewritten), the same shape a compiled referenced
+    /// assembly presents.
+    /// </summary>
+    private MetadataReference CreateStoreProducerReference(Func<string, string>? transformFingerprint = null)
+    {
+        var fingerprint = ExtractEmittedStoreFingerprint();
+        if (transformFingerprint is not null)
+        {
+            fingerprint = transformFingerprint(fingerprint);
+        }
+
+        var producer = $$"""
+            namespace ExternalLib
+            {
+                public interface IStore
+                {
+                    string Value { get; set; }
+                }
+            }
+
+            namespace TUnit.Mocks.Generated
+            {
+                public static class ExternalLib_IStore_MockMemberExtensions
+                {
+                    public const string MemberSurfaceFingerprint = {{SymbolDisplay.FormatLiteral(fingerprint, quote: true)}};
+
+                    public static global::TUnit.Mocks.MockMethodCall<int> Touch(this global::TUnit.Mocks.Mock<global::ExternalLib.IStore> mock)
+                    {
+                        var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { };
+                        return new global::TUnit.Mocks.MockMethodCall<int>(global::TUnit.Mocks.MockRegistry.GetEngine(mock), 0, "Touch", matchers);
+                    }
+                }
+            }
+            """;
+        return CreateExternalAssemblyReference(producer);
+    }
+
+    /// <summary>
+    /// Runs the generator against a lone consumer of the IStore interface and extracts the
+    /// <c>MemberSurfaceFingerprint</c> constant it emits.
+    /// </summary>
+    private static string ExtractEmittedStoreFingerprint()
+    {
+        var surface = FindMemberSurfaceClass(RunGenerator(StoreFingerprintHarvestSource));
+        if (surface is null)
+        {
+            throw new InvalidOperationException("The consumer-only run emitted no member surface class to extract a fingerprint from.");
+        }
+
+        return Regex.Match(surface, "MemberSurfaceFingerprint = \"(?<fingerprint>.*)\";").Groups["fingerprint"].Value;
+    }
+
     [Test]
     public async Task Referenced_Surface_Extending_A_Different_Type_Is_Not_Reused()
     {

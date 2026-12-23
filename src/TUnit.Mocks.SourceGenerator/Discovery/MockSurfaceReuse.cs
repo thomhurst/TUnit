@@ -583,12 +583,25 @@ internal static class MockSurfaceReuse
         remapped = model;
         var remappedAny = false;
 
+        // The union's secondary walk copies the shared member's natural ids onto a shared-slot
+        // alias, so when a primary member's id moves onto the referenced surface's, an alias that
+        // copied the natural id must follow its partner's move — one left behind no longer
+        // dispatches to the slot the primary's setups configure, and the pair surface omits the
+        // shared property, so no setup could repair it. Keyed by the natural id the alias copied;
+        // applied to aliases after the walk, before DeconflictSecondaryMemberIds runs its own
+        // (secondary-only) move map.
+        Dictionary<int, int>? primaryMoves = ownerTypeIndex == 0 ? [] : null;
+
         var methods = new List<MockMemberModel>(model.Methods.Length);
         foreach (var method in model.Methods)
         {
             if ((ownerTypeIndex is null || method.OwnerTypeIndex == ownerTypeIndex)
                 && parsed.TryGetMemberId('M', MockSurfaceFingerprint.GetMethodKey(method), out var id))
             {
+                if (id != method.MemberId)
+                {
+                    primaryMoves?.TryAdd(method.MemberId, id);
+                }
                 methods.Add(method with { MemberId = id });
                 remappedAny = true;
             }
@@ -636,6 +649,15 @@ internal static class MockSurfaceReuse
                 setterId = property.SetterMemberId;
             }
 
+            if (id != property.MemberId)
+            {
+                primaryMoves?.TryAdd(property.MemberId, id);
+            }
+            if (property.HasSetter && setterId != property.SetterMemberId)
+            {
+                primaryMoves?.TryAdd(property.SetterMemberId, setterId);
+            }
+
             properties.Add(property with { MemberId = id, SetterMemberId = setterId });
             remappedAny = true;
         }
@@ -643,6 +665,45 @@ internal static class MockSurfaceReuse
         if (!remappedAny)
         {
             return false;
+        }
+
+        // Shared-slot aliases ride their partner: an alias whose copied ids moved with the
+        // primary's remap follows them here. Aliases of secondary members are untouched — their
+        // partners only ever move in DeconflictSecondaryMemberIds, which carries its own move map.
+        if (primaryMoves is { Count: > 0 })
+        {
+            for (var i = 0; i < methods.Count; i++)
+            {
+                var method = methods[i];
+                if (method.OwnerTypeIndex != 0
+                    && method.IsSharedSlotAlias
+                    && primaryMoves.TryGetValue(method.MemberId, out var methodId))
+                {
+                    methods[i] = method with { MemberId = methodId };
+                }
+            }
+
+            for (var i = 0; i < properties.Count; i++)
+            {
+                var property = properties[i];
+                if (property.OwnerTypeIndex == 0 || !property.IsSharedSlotAlias)
+                {
+                    continue;
+                }
+
+                var memberId = primaryMoves.TryGetValue(property.MemberId, out var movedMember)
+                    ? movedMember
+                    : property.MemberId;
+                var setterMemberId = property.HasSetter
+                    && primaryMoves.TryGetValue(property.SetterMemberId, out var movedSetter)
+                        ? movedSetter
+                        : property.SetterMemberId;
+
+                if (memberId != property.MemberId || setterMemberId != property.SetterMemberId)
+                {
+                    properties[i] = property with { MemberId = memberId, SetterMemberId = setterMemberId };
+                }
+            }
         }
 
         remapped = model with
