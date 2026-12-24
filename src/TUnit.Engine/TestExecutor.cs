@@ -366,7 +366,7 @@ internal class TestExecutor
                     var timeoutMessage = $"Test '{context.Metadata.TestDetails.TestName}' timed out after {testTimeout.Value}";
 
                     await TimeoutHelper.ExecuteWithTimeoutFromStartAsync(
-                        CreateTimeoutTestInvoker(executableTest),
+                        CreateTimeoutTestInvoker(executableTest, testCancellationToken),
                         testTimeout.Value,
                         testBodyTimeoutCts,
                         testCancellationToken,
@@ -654,16 +654,24 @@ internal class TestExecutor
     // Lambdas that capture a parameter make the compiler allocate their closure at method entry,
     // on every call — even when the branch that creates the lambda never runs. Building them in
     // small helpers keeps that closure off the per-test hot path.
-    private static Func<CancellationToken, Action, Task> CreateTimeoutTestInvoker(AbstractExecutableTest executableTest)
+    private static Func<CancellationToken, Action, Task> CreateTimeoutTestInvoker(
+        AbstractExecutableTest executableTest, CancellationToken testCancellationToken)
         // A test can block before returning its task. Schedule the invocation so TimeoutHelper
         // can race cancellation even in that case. Task.Run flows ExecutionContext (including
         // TestContext and hook AsyncLocals); body changes to AsyncLocals stay in that copied context.
         // Custom executors still control body execution. Queue delay does not consume the body timeout.
-        => (ct, startTimeout) => Task.Run(() =>
+        => (ct, startTimeout) => Task.Run(async () =>
         {
             ct.ThrowIfCancellationRequested();
             startTimeout();
-            return ExecuteTestAsync(executableTest, ct).AsTask();
+            await ExecuteTestAsync(executableTest, ct).ConfigureAwait(false);
+
+            // A body can end normally after its timeout, for example when it expected a cancellation that only
+            // the timeout gave. That is still a timeout. A cancelled test or run is not, so leave that alone.
+            if (!testCancellationToken.IsCancellationRequested)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
         }, ct);
 
     private static ValueTask ExecuteWithTestExecutorAsync(ITestExecutor testExecutor, AbstractExecutableTest executableTest)

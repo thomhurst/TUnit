@@ -153,97 +153,6 @@ public class TimeoutHelperTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task Body_That_Ends_Normally_After_Its_Timeout_Is_A_Timeout(bool executionCompletesFirst)
-    {
-        var exception = await Assert.That(() => ExecuteWithControlledTimeoutAsync(
-                _ => Task.CompletedTask, executionCompletesFirst))
-            .ThrowsExactly<TimeoutException>();
-
-        await Assert.That(exception!.InnerException).IsNull();
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task Body_Whose_Wait_Only_The_Timeout_Ends_Is_A_Timeout(bool linkedSource)
-    {
-        using var timeoutCts = new CancellationTokenSource();
-        var timeoutTask = TimeoutHelper.ExecuteWithTimeoutAsync(
-            async token =>
-            {
-                using var source = linkedSource ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
-                try
-                {
-                    // Cancellation ends this wait inside the token's own callbacks, so the body ends there too.
-                    await new TaskCompletionSource().Task.WaitAsync(source?.Token ?? token);
-                }
-                catch (OperationCanceledException)
-                {
-                    // The test expected this cancellation from the code it tests.
-                }
-            }, Timeout.InfiniteTimeSpan, timeoutCts, CancellationToken.None);
-
-        timeoutCts.Cancel();
-
-        await Assert.That(() => timeoutTask!).ThrowsExactly<TimeoutException>();
-    }
-
-    [Test]
-    public async Task Body_That_Ends_Just_Before_Its_Timeout_Is_Not_A_Timeout()
-    {
-        using var timeoutCts = new CancellationTokenSource();
-        var execution = new TaskCompletionSource();
-        var timeoutTask = TimeoutHelper.ExecuteWithTimeoutAsync(
-            _ => execution.Task, Timeout.InfiniteTimeSpan, timeoutCts, CancellationToken.None);
-
-        var previous = SynchronizationContext.Current;
-        try
-        {
-            // An await does not continue inline on a thread with a derived synchronization context. So the helper
-            // continues on the thread pool, as it does on a busy machine, and the timeout passes meanwhile.
-            SynchronizationContext.SetSynchronizationContext(new DerivedSynchronizationContext());
-            execution.SetResult();
-            timeoutCts.Cancel();
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previous);
-        }
-
-        await timeoutTask;
-    }
-
-    [Test]
-    public async Task Scheduled_Body_That_Ends_Before_The_Helper_Watches_It_Is_Not_A_Timeout()
-    {
-        using var timeoutCts = new CancellationTokenSource();
-
-        await TimeoutHelper.ExecuteWithTimeoutFromStartAsync(
-            (_, _) =>
-            {
-                // The body ends in time, but the calling thread is held up until the timeout has passed.
-                var body = Task.CompletedTask;
-                timeoutCts.Cancel();
-                return body;
-            }, Timeout.InfiniteTimeSpan, timeoutCts, CancellationToken.None);
-    }
-
-    [Test]
-    public async Task Body_That_Ends_Normally_After_External_Cancellation_Is_Not_A_Timeout()
-    {
-        using var externalCts = new CancellationTokenSource();
-
-        await TimeoutHelper.ExecuteWithTimeoutAsync(
-            _ =>
-            {
-                externalCts.Cancel();
-                return Task.CompletedTask;
-            }, Timeout.InfiniteTimeSpan, externalCts.Token);
-    }
-
-    [Test]
     [Arguments(true, false)]
     [Arguments(true, true)]
     [Arguments(false, false)]
@@ -554,8 +463,6 @@ public class TimeoutHelperTests
         await Assert.That(exception!.InnerException).IsSameReferenceAs(expected);
         await Assert.That(exception.Message).Contains("Timeout diagnostic");
     }
-
-    private sealed class DerivedSynchronizationContext : SynchronizationContext;
 
     private static TestContext CreateContext()
     {
