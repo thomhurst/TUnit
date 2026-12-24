@@ -5,6 +5,7 @@ namespace TUnit.Engine.Tests;
 
 public class DependsOnTestsWithoutProceedOnFailure(TestMode testMode) : InvokableTestBase(testMode)
 {
+    [Test]
     public async Task Test()
     {
         await RunTestsWithFilter(
