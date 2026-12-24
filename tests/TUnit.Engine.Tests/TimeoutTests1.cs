@@ -25,6 +25,24 @@ public class TimeoutTests1(TestMode testMode) : InvokableTestBase(testMode)
     }
 
     [Test]
+    public async Task Bodies_That_End_Normally_After_Their_Timeout_Are_Reported_As_Timeouts()
+    {
+        await RunTestsWithFilter(
+            "/*/*/TimeoutEndsTheWaitTests/*",
+            [
+                result => result.ResultSummary.Counters.Total.ShouldBe(4),
+                result => result.ResultSummary.Counters.Failed.ShouldBe(4),
+                result =>
+                {
+                    foreach (var test in result.Results)
+                    {
+                        test.Output!.ErrorInfo!.Message.ToLowerInvariant().ShouldContain("timed out");
+                    }
+                }
+            ]);
+    }
+
+    [Test]
     public async Task LinkedTokensAreReportedAsTimeouts()
     {
         await RunTestsWithFilter(

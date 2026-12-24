@@ -125,14 +125,33 @@ internal static class TimeoutHelper
                 : Task.FromException(exception);
         }
 
-        var winner = await Task.WhenAny(executionTask, cancelledTcs.Task).ConfigureAwait(false);
+        // Read whether the token was cancelled at the moment the body ends. This method can continue later, on a
+        // busy thread pool after a timeout that the body itself did not reach.
+        var cancelledAtCompletion = executionTask.ContinueWith(
+            static (_, state) => ((CancellationTokenSource)state!).IsCancellationRequested,
+            timeoutCts, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
-        if (winner == executionTask)
+        // A scheduled body can end before the line above, when this thread is held up. Then the read came later
+        // than the end of the body, and does not tell whether the body reached its timeout.
+        var readTooLate = !startTimeoutImmediately && cancelledAtCompletion.IsCompleted;
+
+        var winner = await Task.WhenAny(cancelledAtCompletion, cancelledTcs.Task).ConfigureAwait(false);
+
+        if (winner == cancelledAtCompletion)
         {
             try
             {
                 await executionTask.ConfigureAwait(false);
-                return;
+
+                if (readTooLate
+                    || !await cancelledAtCompletion.ConfigureAwait(false)
+                    || externalToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                // The body ended normally, but only after its timeout: for example, it waited with the token and
+                // expected that cancellation. It can end inside the token's callbacks, before the detection task.
             }
             catch (OperationCanceledException exception)
                 when (timeoutCts.IsCancellationRequested
