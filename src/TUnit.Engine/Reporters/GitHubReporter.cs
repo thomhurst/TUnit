@@ -525,7 +525,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
 
         if (newSize > MaxFileSizeInBytes)
         {
-            Console.WriteLine("Appending to the GitHub Step Summary would exceed the 1MB file size limit.");
+            ReporterConsole.Out.WriteLine("Appending to the GitHub Step Summary would exceed the 1MB file size limit.");
             return;
         }
 
@@ -557,7 +557,7 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
                 var jitter = random.Next(0, EngineDefaults.MaxRetryJitterMs);
                 var delay = (int)(baseDelay + jitter);
                 
-                Console.WriteLine($"GitHub Summary file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
+                ReporterConsole.Out.WriteLine($"GitHub Summary file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
                 await Task.Delay(delay);
             }
         }

@@ -53,11 +53,11 @@ internal static class GitHubSummaryRegion
             updated = Splice(existing, OverflowNotice);
             if (Encoding.UTF8.GetByteCount(updated) > maxFileSizeInBytes)
             {
-                Console.WriteLine("Skipping GitHub step summary update: the file is already at GitHub's 1MB size limit.");
+                ReporterConsole.Out.WriteLine("Skipping GitHub step summary update: the file is already at GitHub's 1MB size limit.");
                 return false;
             }
 
-            Console.WriteLine("The aggregated summary would exceed GitHub's 1MB step summary limit; wrote an overflow notice instead.");
+            ReporterConsole.Out.WriteLine("The aggregated summary would exceed GitHub's 1MB step summary limit; wrote an overflow notice instead.");
             AtomicFile.WriteAllText(summaryFilePath, updated);
             return false;
         }
