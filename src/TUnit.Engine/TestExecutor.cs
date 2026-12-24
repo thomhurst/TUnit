@@ -667,10 +667,11 @@ internal class TestExecutor
             await ExecuteTestAsync(executableTest, ct).ConfigureAwait(false);
 
             // A body can end normally after its timeout, for example when it expected a cancellation that only
-            // the timeout gave. That is still a timeout. A cancelled test or run is not, so leave that alone.
-            if (!testCancellationToken.IsCancellationRequested)
+            // the timeout gave. That is still a timeout. A cancelled test or run is not, so leave that alone:
+            // it cancels its own token before the linked one, so look at the linked one first.
+            if (ct.IsCancellationRequested && !testCancellationToken.IsCancellationRequested)
             {
-                ct.ThrowIfCancellationRequested();
+                throw new OperationCanceledException(ct);
             }
         }, ct);
 
