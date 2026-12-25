@@ -186,7 +186,45 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         => TrackObjectsCore(testContext, discoverNested: false, CancellationToken.None);
 
     internal SortedList<int, HashSet<object>> DiscoverStaticPropertyTrackableObjects(object root, CancellationToken cancellationToken)
-        => DiscoverTrackableObjectGraph(root, cancellationToken);
+    {
+        var objects = new SortedList<int, HashSet<object>> { [0] = new(ReferenceComparer) { root } };
+        var path = new HashSet<object>(ReferenceComparer);
+        var children = new Dictionary<object, List<object>>(ReferenceComparer);
+        Visit(root, 1);
+        return objects;
+
+        // A shared dependency needs a lease at each depth, but a cycle must not
+        // create artificial depths or cause another read of a stateful getter.
+        bool Add(object value, int depth) => !path.Contains(value) && TryAddToHashSet(objects, depth, value);
+
+        void Visit(object obj, int depth)
+        {
+            if (!CheckRecursionDepth(obj, depth)) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!MayHaveNestedObjects(obj.GetType())) return;
+
+            path.Add(obj);
+            if (children.TryGetValue(obj, out var cached))
+            {
+                foreach (var child in cached)
+                    if (Add(child, depth)) Visit(child, depth + 1);
+            }
+            else
+            {
+                var values = new List<object>();
+                children.Add(obj, values);
+                bool Remember(object value, int level)
+                {
+                    values.Add(value);
+                    return Add(value, level);
+                }
+
+                TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true);
+                TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken);
+            }
+            path.Remove(obj);
+        }
+    }
 
     internal SortedList<int, HashSet<object>> DiscoverTrackableObjectGraph(object root, CancellationToken cancellationToken, bool retainPartialGraphOnError = false)
     {

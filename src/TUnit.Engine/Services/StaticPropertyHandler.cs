@@ -19,7 +19,6 @@ internal sealed class StaticPropertyHandler
     private readonly ObjectTracker _objectTracker;
     private readonly TrackableObjectGraphProvider _trackableObjectGraphProvider;
     private readonly Lazy<PropertyInjector> _propertyInjector;
-    private readonly ObjectGraphDiscoveryService _objectGraphDiscoveryService;
     private readonly ConcurrentDictionary<string, object?> _sessionObjectBag = new();
     private readonly TestBuilderContext _staticPropertyContext;
     private bool _initialized;
@@ -72,6 +71,8 @@ internal sealed class StaticPropertyHandler
                         // only the consumed graph, after injection, retaining known injected exclusions.
                         foreach (var owner in ExternalObjectOwnership.FindOwners(value))
                             owner.CaptureOwnershipFor(value, []);
+                        // A getter can return a fresh object on every read. Lease and initialize
+                        // the same instances, keeping parent-first release order.
                         var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken);
                         foreach (var level in graph)
                         {
@@ -84,7 +85,7 @@ internal sealed class StaticPropertyHandler
                                 _trackedObjects.Add(obj);
                             }
                         }
-                        await handler.InitializeNestedObjectsAsync(value, cancellationToken).ConfigureAwait(false);
+                        await InitializeNestedObjectsAsync(value, graph, cancellationToken).ConfigureAwait(false);
                         await ObjectInitializer.InitializeAsync(value, cancellationToken).ConfigureAwait(false);
                         StaticPropertyRegistry.StoreInitializedValue(property.DeclaringType, property.PropertyName, value);
                     }
@@ -152,7 +153,6 @@ internal sealed class StaticPropertyHandler
         ObjectTracker objectTracker,
         TrackableObjectGraphProvider trackableObjectGraphProvider,
         Lazy<PropertyInjector> propertyInjector,
-        ObjectGraphDiscoveryService objectGraphDiscoveryService,
         TestSessionContext sessionContext)
     {
         _staticPropertyContext = sessionContext.StaticPropertyContext;
@@ -160,7 +160,6 @@ internal sealed class StaticPropertyHandler
         _objectTracker = objectTracker;
         _trackableObjectGraphProvider = trackableObjectGraphProvider;
         _propertyInjector = propertyInjector;
-        _objectGraphDiscoveryService = objectGraphDiscoveryService;
     }
 
     /// <summary>
@@ -251,25 +250,21 @@ internal sealed class StaticPropertyHandler
     /// This ensures that containers/resources are fully initialized before the parent
     /// object (like a WebApplicationFactory) tries to use them.
     /// </summary>
-    private async Task InitializeNestedObjectsAsync(object rootObject, CancellationToken cancellationToken)
+    private static async Task InitializeNestedObjectsAsync(object root, SortedList<int, HashSet<object>> graph, CancellationToken cancellationToken)
     {
-        var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, cancellationToken);
-
-        // Initialize from deepest to shallowest (skip depth 0 which is the root itself)
-        foreach (var depth in graph.GetDepthsDescending())
+        // The lease records aliases at each depth. Initialize each object once at its
+        // deepest occurrence, leaving the root to the caller even when a cycle reaches it.
+        var initialized = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance) { root };
+        for (var index = graph.Count - 1; index > 0; index--)
         {
-            if (depth == 0)
-            {
-                continue; // Root handled separately by caller
-            }
-
-            var objectsAtDepth = graph.GetObjectsAtDepth(depth);
+            var objectsAtDepth = graph.Values[index];
 
             // Pre-allocate task list without LINQ Select
             var tasks = new List<Task>();
             foreach (var obj in objectsAtDepth)
             {
-                tasks.Add(ObjectInitializer.InitializeAsync(obj, cancellationToken).AsTask());
+                if (initialized.Add(obj))
+                    tasks.Add(ObjectInitializer.InitializeAsync(obj, cancellationToken).AsTask());
             }
 
             if (tasks.Count > 0)

@@ -11,6 +11,90 @@ public class StaticPropertyHandlerCleanupTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task Static_Lease_Releases_The_Inherited_Child_It_Initialized(bool failParent)
+    {
+        var root = new StaticInitializer(failParent);
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(StaticInitializer), PropertyName = "InheritedChild" + failParent,
+            PropertyType = typeof(StaticInitializer), InitializerAsync = () => Task.FromResult<object?>(root)
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            if (failParent)
+                await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            else
+                await InitializeWithoutAmbientTestAsync(handler, metadata);
+        }
+        finally
+        {
+            if (failParent)
+                await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            else
+                await handler.DisposeStaticPropertiesAsync([], []);
+        }
+
+        var child = (NestedLeaseFixture)root.LastChild!;
+        await Assert.That(child.InitializeCount).IsEqualTo(1);
+        await Assert.That(child.DisposeCount).IsEqualTo(1);
+        await Assert.That(root.Reads).IsEqualTo(1);
+        var parent = (StaticParent)((StaticContainer)root.Branch).Parent;
+        var shared = (NestedLeaseFixture)root.Direct;
+        await Assert.That(parent.InitializedAfterChild).IsTrue();
+        await Assert.That(parent.DisposedWithLiveChild).IsTrue();
+        await Assert.That(shared.InitializeCount).IsEqualTo(1);
+        await Assert.That(shared.DisposeCount).IsEqualTo(1);
+    }
+
+    public class PlainStaticBase
+    {
+        internal int Reads;
+        internal IAsyncInitializer? LastChild;
+        public IAsyncInitializer Child
+        {
+            get
+            {
+                Reads++;
+                return LastChild = new NestedLeaseFixture();
+            }
+        }
+    }
+
+    public class StaticInitializer : PlainStaticBase, IAsyncInitializer
+    {
+        private readonly bool _failParent;
+        public IAsyncInitializer Direct { get; } = new NestedLeaseFixture();
+        public IAsyncInitializer Branch { get; }
+
+        public StaticInitializer(bool failParent)
+        {
+            _failParent = failParent;
+            Branch = new StaticContainer(this, new StaticParent((NestedLeaseFixture)Direct));
+        }
+
+        public Task InitializeAsync() => _failParent ? throw new InvalidOperationException("Parent failed") : Task.CompletedTask;
+    }
+
+    private sealed class StaticContainer(StaticInitializer root, StaticParent parent) : IAsyncInitializer
+    {
+        public StaticInitializer BackReference => root;
+        public StaticParent Parent => parent;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class StaticParent(NestedLeaseFixture child) : IAsyncInitializer, IDisposable
+    {
+        public NestedLeaseFixture Child => child;
+        public bool InitializedAfterChild;
+        public bool DisposedWithLiveChild;
+        public Task InitializeAsync() { InitializedAfterChild = Child.InitializeCount == 1; return Task.CompletedTask; }
+        public void Dispose() => DisposedWithLiveChild = Child.DisposeCount == 0;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Static_Lease_Refreshes_Existing_Ownership(bool nested)
     {
         var service = new ChangingOwnedService();
@@ -103,7 +187,7 @@ public class StaticPropertyHandlerCleanupTests
         var fixture = new Fixture { Throws = throws };
         var provider = new TrackableObjectGraphProvider(new FixtureDiscoverer(fixture));
         var tracker = new ObjectTracker(provider, GlobalContext.Current.Disposer);
-        var handler = new StaticPropertyHandler(null!, tracker, provider, null!, null!, session);
+        var handler = new StaticPropertyHandler(null!, tracker, provider, null!, session);
         var current = TestContext.Current!;
         var context = new TestContext(nameof(StaticPropertyHandlerCleanupTests), current.ServiceProvider, current.ClassContext,
             new TestBuilderContext { TestMetadata = current.TestDetails.MethodMetadata }, CancellationToken.None)
@@ -440,7 +524,7 @@ public class StaticPropertyHandlerCleanupTests
         };
         // Failure after the generated initializer returned must release both fixture and scope.
         var handler = new StaticPropertyHandler(null!, new ObjectTracker(new(), GlobalContext.Current.Disposer), null!,
-            new Lazy<PropertyInjector>(() => throw new InvalidOperationException("property injection failed")), null!, CreateSession());
+            new Lazy<PropertyInjector>(() => throw new InvalidOperationException("property injection failed")), CreateSession());
         await Assert.That(() => handler.InitializeStaticPropertiesAsync([metadata], default)).Throws<InvalidOperationException>();
         await Assert.That(() => handler.InitializeStaticPropertiesAsync([metadata], default)).Throws<InvalidOperationException>();
         await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
@@ -669,7 +753,7 @@ public class StaticPropertyHandlerCleanupTests
 
     private static StaticPropertyHandler CreateInitializingHandler(TestSessionContext session, ObjectTracker? tracker = null)
         => new(null!, tracker ?? new ObjectTracker(new(), GlobalContext.Current.Disposer), null!, new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), session.Id)),
-            new ObjectGraphDiscoveryService(), session);
+            session);
 
     internal sealed class ThrowingReflectionFixture
     {
@@ -740,7 +824,7 @@ public class StaticPropertyHandlerCleanupTests
         }
     }
 
-    private static StaticPropertyHandler CreateHandler(TestSessionContext session) => new(null!, null!, null!, null!, null!, session);
+    private static StaticPropertyHandler CreateHandler(TestSessionContext session) => new(null!, null!, null!, null!, session);
 
     private static TestSessionContext CreateSession() => new(new TestDiscoveryContext(new BeforeTestDiscoveryContext { TestFilter = null }) { TestFilter = null })
     {
