@@ -74,8 +74,9 @@ public sealed class InitializerPropertyInfo
     public required Type PropertyType { get; init; }
 
     /// <summary>
-    /// Use this getter only when no regular registration supplied a getter with this name.
-    /// Generated for inherited getters copied into a derived registration.
+    /// Defer an inherited getter until all exclusions are known. Ordinary copies fill
+    /// missing names. Closed generic registrations retain their derived-first order
+    /// among generated getters. Explicit registrations take precedence over copies.
     /// </summary>
     public bool IsFallback { get; init; }
 

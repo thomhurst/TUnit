@@ -686,6 +686,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         => FlattenedInitializerPropertiesCache.GetOrAdd(type, static t =>
         {
             List<InitializerPropertyInfo>? merged = null;
+            List<InitializerPropertyInfo>? genericCandidates = null;
+            HashSet<(string Name, Type Type)>? genericSignatures = null;
             List<(InitializerPropertyInfo Getter, bool Generated)>? fallbacks = null;
             HashSet<string>? seen = null;
             Dictionary<(string Name, Type Type), PropertyInfo?>? replacements = null;
@@ -736,10 +738,15 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     seen ??= new HashSet<string>(StringComparer.Ordinal);
                     foreach (var p in registered)
                     {
-                        if (p.IsFallback)
+                        if (p.IsFallback && hidden != null && currentType.IsGenericType)
+                        {
+                            (genericSignatures ??= new()).Add((p.PropertyName, p.PropertyType));
+                            (genericCandidates ??= new()).Add(p);
+                        }
+                        else if (p.IsFallback)
                             (fallbacks ??= new()).Add((p, hidden != null));
                         else
-                            AddIfVisible(p, generated: hidden != null);
+                            AddIfVisible(p, generated: hidden != null, deferGenerated: genericSignatures?.Contains((p.PropertyName, p.PropertyType)) == true);
                     }
                 }
 
@@ -768,6 +775,18 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             // A library can register exclusions for internal members omitted from its reference
             // assembly. Check copied getters only after collecting the entire hierarchy.
+            if (genericCandidates != null)
+            {
+                // Closed generics already selected inherited getters before generated bases.
+                // Only defer a base signature the generic plan actually included. An older
+                // alternative must not displace a registration skipped by an obsolete hider.
+                seen.Clear();
+                foreach (var selected in merged)
+                    seen.Add(selected.PropertyName);
+                foreach (var candidate in genericCandidates)
+                    AddIfVisible(candidate, generated: candidate.IsFallback);
+            }
+
             if (fallbacks != null)
             {
                 foreach (var (getter, generated) in fallbacks)
@@ -776,7 +795,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             return merged.ToArray();
 
-            void AddIfVisible(InitializerPropertyInfo candidate, bool generated)
+            void AddIfVisible(InitializerPropertyInfo candidate, bool generated, bool deferGenerated = false)
             {
                 // Only generated registrations identify CLR-bound getters. A two-argument
                 // registration can select a different object even if the property is hidden.
@@ -787,7 +806,10 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     candidate = CreateReplacement(replacement, candidate.IsFallback);
                 }
 
-                if (seen.Add(candidate.PropertyName))
+                if (!seen.Add(candidate.PropertyName)) return;
+                if (generated && deferGenerated)
+                    genericCandidates!.Add(candidate);
+                else
                     merged.Add(candidate);
             }
 

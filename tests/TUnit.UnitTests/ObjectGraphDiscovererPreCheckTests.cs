@@ -230,18 +230,35 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task ClosedGenericKeepsNearerGetterWithDifferentSignature()
+    {
+        var leaf = new ClosedLeaf();
+        if (InitializerPropertyRegistry.HasRegistration(typeof(ClosedContainer<int>)))
+        {
+            // A referenced assembly supplies the root registration but none for the middle type.
+            InitializerPropertyRegistry.Register(typeof(ClosedRoot),
+            [
+                new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), GetValue = obj => ((ClosedRoot)obj).Child }
+            ], []);
+        }
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Child]);
+    }
+
+    [Test]
     public async Task CopiedGetterHonorsExclusionFromImplementationAssembly()
     {
-        var leaf = new ReferenceLeaf();
         // The reference assembly omits LibraryBase's internal setter. The consumer sees
         // the plain getter, but the library's own registration knows it is hidden.
-        InitializerPropertyRegistry.Register(typeof(ReferenceLeaf),
+        InitializerPropertyInfo[] copies =
         [
             new InitializerPropertyInfo { PropertyName = "Own", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ReferenceLeaf)obj).Own },
             new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), IsFallback = true, GetValue = obj => ((VirtualGetterBase)obj).Child }
-        ], []);
+        ];
+        InitializerPropertyRegistry.Register(typeof(ReferenceLeaf), copies, []);
+        InitializerPropertyRegistry.Register(typeof(GenericReferenceLeaf<int>), copies, []);
         InitializerPropertyRegistry.Register(typeof(LibraryBase), [], [("Child", typeof(IAsyncInitializer), false, null)]);
-        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
+        foreach (var leaf in new ReferenceLeaf[] { new ReferenceLeaf(), new GenericReferenceLeaf<int>() })
+            await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
     }
 
     [Test]
@@ -271,6 +288,11 @@ public class ObjectGraphDiscovererPreCheckTests
         await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: registered
             ? [leaf.Own, preferred]
             : [leaf.Own, preferred, ((InitializerTypedBase)leaf).Value]);
+        var closed = new ClosedObsolete();
+        var selected = ((AlternateParent)closed).Value;
+        await AssertParity(closed, expectedMayHaveNested: true, expectedNested: registered
+            ? [closed.Own, selected]
+            : [closed.Own, selected, ((InitializerTypedBase)closed).Value]);
     }
 
     [Test]
@@ -700,16 +722,36 @@ public class ObjectGraphDiscovererPreCheckTests
         public override IAsyncInitializer Child { get; set; } = new MarkerInitializer();
     }
 
+    public class ClosedRoot
+    {
+        public IAsyncInitializer? Child => null;
+    }
+
+    public class ClosedMiddle : ClosedRoot
+    {
+        public new MarkerInitializer Child { get; } = new();
+    }
+
+    public class ClosedContainer<T> : ClosedMiddle, IAsyncInitializer
+    {
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public sealed class ClosedLeaf : ClosedContainer<int>;
+
     private class LibraryBase : VirtualGetterBase, IAsyncInitializer
     {
         internal new IAsyncInitializer Child { set { } }
         public Task InitializeAsync() => Task.CompletedTask;
     }
 
-    private sealed class ReferenceLeaf : LibraryBase
+    private class ReferenceLeaf : LibraryBase
     {
         public MarkerInitializer Own { get; } = new();
     }
+
+    private sealed class GenericReferenceLeaf<T> : ReferenceLeaf;
 
     public class CopiedGetterBase : IAsyncInitializer
     {
@@ -744,6 +786,13 @@ public class ObjectGraphDiscovererPreCheckTests
     {
         public MarkerInitializer Own { get; } = new();
     }
+
+    public class GenericObsolete<T> : ObsoleteAlternateMiddle
+    {
+        public MarkerInitializer Own { get; } = new();
+    }
+
+    public sealed class ClosedObsolete : GenericObsolete<int>;
 
     public class PlainAlternateParent : InitializerTypedBase
     {
