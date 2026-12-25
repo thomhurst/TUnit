@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-24T02:20:00.069Z",
+  "timestamp": "2026-12-25T02:19:46.868Z",
   "category": "Setup",
   "description": "Mock behavior configuration (returns, matchers)",
   "environment": {
@@ -10,111 +10,111 @@
   "results": [
     {
       "Method": "TUnit.Mocks",
-      "Mean": "161.6 ns",
-      "Error": "3.23 ns",
-      "StdDev": "5.73 ns",
+      "Mean": "225.5 ns",
+      "Error": "1.70 ns",
+      "StdDev": "1.42 ns",
       "Gen0": "0.0753",
       "Gen1": "0.0002",
       "Allocated": "1264 B"
     },
     {
       "Method": "Imposter",
-      "Mean": "202.7 ns",
-      "Error": "4.01 ns",
-      "StdDev": "6.25 ns",
+      "Mean": "280.2 ns",
+      "Error": "5.06 ns",
+      "StdDev": "4.73 ns",
       "Gen0": "0.0811",
-      "Gen1": "0.0002",
+      "Gen1": "-",
       "Allocated": "1360 B"
     },
     {
       "Method": "Mockolate",
-      "Mean": "120.0 ns",
-      "Error": "1.25 ns",
-      "StdDev": "1.04 ns",
+      "Mean": "134.9 ns",
+      "Error": "1.88 ns",
+      "StdDev": "1.67 ns",
       "Gen0": "0.0362",
       "Gen1": "-",
       "Allocated": "608 B"
     },
     {
       "Method": "Moq",
-      "Mean": "59,844.8 ns",
-      "Error": "925.03 ns",
-      "StdDev": "772.44 ns",
+      "Mean": "120,728.3 ns",
+      "Error": "2,362.23 ns",
+      "StdDev": "2,527.56 ns",
       "Gen0": "1.7090",
-      "Gen1": "1.6479",
-      "Allocated": "29384 B"
+      "Gen1": "1.5869",
+      "Allocated": "29377 B"
     },
     {
       "Method": "NSubstitute",
-      "Mean": "3,289.6 ns",
-      "Error": "44.71 ns",
-      "StdDev": "37.33 ns",
-      "Gen0": "0.5455",
-      "Gen1": "0.0076",
-      "Allocated": "9184 B"
+      "Mean": "4,931.9 ns",
+      "Error": "94.71 ns",
+      "StdDev": "101.34 ns",
+      "Gen0": "0.5493",
+      "Gen1": "-",
+      "Allocated": "9240 B"
     },
     {
       "Method": "FakeItEasy",
-      "Mean": "3,768.5 ns",
-      "Error": "70.54 ns",
-      "StdDev": "62.53 ns",
+      "Mean": "5,708.9 ns",
+      "Error": "41.60 ns",
+      "StdDev": "36.88 ns",
       "Gen0": "0.6180",
-      "Gen1": "0.0076",
+      "Gen1": "0.0153",
       "Allocated": "10386 B"
     },
     {
       "Method": "'TUnit.Mocks (Multiple)'",
-      "Mean": "270.5 ns",
-      "Error": "4.97 ns",
-      "StdDev": "7.12 ns",
+      "Mean": "376.4 ns",
+      "Error": "5.30 ns",
+      "StdDev": "4.70 ns",
       "Gen0": "0.1211",
       "Gen1": "0.0005",
       "Allocated": "2032 B"
     },
     {
       "Method": "'Imposter (Multiple)'",
-      "Mean": "357.9 ns",
-      "Error": "4.85 ns",
-      "StdDev": "4.05 ns",
-      "Gen0": "0.1512",
+      "Mean": "480.6 ns",
+      "Error": "4.89 ns",
+      "StdDev": "4.34 ns",
+      "Gen0": "0.1507",
       "Gen1": "0.0010",
       "Allocated": "2536 B"
     },
     {
       "Method": "'Mockolate (Multiple)'",
-      "Mean": "190.2 ns",
-      "Error": "3.59 ns",
-      "StdDev": "3.69 ns",
+      "Mean": "235.9 ns",
+      "Error": "3.72 ns",
+      "StdDev": "3.29 ns",
       "Gen0": "0.0615",
       "Gen1": "-",
       "Allocated": "1032 B"
     },
     {
       "Method": "'Moq (Multiple)'",
-      "Mean": "15,050.9 ns",
-      "Error": "291.56 ns",
-      "StdDev": "358.06 ns",
-      "Gen0": "0.9460",
-      "Gen1": "0.9155",
+      "Mean": "34,113.4 ns",
+      "Error": "517.04 ns",
+      "StdDev": "458.35 ns",
+      "Gen0": "0.9155",
+      "Gen1": "0.8545",
       "Allocated": "16273 B"
     },
     {
       "Method": "'NSubstitute (Multiple)'",
-      "Mean": "6,065.4 ns",
-      "Error": "55.98 ns",
-      "StdDev": "49.62 ns",
-      "Gen0": "1.2283",
+      "Mean": "9,356.4 ns",
+      "Error": "133.98 ns",
+      "StdDev": "125.33 ns",
+      "Gen0": "1.2207",
       "Gen1": "0.0458",
       "Allocated": "20652 B"
     },
     {
       "Method": "'FakeItEasy (Multiple)'",
-      "Mean": "3,877.0 ns",
-      "Error": "69.02 ns",
-      "StdDev": "57.63 ns",
-      "Gen0": "0.7019",
-      "Gen1": "0.0076",
-      "Allocated": "11749 B"
+      "Mean": "5,491.5 ns",
+      "Error": "106.65 ns",
+      "StdDev": "94.54 ns",
+      "Gen0": "0.6943",
+      "Gen1": "0.0153",
+      "Allocated": "11637 B"
     }
   ]
 }
