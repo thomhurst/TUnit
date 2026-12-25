@@ -9,6 +9,7 @@ public class TestInstanceExecutorLeafTests
 {
     private string? _caption;
     private int _number;
+    private int? _optionalNumber;
 
     [MethodDataSource(nameof(CaptionValue))]
     public required string Caption
@@ -24,14 +25,23 @@ public class TestInstanceExecutorLeafTests
         set => _number = value;
     }
 
+    [MethodDataSource(nameof(OptionalNumberValue))]
+    public required int? OptionalNumber
+    {
+        get => throw new InvalidOperationException("Dependency discovery read an injected nullable integer.");
+        set => _optionalNumber = value;
+    }
+
     public static string CaptionValue() => "injected";
     public static int NumberValue() => 23;
+    public static int? OptionalNumberValue() => 42;
 
     [Test]
     public async Task InertValuesAreAssignedWithoutReadingThemBack()
     {
         await Assert.That(_caption).IsEqualTo("injected");
         await Assert.That(_number).IsEqualTo(23);
+        await Assert.That(_optionalNumber).IsEqualTo(42);
     }
 }
 

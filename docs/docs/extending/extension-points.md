@@ -127,7 +127,7 @@ Each retry re-enters construction and follows TUnit's normal instance lifecycle.
 
 ### Dependency getters on the fixture
 
-The assignment callback controls setters. During execution, TUnit can also read a fixture property to discover dependencies before initialization. The getter may return a different object from the value that was assigned. TUnit skips this read for injected strings, primitives, enums, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan` and `Guid`.
+The assignment callback controls setters. During execution, TUnit can also read a fixture property to discover dependencies before initialization. The getter may return a different object from the value that was assigned. TUnit skips this read for injected strings, primitives, enums, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan` and `Guid`, including nullable forms of these value types.
 
 If a getter needs the fixture's dispatcher, implement `ITestInstanceDispatcher` on the selected executor. It extends `ITestInstanceExecutor` with `ValueTask<T> DispatchAsync<T>(TestContext, Func<ValueTask<T>>, CancellationToken)`. TUnit still calls the four lifecycle methods directly. It uses the generic callback for additional operations on the fixture, currently one dependency getter at a time.
 

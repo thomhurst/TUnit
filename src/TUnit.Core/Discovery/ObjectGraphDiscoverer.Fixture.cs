@@ -64,7 +64,12 @@ internal sealed partial class ObjectGraphDiscoverer
 
     // Only closed leaf types are safe to skip. An object or interface getter can
     // expose a different dependency from the value originally assigned by TUnit.
-    private static bool IsInert(Type type) => type.IsPrimitive || type.IsEnum || SkipTypes.Contains(type);
+    private static bool IsInert(Type type)
+    {
+        // Generated metadata already unwraps nullable value types.
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type.IsPrimitive || type.IsEnum || SkipTypes.Contains(type);
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "As in TraverseInitializerPropertiesViaReflection, only types without generated initializer metadata use the reflection fallback.")]
     private static FixtureProperty[] BuildFixtureProperties(Type type)
