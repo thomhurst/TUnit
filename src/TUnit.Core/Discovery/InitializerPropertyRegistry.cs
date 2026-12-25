@@ -75,7 +75,7 @@ public sealed class InitializerPropertyInfo
 
     /// <summary>
     /// Use this getter only when no regular registration supplied a getter with this name.
-    /// Generated for older signatures behind a getter that cannot be emitted.
+    /// Generated for inherited getters copied into a derived registration.
     /// </summary>
     public bool IsFallback { get; init; }
 

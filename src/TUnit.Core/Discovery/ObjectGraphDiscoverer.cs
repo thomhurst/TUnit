@@ -652,7 +652,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             HashSet<string>? seen = null;
             Dictionary<(string Name, Type Type), PropertyInfo?>? replacements = null;
             Type? gapStart = null;
-            var hasRegistration = false;
 
             for (var currentType = t; currentType != null && currentType != typeof(object); currentType = currentType.BaseType)
             {
@@ -695,7 +694,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                 if (registered != null)
                 {
-                    hasRegistration = true;
                     merged ??= new List<InitializerPropertyInfo>(registered.Length);
                     seen ??= new HashSet<string>(StringComparer.Ordinal);
                     foreach (var p in registered)
@@ -725,11 +723,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     {
                         if (signature.DeclaredOnly && currentType != t)
                             continue;
-                        if (fallbacks?.Exists(p => p.PropertyName == signature.Name && p.PropertyType == signature.PropertyType) == true)
-                            continue;
-                        if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) &&
-                            replacement != null && (seen ??= new(StringComparer.Ordinal)).Add(replacement.Name))
-                            (merged ??= new()).Add(CreateReplacement(replacement, false));
+                        if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement != null)
+                            (fallbacks ??= new()).Add(CreateReplacement(replacement, true));
                     }
                 }
 
@@ -739,17 +734,21 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     gapStart = currentType;
             }
 
+            // Exclusions alone must not disable reflection when no ancestor has metadata.
+            if (merged == null || seen == null)
+                return null;
+
+            // Copied getters and restored signatures fill gaps only after explicit choices.
             if (fallbacks != null)
             {
                 foreach (var fallback in fallbacks)
                 {
-                    if (seen!.Add(fallback.PropertyName))
-                        merged!.Add(fallback);
+                    if (seen.Add(fallback.PropertyName))
+                        merged.Add(fallback);
                 }
             }
 
-            // Exclusions alone must not disable reflection when no ancestor has metadata.
-            return hasRegistration ? merged?.ToArray() : null;
+            return merged.ToArray();
 
             static InitializerPropertyInfo CreateReplacement(PropertyInfo property, bool isFallback)
                 => new()

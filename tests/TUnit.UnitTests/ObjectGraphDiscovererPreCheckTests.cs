@@ -213,6 +213,20 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task CopiedGetterDoesNotDisplaceExplicitBaseSelection()
+    {
+        var leaf = new CopiedGetterLeaf();
+        InitializerPropertyRegistry.Register(typeof(CopiedGetterBase),
+        [
+            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((CopiedGetterBase)obj).Selection }
+        ]);
+        if (InitializerPropertyRegistry.HasRegistration(typeof(CopiedGetterLeaf)))
+            await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Selection]);
+        else
+            await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Selection]);
+    }
+
+    [Test]
     public async Task ObsoleteGetterDoesNotPromoteOlderAlternateSignature()
     {
         var middle = new ObsoleteAlternateMiddle();
@@ -633,6 +647,18 @@ public class ObjectGraphDiscovererPreCheckTests
     private sealed class ExplicitChoiceLeaf : ExplicitChoiceBase
     {
         public new MarkerInitializer Value { get; } = new();
+    }
+
+    public class CopiedGetterBase : IAsyncInitializer
+    {
+        public readonly MarkerInitializer Selection = new();
+        public MarkerInitializer Value => throw new InvalidOperationException();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class CopiedGetterLeaf : CopiedGetterBase
+    {
+        public MarkerInitializer Own { get; } = new();
     }
 
     public class ProtectedAlternateBase : InitializerTypedBase
