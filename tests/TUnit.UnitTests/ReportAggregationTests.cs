@@ -480,6 +480,49 @@ public class GitHubSummaryRegionTests
     }
 
     [Test]
+    public async Task ReplaceOrAppend_Overflow_Notice_Goes_To_NoticeWriter()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"tunit-summary-{Guid.NewGuid():N}.md");
+        var notices = new StringWriter();
+        try
+        {
+            File.WriteAllText(path, GitHubSummaryRegion.StartMarker + "\nOLD\n" + GitHubSummaryRegion.EndMarker + "\n");
+
+            var oversized = new string('x', 8192);
+            await Assert.That(GitHubSummaryRegion.ReplaceOrAppend(path, oversized, maxFileSizeInBytes: 4096, notices)).IsFalse();
+
+            // The tool source-links this file without engine logging, so the notice must ride
+            // the caller-supplied writer rather than a hard ReporterConsole dependency.
+            await Assert.That(notices.ToString()).Contains("1MB step summary limit");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task ReplaceOrAppend_Overflow_Without_NoticeWriter_Is_Silent()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"tunit-summary-{Guid.NewGuid():N}.md");
+        try
+        {
+            File.WriteAllText(path, GitHubSummaryRegion.StartMarker + "\nOLD\n" + GitHubSummaryRegion.EndMarker + "\n");
+
+            // The Reporting.Tool path passes no writer: notices drop, no exception.
+            var oversized = new string('x', 8192);
+            await Assert.That(GitHubSummaryRegion.ReplaceOrAppend(path, oversized, maxFileSizeInBytes: 4096)).IsFalse();
+
+            var result = File.ReadAllText(path);
+            await Assert.That(result).Contains(GitHubSummaryRegion.OverflowNotice);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
     public async Task Splice_After_Torn_Block_Replaces_Only_The_Complete_Block()
     {
         // Torn fragment, then foreign content, then a complete block from a later writer.

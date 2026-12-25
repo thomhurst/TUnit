@@ -502,14 +502,14 @@ public class GitHubReporter(IExtension extension) : IDataConsumer, ITestHostAppl
             serverUrl: serverUrl,
             mergedReportHint: $"📄 Combined HTML report: `{AggregatedSummaryWriter.Code(mergedReportPath, inTable: false)}` — upload it as an artifact to keep it after the job.");
 
-        GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, content, MaxFileSizeInBytes);
+        GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, content, MaxFileSizeInBytes, ReporterConsole.Out);
     }
 
     internal void ClearAggregatedSummary()
     {
         if (_outputSummaryFilePath is not null)
         {
-            GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, string.Empty, MaxFileSizeInBytes);
+            GitHubSummaryRegion.ReplaceOrAppend(_outputSummaryFilePath, string.Empty, MaxFileSizeInBytes, ReporterConsole.Out);
         }
     }
 
