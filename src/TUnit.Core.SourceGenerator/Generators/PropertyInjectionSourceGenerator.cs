@@ -391,7 +391,6 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
     }
 
     // The generated file has no extern aliases, file-local declarations, unsafe or obsolete context.
-    // Bind metadata names independently of the order of the compilation's source files.
     private static bool CanReferenceType(Compilation compilation, ITypeSymbol type)
     {
         if (type is IArrayTypeSymbol array)
@@ -410,34 +409,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         if (SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly))
             return true;
-        var definition = (named.TupleUnderlyingType ?? named).OriginalDefinition;
-        var metadataName = MetadataName(definition);
-        var resolved = compilation.GetTypeByMetadataName(metadataName);
-        if (resolved != null)
-            return SymbolEqualityComparer.Default.Equals(resolved, definition);
-
-        // Metadata lookup counts inaccessible duplicates. C# only considers visible candidates.
-        foreach (var candidate in compilation.GetTypesByMetadataName(metadataName))
-        {
-            if (!compilation.IsSymbolAccessibleWithin(candidate, compilation.Assembly))
-                continue;
-            var reference = compilation.GetMetadataReference(candidate.ContainingAssembly);
-            if (reference != null && !reference.Properties.Aliases.IsDefaultOrEmpty && !reference.Properties.Aliases.Contains("global"))
-                continue;
-            if (resolved != null)
-                return false;
-            resolved = candidate;
-        }
-
-        return SymbolEqualityComparer.Default.Equals(resolved, definition);
-    }
-
-    private static string MetadataName(INamedTypeSymbol type)
-    {
-        if (type.ContainingType != null)
-            return $"{MetadataName(type.ContainingType)}+{type.MetadataName}";
-        var ns = type.GetMetadataNamespace();
-        return ns.Length == 0 ? type.MetadataName : $"{ns}.{type.MetadataName}";
+        return GetCompilationContext(compilation).BindsInGeneratedFile(named);
     }
 
     #endregion
@@ -746,6 +718,22 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
     private sealed class InjectionCompilationContext(Compilation compilation)
     {
         private readonly ConcurrentDictionary<IAssemblySymbol, bool> _canDeclareDataSourceProperties = new(SymbolEqualityComparer.Default);
+        private readonly Lazy<SemanticModel> _generatedFile = new(() =>
+        {
+            // Binding in a consumer file would pick up its file-local types. Metadata lookup alone
+            // misses cases where a consumer type shadows a namespace in a generated C# name.
+            var tree = CSharpSyntaxTree.Create(SyntaxFactory.CompilationUnit(), (CSharpParseOptions?)compilation.SyntaxTrees.FirstOrDefault()?.Options);
+            return compilation.AddSyntaxTrees(tree).GetSemanticModel(tree);
+        });
+
+        public bool BindsInGeneratedFile(INamedTypeSymbol type)
+        {
+            var name = SyntaxFactory.ParseTypeName(type.GloballyQualified());
+            var bound = _generatedFile.Value.GetSpeculativeTypeInfo(0, name, SpeculativeBindingOption.BindAsTypeOrNamespace);
+            // Type arguments were checked separately. Source symbols belong to the original compilation.
+            return bound.Type is INamedTypeSymbol { TypeKind: not TypeKind.Error } resolved &&
+                   SymbolEqualityComparer.Default.Equals((resolved.TupleUnderlyingType ?? resolved).OriginalDefinition, (type.TupleUnderlyingType ?? type).OriginalDefinition);
+        }
 
         public INamedTypeSymbol? DataSourceInterface { get; } = compilation.GetTypeByMetadataName("TUnit.Core.IDataSourceAttribute");
 

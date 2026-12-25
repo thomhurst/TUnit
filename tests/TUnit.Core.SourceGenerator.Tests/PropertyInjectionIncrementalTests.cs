@@ -285,6 +285,44 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task ConsumerTypeCanShadowAnInheritedInitializerNamespace()
+    {
+        var library = CreateCompilation().WithAssemblyName("Dependencies").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            namespace Deps
+            {
+                public class Child : TUnit.Core.Interfaces.IAsyncInitializer
+                {
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+            }
+            public class Root
+            {
+                public Deps.Child Child => null;
+            }
+            """));
+        var shadow = CSharpSyntaxTree.ParseText("public class Deps { }");
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddReferences(library.ToMetadataReference())
+            .AddSyntaxTrees(shadow, CSharpSyntaxTree.ParseText("""
+                using TUnit.Core.Interfaces;
+                public class Fixture : Root, IAsyncInitializer
+                {
+                    public IAsyncInitializer Own => null;
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+                """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("PropertyName = \"Own\"");
+        await Assert.That(GetSource(driver)).DoesNotContain("PropertyName = \"Child\"");
+
+        compilation = compilation.ReplaceSyntaxTree(shadow, CSharpSyntaxTree.ParseText("public class Deps<T> { }"));
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("PropertyName = \"Child\"");
+    }
+
+    [Test]
     public async Task InternalDuplicateDoesNotHidePublicInitializerFromAnotherReference()
     {
         var library = CreateCompilation().WithAssemblyName("Dependencies").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
