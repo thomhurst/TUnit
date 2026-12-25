@@ -245,11 +245,32 @@ public class ObjectInitializerTests
         await Assert.That(argument.ValueAtInitialization).IsEqualTo("original");
     }
 
-    private sealed class ArgumentWithAmbientState : IAsyncInitializer
+    [Test]
+    public async Task FixtureGetterChangesReachChildInitializerOnly()
+    {
+        var fixture = new ArgumentWithAmbientState(returnChild: true);
+        var context = CreateFixtureContext(fixture, DefaultExecutor.Instance, TestContext.Current!.ServiceProvider);
+        var lifecycle = (ObjectLifecycleService)context.Services.GetService(typeof(ObjectLifecycleService))!;
+
+        try
+        {
+            await lifecycle.InitializeTestObjectsAsync(context, CancellationToken.None);
+            await Assert.That(fixture.ValueAtChildInitialization).IsEqualTo("changed");
+            await Assert.That(fixture.ValueAtInitialization).IsEqualTo("original");
+        }
+        finally
+        {
+            context.RemoveFromRegistry();
+            context.Dispose();
+        }
+    }
+
+    private sealed class ArgumentWithAmbientState(bool returnChild = false) : IAsyncInitializer
     {
         private readonly AsyncLocal<string> _value = new() { Value = "original" };
         public bool GetterCalled { get; private set; }
         public string? ValueAtInitialization { get; private set; }
+        public string? ValueAtChildInitialization { get; private set; }
 
         public IAsyncInitializer? Child
         {
@@ -257,7 +278,16 @@ public class ObjectInitializerTests
             {
                 GetterCalled = true;
                 _value.Value = "changed";
-                return null;
+                return returnChild ? new ChildInitializer(this) : null;
+            }
+        }
+
+        private sealed class ChildInitializer(ArgumentWithAmbientState parent) : IAsyncInitializer
+        {
+            public Task InitializeAsync()
+            {
+                parent.ValueAtChildInitialization = parent._value.Value;
+                return Task.CompletedTask;
             }
         }
 

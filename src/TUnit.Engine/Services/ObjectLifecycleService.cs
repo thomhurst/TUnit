@@ -353,10 +353,16 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     {
         if (includeNestedObjects && ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
         {
-            var graph = testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceDispatcher dispatcher
-                ? await DiscoverWithDispatcherAsync(obj, testContext, dispatcher, cancellationToken)
-                : await _objectGraphDiscoveryService.DiscoverTestInstanceGraphAsync(obj, testContext, null, cancellationToken);
-            await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
+            if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceDispatcher dispatcher)
+            {
+                var graph = await DiscoverWithDispatcherAsync(obj, testContext, dispatcher, cancellationToken);
+                await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
+            }
+            else
+            {
+                await _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(obj, testContext, null,
+                    static (graph, token) => InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, token), cancellationToken);
+            }
         }
 
 #if NET
@@ -410,10 +416,14 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         var testToken = context.Execution.CancellationToken;
         var token = testToken.CanBeCanceled ? testToken : cancellationToken;
         ObjectGraph graph = default;
-        await RunFixtureOperationAsync(context, token, async () =>
-        {
-            graph = await _objectGraphDiscoveryService.DiscoverTestInstanceGraphAsync(instance, context, dispatcher, token).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        // Only getter reads belong to the cancellable fixture operation. Initialize the
+        // returned dependencies after leaving that operation, as before.
+        await RunFixtureOperationAsync(context, token, () =>
+            _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(instance, context, dispatcher, (result, _) =>
+            {
+                graph = result;
+                return Task.CompletedTask;
+            }, token)).ConfigureAwait(false);
         return graph;
     }
 

@@ -135,6 +135,8 @@ Run the supplied operation exactly once in the fixture's execution context, awai
 
 This covers instance getters read directly on the fixture during the injected-property and `IAsyncInitializer` passes, including inherited properties. A property eligible for both passes can be read twice. Static getters, nested getters and dependency initialization stay outside the callback. Executors implementing only `ITestInstanceExecutor` keep ordinary getter execution.
 
+Reading a getter does not transfer disposal ownership. If the getter returns a different disposable initializer from the injected value, make sure the fixture or another owner disposes it. Leave objects already owned by TUnit or a DI scope to their existing owner.
+
 ### Sharing a fixture dispatcher
 
 If all four lifecycle stages use the same dispatcher as the getters, derive from `TUnit.Core.TestInstanceDispatcher` and override `DispatchAsync<T>`. The base class forwards each stage once with the original context and session token. The result of construction is the original fixture. Implement `ITestExecutor` for the test body and, if needed, `IHookExecutor` for hooks.

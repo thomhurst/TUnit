@@ -14,8 +14,8 @@ internal sealed partial class ObjectGraphDiscoverer
 
     private static readonly ConcurrentDictionary<Type, FixtureProperty[]> FixtureProperties = new();
 
-    internal async ValueTask<ObjectGraph> DiscoverTestInstanceGraphAsync(object instance, TestContext context,
-        ITestInstanceDispatcher? dispatcher, CancellationToken cancellationToken)
+    internal async ValueTask VisitTestInstanceGraphAsync(object instance, TestContext context,
+        ITestInstanceDispatcher? dispatcher, Func<ObjectGraph, CancellationToken, Task> visit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var type = instance.GetType();
@@ -49,7 +49,9 @@ internal sealed partial class ObjectGraphDiscoverer
             }
         }
 
-        return new ObjectGraph(objectsByDepth);
+        // Run the visitor before returning so ordinary getters and child initializers share
+        // the same execution context. Changes stay local to nested initialization.
+        await visit(new ObjectGraph(objectsByDepth), cancellationToken).ConfigureAwait(false);
     }
 
     private static ValueTask<object?> ReadPropertyAsync(ITestInstanceDispatcher dispatcher, TestContext context,
