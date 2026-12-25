@@ -49,7 +49,7 @@
   "resolutions": {
     "lodash": "4.18.1",
     "lodash-es": "4.18.1",
-    "minimatch": "11.0.22",
+    "minimatch": "11.0.23",
     "express/path-to-regexp": "9.0.1",
     "serialize-javascript": "7.1.6",
     "brace-expansion": "5.1.6",
