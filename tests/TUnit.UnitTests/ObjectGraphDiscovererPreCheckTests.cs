@@ -207,9 +207,10 @@ public class ObjectGraphDiscovererPreCheckTests
         var leaf = new ExplicitChoiceLeaf();
         InitializerPropertyRegistry.Register(typeof(ExplicitChoiceBase),
         [
-            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ExplicitChoiceBase)obj).Selection }
+            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ExplicitChoiceBase)obj).Selection },
+            new InitializerPropertyInfo { PropertyName = "Other", PropertyType = typeof(MarkerInitializer), IsFallback = true, GetValue = obj => ((ExplicitChoiceBase)obj).Alternative }
         ]);
-        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Selection]);
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Selection, leaf.Alternative]);
     }
 
     [Test]
@@ -226,6 +227,21 @@ public class ObjectGraphDiscovererPreCheckTests
                 ? [fixture.Own, fixture.Selection]
                 : [fixture.Selection]);
         }
+    }
+
+    [Test]
+    public async Task CopiedGetterHonorsExclusionFromImplementationAssembly()
+    {
+        var leaf = new ReferenceLeaf();
+        // The reference assembly omits LibraryBase's internal setter. The consumer sees
+        // the plain getter, but the library's own registration knows it is hidden.
+        InitializerPropertyRegistry.Register(typeof(ReferenceLeaf),
+        [
+            new InitializerPropertyInfo { PropertyName = "Own", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ReferenceLeaf)obj).Own },
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), IsFallback = true, GetValue = obj => ((VirtualGetterBase)obj).Child }
+        ], []);
+        InitializerPropertyRegistry.Register(typeof(LibraryBase), [], [("Child", typeof(IAsyncInitializer), false, null)]);
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
     }
 
     [Test]
@@ -657,12 +673,14 @@ public class ObjectGraphDiscovererPreCheckTests
     private class ExplicitChoiceBase : InitializerTypedBase, IAsyncInitializer
     {
         public readonly MarkerInitializer Selection = new();
+        public readonly MarkerInitializer Alternative = new();
         public Task InitializeAsync() => Task.CompletedTask;
     }
 
     private sealed class ExplicitChoiceLeaf : ExplicitChoiceBase
     {
         public new MarkerInitializer Value { get; } = new();
+        public MarkerInitializer Other { get; } = new();
     }
 
     public class ExplicitVirtualBase : VirtualGetterBase, IAsyncInitializer
@@ -680,6 +698,17 @@ public class ObjectGraphDiscovererPreCheckTests
     private sealed class ExplicitRestoredGetter : ExplicitSetter
     {
         public override IAsyncInitializer Child { get; set; } = new MarkerInitializer();
+    }
+
+    private class LibraryBase : VirtualGetterBase, IAsyncInitializer
+    {
+        internal new IAsyncInitializer Child { set { } }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class ReferenceLeaf : LibraryBase
+    {
+        public MarkerInitializer Own { get; } = new();
     }
 
     public class CopiedGetterBase : IAsyncInitializer

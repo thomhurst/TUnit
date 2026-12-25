@@ -648,7 +648,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         => FlattenedInitializerPropertiesCache.GetOrAdd(type, static t =>
         {
             List<InitializerPropertyInfo>? merged = null;
-            List<InitializerPropertyInfo>? fallbacks = null;
+            List<(InitializerPropertyInfo Getter, bool Generated)>? fallbacks = null;
             HashSet<string>? seen = null;
             Dictionary<(string Name, Type Type), PropertyInfo?>? replacements = null;
             Type? gapStart = null;
@@ -698,19 +698,10 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     seen ??= new HashSet<string>(StringComparer.Ordinal);
                     foreach (var p in registered)
                     {
-                        var candidate = p;
-                        // Only generated registrations identify CLR-bound getters. A two-argument
-                        // registration can select a different object even if the property is hidden.
-                        if (hidden != null && replacements != null && replacements.TryGetValue((p.PropertyName, p.PropertyType), out var replacement))
-                        {
-                            if (replacement == null)
-                                continue;
-                            candidate = CreateReplacement(replacement, p.IsFallback);
-                        }
-                        if (candidate.IsFallback)
-                            (fallbacks ??= new()).Add(candidate);
-                        else if (seen.Add(candidate.PropertyName))
-                            merged.Add(candidate);
+                        if (p.IsFallback)
+                            (fallbacks ??= new()).Add((p, hidden != null));
+                        else
+                            AddIfVisible(p, generated: hidden != null);
                     }
                 }
 
@@ -723,7 +714,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                         if (signature.DeclaredOnly && currentType != t)
                             continue;
                         if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement != null)
-                            (fallbacks ??= new()).Add(CreateReplacement(replacement, true));
+                            (fallbacks ??= new()).Add((CreateReplacement(replacement, true), true));
                     }
                 }
 
@@ -737,17 +728,30 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             if (merged == null || seen == null)
                 return null;
 
-            // Copied getters and restored signatures fill gaps only after explicit choices.
+            // A library can register exclusions for internal members omitted from its reference
+            // assembly. Check copied getters only after collecting the entire hierarchy.
             if (fallbacks != null)
             {
-                foreach (var fallback in fallbacks)
-                {
-                    if (seen.Add(fallback.PropertyName))
-                        merged.Add(fallback);
-                }
+                foreach (var (getter, generated) in fallbacks)
+                    AddIfVisible(getter, generated);
             }
 
             return merged.ToArray();
+
+            void AddIfVisible(InitializerPropertyInfo candidate, bool generated)
+            {
+                // Only generated registrations identify CLR-bound getters. A two-argument
+                // registration can select a different object even if the property is hidden.
+                if (generated && replacements != null && replacements.TryGetValue((candidate.PropertyName, candidate.PropertyType), out var replacement))
+                {
+                    if (replacement == null)
+                        return;
+                    candidate = CreateReplacement(replacement, candidate.IsFallback);
+                }
+
+                if (seen.Add(candidate.PropertyName))
+                    merged.Add(candidate);
+            }
 
             static InitializerPropertyInfo CreateReplacement(PropertyInfo property, bool isFallback)
                 => new()
