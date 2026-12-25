@@ -159,6 +159,27 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task PrivateAccessorIsReadableOnlyOnDeclaringType()
+    {
+        var owner = new PrivateAccessorOwner();
+        await AssertParity(owner, expectedMayHaveNested: true, expectedNested: [owner.Own, owner.Replacement]);
+        var leaf = new PrivateAccessorLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.LeafOwn]);
+    }
+
+    [Test]
+    public async Task ReplacementGetterPreservesCancellation()
+    {
+        InitializerPropertyRegistry.Register(typeof(CancellationParent),
+        [
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), GetValue = obj => ((CancellationParent)obj).Child }
+        ]);
+        var discoverer = new ObjectGraphDiscoverer();
+        await Assert.That(() => discoverer.DiscoverNestedObjectGraph(new CancellationLeaf()))
+            .Throws<OperationCanceledException>().WithMessage("Cancelled by the replacement getter");
+    }
+
+    [Test]
     public async Task ReadableOverrideRestoresExcludedSignature()
     {
         var leaf = new ReadableAgain();
@@ -506,6 +527,29 @@ public class ObjectGraphDiscovererPreCheckTests
     private sealed class UnregisteredReadableOverride : RegisteredVirtualParent
     {
         public override IAsyncInitializer Child { get; set; } = new MarkerInitializer();
+    }
+
+    public class PrivateAccessorOwner : VirtualGetterBase, IAsyncInitializer
+    {
+        public readonly MarkerInitializer Replacement = new();
+        public new IAsyncInitializer Child { private get => Replacement; set { } }
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class PrivateAccessorLeaf : PrivateAccessorOwner
+    {
+        public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    private class CancellationParent : VirtualGetterBase, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class CancellationLeaf : CancellationParent
+    {
+        public override IAsyncInitializer Child => throw new OperationCanceledException("Cancelled by the replacement getter");
     }
 
     private sealed class ReadableAgain : SetterOverrideLeaf

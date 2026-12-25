@@ -5,6 +5,7 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using TUnit.Core.Extensions;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Interfaces.SourceGenerator;
@@ -680,7 +681,14 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                         var key = (signature.Name, signature.PropertyType);
                         replacements ??= new();
                         if (!replacements.ContainsKey(key))
-                            replacements.Add(key, signature.Replacement);
+                        {
+                            // A public property is inherited even when its private getter is not.
+                            // The declaring-type lookup still includes that accessor.
+                            var replacement = signature.Replacement;
+                            if (replacement?.GetMethod is { IsPrivate: true } && replacement.DeclaringType != t)
+                                replacement = null;
+                            replacements.Add(key, replacement);
+                        }
                     }
                 }
 
@@ -725,11 +733,25 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     {
                         PropertyName = property.Name,
                         PropertyType = property.PropertyType,
-                        GetValue = property.GetValue
+                        GetValue = obj => ReadReplacement(property, obj)
                     });
                 }
             }
         });
+
+    private static object? ReadReplacement(PropertyInfo property, object instance)
+    {
+        try
+        {
+            return property.GetValue(instance);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException != null)
+        {
+            // Match generated delegates, including the traversal's cancellation handling.
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained declarations can replace or exclude an ancestor.")]
     private static void AddUnregisteredProperties(Type type, Type gapStart, Type registeredBase, ref Dictionary<(string Name, Type Type), PropertyInfo?>? replacements)
