@@ -303,7 +303,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var hidden = new List<string>();
-        var declared = new HashSet<string>(StringComparer.Ordinal);
+        List<IPropertySymbol>? unreadable = null;
         HashSet<string>? shadowed = null;
         var compilation = semanticModel.Compilation;
         for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
@@ -317,38 +317,35 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     !compilation.IsSymbolAccessibleWithin(member, compilation.Assembly))
                     continue;
 
-                // Fields and methods affect C# lookup, but do not hide instance properties from reflection.
-                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false } property)
+                // A differently typed property can block C# lookup without hiding the base property
+                // from reflection. A ref return has a by-ref PropertyType, not the initializer type.
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, RefKind: RefKind.None } property ||
+                    property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType ||
+                    (!propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) &&
+                     !SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface)))
                 {
                     (shadowed ??= new HashSet<string>(StringComparer.Ordinal)).Add(member.Name);
                     continue;
                 }
 
-                var first = seen.Add(member.Name);
-                if (isTarget)
-                    declared.Add(member.Name);
-
-                if (property.GetMethod is not { } getter || property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType)
-                {
-                    continue;
-                }
-
-                if (!propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) &&
-                    !SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface))
-                {
-                    continue;
-                }
-
-                if (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
+                if (property.GetMethod is not { } getter || !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
                     property.IsObsoleteError() || getter.IsObsoleteError() || ContainsUnsupportedType(propertyType))
                 {
+                    (unreadable ??= new List<IPropertySymbol>()).Add(property);
+                    (shadowed ??= new HashSet<string>(StringComparer.Ordinal)).Add(member.Name);
                     continue;
                 }
 
-                if (!first)
+                // Keep the registry's derived-first precedence for readable initializers, including
+                // covariant overrides. A setter-only property hides only a matching signature.
+                if (!seen.Add(member.Name))
+                    continue;
+
+                var blocker = unreadable?.Find(p => p.Name == property.Name && compilation.ClassifyConversion(p.Type, propertyType).IsIdentity);
+                if (blocker != null)
                 {
                     // A registration further up the hierarchy may otherwise restore the hidden getter.
-                    if (!isTarget && declared.Remove(member.Name))
+                    if (SymbolEqualityComparer.Default.Equals(typeSymbol, blocker.ContainingType))
                         hidden.Add(member.Name);
                     continue;
                 }
@@ -370,7 +367,6 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                         continue;
                 }
 
-                declared.Remove(member.Name);
                 initializerProperties.Add(new InitializerPropertyModel
                 {
                     PropertyName = property.Name,
@@ -638,7 +634,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 }
 
                 // Check if property returns IAsyncInitializer (only if the type itself implements IAsyncInitializer)
-                if (implementsIAsyncInitializer && property.GetMethod != null && !property.IsStatic && !property.IsIndexer)
+                if (implementsIAsyncInitializer && property.GetMethod != null && property.RefKind == RefKind.None && !property.IsStatic && !property.IsIndexer)
                 {
                     if (property.Type is INamedTypeSymbol propertyType)
                     {

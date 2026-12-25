@@ -78,6 +78,34 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task DifferentReturnTypeDoesNotExcludeRegisteredBaseGetter()
+    {
+        var holder = new DifferentReturnLeaf();
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [((InitializerHolderWithMixedProperties)holder).Typed]);
+    }
+
+    [Test]
+    public async Task DifferentReturnTypeKeepsGetterFromAnIntermediateRegistration()
+    {
+        var leaf = new DifferentReturnWithOwnInitializer();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.LeafOwn, leaf.Own, ((InitializerTypedBase)leaf).Value]);
+    }
+
+    [Test]
+    public async Task DifferentSetterTypeDoesNotExcludeRegisteredBaseGetter()
+    {
+        var holder = new DifferentSetterLeaf();
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [((InitializerHolderWithMixedProperties)holder).Typed]);
+    }
+
+    [Test]
+    public async Task InheritedRefReturnGettersAreNotRead()
+    {
+        var holder = new RefReturnLeaf();
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [holder.Own]);
+    }
+
+    [Test]
     public async Task FieldDoesNotExcludeRegisteredBaseGetter()
     {
         var holder = new FieldOnlyLeaf();
@@ -236,6 +264,34 @@ public class ObjectGraphDiscovererPreCheckTests
     public class HidingLeafWithoutOwnInitializer : DerivedInitializer
     {
         public new MarkerInitializer Value { set { } }
+    }
+
+    public class DifferentReturnLeaf : InitializerHolderWithMixedProperties
+    {
+        public new string Typed => "";
+    }
+
+    public class DifferentReturnWithOwnInitializer : DerivedInitializer
+    {
+        public new string Value => "";
+        public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    public class DifferentSetterLeaf : InitializerHolderWithMixedProperties
+    {
+        public new IAsyncInitializer Typed { set { } }
+    }
+
+    public class RefReturnParent
+    {
+        public ref IAsyncInitializer Child => throw new InvalidOperationException();
+        public ref readonly IAsyncInitializer Other => throw new InvalidOperationException();
+    }
+
+    public class RefReturnLeaf : RefReturnParent, IAsyncInitializer
+    {
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
     }
 
     public class FieldOnlyLeaf : InitializerHolderWithMixedProperties

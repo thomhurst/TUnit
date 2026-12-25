@@ -95,8 +95,7 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var source = GetSource(driver);
         await Assert.That(source).Contains("PropertyName = \"event\"");
-        await Assert.That(source).DoesNotContain("PropertyName = \"Hidden\"");
-        await Assert.That(source).Contains("new string[] { \"Hidden\" }");
+        await Assert.That(source).Contains("((global::Parent)obj).Hidden");
         await Assert.That(source).DoesNotContain("PropertyName = \"Inaccessible\"");
         await Assert.That(source).DoesNotContain("LocalFixture");
         await Assert.That(source.Split(new[] { "PropertyName = \"Overridden\"" }, StringSplitOptions.None).Length).IsEqualTo(2);
@@ -150,20 +149,20 @@ public class PropertyInjectionIncrementalTests
             [System.Obsolete("removed", true)]
             public class Retired : Parent
             {
-                public new string Child { set { } }
+                public new IAsyncInitializer Child { set { } }
             }
             [System.Obsolete("removed", true)]
             public class RetiredContainer
             {
                 public class Nested : Parent
                 {
-                    public new string Child { set { } }
+                    public new IAsyncInitializer Child { set { } }
                 }
             }
             [System.Obsolete("deprecated")]
             public class Deprecated : Parent
             {
-                public new string Child { set { } }
+                public new IAsyncInitializer Child { set { } }
             }
             """));
         await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
@@ -281,7 +280,32 @@ public class PropertyInjectionIncrementalTests
         var generated = GetSource(driver);
         await Assert.That(generated).Contains("((global::Parent<");
         await Assert.That(generated).DoesNotContain("((global::Leaf)obj).Child");
-        await Assert.That(generated).Contains("new string[] { \"Hidden\" }");
+        await Assert.That(generated).Contains(")obj).Child");
+        await Assert.That(generated).Contains(")obj).Hidden");
+    }
+
+    [Test]
+    public async Task ConcreteGenericRegistrationsDoNotRestoreRefReturns()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public class Parent<T> : IAsyncInitializer
+            {
+                public ref IAsyncInitializer Child => throw new System.InvalidOperationException();
+                public ref readonly IAsyncInitializer Other => throw new System.InvalidOperationException();
+                public IAsyncInitializer Ordinary => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Leaf : Parent<int> { }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        await Assert.That(generated).Contains("PropertyName = \"Ordinary\"");
+        await Assert.That(generated).DoesNotContain("PropertyName = \"Child\"");
+        await Assert.That(generated).DoesNotContain("PropertyName = \"Other\"");
     }
 
     [Test]
@@ -297,7 +321,7 @@ public class PropertyInjectionIncrementalTests
             }
             public class Leaf : Parent
             {
-                public new string First { set { } }
+                public new IAsyncInitializer First { set { } }
             }
             """;
         var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
@@ -306,7 +330,7 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         await Assert.That(GetSource(driver)).Contains("new string[] { \"First\" }");
 
-        var updated = CSharpSyntaxTree.ParseText(source.Replace("string First", "string Second"));
+        var updated = CSharpSyntaxTree.ParseText(source.Replace("new IAsyncInitializer First", "new IAsyncInitializer Second"));
         compilation = compilation.ReplaceSyntaxTree(compilation.SyntaxTrees.Single(), updated);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
