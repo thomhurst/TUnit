@@ -95,6 +95,59 @@ public class StaticPropertyHandlerCleanupTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task Static_Lease_Waits_For_Cancelled_Initialization_Before_Disposal(bool nested)
+    {
+        var resource = new PendingInitializer();
+        object root = nested ? new PendingParent(resource) : resource;
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(PendingInitializer), PropertyName = "Pending" + nested,
+            PropertyType = root.GetType(), InitializerAsync = () => Task.FromResult<object?>(root)
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        using var cancellation = new CancellationTokenSource();
+        var acquisition = InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token);
+        Task? cleanup = null;
+        try
+        {
+            await resource.Started.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            cancellation.Cancel();
+            await Assert.That(() => acquisition.WaitAsync(TimeSpan.FromMinutes(1))).Throws<InvalidOperationException>();
+            cleanup = handler.ReleaseSessionCallbacksAfterFailedInitializationAsync().AsTask();
+            await Assert.That(cleanup.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            resource.Finish.TrySetResult();
+            await (cleanup ?? handler.ReleaseSessionCallbacksAfterFailedInitializationAsync().AsTask());
+        }
+        await Assert.That(resource.DisposedAfterInitialization).IsTrue();
+    }
+
+    private sealed class PendingParent(PendingInitializer child) : IAsyncInitializer
+    {
+        public PendingInitializer Child => child;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class PendingInitializer : IAsyncInitializer, IDisposable
+    {
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _finished;
+        public bool DisposedAfterInitialization;
+        public async Task InitializeAsync()
+        {
+            Started.SetResult();
+            await Finish.Task;
+            _finished = true;
+        }
+        public void Dispose() => DisposedAfterInitialization = _finished;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Static_Lease_Refreshes_Existing_Ownership(bool nested)
     {
         var service = new ChangingOwnedService();
@@ -727,7 +780,7 @@ public class StaticPropertyHandlerCleanupTests
         public void Dispose() { DisposeCount++; }
     }
 
-    private static async Task InitializeWithoutAmbientTestAsync(StaticPropertyHandler handler, StaticPropertyMetadata metadata)
+    private static async Task InitializeWithoutAmbientTestAsync(StaticPropertyHandler handler, StaticPropertyMetadata metadata, CancellationToken cancellationToken = default)
     {
         // Engine static initialization runs before any test is current. Avoid attaching the
         // injected scope to this unit test's OnDispose instead of the static value's context.
@@ -735,7 +788,7 @@ public class StaticPropertyHandlerCleanupTests
         var activity = System.Diagnostics.Activity.Current;
         AmbientContexts.SetTestOnly(null);
         System.Diagnostics.Activity.Current = null;
-        try { await handler.InitializeStaticPropertiesAsync([metadata], default); }
+        try { await handler.InitializeStaticPropertiesAsync([metadata], cancellationToken); }
         finally
         {
             AmbientContexts.SetTestOnly(previous);

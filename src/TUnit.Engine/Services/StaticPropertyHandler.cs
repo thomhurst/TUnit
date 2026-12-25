@@ -31,6 +31,7 @@ internal sealed class StaticPropertyHandler
         private int _owners;
         private TestBuilderContext? _context;
         private readonly List<object> _trackedObjects = new();
+        private Task? _initialization;
         private Exception? _error;
         private ObjectTracker? _tracker;
         private StaticPropertyMetadata? _property;
@@ -85,8 +86,9 @@ internal sealed class StaticPropertyHandler
                                 _trackedObjects.Add(obj);
                             }
                         }
-                        await InitializeNestedObjectsAsync(value, graph, cancellationToken).ConfigureAwait(false);
-                        await ObjectInitializer.InitializeAsync(value, cancellationToken).ConfigureAwait(false);
+                        _initialization = InitializeGraphAsync(value, graph, cancellationToken);
+                        await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
+                        _initialization = null;
                         StaticPropertyRegistry.StoreInitializedValue(property.DeclaringType, property.PropertyName, value);
                     }
                 }
@@ -112,6 +114,14 @@ internal sealed class StaticPropertyHandler
             try
             {
                 if (--_owners != 0) return;
+                if (_initialization is { } pending)
+                {
+                    // Cancellation ends acquisition's wait. Keep every lease and its scope
+                    // alive until the initializers that were already started have settled.
+                    try { await pending.ConfigureAwait(false); }
+                    catch when (_error != null) { /* Acquisition already reported the failure. */ }
+                    _initialization = null;
+                }
                 var context = _context!;
                 var tracker = _tracker!;
                 StaticPropertyRegistry.RemoveInitializedValue(_property!.DeclaringType, _property.PropertyName);
@@ -250,13 +260,14 @@ internal sealed class StaticPropertyHandler
     /// This ensures that containers/resources are fully initialized before the parent
     /// object (like a WebApplicationFactory) tries to use them.
     /// </summary>
-    private static async Task InitializeNestedObjectsAsync(object root, SortedList<int, HashSet<object>> graph, CancellationToken cancellationToken)
+    private static async Task InitializeGraphAsync(object root, SortedList<int, HashSet<object>> graph, CancellationToken cancellationToken)
     {
         // The lease records aliases at each depth. Initialize each object once at its
-        // deepest occurrence, leaving the root to the caller even when a cycle reaches it.
+        // deepest occurrence, leaving the root until last.
         var initialized = new HashSet<object>(TUnit.Core.Helpers.ReferenceEqualityComparer<object>.Instance) { root };
         for (var index = graph.Count - 1; index > 0; index--)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var objectsAtDepth = graph.Values[index];
 
             // Pre-allocate task list without LINQ Select
@@ -264,13 +275,24 @@ internal sealed class StaticPropertyHandler
             foreach (var obj in objectsAtDepth)
             {
                 if (initialized.Add(obj))
-                    tasks.Add(ObjectInitializer.InitializeAsync(obj, cancellationToken).AsTask());
+                    tasks.Add(InitializeLeasedObjectAsync(obj));
             }
 
             if (tasks.Count > 0)
             {
                 await Task.WhenAll(tasks);
             }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await InitializeLeasedObjectAsync(root);
+
+        async Task InitializeLeasedObjectAsync(object obj)
+        {
+            if (TestContext.Current is { } context)
+                await ObjectInitializer.InitializeOwnedFixtureAsync(obj, context, cancellationToken).ConfigureAwait(false);
+            else
+                await ObjectInitializer.InitializeAsync(obj, CancellationToken.None).ConfigureAwait(false);
         }
     }
 }
