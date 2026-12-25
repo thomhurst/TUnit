@@ -233,6 +233,7 @@ internal sealed record AsyncInitializerModel : IEquatable<AsyncInitializerModel>
     public required string TypeFullyQualified { get; init; }
     public required string SafeTypeName { get; init; }
     public required EquatableArray<InitializerPropertyModel> Properties { get; init; }
+    public required EquatableArray<string> HiddenProperties { get; init; }
 
     public bool Equals(AsyncInitializerModel? other)
     {
@@ -240,7 +241,8 @@ internal sealed record AsyncInitializerModel : IEquatable<AsyncInitializerModel>
         if (ReferenceEquals(this, other)) return true;
         return TypeFullyQualified == other.TypeFullyQualified
             && SafeTypeName == other.SafeTypeName
-            && Properties.Equals(other.Properties);
+            && Properties.Equals(other.Properties)
+            && HiddenProperties.Equals(other.HiddenProperties);
     }
 
     public override int GetHashCode()
@@ -250,6 +252,7 @@ internal sealed record AsyncInitializerModel : IEquatable<AsyncInitializerModel>
             var hash = TypeFullyQualified.GetHashCode();
             hash = (hash * 397) ^ SafeTypeName.GetHashCode();
             hash = (hash * 397) ^ Properties.GetHashCode();
+            hash = (hash * 397) ^ HiddenProperties.GetHashCode();
             return hash;
         }
     }

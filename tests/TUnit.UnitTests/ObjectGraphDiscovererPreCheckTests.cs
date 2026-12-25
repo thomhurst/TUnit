@@ -56,11 +56,32 @@ public class ObjectGraphDiscovererPreCheckTests
     public async Task GeneratedInitializerProperties_IncludePropertiesFromANonInitializerBase()
     {
         var holder = new DerivedInitializer();
-        if (TUnit.Core.SourceRegistrar.IsSourceGenerationAvailable)
+        if (TUnit.Core.SourceRegistrar.IsEnabled)
         {
             await Assert.That(InitializerPropertyRegistry.HasRegistration(typeof(DerivedInitializer))).IsTrue();
         }
         await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [holder.Own, holder.Value]);
+    }
+
+    [Test]
+    public async Task HiddenInitializerIsNotRestoredFromAnIntermediateRegistration()
+    {
+        var leaf = new HidingLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.LeafOwn, leaf.Own]);
+    }
+
+    [Test]
+    public async Task HidingWithoutOwnInitializerStillExcludesTheHiddenGetter()
+    {
+        var leaf = new HidingLeafWithoutOwnInitializer();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
+    }
+
+    [Test]
+    public async Task PrivateHidingMemberDoesNotBlockAccessibleBaseGetter()
+    {
+        var holder = new PrivateHidingInitializer();
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [holder.Own, ((InitializerTypedBase)holder).Value]);
     }
 
     [Test]
@@ -187,6 +208,25 @@ public class ObjectGraphDiscovererPreCheckTests
 
     public class DerivedInitializer : InitializerTypedBase, IAsyncInitializer
     {
+        public MarkerInitializer Own { get; } = new();
+
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class HidingLeaf : DerivedInitializer
+    {
+        public new MarkerInitializer Value { set { } }
+        public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    public class HidingLeafWithoutOwnInitializer : DerivedInitializer
+    {
+        public new MarkerInitializer Value { set { } }
+    }
+
+    public class PrivateHidingInitializer : InitializerTypedBase, IAsyncInitializer
+    {
+        private new string Value => "";
         public MarkerInitializer Own { get; } = new();
 
         public Task InitializeAsync() => Task.CompletedTask;

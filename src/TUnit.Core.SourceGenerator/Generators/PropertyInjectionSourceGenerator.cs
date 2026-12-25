@@ -75,7 +75,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(asyncInitializersWithEnabled, static (ctx, data) =>
         {
             var (model, isEnabled) = data;
-            if (!isEnabled || model.Properties.AsArray().Length == 0)
+            if (!isEnabled)
                 return;
             GenerateInitializerPropertySource(ctx, model);
         });
@@ -302,13 +302,26 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // A base that does not implement IAsyncInitializer has no registration of its own.
         // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var hidden = new List<string>();
+        var declared = new HashSet<string>(StringComparer.Ordinal);
         var compilation = semanticModel.Compilation;
         for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
         {
+            var isTarget = SymbolEqualityComparer.Default.Equals(typeSymbol, current);
             foreach (var member in current.GetMembers())
             {
-                if (!seen.Add(member.Name) || member is not IPropertySymbol { GetMethod: { } getter, IsStatic: false, IsIndexer: false } property ||
-                    !property.CanBeReferencedByName || property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType)
+                // A setter-only override inherits the getter. A new setter-only property hides it.
+                // Generic nested types do not participate in lookup without type arguments.
+                if (!member.CanBeReferencedByName || member is INamedTypeSymbol { Arity: > 0 } or IPropertySymbol { IsOverride: true, GetMethod: null } ||
+                    !compilation.IsSymbolAccessibleWithin(member, compilation.Assembly))
+                    continue;
+
+                var first = seen.Add(member.Name);
+                if (isTarget)
+                    declared.Add(member.Name);
+
+                if (member is not IPropertySymbol { GetMethod: { } getter, IsStatic: false, IsIndexer: false } property ||
+                    property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType)
                 {
                     continue;
                 }
@@ -325,24 +338,36 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     continue;
                 }
 
+                if (!first)
+                {
+                    // A registration further up the hierarchy may otherwise restore the hidden getter.
+                    if (!isTarget && declared.Remove(member.Name))
+                        hidden.Add(member.Name);
+                    continue;
+                }
+
+                // Preserve reflection discovery of non-public getters for inherited-only types.
+                if (!isTarget && initializerProperties.Count == 0)
+                    continue;
+
+                declared.Remove(member.Name);
                 initializerProperties.Add(new InitializerPropertyModel
                 {
                     PropertyName = property.Name,
                     PropertyTypeFullyQualified = property.Type.GloballyQualified()
                 });
             }
-
-            // Only augment an existing registration. Creating one for inherited getters alone
-            // would suppress reflection discovery of non-public properties on the base.
-            if (initializerProperties.Count == 0)
-                return null;
         }
+
+        if (initializerProperties.Count == 0 && hidden.Count == 0)
+            return null;
 
         return new AsyncInitializerModel
         {
             TypeFullyQualified = typeSymbol.GloballyQualified(),
             SafeTypeName = GetSafeClassName(typeSymbol),
-            Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray())
+            Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray()),
+            HiddenProperties = new EquatableArray<string>(hidden.ToArray())
         };
     }
 
@@ -985,7 +1010,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        },");
         }
 
-        sb.AppendLine("    });");
+        var hidden = model.HiddenProperties.AsArray();
+        sb.AppendLine(hidden.Length == 0
+            ? "    });"
+            : $"    }}, new string[] {{ {string.Join(", ", hidden.Select(static name => $"\"{name}\""))} }});");
         sb.AppendLine("}");
 
         context.AddSource(fileName, sb.ToString());

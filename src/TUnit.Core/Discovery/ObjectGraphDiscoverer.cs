@@ -651,21 +651,25 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             for (var currentType = t; currentType != null && currentType != typeof(object); currentType = currentType.BaseType)
             {
-                var registered = InitializerPropertyRegistry.GetProperties(currentType);
-                if (registered == null)
+                var (registered, hidden) = InitializerPropertyRegistry.GetRegistration(currentType);
+                if (registered != null)
                 {
-                    continue;
+                    merged ??= new List<InitializerPropertyInfo>(registered.Length);
+                    seen ??= new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var p in registered)
+                    {
+                        if (seen.Add(p.PropertyName))
+                        {
+                            merged.Add(p);
+                        }
+                    }
                 }
 
-                merged ??= new List<InitializerPropertyInfo>(registered.Length);
-                seen ??= new HashSet<string>(StringComparer.Ordinal);
-
-                foreach (var p in registered)
+                // Exclusions alone must not disable reflection when no ancestor has metadata.
+                if (hidden != null)
                 {
-                    if (seen.Add(p.PropertyName))
-                    {
-                        merged.Add(p);
-                    }
+                    seen ??= new HashSet<string>(StringComparer.Ordinal);
+                    seen.UnionWith(hidden);
                 }
             }
 

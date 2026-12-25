@@ -2052,6 +2052,7 @@ namespace .Discovery
         public static .[]? GetProperties( type) { }
         public static bool HasRegistration( type) { }
         public static int Register( type, .[] properties) { }
+        public static int Register( type, .[] properties, string[] hiddenPropertyNames) { }
     }
 }
 namespace .Enums

@@ -96,6 +96,7 @@ public class PropertyInjectionIncrementalTests
         var source = GetSource(driver);
         await Assert.That(source).Contains("PropertyName = \"event\"");
         await Assert.That(source).DoesNotContain("PropertyName = \"Hidden\"");
+        await Assert.That(source).Contains("new string[] { \"Hidden\" }");
         await Assert.That(source).DoesNotContain("PropertyName = \"Inaccessible\"");
         await Assert.That(source).DoesNotContain("LocalFixture");
         await Assert.That(source.Split(new[] { "PropertyName = \"Overridden\"" }, StringSplitOptions.None).Length).IsEqualTo(2);
@@ -134,6 +135,63 @@ public class PropertyInjectionIncrementalTests
         var source = GetSource(driver);
         await Assert.That(source).DoesNotContain("Retired");
         await Assert.That(source).Contains("PropertyName = \"Current\"");
+    }
+
+    [Test]
+    public async Task SetterOverrideAndGenericNestedTypeKeepInheritedGetters()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public class Parent
+            {
+                public virtual IAsyncInitializer Child { get; set; }
+                public IAsyncInitializer Other => null;
+            }
+            public class Leaf : Parent, IAsyncInitializer
+            {
+                public IAsyncInitializer Own => null;
+                public override IAsyncInitializer Child { set => base.Child = value; }
+                public class Other<T> { }
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var source = GetSource(driver);
+        await Assert.That(source).Contains("PropertyName = \"Child\"");
+        await Assert.That(source).Contains("PropertyName = \"Other\"");
+    }
+
+    [Test]
+    public async Task ChangingOnlyTheHiddenNameUpdatesAnExclusionOnlyRegistration()
+    {
+        const string source = """
+            using TUnit.Core.Interfaces;
+            public class Parent : IAsyncInitializer
+            {
+                public IAsyncInitializer First => null;
+                public IAsyncInitializer Second => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Leaf : Parent
+            {
+                public new string First { set { } }
+            }
+            """;
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("new string[] { \"First\" }");
+
+        var updated = CSharpSyntaxTree.ParseText(source.Replace("string First", "string Second"));
+        compilation = compilation.ReplaceSyntaxTree(compilation.SyntaxTrees.Single(), updated);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("new string[] { \"Second\" }");
+        await Assert.That(GetSource(driver)).DoesNotContain("new string[] { \"First\" }");
     }
 
     [Test]

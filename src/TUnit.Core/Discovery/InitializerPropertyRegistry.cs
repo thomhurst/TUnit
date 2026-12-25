@@ -11,7 +11,7 @@ namespace TUnit.Core.Discovery;
 /// </summary>
 public static class InitializerPropertyRegistry
 {
-    private static readonly ConcurrentDictionary<Type, InitializerPropertyInfo[]> Registry = new();
+    private static readonly ConcurrentDictionary<Type, (InitializerPropertyInfo[]? Properties, string[]? Hidden)> Registry = new();
 
     /// <summary>
     /// Registers property metadata for a type. Called by generated code from a static field
@@ -21,16 +21,29 @@ public static class InitializerPropertyRegistry
     /// </summary>
     public static int Register(Type type, InitializerPropertyInfo[] properties)
     {
-        Registry[type] = properties;
+        Registry[type] = (properties, null);
         return 0;
     }
+
+    /// <summary>
+    /// Registers initializer getters and names hidden by this type that must be excluded from
+    /// ancestor registrations. An empty getter list records only the exclusions.
+    /// </summary>
+    public static int Register(Type type, InitializerPropertyInfo[] properties, string[] hiddenPropertyNames)
+    {
+        Registry[type] = (properties.Length == 0 ? null : properties, hiddenPropertyNames);
+        return 0;
+    }
+
+    internal static (InitializerPropertyInfo[]? Properties, string[]? Hidden) GetRegistration(Type type)
+        => Registry.TryGetValue(type, out var registration) ? registration : default;
 
     /// <summary>
     /// Gets property metadata for a type, or null if not registered.
     /// </summary>
     public static InitializerPropertyInfo[]? GetProperties(Type type)
     {
-        return Registry.TryGetValue(type, out var properties) ? properties : null;
+        return GetRegistration(type).Properties;
     }
 
     /// <summary>
@@ -38,7 +51,7 @@ public static class InitializerPropertyRegistry
     /// </summary>
     public static bool HasRegistration(Type type)
     {
-        return Registry.ContainsKey(type);
+        return GetProperties(type) != null;
     }
 }
 
