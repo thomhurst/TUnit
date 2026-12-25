@@ -262,6 +262,20 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task CopiedGetterHonorsUnregisteredBaseMembers()
+    {
+        var leaf = new TrailingLeaf();
+        // Neither the plain base nor the intermediate class supplies a registration.
+        // The reference assembly exposes only the two throwing public getters.
+        InitializerPropertyRegistry.Register(typeof(TrailingLeaf),
+        [
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), IsFallback = true, GetValue = obj => ((VirtualGetterBase)obj).Child },
+            new InitializerPropertyInfo { PropertyName = "Other", PropertyType = typeof(IAsyncInitializer), IsFallback = true, GetValue = obj => ((TrailingBase)obj).Other }
+        ], []);
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Replacement]);
+    }
+
+    [Test]
     public async Task CopiedGetterDoesNotDisplaceExplicitBaseSelection()
     {
         var leaf = new CopiedGetterLeaf();
@@ -752,6 +766,23 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     private sealed class GenericReferenceLeaf<T> : ReferenceLeaf;
+
+    private class TrailingBase : VirtualGetterBase
+    {
+        public IAsyncInitializer Other => throw new InvalidOperationException();
+    }
+
+    private class TrailingMiddle : TrailingBase
+    {
+        public readonly MarkerInitializer Replacement = new();
+        internal new IAsyncInitializer Child { set { } }
+        internal new IAsyncInitializer Other => Replacement;
+    }
+
+    private sealed class TrailingLeaf : TrailingMiddle, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
 
     public class CopiedGetterBase : IAsyncInitializer
     {

@@ -773,6 +773,11 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             if (merged == null || seen == null)
                 return null;
 
+            // A plain base has no registration to end the last gap. Its implementation can
+            // still hide a copied getter with an internal member absent from the reference.
+            if (gapStart != null && (fallbacks != null || genericCandidates != null))
+                AddUnregisteredProperties(t, gapStart, null, ref replacements);
+
             // A library can register exclusions for internal members omitted from its reference
             // assembly. Check copied getters only after collecting the entire hierarchy.
             if (genericCandidates != null)
@@ -838,11 +843,14 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained declarations can replace or exclude an ancestor.")]
-    private static void AddUnregisteredProperties(Type type, Type gapStart, Type registeredBase, ref Dictionary<(string Name, Type Type), PropertyInfo?>? replacements)
+    private static void AddUnregisteredProperties(Type type, Type gapStart, Type? registeredBase, ref Dictionary<(string Name, Type Type), PropertyInfo?>? replacements)
     {
         foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         {
-            if (property.DeclaringType is not { } owner || !owner.IsAssignableFrom(gapStart) || owner.IsAssignableFrom(registeredBase) || property.GetIndexParameters().Length != 0)
+            if (property.DeclaringType is not { } owner || !owner.IsAssignableFrom(gapStart) || property.GetIndexParameters().Length != 0)
+                continue;
+            // Keep the emitted delegate for public getters on plain bases.
+            if (registeredBase == null ? property.GetMethod is { IsPublic: true } : owner.IsAssignableFrom(registeredBase))
                 continue;
             if (property.GetMethod is { } getter && (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true || getter.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true))
                 continue;
