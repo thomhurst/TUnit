@@ -224,6 +224,12 @@ public class PropertyInjectionIncrementalTests
                     public IAsyncInitializer Own => null;
                     public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
                 }
+                public class PrivateSetter : external::Library.Parent, IAsyncInitializer
+                {
+                    private new string Child { set { } }
+                    public IAsyncInitializer Own => null;
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
                 public class Parent<T>
                 {
                     public IAsyncInitializer Child => null;
@@ -243,7 +249,9 @@ public class PropertyInjectionIncrementalTests
         var generated = GetSource(driver);
         await Assert.That(generated).Contains("PropertyName = \"Own\"");
         await Assert.That(generated).Contains("PropertyName = \"Other\"");
-        await Assert.That(generated).DoesNotContain("PropertyName = \"Child\"");
+        await Assert.That(generated).Contains("((global::PrivateSetter)obj).Child");
+        await Assert.That(generated).DoesNotContain("((global::Aliased)obj).Child");
+        await Assert.That(generated).DoesNotContain("((global::UnsafeLeaf)obj).Child");
     }
 
     [Test]
@@ -410,7 +418,7 @@ public class PropertyInjectionIncrementalTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
 
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("new string[] { \"Child\" }");
+        await Assert.That(GetSource(driver)).Contains("(\"Child\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
     }
 
     [Test]
@@ -446,7 +454,7 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(generated).Contains("PropertyName = \"Ordinary\"");
         await Assert.That(generated).Contains("((global::Root)obj).Shadowed");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Blocked\"");
-        await Assert.That(generated).Contains("new string[] { \"Blocked\" }");
+        await Assert.That(generated).Contains("(\"Blocked\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Private\"");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Protected\"");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Removed\"");
@@ -474,14 +482,14 @@ public class PropertyInjectionIncrementalTests
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("new string[] { \"First\" }");
+        await Assert.That(GetSource(driver)).Contains("(\"First\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
 
         var updated = CSharpSyntaxTree.ParseText(source.Replace("new IAsyncInitializer First", "new IAsyncInitializer Second"));
         compilation = compilation.ReplaceSyntaxTree(compilation.SyntaxTrees.Single(), updated);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("new string[] { \"Second\" }");
-        await Assert.That(GetSource(driver)).DoesNotContain("new string[] { \"First\" }");
+        await Assert.That(GetSource(driver)).Contains("(\"Second\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
+        await Assert.That(GetSource(driver)).DoesNotContain("(\"First\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
     }
 
     [Test]

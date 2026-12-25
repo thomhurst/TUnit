@@ -300,7 +300,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
     private static AsyncInitializerModel? CreateInitializerModel(Compilation compilation, INamedTypeSymbol typeSymbol, INamedTypeSymbol asyncInitializerInterface, bool isConcreteGeneric)
     {
-        // Even a registration containing only hidden names emits typeof for the target.
+        // Even a registration containing only exclusions emits typeof for the target.
         if (!CanReferenceType(compilation, typeSymbol))
             return null;
 
@@ -309,10 +309,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         // A base that does not implement IAsyncInitializer has no registration of its own.
         // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var hidden = new List<string>();
+        var seen = new HashSet<(string Name, string Type)>();
+        var hidden = new List<(string Name, string Type, bool DeclaredOnly)>();
         List<IPropertySymbol>? unreadable = null;
-        HashSet<string>? shadowed = null;
+        var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
         for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
         {
             var isTarget = SymbolEqualityComparer.Default.Equals(typeSymbol, current);
@@ -320,9 +320,19 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             {
                 // A setter-only override inherits the getter. A new setter-only property hides it.
                 // Generic nested types do not participate in lookup without type arguments.
-                if (!member.CanBeReferencedByName || member is INamedTypeSymbol { Arity: > 0 } or IPropertySymbol { IsOverride: true, GetMethod: null } ||
-                    !compilation.IsSymbolAccessibleWithin(member, compilation.Assembly))
+                if (!member.CanBeReferencedByName || member is INamedTypeSymbol { Arity: > 0 } or IPropertySymbol { IsOverride: true, GetMethod: null })
                     continue;
+
+                // Reflection includes non-public setters, but a private setter is not inherited.
+                var accessible = compilation.IsSymbolAccessibleWithin(member, compilation.Assembly);
+                if (!accessible &&
+                    (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, GetMethod: null } ||
+                     !isTarget && member.DeclaredAccessibility == Accessibility.Private))
+                    continue;
+
+                // A public getter excluded by a protected setter still participates in C# lookup.
+                // Record accessible names before deciding which signatures to register.
+                var requiresBaseCast = accessible && !accessibleNames.Add(member.Name);
 
                 // A differently typed property can block C# lookup without hiding the base property
                 // from reflection. A ref return has a by-ref PropertyType, not the initializer type.
@@ -330,30 +340,30 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType ||
                     (!propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) &&
                      !SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface)))
-                {
-                    (shadowed ??= new HashSet<string>(StringComparer.Ordinal)).Add(member.Name);
                     continue;
-                }
 
                 if (property.GetMethod is not { } getter || !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
                     property.IsObsoleteError() || getter.IsObsoleteError() || !CanReferenceType(compilation, propertyType))
                 {
                     (unreadable ??= new List<IPropertySymbol>()).Add(property);
-                    (shadowed ??= new HashSet<string>(StringComparer.Ordinal)).Add(member.Name);
                     continue;
                 }
 
-                // Keep the registry's derived-first precedence for readable initializers, including
-                // covariant overrides. A setter-only property hides only a matching signature.
-                if (!seen.Add(member.Name))
+                // A descendant can hide one signature and leave another readable. The cached
+                // merge chooses the first unblocked getter per name, including for overrides.
+                var propertyTypeName = propertyType.GloballyQualified();
+                if (!seen.Add((member.Name, propertyTypeName)))
                     continue;
 
-                var blocker = unreadable?.Find(p => p.Name == property.Name && compilation.ClassifyConversion(p.Type, propertyType).IsIdentity);
+                var blocker = unreadable?.FindLast(p => p.Name == property.Name && compilation.ClassifyConversion(p.Type, propertyType).IsIdentity);
                 if (blocker != null)
                 {
-                    // The hiding type may come from an assembly with no generated registration.
-                    hidden.Add(member.Name);
-                    continue;
+                    // A private setter only hides the getter on this exact type. Keep its delegate
+                    // for descendants even when the base has no registration of its own.
+                    var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
+                    hidden.Add((member.Name, propertyTypeName, declaredOnly));
+                    if (!declaredOnly)
+                        continue;
                 }
 
                 // Concrete generics already register inherited-only getters. Ordinary types
@@ -362,7 +372,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     continue;
 
                 string? receiver = null;
-                if (shadowed?.Contains(member.Name) == true)
+                if (requiresBaseCast)
                 {
                     if (!compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) || !CanReferenceType(compilation, current))
                         continue;
@@ -373,7 +383,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 {
                     PropertyName = property.Name,
                     ReceiverType = receiver,
-                    PropertyTypeFullyQualified = property.Type.GloballyQualified()
+                    PropertyTypeFullyQualified = propertyTypeName
                 });
             }
         }
@@ -386,7 +396,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             TypeFullyQualified = typeSymbol.GloballyQualified(),
             SafeTypeName = isConcreteGeneric ? GetSafeClassName(typeSymbol) + "_Generic" : GetSafeClassName(typeSymbol),
             Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray()),
-            HiddenProperties = new EquatableArray<string>(hidden.ToArray())
+            HiddenProperties = new EquatableArray<(string Name, string Type, bool DeclaredOnly)>(hidden.ToArray())
         };
     }
 
@@ -1039,9 +1049,13 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         }
 
         var hidden = model.HiddenProperties.AsArray();
-        sb.AppendLine(hidden.Length == 0
-            ? "    });"
-            : $"    }}, new string[] {{ {string.Join(", ", hidden.Select(static name => $"\"{name}\""))} }});");
+        if (hidden.Length == 0)
+            sb.AppendLine("    });");
+        else
+        {
+            var signatures = hidden.Select(static p => $"(\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")})");
+            sb.AppendLine($"    }}, new (string, global::System.Type, bool)[] {{ {string.Join(", ", signatures)} }});");
+        }
         sb.AppendLine("}");
 
         context.AddSource(fileName, sb.ToString());

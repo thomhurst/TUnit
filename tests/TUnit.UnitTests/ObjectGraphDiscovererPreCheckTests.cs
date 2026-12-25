@@ -86,6 +86,57 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task PrivateSetterHidesGetterOnlyOnDeclaringType()
+    {
+        var owner = new PrivateSetterOwner();
+        await AssertParity(owner, expectedMayHaveNested: true, expectedNested: [owner.Own]);
+        var descendant = new PrivateSetterDescendant();
+        await AssertParity(descendant, expectedMayHaveNested: true, expectedNested: [descendant.Own, ((InitializerTypedBase)descendant).Value]);
+    }
+
+    [Test]
+    public async Task UnregisteredPrivateSetterHidesGetter()
+    {
+        var leaf = new UnregisteredPrivateSetter();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
+    }
+
+    [Test]
+    public async Task ProtectedSetterHidesGetterForDescendants()
+    {
+        var leaf = new ProtectedSetterDescendant();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.LeafOwn]);
+    }
+
+    [Test]
+    public async Task SetterOverrideDoesNotRestoreHiddenGetterFromUnregisteredParent()
+    {
+        var leaf = new OverrideSetterLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
+    }
+
+    [Test]
+    public async Task SetterHidesOnlyMatchingRegisteredSignature()
+    {
+        var leaf = new SignatureLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [((InitializerHolderWithMixedProperties)leaf).Typed]);
+    }
+
+    [Test]
+    public async Task SetterRevealsAlternateSignatureFromPlainBase()
+    {
+        var leaf = new AlternateLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [((InitializerTypedBase)leaf).Value]);
+    }
+
+    [Test]
+    public async Task ProtectedSetterDoesNotRedirectAlternateGetter()
+    {
+        var leaf = new ProtectedAlternateLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, ((InitializerTypedBase)leaf).Value]);
+    }
+
+    [Test]
     public async Task UnregisteredLeafKeepsSyntheticInitializerDelegate()
     {
         var leaf = new ManualLeaf();
@@ -289,6 +340,67 @@ public class ObjectGraphDiscovererPreCheckTests
     private sealed class PrivateLeaf : DerivedInitializer
     {
         public new MarkerInitializer Value { set { } }
+    }
+
+    public class PrivateSetterOwner : InitializerTypedBase, IAsyncInitializer
+    {
+        private new MarkerInitializer Value { set { } }
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class PrivateSetterDescendant : PrivateSetterOwner;
+
+    private sealed class UnregisteredPrivateSetter : DerivedInitializer
+    {
+        private new MarkerInitializer Value { set { } }
+    }
+
+    public class ProtectedSetterOwner : DerivedInitializer
+    {
+        protected new MarkerInitializer Value { set { } }
+    }
+
+    public class ProtectedSetterDescendant : ProtectedSetterOwner
+    {
+        public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    private class NewSetterMiddle : DerivedInitializer
+    {
+        public new virtual MarkerInitializer Value { set { } }
+    }
+
+    private sealed class OverrideSetterLeaf : NewSetterMiddle
+    {
+        public override MarkerInitializer Value { set { } }
+    }
+
+    public class SignatureMiddle : InitializerHolderWithMixedProperties
+    {
+        public new IAsyncInitializer Typed => throw new InvalidOperationException();
+    }
+
+    public class SignatureLeaf : SignatureMiddle
+    {
+        public new IAsyncInitializer Typed { set { } }
+    }
+
+    public class AlternateMiddle : InitializerTypedBase, IAsyncInitializer
+    {
+        public new IAsyncInitializer Value => throw new InvalidOperationException();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class AlternateLeaf : AlternateMiddle
+    {
+        public new IAsyncInitializer Value { set { } }
+    }
+
+    public class ProtectedAlternateLeaf : AlternateMiddle
+    {
+        protected new IAsyncInitializer Value { set { } }
+        public MarkerInitializer Own { get; } = new();
     }
 
     private class ManualParent : InitializerTypedBase, IAsyncInitializer

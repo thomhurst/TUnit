@@ -649,6 +649,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             List<InitializerPropertyInfo>? merged = null;
             HashSet<string>? seen = null;
             HashSet<(string Name, Type Type)>? blocked = null;
+            var firstRegistration = true;
 
             for (var currentType = t; currentType != null && currentType != typeof(object); currentType = currentType.BaseType)
             {
@@ -658,8 +659,20 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                 // A private or ungenerated leaf cannot contribute exclusions of its own.
                 // Inspect only the gap below the first registration, once per concrete type.
-                if (seen == null && currentType != t)
+                if (firstRegistration && currentType != t)
                     blocked = GetUnregisteredSetterSignatures(t, currentType);
+                firstRegistration = false;
+
+                // A private setter can hide a getter in this same registration. Descendants
+                // still need that delegate if its declaring base has no metadata.
+                if (hidden != null)
+                {
+                    foreach (var signature in hidden)
+                    {
+                        if (!signature.DeclaredOnly || currentType == t)
+                            (blocked ??= new()).Add((signature.Name, signature.PropertyType));
+                    }
+                }
 
                 if (registered != null)
                 {
@@ -673,32 +686,34 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                         }
                     }
                 }
-
-                // Exclusions alone must not disable reflection when no ancestor has metadata.
-                if (hidden != null)
-                {
-                    seen ??= new HashSet<string>(StringComparer.Ordinal);
-                    seen.UnionWith(hidden);
-                }
             }
 
+            // Exclusions alone must not disable reflection when no ancestor has metadata.
             return merged?.ToArray();
         });
 
-    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained setters can exclude an ancestor. Generated exclusions do not require reflection.")]
     private static HashSet<(string Name, Type Type)>? GetUnregisteredSetterSignatures(Type type, Type registeredBase)
     {
         HashSet<(string, Type)>? blocked = null;
-        foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        // An override can inherit a getter or override a new setter-only slot. Inspect the slot
+        // declaration even when the leaf's override hides it from GetProperties on the leaf.
+        for (var current = type; current != null && current != registeredBase; current = current.BaseType)
         {
-            if (!property.CanRead && property.SetMethod is { } setter && property.GetIndexParameters().Length == 0 &&
-                property.DeclaringType?.IsAssignableFrom(registeredBase) == false && setter.GetBaseDefinition().DeclaringType == setter.DeclaringType)
+            foreach (var property in GetDeclaredProperties(current))
             {
-                (blocked ??= new()).Add((property.Name, property.PropertyType));
+                if (!property.CanRead && property.SetMethod is { } setter && (current == type || !setter.IsPrivate) &&
+                    property.GetIndexParameters().Length == 0 && setter.GetBaseDefinition().DeclaringType == current)
+                {
+                    (blocked ??= new()).Add((property.Name, property.PropertyType));
+                }
             }
         }
 
         return blocked;
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained setters can exclude an ancestor. Generated exclusions do not require reflection.")]
+        static PropertyInfo[] GetDeclaredProperties(Type declaringType)
+            => declaringType.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
     }
 
     /// <summary>
