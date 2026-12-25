@@ -648,6 +648,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         => FlattenedInitializerPropertiesCache.GetOrAdd(type, static t =>
         {
             List<InitializerPropertyInfo>? merged = null;
+            List<InitializerPropertyInfo>? fallbacks = null;
             HashSet<string>? seen = null;
             Dictionary<(string Name, Type Type), PropertyInfo?>? replacements = null;
             Type? gapStart = null;
@@ -671,7 +672,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                 // A private property can hide a getter in this same registration. Descendants
                 // still need that delegate if its declaring base has no metadata.
-                if (hidden != null)
+                if (hidden is { Length: > 0 })
                 {
                     foreach (var signature in hidden)
                     {
@@ -699,44 +700,65 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     seen ??= new HashSet<string>(StringComparer.Ordinal);
                     foreach (var p in registered)
                     {
+                        var candidate = p;
                         if (replacements != null && replacements.TryGetValue((p.PropertyName, p.PropertyType), out var replacement))
                         {
-                            if (replacement != null)
-                                AddReplacement(replacement);
+                            if (replacement == null)
+                                continue;
+                            // The two-argument overload supplies explicit dependencies. A readable
+                            // CLR property with the same signature cannot replace such a selection.
+                            if (hidden != null)
+                                candidate = CreateReplacement(replacement, p.IsFallback);
                         }
-                        else if (seen.Add(p.PropertyName))
-                            merged.Add(p);
+                        if (candidate.IsFallback)
+                            (fallbacks ??= new()).Add(candidate);
+                        else if (seen.Add(candidate.PropertyName))
+                            merged.Add(candidate);
                     }
                 }
 
                 // A readable override can restore a signature even if the registration that
                 // excluded it was the only one with knowledge of the plain base property.
-                if (hidden != null && replacements != null)
+                if (hidden is { Length: > 0 } && replacements != null)
                 {
                     foreach (var signature in hidden)
                     {
-                        if ((!signature.DeclaredOnly || currentType == t) &&
-                            replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement != null)
-                            AddReplacement(replacement);
+                        if (signature.DeclaredOnly && currentType != t)
+                            continue;
+                        if (fallbacks?.Exists(p => p.PropertyName == signature.Name && p.PropertyType == signature.PropertyType) == true)
+                            continue;
+                        if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) &&
+                            replacement != null && (seen ??= new(StringComparer.Ordinal)).Add(replacement.Name))
+                            (merged ??= new()).Add(CreateReplacement(replacement, false));
                     }
+                }
+
+                // Legacy registrations have no exclusion metadata. Check this level too
+                // before accepting an ancestor delegate, after honoring its own selections.
+                if (hidden == null)
+                    gapStart = currentType;
+            }
+
+            if (fallbacks != null)
+            {
+                foreach (var fallback in fallbacks)
+                {
+                    if (seen!.Add(fallback.PropertyName))
+                        merged!.Add(fallback);
                 }
             }
 
             // Exclusions alone must not disable reflection when no ancestor has metadata.
             return hasRegistration ? merged?.ToArray() : null;
 
-            void AddReplacement(PropertyInfo property)
-            {
-                if ((seen ??= new(StringComparer.Ordinal)).Add(property.Name))
+            static InitializerPropertyInfo CreateReplacement(PropertyInfo property, bool isFallback)
+                => new()
                 {
-                    (merged ??= new()).Add(new InitializerPropertyInfo
-                    {
-                        PropertyName = property.Name,
-                        PropertyType = property.PropertyType,
-                        GetValue = obj => ReadReplacement(property, obj)
-                    });
-                }
-            }
+                    PropertyName = property.Name,
+                    PropertyType = property.PropertyType,
+                    IsFallback = isFallback,
+                    GetValue = obj => ReadReplacement(property, obj)
+                };
         });
 
     private static object? ReadReplacement(PropertyInfo property, object instance)
@@ -763,8 +785,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             if (property.GetMethod is { } getter && (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true || getter.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true))
                 continue;
 
-            // Only a matching registered signature will consume the replacement. An unrelated
-            // synthetic delegate is still authoritative. A setter-only declaration blocks it.
+            // Only signatures in a registration are considered. A new property name on
+            // an unregistered type does not add a dependency to a generated plan.
             var key = (property.Name, property.PropertyType);
             replacements ??= new();
             if (!replacements.ContainsKey(key))

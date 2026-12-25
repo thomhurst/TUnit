@@ -14,9 +14,9 @@ public static class InitializerPropertyRegistry
     private static readonly ConcurrentDictionary<Type, (InitializerPropertyInfo[]? Properties, (string Name, Type PropertyType, bool DeclaredOnly, PropertyInfo? Replacement)[]? Hidden)> Registry = new();
 
     /// <summary>
-    /// Registers property metadata for a type. Called by generated code from a static field
-    /// initializer on the consolidated registration <c>.cctor</c> (so N per-file module
-    /// initializers collapse into one merged <c>.cctor</c>).
+    /// Registers explicit getter delegates. This overload also accepts older generated code
+    /// without exclusion metadata. A matching readable property on an unregistered subtype
+    /// does not replace the supplied delegate.
     /// Returns a dummy value for use as a static field initializer.
     /// </summary>
     public static int Register(Type type, InitializerPropertyInfo[] properties)
@@ -26,7 +26,8 @@ public static class InitializerPropertyRegistry
     }
 
     /// <summary>
-    /// Registers initializer getters and the signatures hidden by this type. A private property
+    /// Registers generated initializer getters and the signatures hidden by this type. Pass an
+    /// empty exclusion array when no properties are hidden. A private property
     /// hides a getter only on its declaring type (<c>DeclaredOnly</c>).
     /// A readable non-public declaration can provide its own <c>Replacement</c>. A null
     /// replacement blocks the hidden getter. An empty getter list records only the exclusions.
@@ -71,6 +72,12 @@ public sealed class InitializerPropertyInfo
     /// The property type.
     /// </summary>
     public required Type PropertyType { get; init; }
+
+    /// <summary>
+    /// Use this getter only when no regular registration supplied a getter with this name.
+    /// Generated for older signatures behind a getter that cannot be emitted.
+    /// </summary>
+    public bool IsFallback { get; init; }
 
     /// <summary>
     /// Delegate to get the property value from an instance.

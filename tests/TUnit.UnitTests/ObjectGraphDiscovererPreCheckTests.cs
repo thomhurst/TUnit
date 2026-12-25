@@ -172,8 +172,8 @@ public class ObjectGraphDiscovererPreCheckTests
     {
         InitializerPropertyRegistry.Register(typeof(CancellationParent),
         [
-            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), GetValue = obj => ((CancellationParent)obj).Child }
-        ]);
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), GetValue = _ => throw new InvalidOperationException() }
+        ], []);
         var discoverer = new ObjectGraphDiscoverer();
         await Assert.That(() => discoverer.DiscoverNestedObjectGraph(new CancellationLeaf()))
             .Throws<OperationCanceledException>().WithMessage("Cancelled by the replacement getter");
@@ -184,6 +184,62 @@ public class ObjectGraphDiscovererPreCheckTests
     {
         var leaf = new ReadableAgain();
         await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Child]);
+    }
+
+    [Test]
+    public async Task LegacyLeafRegistrationStillHonorsItsOwnSetter()
+    {
+        var leaf = new LegacyLeaf();
+        InitializerPropertyRegistry.Register(typeof(LegacyBase),
+        [
+            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = _ => throw new InvalidOperationException() }
+        ]);
+        InitializerPropertyRegistry.Register(typeof(LegacyLeaf),
+        [
+            new InitializerPropertyInfo { PropertyName = "Own", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((LegacyLeaf)obj).Own }
+        ]);
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
+    }
+
+    [Test]
+    public async Task ManualDelegateWinsOverMatchingReadableDeclaration()
+    {
+        var leaf = new ExplicitChoiceLeaf();
+        InitializerPropertyRegistry.Register(typeof(ExplicitChoiceBase),
+        [
+            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ExplicitChoiceBase)obj).Selection }
+        ]);
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Selection]);
+    }
+
+    [Test]
+    public async Task ObsoleteGetterDoesNotPromoteOlderAlternateSignature()
+    {
+        var middle = new ObsoleteAlternateMiddle();
+        var registered = InitializerPropertyRegistry.HasRegistration(typeof(AlternateParent));
+        await AssertParity(middle, expectedMayHaveNested: true, expectedNested: registered
+            ? [((AlternateParent)middle).Value]
+            : [((AlternateParent)middle).Value, ((InitializerTypedBase)middle).Value]);
+        var leaf = new ObsoleteAlternateLeaf();
+        var preferred = ((AlternateParent)leaf).Value;
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: registered
+            ? [leaf.Own, preferred]
+            : [leaf.Own, preferred, ((InitializerTypedBase)leaf).Value]);
+    }
+
+    [Test]
+    public async Task ObsoleteGetterKeepsDistinctSignatureWhenAllBasesArePlain()
+    {
+        var leaf = new PlainAlternateLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, ((InitializerTypedBase)leaf).Value]);
+    }
+
+    [Test]
+    public async Task InitializerWithoutRegistrationKeepsOlderDistinctSignature()
+    {
+        var leaf = new BridgeLeaf();
+        await Assert.That(InitializerPropertyRegistry.HasRegistration(typeof(InitializerBridge))).IsFalse();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, ((InitializerTypedBase)leaf).Value]);
     }
 
     [Test]
@@ -555,6 +611,83 @@ public class ObjectGraphDiscovererPreCheckTests
     private sealed class ReadableAgain : SetterOverrideLeaf
     {
         public override IAsyncInitializer Child { get; set; } = new MarkerInitializer();
+    }
+
+    private class LegacyBase : InitializerTypedBase, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class LegacyLeaf : LegacyBase
+    {
+        public new MarkerInitializer Value { set { } }
+        public MarkerInitializer Own { get; } = new();
+    }
+
+    private class ExplicitChoiceBase : InitializerTypedBase, IAsyncInitializer
+    {
+        public readonly MarkerInitializer Selection = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class ExplicitChoiceLeaf : ExplicitChoiceBase
+    {
+        public new MarkerInitializer Value { get; } = new();
+    }
+
+    public class ProtectedAlternateBase : InitializerTypedBase
+    {
+        protected new MarkerInitializer Value => base.Value;
+    }
+
+    public class AlternateParent : ProtectedAlternateBase, IAsyncInitializer
+    {
+        public new IAsyncInitializer Value { get; } = new MarkerInitializer();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ObsoleteAlternateMiddle : AlternateParent
+    {
+        [Obsolete("Do not emit this getter.", true)]
+        public new IAsyncInitializer Value => base.Value;
+    }
+
+    public class ObsoleteAlternateLeaf : ObsoleteAlternateMiddle
+    {
+        public MarkerInitializer Own { get; } = new();
+    }
+
+    public class PlainAlternateParent : InitializerTypedBase
+    {
+        public new IAsyncInitializer? Value => null;
+    }
+
+    public class PlainObsoleteMiddle : PlainAlternateParent
+    {
+        [Obsolete("Do not emit this getter.", true)]
+        public new IAsyncInitializer? Value => null;
+    }
+
+    public class PlainAlternateLeaf : PlainObsoleteMiddle, IAsyncInitializer
+    {
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class InitializerBridge : PlainAlternateParent, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class BridgeMiddle : InitializerBridge
+    {
+        [Obsolete("Do not emit this getter.", true)]
+        public new IAsyncInitializer? Value => null;
+    }
+
+    public class BridgeLeaf : BridgeMiddle
+    {
+        public MarkerInitializer Own { get; } = new();
     }
 
     private class ManualRegisteredBase : DerivedInitializer;

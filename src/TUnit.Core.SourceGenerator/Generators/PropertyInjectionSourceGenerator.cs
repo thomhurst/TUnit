@@ -313,6 +313,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var hidden = new List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)>();
         List<IPropertySymbol>? unreadable = null;
         var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? preserveRegistered = null;
         for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
         {
             var isTarget = SymbolEqualityComparer.Default.Equals(typeSymbol, current);
@@ -356,12 +357,17 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (!seen.Add((member.Name, propertyTypeName)))
                     continue;
 
-                if (unreadable != null && !KeepGetterCandidate(compilation, unreadable, property, propertyTypeName, hidden))
+                // An inherited-only type has no candidate to carry fallback priority. Leave
+                // that name to the ancestor plan instead of emitting a standalone replacement.
+                var inheritedOnly = !isConcreteGeneric && !isTarget && initializerProperties.Count == 0;
+                if (inheritedOnly && preserveRegistered?.Contains(property.Name) == true)
+                    continue;
+                if (unreadable != null && !KeepGetterCandidate(compilation, unreadable, property, propertyTypeName, hidden, ref preserveRegistered))
                     continue;
 
                 // Concrete generics already register inherited-only getters. Ordinary types
                 // without their own getters retain reflection discovery of non-public properties.
-                if (!isConcreteGeneric && !isTarget && initializerProperties.Count == 0)
+                if (inheritedOnly)
                     continue;
 
                 string? receiver = null;
@@ -376,6 +382,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 {
                     PropertyName = property.Name,
                     ReceiverType = receiver,
+                    IsFallback = preserveRegistered?.Contains(property.Name) == true,
                     PropertyTypeFullyQualified = propertyTypeName
                 });
             }
@@ -394,7 +401,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
     }
 
     private static bool KeepGetterCandidate(Compilation compilation, List<IPropertySymbol> unreadable, IPropertySymbol property,
-        string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)> hidden)
+        string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)> hidden, ref HashSet<string>? preserveRegistered)
     {
         // The list is derived-first. A private hider takes precedence on this type only.
         // Descendants still need the nearest inherited declaration for the same signature.
@@ -410,7 +417,12 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (blocker.IsObsoleteError() || replacement.IsObsoleteError() ||
                     !compilation.IsSymbolAccessibleWithin(blocker.ContainingType, compilation.Assembly) ||
                     !CanReferenceType(compilation, blocker.ContainingType))
+                {
+                    // Only the runtime knows whether an ancestor registered a preferred
+                    // dependency. Keep older signatures available until the merge finishes.
+                    (preserveRegistered ??= new(StringComparer.Ordinal)).Add(property.Name);
                     return false;
+                }
                 replacementOwner = blocker.ContainingType.GloballyQualified();
             }
 
@@ -1071,13 +1083,15 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
+            if (prop.IsFallback)
+                sb.AppendLine("            IsFallback = true,");
             sb.AppendLine($"            GetValue = static obj => (({prop.ReceiverType ?? model.TypeFullyQualified})obj).{IdentifierHelper.Escape(prop.PropertyName)}");
             sb.AppendLine("        },");
         }
 
         var hidden = model.HiddenProperties.AsArray();
         if (hidden.Length == 0)
-            sb.AppendLine("    });");
+            sb.AppendLine("    }, global::System.Array.Empty<(string, global::System.Type, bool, global::System.Reflection.PropertyInfo)>());");
         else
         {
             sb.AppendLine("    }, new (string, global::System.Type, bool, global::System.Reflection.PropertyInfo)[]");
