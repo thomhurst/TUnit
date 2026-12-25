@@ -320,7 +320,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 }
 
                 if (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
-                    property.IsObsoleteError() || getter.IsObsoleteError() || propertyType.IsObsoleteError())
+                    property.IsObsoleteError() || getter.IsObsoleteError() || ContainsObsoleteErrorType(propertyType))
                 {
                     continue;
                 }
@@ -345,6 +345,17 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray())
         };
     }
+
+    // The generated typeof expression must be able to name every part of the return type,
+    // even when the original getter is declared in an obsolete context.
+    private static bool ContainsObsoleteErrorType(ITypeSymbol type) => type switch
+    {
+        IArrayTypeSymbol array => ContainsObsoleteErrorType(array.ElementType),
+        INamedTypeSymbol named => named.IsObsoleteError() ||
+            (named.ContainingType is { } containing && ContainsObsoleteErrorType(containing)) ||
+            named.TypeArguments.Any(ContainsObsoleteErrorType),
+        _ => false
+    };
 
     #endregion
 

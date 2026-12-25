@@ -102,6 +102,41 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task InheritedInitializerTypesWithObsoleteArgumentsAreNotEmitted()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            [System.Obsolete("removed", true)]
+            public class Retired { }
+            public class Wrapper<T> : IAsyncInitializer
+            {
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Parent
+            {
+                [System.Obsolete]
+                public Wrapper<Retired> Old => null;
+                [System.Obsolete]
+                public Wrapper<Wrapper<Retired[]>> Nested => null;
+                public Wrapper<int> Current => null;
+            }
+            public class Fixture : Parent, IAsyncInitializer
+            {
+                public IAsyncInitializer Child => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var source = GetSource(driver);
+        await Assert.That(source).DoesNotContain("Retired");
+        await Assert.That(source).Contains("PropertyName = \"Current\"");
+    }
+
+    [Test]
     public async Task UnresolvedBaseDoesNotAbortInitializerGeneration()
     {
         var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
