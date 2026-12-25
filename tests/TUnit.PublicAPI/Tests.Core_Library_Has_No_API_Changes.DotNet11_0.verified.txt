@@ -1714,6 +1714,15 @@ namespace
         public int StartColumnNumber { get; init; }
         public .IDataSourceAttribute[] TestDataSources { get; init; }
     }
+    public abstract class TestInstanceDispatcher : ., .
+    {
+        protected TestInstanceDispatcher() { }
+        public virtual .<object> CreateTestInstance(.TestContext context, <.<object>> action, .CancellationToken cancellationToken) { }
+        public abstract .<T> DispatchAsync<T>(.TestContext context, <.<T>> action, .CancellationToken cancellationToken);
+        public virtual . DisposeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken) { }
+        public virtual . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken) { }
+        public virtual . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken) { }
+    }
     public class TestInstantiationException : .TestBuilderException
     {
         public TestInstantiationException( testClassType,  innerException) { }

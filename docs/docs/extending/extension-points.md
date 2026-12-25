@@ -135,6 +135,14 @@ Run the supplied operation exactly once in the fixture's execution context, awai
 
 This covers instance getters read directly on the fixture during the injected-property and `IAsyncInitializer` passes, including inherited properties. A property eligible for both passes can be read twice. Static getters, nested getters and dependency initialization stay outside the callback. Executors implementing only `ITestInstanceExecutor` keep ordinary getter execution.
 
+### Sharing a fixture dispatcher
+
+If all four lifecycle stages use the same dispatcher as the getters, derive from `TUnit.Core.TestInstanceDispatcher` and override `DispatchAsync<T>`. The base class forwards each stage once with the original context and session token. The result of construction is the original fixture. Implement `ITestExecutor` for the test body and, if needed, `IHookExecutor` for hooks.
+
+Each lifecycle method is virtual. For example, an adapter can override `DisposeTestInstance` to record cleanup errors around a single call to `base.DisposeTestInstance`. A cancelled session token must never prevent disposal of an owned fixture.
+
+**Avoid reentrancy.** The base method already calls `DispatchAsync<T>`. If you acquire a semaphore in the dispatcher and call the base method while holding it, the nested dispatch can wait forever for the same semaphore. Invoke the supplied action directly in the target context and await it before releasing the gate. If code can re-enter your dispatcher, handle calls from the owning context without queuing behind the active operation.
+
 Completing a task on the dispatcher thread can let TUnit's continuation run inline on that thread. If your executor uses a `TaskCompletionSource<T>` and needs to prevent this, use `TaskCreationOptions.RunContinuationsAsynchronously`.
 
 ### Resources spanning the complete test
