@@ -648,72 +648,106 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         {
             List<InitializerPropertyInfo>? merged = null;
             HashSet<string>? seen = null;
-            HashSet<(string Name, Type Type)>? blocked = null;
-            var firstRegistration = true;
+            Dictionary<(string Name, Type Type), PropertyInfo?>? replacements = null;
+            Type? gapStart = null;
+            var hasRegistration = false;
 
             for (var currentType = t; currentType != null && currentType != typeof(object); currentType = currentType.BaseType)
             {
                 var (registered, hidden) = InitializerPropertyRegistry.GetRegistration(currentType);
                 if (registered == null && hidden == null)
+                {
+                    gapStart ??= currentType;
                     continue;
+                }
 
-                // A private or ungenerated leaf cannot contribute exclusions of its own.
-                // Inspect only the gap below the first registration, once per concrete type.
-                if (firstRegistration && currentType != t)
-                    blocked = GetUnregisteredSetterSignatures(t, currentType);
-                firstRegistration = false;
+                // Manual registrations can leave an unregistered middle class as well as a leaf.
+                if (gapStart != null)
+                {
+                    AddUnregisteredProperties(t, gapStart, currentType, ref replacements);
+                    gapStart = null;
+                }
 
-                // A private setter can hide a getter in this same registration. Descendants
+                // A private property can hide a getter in this same registration. Descendants
                 // still need that delegate if its declaring base has no metadata.
                 if (hidden != null)
                 {
                     foreach (var signature in hidden)
                     {
-                        if (!signature.DeclaredOnly || currentType == t)
-                            (blocked ??= new()).Add((signature.Name, signature.PropertyType));
+                        if (signature.DeclaredOnly && currentType != t)
+                            continue;
+
+                        var key = (signature.Name, signature.PropertyType);
+                        replacements ??= new();
+                        if (!replacements.ContainsKey(key))
+                            replacements.Add(key, signature.Replacement);
                     }
                 }
 
                 if (registered != null)
                 {
+                    hasRegistration = true;
                     merged ??= new List<InitializerPropertyInfo>(registered.Length);
                     seen ??= new HashSet<string>(StringComparer.Ordinal);
                     foreach (var p in registered)
                     {
-                        if (blocked?.Contains((p.PropertyName, p.PropertyType)) != true && seen.Add(p.PropertyName))
+                        if (replacements != null && replacements.TryGetValue((p.PropertyName, p.PropertyType), out var replacement))
                         {
-                            merged.Add(p);
+                            if (replacement != null)
+                                AddReplacement(replacement);
                         }
+                        else if (seen.Add(p.PropertyName))
+                            merged.Add(p);
+                    }
+                }
+
+                // A readable override can restore a signature even if the registration that
+                // excluded it was the only one with knowledge of the plain base property.
+                if (hidden != null && replacements != null)
+                {
+                    foreach (var signature in hidden)
+                    {
+                        if ((!signature.DeclaredOnly || currentType == t) &&
+                            replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement != null)
+                            AddReplacement(replacement);
                     }
                 }
             }
 
             // Exclusions alone must not disable reflection when no ancestor has metadata.
-            return merged?.ToArray();
-        });
+            return hasRegistration ? merged?.ToArray() : null;
 
-    private static HashSet<(string Name, Type Type)>? GetUnregisteredSetterSignatures(Type type, Type registeredBase)
-    {
-        HashSet<(string, Type)>? blocked = null;
-        // An override can inherit a getter or override a new setter-only slot. Inspect the slot
-        // declaration even when the leaf's override hides it from GetProperties on the leaf.
-        for (var current = type; current != null && current != registeredBase; current = current.BaseType)
-        {
-            foreach (var property in GetDeclaredProperties(current))
+            void AddReplacement(PropertyInfo property)
             {
-                if (!property.CanRead && property.SetMethod is { } setter && (current == type || !setter.IsPrivate) &&
-                    property.GetIndexParameters().Length == 0 && setter.GetBaseDefinition().DeclaringType == current)
+                if ((seen ??= new(StringComparer.Ordinal)).Add(property.Name))
                 {
-                    (blocked ??= new()).Add((property.Name, property.PropertyType));
+                    (merged ??= new()).Add(new InitializerPropertyInfo
+                    {
+                        PropertyName = property.Name,
+                        PropertyType = property.PropertyType,
+                        GetValue = property.GetValue
+                    });
                 }
             }
+        });
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained declarations can replace or exclude an ancestor.")]
+    private static void AddUnregisteredProperties(Type type, Type gapStart, Type registeredBase, ref Dictionary<(string Name, Type Type), PropertyInfo?>? replacements)
+    {
+        foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            if (property.DeclaringType is not { } owner || !owner.IsAssignableFrom(gapStart) || owner.IsAssignableFrom(registeredBase) || property.GetIndexParameters().Length != 0)
+                continue;
+            if (property.GetMethod is { } getter && (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true || getter.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true))
+                continue;
+
+            // Only a matching registered signature will consume the replacement. An unrelated
+            // synthetic delegate is still authoritative. A setter-only declaration blocks it.
+            var key = (property.Name, property.PropertyType);
+            replacements ??= new();
+            if (!replacements.ContainsKey(key))
+                replacements.Add(key, property.CanRead ? property : null);
         }
-
-        return blocked;
-
-        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained setters can exclude an ancestor. Generated exclusions do not require reflection.")]
-        static PropertyInfo[] GetDeclaredProperties(Type declaringType)
-            => declaringType.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
     }
 
     /// <summary>

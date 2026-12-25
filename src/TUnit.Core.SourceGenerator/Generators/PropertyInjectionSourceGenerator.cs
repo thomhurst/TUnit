@@ -310,7 +310,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // A base that does not implement IAsyncInitializer has no registration of its own.
         // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
         var seen = new HashSet<(string Name, string Type)>();
-        var hidden = new List<(string Name, string Type, bool DeclaredOnly)>();
+        var hidden = new List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)>();
         List<IPropertySymbol>? unreadable = null;
         var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
         for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
@@ -318,15 +318,14 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             var isTarget = SymbolEqualityComparer.Default.Equals(typeSymbol, current);
             foreach (var member in current.GetMembers())
             {
-                // A setter-only override inherits the getter. A new setter-only property hides it.
                 // Generic nested types do not participate in lookup without type arguments.
-                if (!member.CanBeReferencedByName || member is INamedTypeSymbol { Arity: > 0 } or IPropertySymbol { IsOverride: true, GetMethod: null })
+                if (!member.CanBeReferencedByName || member is INamedTypeSymbol { Arity: > 0 })
                     continue;
 
-                // Reflection includes non-public setters, but a private setter is not inherited.
+                // Reflection includes non-public properties, but a private property is not inherited.
                 var accessible = compilation.IsSymbolAccessibleWithin(member, compilation.Assembly);
                 if (!accessible &&
-                    (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, GetMethod: null } ||
+                    (member is not IPropertySymbol { IsStatic: false, IsIndexer: false } ||
                      !isTarget && member.DeclaredAccessibility == Accessibility.Private))
                     continue;
 
@@ -342,7 +341,9 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                      !SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface)))
                     continue;
 
-                if (property.GetMethod is not { } getter || !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
+                // A setter-only override has CanRead == false in reflection even though C# can
+                // bind its inherited getter. Neither it nor a hidden base getter should run.
+                if (!accessible || property.GetMethod is not { } getter || !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
                     property.IsObsoleteError() || getter.IsObsoleteError() || !CanReferenceType(compilation, propertyType))
                 {
                     (unreadable ??= new List<IPropertySymbol>()).Add(property);
@@ -355,16 +356,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (!seen.Add((member.Name, propertyTypeName)))
                     continue;
 
-                var blocker = unreadable?.FindLast(p => p.Name == property.Name && compilation.ClassifyConversion(p.Type, propertyType).IsIdentity);
-                if (blocker != null)
-                {
-                    // A private setter only hides the getter on this exact type. Keep its delegate
-                    // for descendants even when the base has no registration of its own.
-                    var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
-                    hidden.Add((member.Name, propertyTypeName, declaredOnly));
-                    if (!declaredOnly)
-                        continue;
-                }
+                if (unreadable != null && !KeepGetterCandidate(compilation, unreadable, property, propertyTypeName, hidden))
+                    continue;
 
                 // Concrete generics already register inherited-only getters. Ordinary types
                 // without their own getters retain reflection discovery of non-public properties.
@@ -396,8 +389,42 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             TypeFullyQualified = typeSymbol.GloballyQualified(),
             SafeTypeName = isConcreteGeneric ? GetSafeClassName(typeSymbol) + "_Generic" : GetSafeClassName(typeSymbol),
             Properties = new EquatableArray<InitializerPropertyModel>(initializerProperties.ToArray()),
-            HiddenProperties = new EquatableArray<(string Name, string Type, bool DeclaredOnly)>(hidden.ToArray())
+            HiddenProperties = new EquatableArray<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)>(hidden.ToArray())
         };
+    }
+
+    private static bool KeepGetterCandidate(Compilation compilation, List<IPropertySymbol> unreadable, IPropertySymbol property,
+        string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)> hidden)
+    {
+        // The list is derived-first. A private hider takes precedence on this type only.
+        // Descendants still need the nearest inherited declaration for the same signature.
+        foreach (var blocker in unreadable)
+        {
+            if (blocker.Name != property.Name || !compilation.ClassifyConversion(blocker.Type, property.Type).IsIdentity)
+                continue;
+
+            string? replacementOwner = null;
+            if (blocker.GetMethod is { } replacement)
+            {
+                // Skipping an obsolete getter must not erase a valid ancestor registration.
+                if (blocker.IsObsoleteError() || replacement.IsObsoleteError() ||
+                    !compilation.IsSymbolAccessibleWithin(blocker.ContainingType, compilation.Assembly) ||
+                    !CanReferenceType(compilation, blocker.ContainingType))
+                    return false;
+                replacementOwner = blocker.ContainingType.GloballyQualified();
+            }
+
+            var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
+            hidden.Add((property.Name, propertyTypeName, declaredOnly, replacementOwner));
+            if (!declaredOnly)
+            {
+                // Retain a readable replacement's position ahead of older, differently typed
+                // getters. The merge substitutes the replacement before invoking any delegate.
+                return replacementOwner != null;
+            }
+        }
+
+        return true;
     }
 
     // The generated file has no extern aliases, file-local declarations, unsafe or obsolete context.
@@ -1053,8 +1080,19 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("    });");
         else
         {
-            var signatures = hidden.Select(static p => $"(\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")})");
-            sb.AppendLine($"    }}, new (string, global::System.Type, bool)[] {{ {string.Join(", ", signatures)} }});");
+            sb.AppendLine("    }, new (string, global::System.Type, bool, global::System.Reflection.PropertyInfo)[]");
+            sb.AppendLine("    {");
+            foreach (var p in hidden)
+            {
+                // Look up only the exact readable declaration. A trimmed setter must never
+                // cause a lookup on the leaf to resolve to an unrelated ancestor getter.
+                var replacement = p.ReplacementOwner == null ? "null" :
+                    $"typeof({p.ReplacementOwner}).GetProperty(\"{p.Name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
+                    "global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | " +
+                    $"global::System.Reflection.BindingFlags.NonPublic, null, typeof({p.Type}), global::System.Type.EmptyTypes, null)";
+                sb.AppendLine($"        (\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")}, {replacement}),");
+            }
+            sb.AppendLine("    });");
         }
         sb.AppendLine("}");
 

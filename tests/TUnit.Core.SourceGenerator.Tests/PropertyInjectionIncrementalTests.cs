@@ -176,7 +176,7 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
-    public async Task SetterOverrideAndGenericNestedTypeKeepInheritedGetters()
+    public async Task SetterOverrideHidesGetterWhileGenericNestedTypeKeepsIt()
     {
         var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
             using TUnit.Core.Interfaces;
@@ -198,7 +198,8 @@ public class PropertyInjectionIncrementalTests
 
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var source = GetSource(driver);
-        await Assert.That(source).Contains("PropertyName = \"Child\"");
+        await Assert.That(source).DoesNotContain("PropertyName = \"Child\"");
+        await Assert.That(source).Contains("(\"Child\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, null)");
         await Assert.That(source).Contains("PropertyName = \"Other\"");
     }
 
@@ -418,7 +419,7 @@ public class PropertyInjectionIncrementalTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
 
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("(\"Child\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
+        await Assert.That(GetSource(driver)).Contains("(\"Child\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, null)");
     }
 
     [Test]
@@ -454,7 +455,7 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(generated).Contains("PropertyName = \"Ordinary\"");
         await Assert.That(generated).Contains("((global::Root)obj).Shadowed");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Blocked\"");
-        await Assert.That(generated).Contains("(\"Blocked\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
+        await Assert.That(generated).Contains("(\"Blocked\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, null)");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Private\"");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Protected\"");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Removed\"");
@@ -482,14 +483,14 @@ public class PropertyInjectionIncrementalTests
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("(\"First\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
+        await Assert.That(GetSource(driver)).Contains("(\"First\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, null)");
 
         var updated = CSharpSyntaxTree.ParseText(source.Replace("new IAsyncInitializer First", "new IAsyncInitializer Second"));
         compilation = compilation.ReplaceSyntaxTree(compilation.SyntaxTrees.Single(), updated);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("(\"Second\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
-        await Assert.That(GetSource(driver)).DoesNotContain("(\"First\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false)");
+        await Assert.That(GetSource(driver)).Contains("(\"Second\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, null)");
+        await Assert.That(GetSource(driver)).DoesNotContain("(\"First\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, null)");
     }
 
     [Test]

@@ -2135,7 +2135,8 @@ namespace .Discovery
         public static int Register( type, .[] properties, [.(new string[] {
                 "Name",
                 "PropertyType",
-                "DeclaredOnly"})] <string, , bool>[] hiddenProperties) { }
+                "DeclaredOnly",
+                "Replacement"})] <string, , bool, .PropertyInfo?>[] hiddenProperties) { }
     }
 }
 namespace .Enums

@@ -109,6 +109,86 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task SetterOverrideDoesNotExposeInheritedGetter()
+    {
+        var leaf = new SetterOverrideLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
+    }
+
+    [Test]
+    public async Task ProtectedGetterDoesNotExposeHiddenPublicGetter()
+    {
+        var leaf = new ProtectedGetterLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Replacement]);
+    }
+
+    [Test]
+    public async Task PrivateSetterPrecedesProtectedReplacementOnItsOwner()
+    {
+        var owner = new PrivateSetterOverGetter();
+        await AssertParity(owner, expectedMayHaveNested: true, expectedNested: [owner.Own]);
+        var leaf = new InheritProtectedReplacement();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Replacement]);
+    }
+
+    [Test]
+    public async Task ProtectedReplacementPrecedesAlternateSignature()
+    {
+        var leaf = new AlternateReplacement();
+        // --reflection still loads generated registrations. Only a build without metadata
+        // exposes both differently typed properties instead of selecting the first by name.
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: InitializerPropertyRegistry.HasRegistration(typeof(AlternateReplacement))
+            ? [leaf.Own, leaf.Replacement]
+            : [leaf.Own, leaf.Replacement, ((InitializerTypedBase)leaf).Value]);
+    }
+
+    [Test]
+    public async Task UnregisteredGetterDoesNotExposeHiddenPublicGetter()
+    {
+        var leaf = new UnregisteredGetterLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Replacement]);
+    }
+
+    [Test]
+    public async Task UnregisteredOverridesRespectGetterAvailability()
+    {
+        var writeOnly = new UnregisteredSetterOverride();
+        await AssertParity(writeOnly, expectedMayHaveNested: true, expectedNested: [writeOnly.Own]);
+        var readable = new UnregisteredReadableOverride();
+        await AssertParity(readable, expectedMayHaveNested: true, expectedNested: [readable.Own, readable.Child]);
+    }
+
+    [Test]
+    public async Task ReadableOverrideRestoresExcludedSignature()
+    {
+        var leaf = new ReadableAgain();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Child]);
+    }
+
+    [Test]
+    public async Task ManualLeafDoesNotBypassIntermediateSetter()
+    {
+        var leaf = new ManualRegisteredLeaf();
+        InitializerPropertyRegistry.Register(typeof(ManualRegisteredBase),
+        [
+            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = _ => throw new InvalidOperationException() },
+            new InitializerPropertyInfo { PropertyName = "Own", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ManualRegisteredBase)obj).Own }
+        ]);
+        InitializerPropertyRegistry.Register(typeof(ManualRegisteredLeaf),
+        [
+            new InitializerPropertyInfo { PropertyName = "Synthetic", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ManualRegisteredLeaf)obj).Dependency }
+        ]);
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Dependency, leaf.Own]);
+    }
+
+    [Test]
+    public async Task ObsoleteGetterDoesNotRemovePreviouslyRegisteredDependency()
+    {
+        var leaf = new ObsoleteGetterLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.LeafOwn, leaf.Own, ((InitializerTypedBase)leaf).Value]);
+    }
+
+    [Test]
     public async Task SetterOverrideDoesNotRestoreHiddenGetterFromUnregisteredParent()
     {
         var leaf = new OverrideSetterLeaf();
@@ -362,6 +442,96 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     public class ProtectedSetterDescendant : ProtectedSetterOwner
+    {
+        public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    public class VirtualGetterBase
+    {
+        public virtual IAsyncInitializer Child { get => throw new InvalidOperationException(); set { } }
+    }
+
+    public class SetterOverrideLeaf : VirtualGetterBase, IAsyncInitializer
+    {
+        public override IAsyncInitializer Child { set => base.Child = value; }
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ProtectedGetterMiddle : VirtualGetterBase
+    {
+        public readonly MarkerInitializer Replacement = new();
+        protected new IAsyncInitializer Child => Replacement;
+    }
+
+    public class ProtectedGetterLeaf : ProtectedGetterMiddle, IAsyncInitializer
+    {
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class PrivateSetterOverGetter : ProtectedGetterMiddle, IAsyncInitializer
+    {
+        private new IAsyncInitializer Child { set { } }
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class InheritProtectedReplacement : PrivateSetterOverGetter;
+
+    public class AlternateReplacement : AlternateMiddle
+    {
+        public readonly MarkerInitializer Replacement = new();
+        protected new IAsyncInitializer Value => Replacement;
+        public MarkerInitializer Own { get; } = new();
+    }
+
+    private sealed class UnregisteredGetterLeaf : DerivedInitializer
+    {
+        public readonly MarkerInitializer Replacement = new();
+        private new MarkerInitializer Value => Replacement;
+    }
+
+    public class RegisteredVirtualParent : VirtualGetterBase, IAsyncInitializer
+    {
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class UnregisteredSetterOverride : RegisteredVirtualParent
+    {
+        public override IAsyncInitializer Child { set => base.Child = value; }
+    }
+
+    private sealed class UnregisteredReadableOverride : RegisteredVirtualParent
+    {
+        public override IAsyncInitializer Child { get; set; } = new MarkerInitializer();
+    }
+
+    private sealed class ReadableAgain : SetterOverrideLeaf
+    {
+        public override IAsyncInitializer Child { get; set; } = new MarkerInitializer();
+    }
+
+    private class ManualRegisteredBase : DerivedInitializer;
+
+    private class ManualRegisteredMiddle : ManualRegisteredBase
+    {
+        public new MarkerInitializer Value { set { } }
+    }
+
+    private sealed class ManualRegisteredLeaf : ManualRegisteredMiddle
+    {
+        public readonly MarkerInitializer Dependency = new();
+    }
+
+    public class ObsoleteGetterMiddle : DerivedInitializer
+    {
+        [Obsolete("Do not emit this getter.", true)]
+        public new MarkerInitializer Value => ((InitializerTypedBase)this).Value;
+    }
+
+    public class ObsoleteGetterLeaf : ObsoleteGetterMiddle
     {
         public MarkerInitializer LeafOwn { get; } = new();
     }

@@ -11,7 +11,7 @@ namespace TUnit.Core.Discovery;
 /// </summary>
 public static class InitializerPropertyRegistry
 {
-    private static readonly ConcurrentDictionary<Type, (InitializerPropertyInfo[]? Properties, (string Name, Type PropertyType, bool DeclaredOnly)[]? Hidden)> Registry = new();
+    private static readonly ConcurrentDictionary<Type, (InitializerPropertyInfo[]? Properties, (string Name, Type PropertyType, bool DeclaredOnly, PropertyInfo? Replacement)[]? Hidden)> Registry = new();
 
     /// <summary>
     /// Registers property metadata for a type. Called by generated code from a static field
@@ -26,17 +26,18 @@ public static class InitializerPropertyRegistry
     }
 
     /// <summary>
-    /// Registers initializer getters and the signatures hidden by this type. A private setter
-    /// hides a getter only on its declaring type (<c>DeclaredOnly</c>), not on descendants.
-    /// An empty getter list records only the exclusions.
+    /// Registers initializer getters and the signatures hidden by this type. A private property
+    /// hides a getter only on its declaring type (<c>DeclaredOnly</c>).
+    /// A readable non-public declaration can provide its own <c>Replacement</c>. A null
+    /// replacement blocks the hidden getter. An empty getter list records only the exclusions.
     /// </summary>
-    public static int Register(Type type, InitializerPropertyInfo[] properties, (string Name, Type PropertyType, bool DeclaredOnly)[] hiddenProperties)
+    public static int Register(Type type, InitializerPropertyInfo[] properties, (string Name, Type PropertyType, bool DeclaredOnly, PropertyInfo? Replacement)[] hiddenProperties)
     {
         Registry[type] = (properties.Length == 0 ? null : properties, hiddenProperties);
         return 0;
     }
 
-    internal static (InitializerPropertyInfo[]? Properties, (string Name, Type PropertyType, bool DeclaredOnly)[]? Hidden) GetRegistration(Type type)
+    internal static (InitializerPropertyInfo[]? Properties, (string Name, Type PropertyType, bool DeclaredOnly, PropertyInfo? Replacement)[]? Hidden) GetRegistration(Type type)
         => Registry.TryGetValue(type, out var registration) ? registration : default;
 
     /// <summary>
