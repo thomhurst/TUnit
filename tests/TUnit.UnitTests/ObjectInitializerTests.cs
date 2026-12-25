@@ -248,6 +248,34 @@ public class ObjectInitializerTests
     }
 
     [Test]
+    public async Task InstanceExecutorWithoutDispatcherReadsDependenciesBeforeFixtureInitialization()
+    {
+        var fixture = new GetterFixture();
+        var executor = Substitute.For<ITestExecutor, ITestInstanceExecutor>();
+        var context = CreateFixtureContext(fixture, executor, TestContext.Current!.ServiceProvider);
+        var lifecycle = (ObjectLifecycleService)context.Services.GetService(typeof(ObjectLifecycleService))!;
+        var readsAtInitialization = -1;
+        ((ITestInstanceExecutor)executor).InitializeTestInstance(context, Arg.Any<Func<ValueTask>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                readsAtInitialization = fixture.Reads;
+                return call.Arg<Func<ValueTask>>()();
+            });
+
+        try
+        {
+            await lifecycle.InitializeTestObjectsAsync(context, CancellationToken.None);
+            await Assert.That(readsAtInitialization).IsEqualTo(1);
+            await Assert.That(fixture.Reads).IsEqualTo(1);
+        }
+        finally
+        {
+            context.RemoveFromRegistry();
+            context.Dispose();
+        }
+    }
+
+    [Test]
     [Arguments(false, false)]
     [Arguments(false, true)]
     [Arguments(true, false)]
@@ -256,7 +284,7 @@ public class ObjectInitializerTests
     {
         using var cancellation = new CancellationTokenSource();
         var fixture = new GetterFixture();
-        var executor = Substitute.For<ITestExecutor, ITestInstancePropertyExecutor>();
+        var executor = Substitute.For<ITestExecutor, ITestInstanceDispatcher>();
         var context = CreateFixtureContext(fixture, executor, TestContext.Current!.ServiceProvider);
         context.InitializeTestCancellation(cancellation.Token);
         var lifecycle = (ObjectLifecycleService)context.Services.GetService(typeof(ObjectLifecycleService))!;
@@ -265,15 +293,15 @@ public class ObjectInitializerTests
         context.FixtureCancellationReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ((ITestInstancePropertyExecutor)executor).GetTestInstanceProperty(context, Arg.Any<Func<object?>>(), Arg.Any<CancellationToken>())
-            .Returns(call => DispatchAsync(call.Arg<Func<object?>>()));
+        ((ITestInstanceDispatcher)executor).DispatchAsync(context, Arg.Any<Func<ValueTask<object?>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => DispatchAsync(call.Arg<Func<ValueTask<object?>>>()));
 
-        async ValueTask<object?> DispatchAsync(Func<object?> action)
+        async ValueTask<object?> DispatchAsync(Func<ValueTask<object?>> action)
         {
-            var value = readBeforeCancellation ? action() : null;
+            var value = readBeforeCancellation ? await action() : null;
             entered.SetResult();
             await release.Task;
-            return readBeforeCancellation ? value : action();
+            return readBeforeCancellation ? value : await action();
         }
 
         var initialization = lifecycle.InitializeTestObjectsAsync(context, cancellation.Token);

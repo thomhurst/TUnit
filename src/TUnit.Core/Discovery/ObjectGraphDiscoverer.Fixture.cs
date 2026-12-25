@@ -15,7 +15,7 @@ internal sealed partial class ObjectGraphDiscoverer
     private static readonly ConcurrentDictionary<Type, FixtureProperty[]> FixtureProperties = new();
 
     internal async ValueTask<ObjectGraph> DiscoverTestInstanceGraphAsync(object instance, TestContext context,
-        ITestInstancePropertyExecutor? executor, CancellationToken cancellationToken)
+        ITestInstanceDispatcher? dispatcher, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var type = instance.GetType();
@@ -29,9 +29,9 @@ internal sealed partial class ObjectGraphDiscoverer
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var value = executor == null || property.IsStatic
+                var value = dispatcher == null || property.IsStatic
                     ? property.GetValue(instance)
-                    : await ReadPropertyAsync(executor, context, property.GetValue, instance, cancellationToken).ConfigureAwait(false);
+                    : await ReadPropertyAsync(dispatcher, context, property.GetValue, instance, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (value == null || (property.InitializerName != null && value is not IAsyncInitializer) || !visited.Add(value))
                 {
@@ -52,13 +52,13 @@ internal sealed partial class ObjectGraphDiscoverer
         return new ObjectGraph(objectsByDepth);
     }
 
-    private static ValueTask<object?> ReadPropertyAsync(ITestInstancePropertyExecutor executor, TestContext context,
+    private static ValueTask<object?> ReadPropertyAsync(ITestInstanceDispatcher dispatcher, TestContext context,
         Func<object, object?> getter, object instance, CancellationToken cancellationToken)
     {
-        return executor.GetTestInstanceProperty(context, () =>
+        return dispatcher.DispatchAsync(context, () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return getter(instance);
+            return new ValueTask<object?>(getter(instance));
         }, context.SessionCancellationToken);
     }
 

@@ -2831,16 +2831,16 @@ namespace .Interfaces
         string TestId { get; }
         string TestName { get; }
     }
+    public interface ITestInstanceDispatcher : .
+    {
+        .<T> DispatchAsync<T>(.TestContext context, <.<T>> action, .CancellationToken cancellationToken);
+    }
     public interface ITestInstanceExecutor
     {
         .<object> CreateTestInstance(.TestContext context, <.<object>> action, .CancellationToken cancellationToken);
         . DisposeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
         . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
         . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken);
-    }
-    public interface ITestInstancePropertyExecutor : .
-    {
-        .<object?> GetTestInstanceProperty(.TestContext context, <object?> action, .CancellationToken cancellationToken);
     }
     public interface ITestIsolation
     {

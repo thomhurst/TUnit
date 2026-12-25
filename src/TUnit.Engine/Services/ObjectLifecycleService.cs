@@ -353,8 +353,8 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     {
         if (includeNestedObjects && ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
         {
-            var graph = testContext.InternalDiscoveredTest?.TestExecutor is ITestInstancePropertyExecutor executor
-                ? await DiscoverWithExecutorAsync(obj, testContext, executor, cancellationToken)
+            var graph = testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceDispatcher dispatcher
+                ? await DiscoverWithDispatcherAsync(obj, testContext, dispatcher, cancellationToken)
                 : await _objectGraphDiscoveryService.DiscoverTestInstanceGraphAsync(obj, testContext, null, cancellationToken);
             await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
         }
@@ -404,15 +404,15 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         return ObjectInitializer.InitializeAsync(obj, cancellationToken);
     }
 
-    private async ValueTask<ObjectGraph> DiscoverWithExecutorAsync(object instance, TestContext context,
-        ITestInstancePropertyExecutor executor, CancellationToken cancellationToken)
+    private async ValueTask<ObjectGraph> DiscoverWithDispatcherAsync(object instance, TestContext context,
+        ITestInstanceDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var testToken = context.Execution.CancellationToken;
         var token = testToken.CanBeCanceled ? testToken : cancellationToken;
         ObjectGraph graph = default;
         await RunFixtureOperationAsync(context, token, async () =>
         {
-            graph = await _objectGraphDiscoveryService.DiscoverTestInstanceGraphAsync(instance, context, executor, token).ConfigureAwait(false);
+            graph = await _objectGraphDiscoveryService.DiscoverTestInstanceGraphAsync(instance, context, dispatcher, token).ConfigureAwait(false);
         }).ConfigureAwait(false);
         return graph;
     }
