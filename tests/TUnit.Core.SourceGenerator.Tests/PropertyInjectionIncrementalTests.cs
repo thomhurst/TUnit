@@ -138,6 +138,45 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task ExclusionOnlyRegistrationsSkipErrorObsoleteTargets()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public class Parent : IAsyncInitializer
+            {
+                public IAsyncInitializer Child => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            [System.Obsolete("removed", true)]
+            public class Retired : Parent
+            {
+                public new string Child { set { } }
+            }
+            [System.Obsolete("removed", true)]
+            public class RetiredContainer
+            {
+                public class Nested : Parent
+                {
+                    public new string Child { set { } }
+                }
+            }
+            [System.Obsolete("deprecated")]
+            public class Deprecated : Parent
+            {
+                public new string Child { set { } }
+            }
+            """));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var source = GetSource(driver);
+        await Assert.That(source).DoesNotContain("Retired");
+        await Assert.That(source).Contains("typeof(global::Deprecated)");
+    }
+
+    [Test]
     public async Task SetterOverrideAndGenericNestedTypeKeepInheritedGetters()
     {
         var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""

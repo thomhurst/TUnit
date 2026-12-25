@@ -292,8 +292,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         if (asyncInitializerInterface == null)
             return null;
 
-        // Check if this type implements IAsyncInitializer
-        if (!typeSymbol.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default))
+        // Even a registration containing only hidden names emits typeof for the target.
+        if (!typeSymbol.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) || ContainsObsoleteErrorType(typeSymbol))
             return null;
 
         // Find properties that return IAsyncInitializer types
