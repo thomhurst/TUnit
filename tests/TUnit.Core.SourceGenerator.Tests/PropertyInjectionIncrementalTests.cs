@@ -285,12 +285,114 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task InternalDuplicateDoesNotHidePublicInitializerFromAnotherReference()
+    {
+        var library = CreateCompilation().WithAssemblyName("Dependencies").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            namespace Deps;
+            public class Child : TUnit.Core.Interfaces.IAsyncInitializer
+            {
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """));
+        var duplicate = CreateCompilation().WithAssemblyName("Duplicate").RemoveAllSyntaxTrees()
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Deps; internal class Child { }"));
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees()
+            .AddReferences(library.ToMetadataReference(), duplicate.ToMetadataReference())
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+                using TUnit.Core.Interfaces;
+                public class Fixture : IAsyncInitializer
+                {
+                    public Deps.Child Child => null;
+                    public IAsyncInitializer Own => null;
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+                """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("PropertyName = \"Child\"");
+    }
+
+    [Test]
+    public async Task UnrelatedFileLocalTypeDoesNotHideGenericBaseDependency()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(
+            CSharpSyntaxTree.ParseText("file class Child { }", path: "Unrelated.cs"),
+            CSharpSyntaxTree.ParseText("""
+                using TUnit.Core.Interfaces;
+                public class Child : IAsyncInitializer
+                {
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+                public class Root
+                {
+                    public Child Inherited => null;
+                }
+                public class Parent<T> : Root, IAsyncInitializer
+                {
+                    public IAsyncInitializer Own => null;
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+                public class Leaf : Parent<int> { }
+                """, path: "Fixture.cs"));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("PropertyName = \"Inherited\"");
+    }
+
+    [Test]
+    public async Task LeafPreservesAnExclusionFromAnUnregisteredMiddleType()
+    {
+        var library = CreateCompilation().WithAssemblyName("MiddleAssembly").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public class Root
+            {
+                public IAsyncInitializer Child => null;
+            }
+            public class Registered : Root, IAsyncInitializer
+            {
+                public IAsyncInitializer Own => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Middle : Registered
+            {
+                public new IAsyncInitializer Child { set { } }
+            }
+            """));
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddReferences(library.ToMetadataReference()).AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            public class Leaf : Middle
+            {
+                public TUnit.Core.Interfaces.IAsyncInitializer LeafOwn => null;
+            }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("new string[] { \"Child\" }");
+    }
+
+    [Test]
     public async Task ConcreteGenericRegistrationsDoNotRestoreRefReturns()
     {
         var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
             using TUnit.Core.Interfaces;
-            public class Parent<T> : IAsyncInitializer
+            public class Root
             {
+                public IAsyncInitializer Shadowed => null;
+                public IAsyncInitializer Blocked => null;
+            }
+            public class Parent<T> : Root, IAsyncInitializer
+            {
+                public new ref IAsyncInitializer Shadowed => throw new System.InvalidOperationException();
+                public new IAsyncInitializer Blocked { set { } }
+                private IAsyncInitializer Private => null;
+                protected IAsyncInitializer Protected => null;
+                [System.Obsolete("removed", true)]
+                public IAsyncInitializer Removed => null;
                 public ref IAsyncInitializer Child => throw new System.InvalidOperationException();
                 public ref readonly IAsyncInitializer Other => throw new System.InvalidOperationException();
                 public IAsyncInitializer Ordinary => null;
@@ -304,6 +406,12 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
         var generated = GetSource(driver);
         await Assert.That(generated).Contains("PropertyName = \"Ordinary\"");
+        await Assert.That(generated).Contains("((global::Root)obj).Shadowed");
+        await Assert.That(generated).DoesNotContain("PropertyName = \"Blocked\"");
+        await Assert.That(generated).Contains("new string[] { \"Blocked\" }");
+        await Assert.That(generated).DoesNotContain("PropertyName = \"Private\"");
+        await Assert.That(generated).DoesNotContain("PropertyName = \"Protected\"");
+        await Assert.That(generated).DoesNotContain("PropertyName = \"Removed\"");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Child\"");
         await Assert.That(generated).DoesNotContain("PropertyName = \"Other\"");
     }

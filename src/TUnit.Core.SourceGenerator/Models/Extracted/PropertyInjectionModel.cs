@@ -320,7 +320,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
     /// <summary>
     /// Properties that return IAsyncInitializer types
     /// </summary>
-    public required EquatableArray<InitializerPropertyModel> InitializerProperties { get; init; }
+    public required AsyncInitializerModel? Initializer { get; init; }
 
     public bool Equals(ConcreteGenericTypeModel? other)
     {
@@ -331,7 +331,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
             && ImplementsIAsyncInitializer == other.ImplementsIAsyncInitializer
             && HasDataSourceProperties == other.HasDataSourceProperties
             && DataSourceProperties.Equals(other.DataSourceProperties)
-            && InitializerProperties.Equals(other.InitializerProperties);
+            && Initializer == other.Initializer;
     }
 
     public override int GetHashCode()
@@ -343,7 +343,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
             hash = (hash * 397) ^ ImplementsIAsyncInitializer.GetHashCode();
             hash = (hash * 397) ^ HasDataSourceProperties.GetHashCode();
             hash = (hash * 397) ^ DataSourceProperties.GetHashCode();
-            hash = (hash * 397) ^ InitializerProperties.GetHashCode();
+            hash = (hash * 397) ^ (Initializer?.GetHashCode() ?? 0);
             return hash;
         }
     }

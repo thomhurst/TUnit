@@ -648,17 +648,26 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         {
             List<InitializerPropertyInfo>? merged = null;
             HashSet<string>? seen = null;
+            HashSet<(string Name, Type Type)>? blocked = null;
 
             for (var currentType = t; currentType != null && currentType != typeof(object); currentType = currentType.BaseType)
             {
                 var (registered, hidden) = InitializerPropertyRegistry.GetRegistration(currentType);
+                if (registered == null && hidden == null)
+                    continue;
+
+                // A private or ungenerated leaf cannot contribute exclusions of its own.
+                // Inspect only the gap below the first registration, once per concrete type.
+                if (seen == null && currentType != t)
+                    blocked = GetUnregisteredSetterSignatures(t, currentType);
+
                 if (registered != null)
                 {
                     merged ??= new List<InitializerPropertyInfo>(registered.Length);
                     seen ??= new HashSet<string>(StringComparer.Ordinal);
                     foreach (var p in registered)
                     {
-                        if (seen.Add(p.PropertyName))
+                        if (blocked?.Contains((p.PropertyName, p.PropertyType)) != true && seen.Add(p.PropertyName))
                         {
                             merged.Add(p);
                         }
@@ -675,6 +684,22 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             return merged?.ToArray();
         });
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained setters can exclude an ancestor. Generated exclusions do not require reflection.")]
+    private static HashSet<(string Name, Type Type)>? GetUnregisteredSetterSignatures(Type type, Type registeredBase)
+    {
+        HashSet<(string, Type)>? blocked = null;
+        foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        {
+            if (!property.CanRead && property.SetMethod is { } setter && property.GetIndexParameters().Length == 0 &&
+                property.DeclaringType?.IsAssignableFrom(registeredBase) == false && setter.GetBaseDefinition().DeclaringType == setter.DeclaringType)
+            {
+                (blocked ??= new()).Add((property.Name, property.PropertyType));
+            }
+        }
+
+        return blocked;
+    }
 
     /// <summary>
     /// Traverses the pre-flattened source-generated IAsyncInitializer properties.

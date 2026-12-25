@@ -78,6 +78,26 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task UnregisteredLeafDoesNotRestoreHiddenGetter()
+    {
+        var leaf = new PrivateLeaf();
+        await Assert.That(InitializerPropertyRegistry.HasRegistration(typeof(PrivateLeaf))).IsFalse();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own]);
+    }
+
+    [Test]
+    public async Task UnregisteredLeafKeepsSyntheticInitializerDelegate()
+    {
+        var leaf = new ManualLeaf();
+        InitializerPropertyRegistry.Register(typeof(ManualParent),
+        [
+            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = _ => throw new InvalidOperationException() },
+            new InitializerPropertyInfo { PropertyName = "Synthetic", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ManualParent)obj).Dependency }
+        ]);
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Dependency]);
+    }
+
+    [Test]
     public async Task DifferentReturnTypeDoesNotExcludeRegisteredBaseGetter()
     {
         var holder = new DifferentReturnLeaf();
@@ -262,6 +282,22 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     public class HidingLeafWithoutOwnInitializer : DerivedInitializer
+    {
+        public new MarkerInitializer Value { set { } }
+    }
+
+    private sealed class PrivateLeaf : DerivedInitializer
+    {
+        public new MarkerInitializer Value { set { } }
+    }
+
+    private class ManualParent : InitializerTypedBase, IAsyncInitializer
+    {
+        public readonly MarkerInitializer Dependency = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class ManualLeaf : ManualParent
     {
         public new MarkerInitializer Value { set { } }
     }
