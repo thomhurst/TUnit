@@ -135,6 +135,8 @@ Run the supplied operation exactly once in the fixture's execution context, awai
 
 This covers instance getters read directly on the fixture during the injected-property and `IAsyncInitializer` passes, including inherited properties. A property eligible for both passes can be read twice. Static getters, nested getters and dependency initialization stay outside the callback. Executors implementing only `ITestInstanceExecutor` keep ordinary getter execution.
 
+Completing a task on the dispatcher thread can let TUnit's continuation run inline on that thread. If your executor uses a `TaskCompletionSource<T>` and needs to prevent this, use `TaskCreationOptions.RunContinuationsAsynchronously`.
+
 ### Resources spanning the complete test
 
 `TestRegisteredContext.Events` exposes the test's lifecycle events during registration. During an execution request, TUnit raises `OnDispose` after the final attempt, including when a selected test is skipped or construction fails. Discovery-only requests also invoke registration receivers and do not raise `OnDispose`.

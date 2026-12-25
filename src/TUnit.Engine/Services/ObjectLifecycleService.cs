@@ -689,13 +689,14 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         return InitializeNestedObjectsCoreAsync(rootObject, initializer, cancellationToken);
     }
 
-    private Task InitializeNestedObjectsCoreAsync(
+    private async Task InitializeNestedObjectsCoreAsync(
         object rootObject,
         Func<object?, CancellationToken, ValueTask> initializer,
         CancellationToken cancellationToken)
     {
+        // Keep changes to ambient state made by getters local to nested initialization.
         var graph = _objectGraphDiscoveryService.DiscoverNestedObjectGraph(rootObject, cancellationToken);
-        return InitializeGraphAsync(graph, initializer, cancellationToken);
+        await InitializeGraphAsync(graph, initializer, cancellationToken);
     }
 
     private static async Task InitializeGraphAsync(ObjectGraph graph,

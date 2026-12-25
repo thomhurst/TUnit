@@ -233,6 +233,41 @@ public class ObjectInitializerTests
         return context;
     }
 
+    [Test]
+    public async Task NestedGetterDoesNotChangeExecutionContextOfRootInitializer()
+    {
+        var lifecycle = (ObjectLifecycleService)TestContext.Current!.ServiceProvider.GetService(typeof(ObjectLifecycleService))!;
+        var argument = new ArgumentWithAmbientState();
+
+        await lifecycle.InitializeObjectForExecutionAsync(argument);
+
+        await Assert.That(argument.GetterCalled).IsTrue();
+        await Assert.That(argument.ValueAtInitialization).IsEqualTo("original");
+    }
+
+    private sealed class ArgumentWithAmbientState : IAsyncInitializer
+    {
+        private readonly AsyncLocal<string> _value = new() { Value = "original" };
+        public bool GetterCalled { get; private set; }
+        public string? ValueAtInitialization { get; private set; }
+
+        public IAsyncInitializer? Child
+        {
+            get
+            {
+                GetterCalled = true;
+                _value.Value = "changed";
+                return null;
+            }
+        }
+
+        public Task InitializeAsync()
+        {
+            ValueAtInitialization = _value.Value;
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class GetterFixture
     {
         internal int Reads;
