@@ -95,6 +95,84 @@ public class StaticPropertyHandlerCleanupTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task Failed_Static_Discovery_Releases_Children_Already_Found(bool externallyOwned)
+    {
+        var fixture = new FailingStaticInitializer();
+        var scopes = new DataRowScopeCollection();
+        var owner = scopes.Register(new OwnershipScope());
+        if (externallyOwned) scopes.RegisterObject(owner, fixture);
+        object root = externallyOwned ? new ServiceContainer(fixture) : fixture;
+        var unrelated = new FailingStaticInitializer();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(FailingStaticInitializer), PropertyName = "PartialGraph" + externallyOwned,
+            PropertyType = root.GetType(),
+            InitializerAsync = () =>
+            {
+                var localScopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                localScopes.RegisterObject(localScopes.Register(new OwnershipScope()), unrelated);
+                return Task.FromResult<object?>(root);
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Inherited getter failed");
+            await Assert.That(StaticPropertyRegistry.TryGetInitializedValue(metadata.DeclaringType, metadata.PropertyName, out _)).IsFalse();
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+
+        var child = (NestedLeaseFixture)fixture.Children[0];
+        await Assert.That(child.InitializeCount).IsEqualTo(0);
+        await Assert.That(child.DisposeCount).IsEqualTo(externallyOwned ? 0 : 1);
+        await Assert.That(owner.Owns(child)).IsEqualTo(externallyOwned);
+        await Assert.That(fixture.Children.Count).IsEqualTo(1);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(unrelated.Reads).IsEqualTo(0);
+        GC.KeepAlive(scopes);
+    }
+
+    private sealed class ServiceContainer(FailingStaticInitializer service) : IAsyncInitializer
+    {
+        public FailingStaticInitializer Service => service;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ThrowingStaticBase
+    {
+        public int Reads;
+        public IAsyncInitializer Inherited
+        {
+            get
+            {
+                Reads++;
+                throw new InvalidOperationException("Inherited getter failed");
+            }
+        }
+    }
+
+    public class FailingStaticInitializer : ThrowingStaticBase, IAsyncInitializer
+    {
+        internal readonly List<IAsyncInitializer> Children = [];
+        public IAsyncInitializer Own
+        {
+            get
+            {
+                var child = new NestedLeaseFixture();
+                Children.Add(child);
+                return child;
+            }
+        }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Static_Lease_Waits_For_Cancelled_Initialization_Before_Disposal(bool nested)
     {
         var resource = new PendingInitializer();

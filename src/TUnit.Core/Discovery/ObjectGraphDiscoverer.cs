@@ -185,11 +185,19 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // No nested traversal: reading the roots' properties is what failed.
         => TrackObjectsCore(testContext, discoverNested: false, CancellationToken.None);
 
-    internal SortedList<int, HashSet<object>> DiscoverStaticPropertyTrackableObjects(object root, CancellationToken cancellationToken)
+    internal sealed class StaticPropertyGraph
     {
-        var objects = new SortedList<int, HashSet<object>> { [0] = new(ReferenceComparer) { root } };
+        internal readonly SortedList<int, HashSet<object>> Levels = new();
+        internal readonly Dictionary<object, List<(object Value, bool Injected)>> Children = new(ReferenceComparer);
+    }
+
+    internal SortedList<int, HashSet<object>> DiscoverStaticPropertyTrackableObjects(object root, CancellationToken cancellationToken, StaticPropertyGraph? destination = null)
+    {
+        destination ??= new StaticPropertyGraph();
+        var objects = destination.Levels;
+        objects[0] = new(ReferenceComparer) { root };
         var path = new HashSet<object>(ReferenceComparer);
-        var children = new Dictionary<object, List<object>>(ReferenceComparer);
+        var children = destination.Children;
         Visit(root, 1);
         return objects;
 
@@ -206,20 +214,22 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             path.Add(obj);
             if (children.TryGetValue(obj, out var cached))
             {
-                foreach (var child in cached)
+                foreach (var (child, _) in cached)
                     if (Add(child, depth)) Visit(child, depth + 1);
             }
             else
             {
-                var values = new List<object>();
+                var values = new List<(object Value, bool Injected)>();
                 children.Add(obj, values);
+                var injected = true;
                 bool Remember(object value, int level)
                 {
-                    values.Add(value);
+                    values.Add((value, injected));
                     return Add(value, level);
                 }
 
                 TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true);
+                injected = false;
                 TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken);
             }
             path.Remove(obj);
@@ -400,7 +410,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// Injected values anywhere in the graph remain TUnit-owned, including aliases reached first
     /// through an ordinary initializer property.
     /// </summary>
-    internal static HashSet<object> DiscoverOwnedObjects(object[] roots, IEnumerable<object?> injectedRoots, HashSet<object>? knownInjected = null, bool retainPartialGraphOnError = false)
+    internal static HashSet<object> DiscoverOwnedObjects(object[] roots, IEnumerable<object?> injectedRoots, HashSet<object>? knownInjected = null, bool retainPartialGraphOnError = false, StaticPropertyGraph? captured = null)
     {
         var injected = knownInjected ?? new HashSet<object>(ReferenceComparer);
         foreach (var value in injectedRoots)
@@ -416,6 +426,13 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         void FindInjected(object value, int depth)
         {
             if (!CheckRecursionDepth(value, depth) || !MayHaveNestedObjects(value.GetType())) return;
+            if (captured != null && captured.Children.TryGetValue(value, out var children))
+            {
+                foreach (var (child, isInjected) in children)
+                    if (isInjected ? AddInjected(child, depth) : Visit(child, depth)) FindInjected(child, depth + 1);
+                return;
+            }
+            if (captured != null && retainPartialGraphOnError) return;
             TraverseInjectableProperties(value, AddInjected, FindInjected, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
             TraverseInitializerProperties(value, Visit, FindInjected, depth, default, retainPartialGraphOnError);
         }
@@ -427,6 +444,13 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         void FindOwned(object value, int depth)
         {
             if (!CheckRecursionDepth(value, depth) || !MayHaveNestedObjects(value.GetType())) return;
+            if (captured != null && captured.Children.TryGetValue(value, out var children))
+            {
+                foreach (var (child, isInjected) in children)
+                    if (!isInjected && AddOwned(child, depth)) FindOwned(child, depth + 1);
+                return;
+            }
+            if (captured != null && retainPartialGraphOnError) return;
             TraverseInitializerProperties(value, AddOwned, FindOwned, depth, default, retainPartialGraphOnError);
         }
         foreach (var root in roots) FindOwned(root, 1);

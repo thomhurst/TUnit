@@ -45,9 +45,9 @@ internal sealed class DataRowScopeCollection
         lock (_lock) return _owners.ToArray();
     }
 
-    internal void CaptureOwnership(IEnumerable<object?>? injectedRoots = null)
+    internal void CaptureOwnership(IEnumerable<object?>? injectedRoots = null, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
     {
-        foreach (var owner in GetOwners()) owner.CaptureOwnership(injectedRoots ?? []);
+        foreach (var owner in GetOwners()) owner.CaptureOwnership(injectedRoots ?? [], captured);
     }
 
     internal DataRowScopeCollection Clone()
@@ -163,18 +163,18 @@ internal sealed class DataRowScopeCollection
 
         // Remember previously exposed identities weakly: the container owns their lifetime.
         // A changed graph must not make this handle retain otherwise unreachable dependencies.
-        internal void CaptureOwnership(IEnumerable<object?> injectedRoots)
+        internal void CaptureOwnership(IEnumerable<object?> injectedRoots, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
         {
             object[] roots;
             lock (_ownershipLock) roots = _roots.ToArray();
-            CaptureOwnership(roots, injectedRoots);
+            CaptureOwnership(roots, injectedRoots, captured: captured);
         }
 
         // A foreign row consumes only this graph; other roots may already be disposed.
-        internal void CaptureOwnershipFor(object root, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false)
-            => CaptureOwnership([root], injectedRoots, retainPartialGraphOnError);
+        internal void CaptureOwnershipFor(object root, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
+            => CaptureOwnership([root], injectedRoots, retainPartialGraphOnError, captured);
 
-        private void CaptureOwnership(object[] roots, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false)
+        private void CaptureOwnership(object[] roots, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
         {
             if (!OwnsCreatedObjects || roots.Length == 0) return;
             // Discover outside the ownership lock: user getters can enter tracker code.
@@ -182,7 +182,7 @@ internal sealed class DataRowScopeCollection
             var injected = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
             lock (_ownershipLock)
                 CollectInjectedIdentities(injected);
-            var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, injectedRoots, injected, retainPartialGraphOnError);
+            var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, injectedRoots, injected, retainPartialGraphOnError, captured);
             lock (_ownershipLock)
             {
                 CollectInjectedIdentities(injected);

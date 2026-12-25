@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using TUnit.Core;
 using TUnit.Core.Discovery;
 using TUnit.Core.Helpers;
@@ -67,26 +68,37 @@ internal sealed class StaticPropertyHandler
                         _trackedObjects.Add(value);
                         await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
                             methodMetadata: null, _context.Events).ConfigureAwait(false);
-                        _context.EventsIfCreated?.DataRowScopes?.CaptureOwnership();
-                        // A non-owning initializer may return an existing scope's service. Refresh
-                        // only the consumed graph, after injection, retaining known injected exclusions.
-                        foreach (var owner in ExternalObjectOwnership.FindOwners(value))
-                            owner.CaptureOwnershipFor(value, []);
                         // A getter can return a fresh object on every read. Lease and initialize
                         // the same instances, keeping parent-first release order.
-                        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken);
-                        foreach (var level in graph)
+                        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+                        ExceptionDispatchInfo? discoveryError = null;
+                        try
+                        {
+                            new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
+                        }
+                        catch (Exception ex)
+                        {
+                            // Lease children discovered before a getter failed so session cleanup
+                            // can release them without reading the fixture again.
+                            discoveryError = ExceptionDispatchInfo.Capture(ex);
+                        }
+                        // A scope must claim the captured instances, including after a getter
+                        // failed. Replaying a getter could transfer ownership of another object.
+                        foreach (var level in graph.Levels)
                         {
                             foreach (var obj in level.Value)
                             {
-                                if (ReferenceEquals(obj, value)) continue;
                                 foreach (var owner in ExternalObjectOwnership.FindOwners(obj))
-                                    owner.CaptureOwnershipFor(obj, []);
+                                    owner.CaptureOwnershipFor(obj, [], retainPartialGraphOnError: discoveryError != null, captured: graph);
+                                if (ReferenceEquals(obj, value)) continue;
                                 _tracker.TrackStaticLeaseObject(obj);
                                 _trackedObjects.Add(obj);
                             }
                         }
-                        _initialization = InitializeGraphAsync(value, graph, cancellationToken);
+                        discoveryError?.Throw();
+                        // Only a successful traversal can safely refresh other roots in the scope.
+                        _context.EventsIfCreated?.DataRowScopes?.CaptureOwnership(captured: graph);
+                        _initialization = InitializeGraphAsync(value, graph.Levels, cancellationToken);
                         await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
                         _initialization = null;
                         StaticPropertyRegistry.StoreInitializedValue(property.DeclaringType, property.PropertyName, value);
