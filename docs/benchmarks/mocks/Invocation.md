@@ -4,7 +4,7 @@
 
 Last Updated
 
-This benchmark was automatically generated on **2026-12-24** from the latest CI run.
+This benchmark was automatically generated on **2026-12-25** from the latest CI run.
 
 **Environment:** Ubuntu Latest • .NET SDK 11.0.101
 
@@ -14,14 +14,14 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 ### 100 calls[​](#100-calls "Direct link to 100 calls")
 
-| Library         | Mean      | Error      | StdDev   | Allocated |
-| --------------- | --------- | ---------- | -------- | --------- |
-| **TUnit.Mocks** | 47.15 ns  | 12.567 ns  | 0.689 ns | 101 B     |
-| Imposter        | 14.65 ns  | 33.532 ns  | 1.838 ns | 48 B      |
-| Mockolate       | 15.02 ns  | 21.162 ns  | 1.160 ns | 56 B      |
-| Moq             | 158.33 ns | 120.168 ns | 6.587 ns | 396 B     |
-| NSubstitute     | 250.61 ns | 28.305 ns  | 1.551 ns | 309 B     |
-| FakeItEasy      | 611.88 ns | 27.631 ns  | 1.515 ns | 981 B     |
+| Library         | Mean      | Error     | StdDev   | Allocated |
+| --------------- | --------- | --------- | -------- | --------- |
+| **TUnit.Mocks** | 56.22 ns  | 11.657 ns | 0.639 ns | 101 B     |
+| Imposter        | 16.68 ns  | 63.812 ns | 3.498 ns | 48 B      |
+| Mockolate       | 16.38 ns  | 1.773 ns  | 0.097 ns | 56 B      |
+| Moq             | 191.07 ns | 22.345 ns | 1.225 ns | 396 B     |
+| NSubstitute     | 143.97 ns | 6.388 ns  | 0.350 ns | 309 B     |
+| FakeItEasy      | 240.32 ns | 25.066 ns | 1.374 ns | 981 B     |
 
 <!-- -->
 
@@ -29,12 +29,12 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 | Library         | Mean      | Error     | StdDev   | Allocated |
 | --------------- | --------- | --------- | -------- | --------- |
-| **TUnit.Mocks** | 49.27 ns  | 4.029 ns  | 0.221 ns | 108 B     |
-| Imposter        | 18.15 ns  | 15.920 ns | 0.873 ns | 48 B      |
-| Mockolate       | 15.66 ns  | 65.167 ns | 3.572 ns | 56 B      |
-| Moq             | 157.86 ns | 70.744 ns | 3.878 ns | 392 B     |
-| NSubstitute     | 138.81 ns | 63.613 ns | 3.487 ns | 320 B     |
-| FakeItEasy      | 190.24 ns | 40.748 ns | 2.234 ns | 992 B     |
+| **TUnit.Mocks** | 57.32 ns  | 11.415 ns | 0.626 ns | 108 B     |
+| Imposter        | 15.87 ns  | 20.787 ns | 1.139 ns | 48 B      |
+| Mockolate       | 17.01 ns  | 4.760 ns  | 0.261 ns | 56 B      |
+| Moq             | 201.76 ns | 75.255 ns | 4.125 ns | 392 B     |
+| NSubstitute     | 176.27 ns | 23.075 ns | 1.265 ns | 376 B     |
+| FakeItEasy      | 242.14 ns | 71.878 ns | 3.940 ns | 992 B     |
 
 <!-- -->
 
@@ -42,14 +42,14 @@ Calling methods on mock objects with bounded history; time and allocation are re
 
 ### String[​](#string "Direct link to String")
 
-| Library         | Mean      | Error     | StdDev   | Allocated |
-| --------------- | --------- | --------- | -------- | --------- |
-| **TUnit.Mocks** | 40.16 ns  | 7.137 ns  | 0.391 ns | 98 B      |
-| Imposter        | 12.65 ns  | 12.652 ns | 0.693 ns | 48 B      |
-| Mockolate       | 16.03 ns  | 8.258 ns  | 0.453 ns | 56 B      |
-| Moq             | 87.24 ns  | 39.053 ns | 2.141 ns | 312 B     |
-| NSubstitute     | 109.16 ns | 17.171 ns | 0.941 ns | 288 B     |
-| FakeItEasy      | 170.48 ns | 61.608 ns | 3.377 ns | 832 B     |
+| Library         | Mean      | Error      | StdDev    | Allocated |
+| --------------- | --------- | ---------- | --------- | --------- |
+| **TUnit.Mocks** | 48.27 ns  | 4.728 ns   | 0.259 ns  | 98 B      |
+| Imposter        | 14.40 ns  | 8.709 ns   | 0.477 ns  | 48 B      |
+| Mockolate       | 19.04 ns  | 23.082 ns  | 1.265 ns  | 56 B      |
+| Moq             | 96.81 ns  | 8.946 ns   | 0.490 ns  | 312 B     |
+| NSubstitute     | 127.13 ns | 27.195 ns  | 1.491 ns  | 288 B     |
+| FakeItEasy      | 203.66 ns | 270.176 ns | 14.809 ns | 832 B     |
 
 <!-- -->
 
@@ -63,4 +63,4 @@ Methodology
 
 View the [mock benchmarks overview](/docs/benchmarks/mocks/.md) for methodology details and environment information.
 
-*Last generated: 2026-12-24T02:20:00.069Z*
+*Last generated: 2026-12-25T02:19:46.868Z*
