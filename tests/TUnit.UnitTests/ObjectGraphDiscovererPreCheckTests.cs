@@ -278,15 +278,17 @@ public class ObjectGraphDiscovererPreCheckTests
     [Test]
     public async Task CopiedGetterDoesNotDisplaceExplicitBaseSelection()
     {
-        var leaf = new CopiedGetterLeaf();
         InitializerPropertyRegistry.Register(typeof(CopiedGetterBase),
         [
-            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((CopiedGetterBase)obj).Selection }
+            new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((CopiedGetterBase)obj).Selection },
+            new InitializerPropertyInfo { PropertyName = "Other", PropertyType = typeof(MarkerInitializer), IsFallback = true, GetValue = obj => ((CopiedGetterBase)obj).Alternate }
         ]);
-        if (InitializerPropertyRegistry.HasRegistration(typeof(CopiedGetterLeaf)))
-            await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Selection]);
-        else
-            await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Selection]);
+        var leaf = new CopiedGetterLeaf();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: InitializerPropertyRegistry.HasRegistration(typeof(CopiedGetterLeaf))
+            ? [leaf.Own, leaf.Selection, leaf.Alternate]
+            : [leaf.Selection, leaf.Alternate]);
+        var closed = new ClosedCopiedGetter();
+        await AssertParity(closed, expectedMayHaveNested: true, expectedNested: [closed.Selection, closed.Alternate]);
     }
 
     [Test]
@@ -787,9 +789,15 @@ public class ObjectGraphDiscovererPreCheckTests
     public class CopiedGetterBase : IAsyncInitializer
     {
         public readonly MarkerInitializer Selection = new();
+        public readonly MarkerInitializer Alternate = new();
         public MarkerInitializer Value => throw new InvalidOperationException();
+        public MarkerInitializer Other => throw new InvalidOperationException();
         public Task InitializeAsync() => Task.CompletedTask;
     }
+
+    public class GenericCopiedGetter<T> : CopiedGetterBase;
+
+    public sealed class ClosedCopiedGetter : GenericCopiedGetter<int>;
 
     public class CopiedGetterLeaf : CopiedGetterBase
     {

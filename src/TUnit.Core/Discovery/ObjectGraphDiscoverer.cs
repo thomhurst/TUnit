@@ -688,7 +688,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             List<InitializerPropertyInfo>? merged = null;
             List<InitializerPropertyInfo>? genericCandidates = null;
             HashSet<(string Name, Type Type)>? genericSignatures = null;
-            List<(InitializerPropertyInfo Getter, bool Generated)>? fallbacks = null;
+            List<InitializerPropertyInfo>? fallbacks = null;
             HashSet<string>? seen = null;
             Dictionary<(string Name, Type Type), PropertyInfo?>? replacements = null;
             Type? gapStart = null;
@@ -743,8 +743,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                             (genericSignatures ??= new()).Add((p.PropertyName, p.PropertyType));
                             (genericCandidates ??= new()).Add(p);
                         }
-                        else if (p.IsFallback)
-                            (fallbacks ??= new()).Add((p, hidden != null));
+                        else if (p.IsFallback && hidden != null)
+                            (fallbacks ??= new()).Add(p);
                         else
                             AddIfVisible(p, generated: hidden != null, deferGenerated: genericSignatures?.Contains((p.PropertyName, p.PropertyType)) == true);
                     }
@@ -759,7 +759,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                         if (signature.DeclaredOnly && currentType != t)
                             continue;
                         if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement != null)
-                            (fallbacks ??= new()).Add((CreateReplacement(replacement, true), true));
+                            (fallbacks ??= new()).Add(CreateReplacement(replacement, true));
                     }
                 }
 
@@ -794,8 +794,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             if (fallbacks != null)
             {
-                foreach (var (getter, generated) in fallbacks)
-                    AddIfVisible(getter, generated);
+                foreach (var getter in fallbacks)
+                    AddIfVisible(getter, generated: true);
             }
 
             return merged.ToArray();
