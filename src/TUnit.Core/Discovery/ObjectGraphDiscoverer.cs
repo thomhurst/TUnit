@@ -699,14 +699,13 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     foreach (var p in registered)
                     {
                         var candidate = p;
-                        if (replacements != null && replacements.TryGetValue((p.PropertyName, p.PropertyType), out var replacement))
+                        // Only generated registrations identify CLR-bound getters. A two-argument
+                        // registration can select a different object even if the property is hidden.
+                        if (hidden != null && replacements != null && replacements.TryGetValue((p.PropertyName, p.PropertyType), out var replacement))
                         {
                             if (replacement == null)
                                 continue;
-                            // The two-argument overload supplies explicit dependencies. A readable
-                            // CLR property with the same signature cannot replace such a selection.
-                            if (hidden != null)
-                                candidate = CreateReplacement(replacement, p.IsFallback);
+                            candidate = CreateReplacement(replacement, p.IsFallback);
                         }
                         if (candidate.IsFallback)
                             (fallbacks ??= new()).Add(candidate);

@@ -15,8 +15,8 @@ public static class InitializerPropertyRegistry
 
     /// <summary>
     /// Registers explicit getter delegates. This overload also accepts older generated code
-    /// without exclusion metadata. A matching readable property on an unregistered subtype
-    /// does not replace the supplied delegate.
+    /// without exclusion metadata. A matching CLR property on an unregistered subtype
+    /// cannot replace or suppress the supplied delegate.
     /// Returns a dummy value for use as a static field initializer.
     /// </summary>
     public static int Register(Type type, InitializerPropertyInfo[] properties)

@@ -193,7 +193,7 @@ public class ObjectGraphDiscovererPreCheckTests
         InitializerPropertyRegistry.Register(typeof(LegacyBase),
         [
             new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = _ => throw new InvalidOperationException() }
-        ]);
+        ], []);
         InitializerPropertyRegistry.Register(typeof(LegacyLeaf),
         [
             new InitializerPropertyInfo { PropertyName = "Own", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((LegacyLeaf)obj).Own }
@@ -210,6 +210,22 @@ public class ObjectGraphDiscovererPreCheckTests
             new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ExplicitChoiceBase)obj).Selection }
         ]);
         await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Selection]);
+    }
+
+    [Test]
+    public async Task SetterAndRestoredGetterPreserveExplicitBaseSelection()
+    {
+        InitializerPropertyRegistry.Register(typeof(ExplicitVirtualBase),
+        [
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), GetValue = obj => ((ExplicitVirtualBase)obj).Selection }
+        ]);
+        var registered = InitializerPropertyRegistry.HasRegistration(typeof(ExplicitSetter));
+        foreach (var fixture in new ExplicitSetter[] { new ExplicitRestoredGetter(), new ExplicitSetter() })
+        {
+            await AssertParity(fixture, expectedMayHaveNested: true, expectedNested: registered
+                ? [fixture.Own, fixture.Selection]
+                : [fixture.Selection]);
+        }
     }
 
     [Test]
@@ -264,7 +280,7 @@ public class ObjectGraphDiscovererPreCheckTests
         [
             new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = _ => throw new InvalidOperationException() },
             new InitializerPropertyInfo { PropertyName = "Own", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ManualRegisteredBase)obj).Own }
-        ]);
+        ], []);
         InitializerPropertyRegistry.Register(typeof(ManualRegisteredLeaf),
         [
             new InitializerPropertyInfo { PropertyName = "Synthetic", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ManualRegisteredLeaf)obj).Dependency }
@@ -315,7 +331,7 @@ public class ObjectGraphDiscovererPreCheckTests
         [
             new InitializerPropertyInfo { PropertyName = "Value", PropertyType = typeof(MarkerInitializer), GetValue = _ => throw new InvalidOperationException() },
             new InitializerPropertyInfo { PropertyName = "Synthetic", PropertyType = typeof(MarkerInitializer), GetValue = obj => ((ManualParent)obj).Dependency }
-        ]);
+        ], []);
         await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Dependency]);
     }
 
@@ -647,6 +663,23 @@ public class ObjectGraphDiscovererPreCheckTests
     private sealed class ExplicitChoiceLeaf : ExplicitChoiceBase
     {
         public new MarkerInitializer Value { get; } = new();
+    }
+
+    public class ExplicitVirtualBase : VirtualGetterBase, IAsyncInitializer
+    {
+        public readonly MarkerInitializer Selection = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ExplicitSetter : ExplicitVirtualBase
+    {
+        public override IAsyncInitializer Child { set => base.Child = value; }
+        public MarkerInitializer Own { get; } = new();
+    }
+
+    private sealed class ExplicitRestoredGetter : ExplicitSetter
+    {
+        public override IAsyncInitializer Child { get; set; } = new MarkerInitializer();
     }
 
     public class CopiedGetterBase : IAsyncInitializer
