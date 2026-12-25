@@ -56,6 +56,69 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(driver.GetRunResult().Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
     }
 
+    [Test]
+    public async Task InitializerGettersRespectInheritedMemberVisibilityAndHiding()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public ref struct RefChild : IAsyncInitializer
+            {
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public abstract class Parent
+            {
+                public RefChild Unboxable => default;
+                public IAsyncInitializer @event => null;
+                public IAsyncInitializer Hidden => null;
+                protected IAsyncInitializer Inaccessible => null;
+                [System.Obsolete("removed", true)]
+                public IAsyncInitializer Removed => null;
+                public IAsyncInitializer RemovedGetter { [System.Obsolete("removed", true)] get => null; }
+                public virtual IAsyncInitializer Overridden => null;
+            }
+            file class LocalFixture : Parent, IAsyncInitializer
+            {
+                public IAsyncInitializer Own => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Fixture : Parent, IAsyncInitializer
+            {
+                public new string Hidden => "";
+                public override IAsyncInitializer Overridden => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
+
+        await Assert.That(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var source = GetSource(driver);
+        await Assert.That(source).Contains("PropertyName = \"event\"");
+        await Assert.That(source).DoesNotContain("PropertyName = \"Hidden\"");
+        await Assert.That(source).DoesNotContain("PropertyName = \"Inaccessible\"");
+        await Assert.That(source).DoesNotContain("LocalFixture");
+        await Assert.That(source.Split(new[] { "PropertyName = \"Overridden\"" }, StringSplitOptions.None).Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task UnresolvedBaseDoesNotAbortInitializerGeneration()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public class Fixture : GeneratedElsewhere, IAsyncInitializer
+            {
+                public IAsyncInitializer Child => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGenerators(compilation);
+
+        await Assert.That(driver.GetRunResult().Diagnostics.Where(d => d.Id == "CS8785")).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("PropertyName = \"Child\"");
+    }
+
     private static string GetSource(GeneratorDriver driver) =>
         string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(tree => tree.ToString()));
 

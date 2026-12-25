@@ -299,28 +299,44 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // Find properties that return IAsyncInitializer types
         var initializerProperties = new List<InitializerPropertyModel>();
 
-        var allProperties = typeSymbol.GetMembers()
-            .OfType<IPropertySymbol>()
-            .Where(p => p.GetMethod != null && !p.IsStatic && !p.IsIndexer);
-
-        foreach (var property in allProperties)
+        // A base that does not implement IAsyncInitializer has no registration of its own.
+        // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var compilation = semanticModel.Compilation;
+        for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
         {
-            if (property.Type is INamedTypeSymbol propertyType)
+            foreach (var member in current.GetMembers())
             {
-                if (propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) ||
-                    SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface))
+                if (!seen.Add(member.Name) || member is not IPropertySymbol { GetMethod: { } getter, IsStatic: false, IsIndexer: false } property ||
+                    !property.CanBeReferencedByName || property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType)
                 {
-                    initializerProperties.Add(new InitializerPropertyModel
-                    {
-                        PropertyName = property.Name,
-                        PropertyTypeFullyQualified = property.Type.GloballyQualified()
-                    });
+                    continue;
                 }
-            }
-        }
 
-        if (initializerProperties.Count == 0)
-            return null;
+                if (!propertyType.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) &&
+                    !SymbolEqualityComparer.Default.Equals(propertyType, asyncInitializerInterface))
+                {
+                    continue;
+                }
+
+                if (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
+                    property.IsObsoleteError() || getter.IsObsoleteError() || propertyType.IsObsoleteError())
+                {
+                    continue;
+                }
+
+                initializerProperties.Add(new InitializerPropertyModel
+                {
+                    PropertyName = property.Name,
+                    PropertyTypeFullyQualified = property.Type.GloballyQualified()
+                });
+            }
+
+            // Only augment an existing registration. Creating one for inherited getters alone
+            // would suppress reflection discovery of non-public properties on the base.
+            if (initializerProperties.Count == 0)
+                return null;
+        }
 
         return new AsyncInitializerModel
         {
@@ -954,7 +970,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
-            sb.AppendLine($"            GetValue = static obj => (({model.TypeFullyQualified})obj).{prop.PropertyName}");
+            sb.AppendLine($"            GetValue = static obj => (({model.TypeFullyQualified})obj).{IdentifierHelper.Escape(prop.PropertyName)}");
             sb.AppendLine("        },");
         }
 
@@ -1118,8 +1134,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
     private static bool IsPubliclyAccessible(INamedTypeSymbol typeSymbol)
     {
-        if (typeSymbol.DeclaredAccessibility != Accessibility.Public &&
-            typeSymbol.DeclaredAccessibility != Accessibility.Internal)
+        if (typeSymbol.IsFileLocal || typeSymbol.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
         {
             return false;
         }
@@ -1127,8 +1142,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var containingType = typeSymbol.ContainingType;
         while (containingType != null)
         {
-            if (containingType.DeclaredAccessibility != Accessibility.Public &&
-                containingType.DeclaredAccessibility != Accessibility.Internal)
+            if (containingType.IsFileLocal || containingType.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
             {
                 return false;
             }

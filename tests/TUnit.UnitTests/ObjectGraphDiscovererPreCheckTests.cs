@@ -53,6 +53,25 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task GeneratedInitializerProperties_IncludePropertiesFromANonInitializerBase()
+    {
+        var holder = new DerivedInitializer();
+        if (TUnit.Core.SourceRegistrar.IsSourceGenerationAvailable)
+        {
+            await Assert.That(InitializerPropertyRegistry.HasRegistration(typeof(DerivedInitializer))).IsTrue();
+        }
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [holder.Own, holder.Value]);
+    }
+
+    [Test]
+    public async Task InheritedOnlyInitializer_KeepsNonPublicPropertiesInReflectionFallback()
+    {
+        var holder = new InheritedOnlyInitializer();
+        await Assert.That(InitializerPropertyRegistry.HasRegistration(typeof(InheritedOnlyInitializer))).IsFalse();
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [holder.Value, holder.GetProtectedValue()]);
+    }
+
+    [Test]
     public async Task StaticInitializerProperty_IsNotTraversedAsNested()
     {
         // Static properties are handled by StaticPropertyHandler, not instance graph traversal.
@@ -165,6 +184,24 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     public class DerivedHolder : InitializerTypedBase;
+
+    public class DerivedInitializer : InitializerTypedBase, IAsyncInitializer
+    {
+        public MarkerInitializer Own { get; } = new();
+
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class MixedVisibilityBase : InitializerTypedBase
+    {
+        protected MarkerInitializer Other { get; } = new();
+        public MarkerInitializer GetProtectedValue() => Other;
+    }
+
+    public class InheritedOnlyInitializer : MixedVisibilityBase, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
 
     public class StaticHolder
     {
