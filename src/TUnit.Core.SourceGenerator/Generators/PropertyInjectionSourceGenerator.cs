@@ -293,7 +293,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             return null;
 
         // Even a registration containing only hidden names emits typeof for the target.
-        if (!typeSymbol.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) || ContainsObsoleteErrorType(typeSymbol))
+        if (!typeSymbol.AllInterfaces.Contains(asyncInitializerInterface, SymbolEqualityComparer.Default) || ContainsUnsupportedType(typeSymbol))
             return null;
 
         // Find properties that return IAsyncInitializer types
@@ -304,6 +304,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var hidden = new List<string>();
         var declared = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? shadowed = null;
         var compilation = semanticModel.Compilation;
         for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
         {
@@ -316,12 +317,18 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     !compilation.IsSymbolAccessibleWithin(member, compilation.Assembly))
                     continue;
 
+                // Fields and methods affect C# lookup, but do not hide instance properties from reflection.
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false } property)
+                {
+                    (shadowed ??= new HashSet<string>(StringComparer.Ordinal)).Add(member.Name);
+                    continue;
+                }
+
                 var first = seen.Add(member.Name);
                 if (isTarget)
                     declared.Add(member.Name);
 
-                if (member is not IPropertySymbol { GetMethod: { } getter, IsStatic: false, IsIndexer: false } property ||
-                    property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType)
+                if (property.GetMethod is not { } getter || property.Type is not INamedTypeSymbol { IsRefLikeType: false } propertyType)
                 {
                     continue;
                 }
@@ -333,7 +340,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 }
 
                 if (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
-                    property.IsObsoleteError() || getter.IsObsoleteError() || ContainsObsoleteErrorType(propertyType))
+                    property.IsObsoleteError() || getter.IsObsoleteError() || ContainsUnsupportedType(propertyType))
                 {
                     continue;
                 }
@@ -350,11 +357,25 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (!isTarget && initializerProperties.Count == 0)
                     continue;
 
+                var returnType = property.Type.GloballyQualified();
+                if (!isTarget && !BindsGlobally(semanticModel, propertyType, returnType))
+                    continue;
+
+                string? receiver = null;
+                if (shadowed?.Contains(member.Name) == true)
+                {
+                    receiver = current.GloballyQualified();
+                    if (!compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) || ContainsUnsupportedType(current) ||
+                        !BindsGlobally(semanticModel, current, receiver))
+                        continue;
+                }
+
                 declared.Remove(member.Name);
                 initializerProperties.Add(new InitializerPropertyModel
                 {
                     PropertyName = property.Name,
-                    PropertyTypeFullyQualified = property.Type.GloballyQualified()
+                    ReceiverType = receiver,
+                    PropertyTypeFullyQualified = returnType
                 });
             }
         }
@@ -371,14 +392,22 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         };
     }
 
-    // The generated typeof expression must be able to name every part of the return type,
-    // even when the original getter is declared in an obsolete context.
-    private static bool ContainsObsoleteErrorType(ITypeSymbol type) => type switch
+    // Generated files do not inherit extern aliases from the fixture's source file.
+    private static bool BindsGlobally(SemanticModel model, INamedTypeSymbol type, string name)
     {
-        IArrayTypeSymbol array => ContainsObsoleteErrorType(array.ElementType),
+        var bound = model.GetSpeculativeTypeInfo(0, SyntaxFactory.ParseTypeName(name), SpeculativeBindingOption.BindAsTypeOrNamespace);
+        // Rendering a named tuple as ValueTuple drops its element names but preserves its identity.
+        return bound.Type is { TypeKind: not TypeKind.Error } && model.Compilation.ClassifyConversion(type, bound.Type).IsIdentity;
+    }
+
+    // The generated typeof and cast expressions have no unsafe or obsolete context.
+    private static bool ContainsUnsupportedType(ITypeSymbol type) => type switch
+    {
+        IPointerTypeSymbol or IFunctionPointerTypeSymbol => true,
+        IArrayTypeSymbol array => ContainsUnsupportedType(array.ElementType),
         INamedTypeSymbol named => named.IsObsoleteError() ||
-            (named.ContainingType is { } containing && ContainsObsoleteErrorType(containing)) ||
-            named.TypeArguments.Any(ContainsObsoleteErrorType),
+            (named.ContainingType is { } containing && ContainsUnsupportedType(containing)) ||
+            named.TypeArguments.Any(ContainsUnsupportedType),
         _ => false
     };
 
@@ -1006,7 +1035,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
-            sb.AppendLine($"            GetValue = static obj => (({model.TypeFullyQualified})obj).{IdentifierHelper.Escape(prop.PropertyName)}");
+            sb.AppendLine($"            GetValue = static obj => (({prop.ReceiverType ?? model.TypeFullyQualified})obj).{IdentifierHelper.Escape(prop.PropertyName)}");
             sb.AppendLine("        },");
         }
 

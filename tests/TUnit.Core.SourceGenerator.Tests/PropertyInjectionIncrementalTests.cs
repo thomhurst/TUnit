@@ -204,6 +204,87 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task FieldCollisionsDoNotEmitUnsafeOrAliasOnlyReceivers()
+    {
+        var library = CreateCompilation().WithAssemblyName("External").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            namespace Library;
+            public class Parent
+            {
+                public TUnit.Core.Interfaces.IAsyncInitializer Child => null;
+            }
+            """));
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees()
+            .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true))
+            .AddReferences(library.ToMetadataReference(aliases: ["external"]))
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+                extern alias external;
+                using TUnit.Core.Interfaces;
+                public class Aliased : external::Library.Parent, IAsyncInitializer
+                {
+                    public new string Child;
+                    public IAsyncInitializer Own => null;
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+                public class Parent<T>
+                {
+                    public IAsyncInitializer Child => null;
+                }
+                public unsafe class UnsafeLeaf : Parent<int*[]>, IAsyncInitializer
+                {
+                    public new string Child;
+                    public IAsyncInitializer Other => null;
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+                """));
+        await Assert.That(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        await Assert.That(generated).Contains("PropertyName = \"Own\"");
+        await Assert.That(generated).Contains("PropertyName = \"Other\"");
+        await Assert.That(generated).DoesNotContain("PropertyName = \"Child\"");
+    }
+
+    [Test]
+    public async Task AddingAFieldUpdatesOnlyTheInheritedGetterReceiver()
+    {
+        const string source = """
+            using TUnit.Core.Interfaces;
+            public class Wrapper<T> : IAsyncInitializer
+            {
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Parent<T>
+            {
+                public Wrapper<T> Child => null;
+                public IAsyncInitializer Hidden => null;
+            }
+            public class Leaf : Parent<(int X, int Y)>, IAsyncInitializer
+            {
+                public IAsyncInitializer Own => null;
+                public new string Hidden => "";
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            """;
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("((global::Leaf)obj).Child");
+
+        var updated = CSharpSyntaxTree.ParseText(source.Replace("public new string Hidden", "public new string Child; public new string Hidden"));
+        compilation = compilation.ReplaceSyntaxTree(compilation.SyntaxTrees.Single(), updated);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out output, out _);
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        await Assert.That(generated).Contains("((global::Parent<");
+        await Assert.That(generated).DoesNotContain("((global::Leaf)obj).Child");
+        await Assert.That(generated).Contains("new string[] { \"Hidden\" }");
+    }
+
+    [Test]
     public async Task ChangingOnlyTheHiddenNameUpdatesAnExclusionOnlyRegistration()
     {
         const string source = """

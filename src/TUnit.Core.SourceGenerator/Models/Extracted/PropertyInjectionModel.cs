@@ -265,12 +265,14 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
 {
     public required string PropertyName { get; init; }
     public required string PropertyTypeFullyQualified { get; init; }
+    public string? ReceiverType { get; init; }
 
     public bool Equals(InitializerPropertyModel? other)
     {
         if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
         return PropertyName == other.PropertyName
+            && ReceiverType == other.ReceiverType
             && PropertyTypeFullyQualified == other.PropertyTypeFullyQualified;
     }
 
@@ -278,7 +280,8 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
     {
         unchecked
         {
-            return (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
+            var hash = (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
+            return (hash * 397) ^ (ReceiverType?.GetHashCode() ?? 0);
         }
     }
 }

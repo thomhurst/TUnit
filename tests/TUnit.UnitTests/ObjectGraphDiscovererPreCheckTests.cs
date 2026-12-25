@@ -78,6 +78,20 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task FieldDoesNotExcludeRegisteredBaseGetter()
+    {
+        var holder = new FieldOnlyLeaf();
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [((InitializerHolderWithMixedProperties)holder).Typed]);
+    }
+
+    [Test]
+    public async Task FieldDoesNotReplaceInheritedGetterInDerivedRegistration()
+    {
+        var holder = new FieldWithOwnInitializer();
+        await AssertParity(holder, expectedMayHaveNested: true, expectedNested: [holder.Own, ((InitializerTypedBase)holder).Value]);
+    }
+
+    [Test]
     public async Task PrivateHidingMemberDoesNotBlockAccessibleBaseGetter()
     {
         var holder = new PrivateHidingInitializer();
@@ -222,6 +236,19 @@ public class ObjectGraphDiscovererPreCheckTests
     public class HidingLeafWithoutOwnInitializer : DerivedInitializer
     {
         public new MarkerInitializer Value { set { } }
+    }
+
+    public class FieldOnlyLeaf : InitializerHolderWithMixedProperties
+    {
+        public new string Typed = "";
+    }
+
+    public class FieldWithOwnInitializer : InitializerTypedBase, IAsyncInitializer
+    {
+        public new MarkerInitializer Value = new();
+        public MarkerInitializer Own { get; } = new();
+
+        public Task InitializeAsync() => Task.CompletedTask;
     }
 
     public class PrivateHidingInitializer : InitializerTypedBase, IAsyncInitializer
