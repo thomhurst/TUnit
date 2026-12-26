@@ -85,7 +85,7 @@ internal sealed class ReportAggregator
             // behaviour, every plain local run lands here and must stay silent.
             if (!string.IsNullOrEmpty(raw))
             {
-                Console.WriteLine(
+                ReporterConsole.Out.WriteLine(
                     $"Warning: {EnvironmentConstants.AggregateReports} is set but no shared directory could be resolved. " +
                     $"Set {EnvironmentConstants.AggregateDirectory} to a directory shared by all test processes. Report aggregation is disabled for this run.");
             }
@@ -338,7 +338,7 @@ internal sealed class ReportAggregator
             }
         }
 
-        Console.WriteLine(timeoutWarning);
+        ReporterConsole.Out.WriteLine(timeoutWarning);
         return null;
     }
 

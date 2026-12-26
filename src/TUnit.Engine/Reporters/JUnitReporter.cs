@@ -160,7 +160,7 @@ public class JUnitReporter(IExtension extension) : IDataConsumer, ITestHostAppli
 #else
                 File.WriteAllText(path, content, Encoding.UTF8);
 #endif
-                Console.WriteLine($"JUnit XML report written to: {path}");
+                ReporterConsole.Out.WriteLine($"JUnit XML report written to: {path}");
                 return;
             }
             catch (IOException ex) when (attempt < maxAttempts && FileLockDetection.IsFileLocked(ex))
@@ -169,11 +169,11 @@ public class JUnitReporter(IExtension extension) : IDataConsumer, ITestHostAppli
                 var jitter = Random.Shared.Next(0, EngineDefaults.MaxRetryJitterMs);
                 var delay = (int)(baseDelay + jitter);
 
-                Console.WriteLine($"JUnit XML file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
+                ReporterConsole.Out.WriteLine($"JUnit XML file is locked, retrying in {delay}ms (attempt {attempt}/{maxAttempts})");
                 await Task.Delay(delay, cancellationToken);
             }
         }
 
-        Console.WriteLine($"Failed to write JUnit XML report to: {path} after {maxAttempts} attempts");
+        ReporterConsole.Out.WriteLine($"Failed to write JUnit XML report to: {path} after {maxAttempts} attempts");
     }
 }

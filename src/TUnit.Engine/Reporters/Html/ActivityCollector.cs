@@ -42,7 +42,7 @@ internal sealed class ActivityCollector : IDisposable
         // cap has been breached — on busy SUTs this runs at every dropped span.
         if (Interlocked.CompareExchange(ref _capWarningEmitted, 1, 0) == 0)
         {
-            Console.Error.WriteLine(
+            ReporterConsole.Error.WriteLine(
                 $"[TUnit] External span cap of {MaxExternalSpans} reached; subsequent spans will be dropped. " +
                 $"Set {EnvironmentConstants.MaxOtelExternalSpans} to raise the limit.");
         }

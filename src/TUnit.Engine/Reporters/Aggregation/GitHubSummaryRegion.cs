@@ -34,8 +34,14 @@ internal static class GitHubSummaryRegion
     /// Returns false when the file is missing or would exceed
     /// <paramref name="maxFileSizeInBytes"/>. Callers hold the aggregation lock, which
     /// serialises all TUnit writers.
+    /// <para>
+    /// This file is source-linked into <c>TUnit.Reporting.Tool</c>, which has no engine
+    /// logging, so overflow notices go through the optional <paramref name="noticeWriter"/>
+    /// instead of a hard engine dependency. The engine passes <see cref="ReporterConsole.Out"/>;
+    /// callers without a writer get the notices silently dropped.
+    /// </para>
     /// </summary>
-    internal static bool ReplaceOrAppend(string summaryFilePath, string content, long maxFileSizeInBytes = MaxFileSizeInBytes)
+    internal static bool ReplaceOrAppend(string summaryFilePath, string content, long maxFileSizeInBytes = MaxFileSizeInBytes, TextWriter? noticeWriter = null)
     {
         if (!File.Exists(summaryFilePath))
         {
@@ -53,11 +59,11 @@ internal static class GitHubSummaryRegion
             updated = Splice(existing, OverflowNotice);
             if (Encoding.UTF8.GetByteCount(updated) > maxFileSizeInBytes)
             {
-                Console.WriteLine("Skipping GitHub step summary update: the file is already at GitHub's 1MB size limit.");
+                noticeWriter?.WriteLine("Skipping GitHub step summary update: the file is already at GitHub's 1MB size limit.");
                 return false;
             }
 
-            Console.WriteLine("The aggregated summary would exceed GitHub's 1MB step summary limit; wrote an overflow notice instead.");
+            noticeWriter?.WriteLine("The aggregated summary would exceed GitHub's 1MB step summary limit; wrote an overflow notice instead.");
             AtomicFile.WriteAllText(summaryFilePath, updated);
             return false;
         }
