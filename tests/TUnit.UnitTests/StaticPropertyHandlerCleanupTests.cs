@@ -102,7 +102,8 @@ public class StaticPropertyHandlerCleanupTests
         var owner = scopes.Register(new OwnershipScope());
         if (externallyOwned) scopes.RegisterObject(owner, fixture);
         object root = externallyOwned ? new ServiceContainer(fixture) : fixture;
-        var unrelated = new FailingStaticInitializer();
+        var service = new HiddenService { Other = new InvalidMetadataChild() };
+        fixture.Shared = service.Child;
         var metadata = new StaticPropertyMetadata
         {
             DeclaringType = typeof(FailingStaticInitializer), PropertyName = "PartialGraph" + externallyOwned,
@@ -110,7 +111,7 @@ public class StaticPropertyHandlerCleanupTests
             InitializerAsync = () =>
             {
                 var localScopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
-                localScopes.RegisterObject(localScopes.Register(new OwnershipScope()), unrelated);
+                localScopes.RegisterObject(localScopes.Register(service), service);
                 return Task.FromResult<object?>(root);
             }
         };
@@ -132,7 +133,7 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(owner.Owns(child)).IsEqualTo(externallyOwned);
         await Assert.That(fixture.Children.Count).IsEqualTo(1);
         await Assert.That(fixture.Reads).IsEqualTo(1);
-        await Assert.That(unrelated.Reads).IsEqualTo(0);
+        await Assert.That(service.Child.DisposeCount).IsEqualTo(1);
         GC.KeepAlive(scopes);
     }
 
@@ -143,9 +144,44 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Failed_Static_Discovery_Skips_Factory_Getters_When_No_Lease_Is_Disposable()
+    {
+        var unrelated = new FailingStaticInitializer();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(NonDisposableRoot), PropertyName = "NonDisposable",
+            PropertyType = typeof(NonDisposableRoot),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(new OwnershipScope()), unrelated);
+                return Task.FromResult<object?>(new NonDisposableRoot());
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(unrelated.Reads).IsEqualTo(0);
+    }
+
+    private sealed class NonDisposableRoot : IAsyncInitializer
+    {
+        public IAsyncInitializer Child { get; } = new InvalidMetadataChild();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
     [Arguments("fixture")]
     [Arguments("cancel")]
     [Arguments("visit")]
+    [Arguments("service")]
     [Arguments("setter")]
     [Arguments("scope")]
     public async Task Static_Discovery_Does_Not_Dispose_The_Child_Of_A_Hidden_Injected_Service_Twice(string failurePoint)
@@ -161,7 +197,7 @@ public class StaticPropertyHandlerCleanupTests
         try
         {
             var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token)).Throws<InvalidOperationException>();
-            if (failurePoint is "cancel" or "visit" or "setter")
+            if (failurePoint is "cancel" or "visit" or "setter" or "service")
                 await Assert.That(failure?.GetBaseException()).IsTypeOf<OperationCanceledException>();
             else
                 await Assert.That(failure?.GetBaseException().Message).IsEqualTo(failurePoint == "fixture" ? "Inherited getter failed" : "Failed to inspect hidden service");
@@ -171,8 +207,10 @@ public class StaticPropertyHandlerCleanupTests
             await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
         }
         await Assert.That(root.ScopeDisposals).IsEqualTo(1);
+        await Assert.That(root.DisposeCount).IsEqualTo(1);
         await Assert.That(root.Child.DisposeCount).IsEqualTo(1);
-        await Assert.That(root.Reads).IsEqualTo(failurePoint is "visit" or "setter" ? 0 : 1);
+        await Assert.That(root.Reads).IsEqualTo(failurePoint is "visit" or "setter" or "service" ? 0 : 1);
+        if (failurePoint == "service") await Assert.That(root.ServiceReads).IsEqualTo(1);
     }
 
     public class HiddenServiceBase
@@ -193,15 +231,19 @@ public class StaticPropertyHandlerCleanupTests
         }
     }
 
-    public class HiddenServiceRoot : HiddenServiceBase, IAsyncInitializer
+    public class HiddenServiceRoot : HiddenServiceBase, IAsyncInitializer, IDisposable
     {
         public int ScopeDisposals;
+        public int ServiceReads;
+        public int DisposeCount;
+        public void Dispose() => DisposeCount++;
         private HiddenService? _resolved;
         public ExternalObjectOwnershipTests.Initializer Child { get; private set; } = null!;
         public IAsyncInitializer? CancelledVisit
         {
             get
             {
+                if (FailurePoint == "service") return _resolved;
                 if (FailurePoint != "visit") return null;
                 Cancellation.Cancel();
                 return _resolved;
@@ -217,6 +259,8 @@ public class StaticPropertyHandlerCleanupTests
                 Child = _resolved.Child = new();
                 _resolved.Disposed = () => ScopeDisposals++;
                 _resolved.Other = new InvalidMetadataChild();
+                if (FailurePoint == "service")
+                    _resolved.OnRead = () => { ServiceReads++; Cancellation.Cancel(); };
                 if (FailurePoint == "setter")
                 {
                     _resolved.Parent = this;
@@ -230,6 +274,15 @@ public class StaticPropertyHandlerCleanupTests
     public sealed class HiddenService : IDisposable, IAsyncInitializer
     {
         public Action? Disposed;
+        public Action? OnRead;
+        public IAsyncInitializer? First
+        {
+            get
+            {
+                OnRead?.Invoke();
+                return null;
+            }
+        }
         public ExternalObjectOwnershipTests.Initializer Child { get; set; } = new();
         public IAsyncInitializer? Parent { get; set; }
         public IAsyncInitializer? Other { get; set; }
@@ -237,6 +290,7 @@ public class StaticPropertyHandlerCleanupTests
         public void Dispose()
         {
             Child.Dispose();
+            (Parent as IDisposable)?.Dispose();
             Disposed?.Invoke();
         }
     }
@@ -438,6 +492,7 @@ public class StaticPropertyHandlerCleanupTests
     public class FailingStaticInitializer : ThrowingStaticBase, IAsyncInitializer
     {
         internal readonly List<IAsyncInitializer> Children = [];
+        public IAsyncInitializer? Shared { get; set; }
         public IAsyncInitializer Own
         {
             get

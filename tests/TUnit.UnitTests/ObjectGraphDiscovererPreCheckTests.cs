@@ -123,6 +123,13 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task ClosedGenericKeepsRestoredPublicGetter()
+    {
+        var leaf = new ClosedRestoredGetter();
+        await AssertParity(leaf, expectedMayHaveNested: true, expectedNested: [leaf.Own, leaf.Child]);
+    }
+
+    [Test]
     public async Task PrivateSetterPrecedesProtectedReplacementOnItsOwner()
     {
         var owner = new PrivateSetterOverGetter();
@@ -630,6 +637,14 @@ public class ObjectGraphDiscovererPreCheckTests
         public MarkerInitializer Own { get; } = new();
         public Task InitializeAsync() => Task.CompletedTask;
     }
+
+    public class RestoredGetter : ProtectedGetterLeaf
+    {
+        public new IAsyncInitializer Child { get; } = new MarkerInitializer();
+    }
+
+    public class GenericRestoredGetter<T> : RestoredGetter;
+    public class ClosedRestoredGetter : GenericRestoredGetter<int>;
 
     public class PrivateSetterOverGetter : ProtectedGetterMiddle, IAsyncInitializer
     {

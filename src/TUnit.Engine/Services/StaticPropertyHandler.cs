@@ -65,7 +65,6 @@ internal sealed class StaticPropertyHandler
                     {
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
-                        var existingOwners = _context.EventsIfCreated?.DataRowScopes?.GetOwners();
                         await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
                             methodMetadata: null, _context.Events).ConfigureAwait(false);
                         // A getter can return a fresh object on every read. Lease and initialize
@@ -88,21 +87,22 @@ internal sealed class StaticPropertyHandler
                             foreach (var obj in level.Value)
                             {
                                 foreach (var owner in ExternalObjectOwnership.FindOwners(obj))
+                                {
+                                    if (cancellationToken.IsCancellationRequested) graph.CaptureHiddenRoot(obj);
                                     owner.CaptureOwnershipFor(obj, [], retainPartialGraphOnError: true, captured: graph);
+                                }
                                 if (ReferenceEquals(obj, value)) continue;
                                 _tracker.TrackStaticLeaseObject(obj);
                                 _trackedObjects.Add(obj);
                             }
                         }
-                        // A setter can expose only a child of the resolved service.
-                        // Publish partial ownership even if a service getter fails.
-                        // After fixture failure, skip unrelated factory roots.
-                        if (_context.EventsIfCreated?.DataRowScopes is { } scopes)
+                        // A factory or setter can expose only a child of a scoped service.
+                        // On failure even the root lease can need a disposal owner.
+                        if (_context.EventsIfCreated?.DataRowScopes is { } scopes
+                            && (graph.Failure == null || _trackedObjects.Exists(static item => item is IDisposable or IAsyncDisposable)))
                         {
-                            var fixtureFailed = graph.Failure != null;
                             foreach (var owner in scopes.GetOwners())
-                                if (!fixtureFailed || existingOwners?.Contains(owner) != true)
-                                    owner.CaptureStaticOwnership(graph);
+                                owner.CaptureStaticOwnership(graph);
                         }
                         graph.Failure?.Throw();
                         _initialization = InitializeGraphAsync(value, graph.Levels, cancellationToken);

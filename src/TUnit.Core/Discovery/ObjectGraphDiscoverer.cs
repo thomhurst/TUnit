@@ -189,17 +189,21 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     {
         internal readonly SortedList<int, HashSet<object>> Levels = new();
         internal Dictionary<object, List<(object Value, bool Injected)>> Children { get; private init; } = new(ReferenceComparer);
+        // Only interrupted nested visits retain their attempted getters. A null result
+        // or a thrown exception leaves no edge in Children but still counts as a read.
+        internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
         internal ExceptionDispatchInfo? Failure { get; private set; }
 
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
+        internal bool TryRead(object instance, object property) => !Pending.TryGetValue(instance, out var seen) || seen.Add(property);
 
         internal void CaptureHiddenRoot(object root)
         {
-            if (Children.ContainsKey(root)) return;
+            if (Children.ContainsKey(root) && Pending.Count == 0) return;
             // Ownership is part of cleanup. Cancellation stops fixture discovery,
             // but cannot transfer an injected service's children to the tracker.
             // Only the captured reads are shared, never leases or initialization.
-            var ownership = new StaticPropertyGraph { Children = Children };
+            var ownership = new StaticPropertyGraph { Children = Children, Pending = Pending };
             try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, CancellationToken.None, ownership); }
             catch (Exception ex) { RecordFailure(ex); }
         }
@@ -260,10 +264,11 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 foreach (var (child, _) in cached)
                     if (Add(child, depth)) Visit(child, depth + 1);
             }
-            else
+            if (cached == null || destination.Pending.ContainsKey(obj))
             {
-                var values = new List<(object Value, bool Injected)>();
-                children.Add(obj, values);
+                var values = cached ?? new List<(object Value, bool Injected)>();
+                if (cached == null) children.Add(obj, values);
+                if (depth > 1 && cancellationToken.CanBeCanceled) destination.Pending.Add(obj, new());
                 var injected = true;
                 bool Remember(object value, int level)
                 {
@@ -285,6 +290,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 {
                     destination.RecordFailure(ex);
                 }
+                destination.Pending.Remove(obj);
             }
             path.Remove(obj);
         }
@@ -675,6 +681,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     continue;
                 }
 
+                if (graph != null && !graph.TryRead(obj, metadata)) continue;
                 var value = getter(obj);
                 if (value != null && tryAdd(value, currentDepth))
                 {
@@ -711,6 +718,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                if (graph != null && !graph.TryRead(obj, prop.Property)) continue;
                 var value = prop.Property.GetValue(obj);
                 if (value != null && tryAdd(value, currentDepth))
                 {
@@ -785,7 +793,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             HashSet<(string Name, Type Type)>? genericSignatures = null;
             List<InitializerPropertyInfo>? fallbacks = null;
             HashSet<string>? seen = null;
-            Dictionary<(string Name, Type Type), PropertyInfo?>? replacements = null;
+            Dictionary<(string Name, Type Type), (Type Owner, PropertyInfo? Getter)>? replacements = null;
             Type? gapStart = null;
 
             for (var currentType = t; currentType != null && currentType != typeof(object); currentType = currentType.BaseType)
@@ -822,7 +830,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                             var replacement = signature.Replacement;
                             if (replacement?.GetMethod is { IsPrivate: true } && replacement.DeclaringType != t)
                                 replacement = null;
-                            replacements.Add(key, replacement);
+                            replacements.Add(key, (signature.Replacement?.DeclaringType ?? currentType, replacement));
                         }
                     }
                 }
@@ -853,8 +861,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     {
                         if (signature.DeclaredOnly && currentType != t)
                             continue;
-                        if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement != null)
-                            (fallbacks ??= new()).Add(CreateReplacement(replacement, true));
+                        if (replacements.TryGetValue((signature.Name, signature.PropertyType), out var replacement) && replacement.Getter != null)
+                            (fallbacks ??= new()).Add(CreateReplacement(replacement.Getter, true));
                     }
                 }
 
@@ -899,11 +907,13 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 // Only generated registrations identify CLR-bound getters. A two-argument
                 // registration can select a different object even if the property is hidden.
-                if (generated && replacements != null && replacements.TryGetValue((candidate.PropertyName, candidate.PropertyType), out var replacement))
+                // A deferred copy can restore a public getter above an older hider.
+                if (generated && replacements != null && replacements.TryGetValue((candidate.PropertyName, candidate.PropertyType), out var replacement)
+                    && (candidate.DeclaringType == null || candidate.DeclaringType.IsAssignableFrom(replacement.Owner)))
                 {
-                    if (replacement == null)
+                    if (replacement.Getter == null)
                         return;
-                    candidate = CreateReplacement(replacement, candidate.IsFallback);
+                    candidate = CreateReplacement(replacement.Getter, candidate.IsFallback);
                 }
 
                 if (!seen.Add(candidate.PropertyName)) return;
@@ -949,7 +959,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained declarations can replace or exclude an ancestor.")]
-    private static void AddUnregisteredProperties(Type type, Type gapStart, Type? registeredBase, ref Dictionary<(string Name, Type Type), PropertyInfo?>? replacements)
+    private static void AddUnregisteredProperties(Type type, Type gapStart, Type? registeredBase, ref Dictionary<(string Name, Type Type), (Type Owner, PropertyInfo? Getter)>? replacements)
     {
         foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
         {
@@ -966,7 +976,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             var key = (property.Name, property.PropertyType);
             replacements ??= new();
             if (!replacements.ContainsKey(key))
-                replacements.Add(key, property.CanRead ? property : null);
+                replacements.Add(key, (owner, property.CanRead ? property : null));
         }
     }
 
@@ -994,6 +1004,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 if (graph != null && StaticPropertyGraph.WasInjected(type, propInfo.DeclaringType, propInfo.PropertyName, propInfo.PropertyType))
                     continue;
+                if (graph != null && !graph.TryRead(obj, propInfo)) continue;
                 var value = propInfo.GetValue(obj);
                 if (value == null)
                 {
@@ -1059,6 +1070,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 if (graph != null && StaticPropertyGraph.WasInjected(type, property.DeclaringType, property.Name, property.PropertyType))
                     continue;
+                if (graph != null && !graph.TryRead(obj, property)) continue;
                 var value = property.GetValue(obj);
                 if (value == null)
                 {
