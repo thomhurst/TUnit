@@ -311,7 +311,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // Walk derived-first so a hidden member cannot bind the emitted getter to a different property.
         var seen = new HashSet<(string Name, string Type)>();
         var hidden = new List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)>();
-        List<IPropertySymbol>? unreadable = null;
+        List<(IPropertySymbol Property, int Depth)>? unreadable = null;
         var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
         var depth = 0;
         for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType, depth++)
@@ -347,7 +347,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (!accessible || property.GetMethod is not { } getter || !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
                     property.IsObsoleteError() || getter.IsObsoleteError() || !CanReferenceType(compilation, propertyType))
                 {
-                    (unreadable ??= new List<IPropertySymbol>()).Add(property);
+                    (unreadable ??= new()).Add((property, depth));
                     continue;
                 }
 
@@ -377,10 +377,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 {
                     PropertyName = property.Name,
                     ReceiverType = receiver,
-                    // Alias-only bases can supply a callable getter without a name we can emit.
-                    DeclaringTypeExpression = isTarget || (compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) && CanReferenceType(compilation, current))
-                        ? $"typeof({current.GloballyQualified()})"
-                        : $"typeof({typeSymbol.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth)),
+                    DeclaringTypeExpression = DeclaringTypeExpression(compilation, typeSymbol, current, depth),
                     IsFallback = !isTarget,
                     PropertyTypeFullyQualified = propertyTypeName
                 });
@@ -399,12 +396,18 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         };
     }
 
-    private static bool KeepGetterCandidate(Compilation compilation, INamedTypeSymbol target, List<IPropertySymbol> unreadable, IPropertySymbol property,
+    // An alias-only base can declare a getter or setter without a name we can emit.
+    private static string DeclaringTypeExpression(Compilation compilation, INamedTypeSymbol target, INamedTypeSymbol owner, int depth)
+        => depth == 0 || (compilation.IsSymbolAccessibleWithin(owner, compilation.Assembly) && CanReferenceType(compilation, owner))
+            ? $"typeof({owner.GloballyQualified()})"
+            : $"typeof({target.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth));
+
+    private static bool KeepGetterCandidate(Compilation compilation, INamedTypeSymbol target, List<(IPropertySymbol Property, int Depth)> unreadable, IPropertySymbol property,
         string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)> hidden)
     {
         // The list is derived-first. A private hider takes precedence on this type only.
         // Descendants still need the nearest inherited declaration for the same signature.
-        foreach (var blocker in unreadable)
+        foreach (var (blocker, depth) in unreadable)
         {
             if (blocker.Name != property.Name || !compilation.ClassifyConversion(blocker.Type, property.Type).IsIdentity)
                 continue;
@@ -417,15 +420,13 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     !compilation.IsSymbolAccessibleWithin(blocker.ContainingType, compilation.Assembly) ||
                     !CanReferenceType(compilation, blocker.ContainingType))
                     return false;
-                replacementOwner = blocker.ContainingType.GloballyQualified();
+                replacementOwner = $"typeof({blocker.ContainingType.GloballyQualified()})";
             }
-            else if (!SymbolEqualityComparer.Default.Equals(blocker.ContainingType, target) &&
-                     compilation.IsSymbolAccessibleWithin(blocker.ContainingType, compilation.Assembly) &&
-                     CanReferenceType(compilation, blocker.ContainingType))
+            else if (depth != 0)
             {
                 // An inherited setter can itself be hidden by a nearer internal getter
                 // missing from the reference assembly. Preserve the setter's actual owner.
-                replacementOwner = blocker.ContainingType.GloballyQualified();
+                replacementOwner = DeclaringTypeExpression(compilation, target, blocker.ContainingType, depth);
             }
 
             var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
@@ -1117,7 +1118,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 // Look up only the exact declaration. A trimmed setter must never
                 // cause a lookup on the leaf to resolve to an unrelated ancestor getter.
                 var replacement = p.ReplacementOwner == null ? "null" :
-                    $"typeof({p.ReplacementOwner}).GetProperty(\"{p.Name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
+                    $"{p.ReplacementOwner}.GetProperty(\"{p.Name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
                     "global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | " +
                     $"global::System.Reflection.BindingFlags.NonPublic, null, typeof({p.Type}), global::System.Type.EmptyTypes, null)";
                 sb.AppendLine($"        (\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")}, {replacement}),");

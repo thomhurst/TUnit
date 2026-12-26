@@ -268,9 +268,13 @@ public class PropertyInjectionIncrementalTests
             public class Restored : Root, IAsyncInitializer
             {
                 public new IAsyncInitializer Child => null;
+                public IAsyncInitializer Other => null;
                 public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
             }
-            public class Middle : Restored { }
+            public class Middle : Restored
+            {
+                protected new IAsyncInitializer Other { set { } }
+            }
             """));
         var compilation = CreateCompilation().RemoveAllSyntaxTrees()
             .AddReferences(library.ToMetadataReference(aliases: ["external"]))
@@ -287,6 +291,7 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(source).Contains("PropertyName = \"Child\"");
         await Assert.That(source).Contains("DeclaringType = typeof(global::Generic<");
         await Assert.That(source).Contains(").BaseType!.BaseType!,");
+        await Assert.That(source).Contains(").BaseType!.GetProperty(\"Other\", global::System.Reflection.BindingFlags.DeclaredOnly");
     }
 
     [Test]
