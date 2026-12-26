@@ -584,7 +584,9 @@ internal sealed class PropertyInjector
 #if NET
                 TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
 #endif
-                context.Events.StaticPropertyResolved?.Invoke(context.Instance, value);
+                context.Events.StaticPropertyResolved?.Invoke(context.Instance, value,
+                    value is IDisposable or IAsyncDisposable && args is [var created] && ReferenceEquals(created, value) &&
+                    dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None);
                 // EnsureInitializedAsync handles property injection and initialization.
                 // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
                 // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.

@@ -81,12 +81,12 @@ internal sealed class StaticPropertyHandler
                             }
                         }
                         Dictionary<object, Dictionary<string, (Type PropertyType, Func<object, object?> Getter)>>? unread = null;
-                        _context.Events.StaticPropertyResolved = (target, item) =>
+                        _context.Events.StaticPropertyResolved = (target, item, unsharedClassInstance) =>
                         {
                             Record(target, item, InjectionEdge.Resolved);
-                            // A DI scope can delegate disposal to TUnit. Discovery or the setter
-                            // may fail before the result becomes reachable from the fixture.
-                            if (ReferenceEquals(item, value) || _context.Events.DataRowScopes?.IsTrackerOwnedResult(item) != true) return;
+                            // Unshared class data and tracker-owned DI results need cleanup even
+                            // when discovery fails before the setter can publish the instance.
+                            if (ReferenceEquals(item, value) || (!unsharedClassInstance && _context.Events.DataRowScopes?.IsTrackerOwnedResult(item) != true)) return;
                             lock (injections)
                             {
                                 if ((discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance)).Add(item))

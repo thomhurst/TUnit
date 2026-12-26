@@ -591,6 +591,7 @@ public class StaticPropertyHandlerCleanupTests
     {
         var fixture = new FailingBranchFixture();
         var handler = CreateDiscoveryHandler();
+        FailingBranch? branch = null;
         ExternalObjectOwnershipTests.Initializer? child = null;
         try
         {
@@ -601,6 +602,7 @@ public class StaticPropertyHandlerCleanupTests
             })).Throws<InvalidOperationException>();
             var error = failure!.GetBaseException();
             await Assert.That(error.Message).IsEqualTo("Branch failed");
+            branch = (FailingBranch)error.Data["Branch"]!;
             child = (ExternalObjectOwnershipTests.Initializer)error.Data["Child"]!;
             await Assert.That(fixture.Branch).IsNull();
         }
@@ -609,6 +611,8 @@ public class StaticPropertyHandlerCleanupTests
             await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
         }
         await Assert.That(child!.DisposeCount).IsEqualTo(1);
+        await Assert.That(branch!.DisposeCount).IsEqualTo(1);
+        await Assert.That(branch.DisposedBeforeChild).IsTrue();
     }
 
     [Test]
@@ -792,7 +796,7 @@ public class StaticPropertyHandlerCleanupTests
         public FailingBranch? Branch { get; set; }
     }
 
-    public sealed class FailingBranch : IAsyncInitializer
+    public class FailingBranchBase
     {
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
         public ExternalObjectOwnershipTests.Initializer Child { get; set; } = null!;
@@ -801,9 +805,22 @@ public class StaticPropertyHandlerCleanupTests
             get
             {
                 var error = new InvalidOperationException("Branch failed");
+                error.Data["Branch"] = this;
                 error.Data["Child"] = Child;
                 throw error;
             }
+        }
+    }
+
+    public sealed class FailingBranch : FailingBranchBase, IAsyncInitializer, IDisposable
+    {
+        internal int DisposeCount;
+        internal bool DisposedBeforeChild;
+        public IAsyncInitializer? Optional => null;
+        public void Dispose()
+        {
+            DisposeCount++;
+            DisposedBeforeChild = Child.DisposeCount == 0;
         }
         public Task InitializeAsync() => Task.CompletedTask;
     }
