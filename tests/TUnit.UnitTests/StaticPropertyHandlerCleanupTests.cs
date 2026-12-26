@@ -142,6 +142,77 @@ public class StaticPropertyHandlerCleanupTests
         public Task InitializeAsync() => Task.CompletedTask;
     }
 
+    [Test]
+    public async Task Static_Discovery_Does_Not_Retry_A_Failing_Injected_Getter_As_An_Initializer()
+    {
+        var fixture = new ThrowingInjectedGetter();
+        var discoverer = new ObjectGraphDiscoverer();
+        var failure = await Assert.That(() => discoverer.DiscoverStaticPropertyTrackableObjects(fixture, default)).Throws<Exception>();
+        await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Injected getter failed");
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+    }
+
+    public class ThrowingInjectedGetter : IAsyncInitializer
+    {
+        public int Reads;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Child
+        {
+            get
+            {
+                Reads++;
+                throw new InvalidOperationException("Injected getter failed");
+            }
+            set { }
+        }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Static_Discovery_Respects_A_Later_Injected_Alias(bool nested)
+    {
+        var fixture = new AliasedStaticInitializer();
+        if (!nested) fixture.Later = new() { Injected = fixture.First };
+        object root = nested ? new AliasedStaticRoot(fixture) : fixture;
+        var scopes = new DataRowScopeCollection();
+        var owner = scopes.Register(new OwnershipScope());
+        scopes.RegisterObject(owner, root);
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(AliasedStaticInitializer), PropertyName = "AliasedChild" + nested,
+            PropertyType = root.GetType(), InitializerAsync = () => Task.FromResult<object?>(root)
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Inherited getter failed");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+
+        await Assert.That(fixture.First.DisposeCount).IsEqualTo(1);
+        await Assert.That(owner.Owns(fixture.First)).IsFalse();
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        GC.KeepAlive(scopes);
+    }
+
+    public class AliasedStaticRoot(AliasedStaticInitializer fixture)
+    {
+        public AliasedStaticInitializer First => fixture;
+        public ExternalObjectOwnershipTests.InjectedHolder Later { get; } = new() { Injected = fixture.First };
+    }
+
+    public class AliasedStaticInitializer : ThrowingStaticBase, IAsyncInitializer
+    {
+        public ExternalObjectOwnershipTests.Initializer First { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
     public class ThrowingStaticBase
     {
         public int Reads;
@@ -153,6 +224,7 @@ public class StaticPropertyHandlerCleanupTests
                 throw new InvalidOperationException("Inherited getter failed");
             }
         }
+        public ExternalObjectOwnershipTests.InjectedHolder? Later { get; set; }
     }
 
     public class FailingStaticInitializer : ThrowingStaticBase, IAsyncInitializer

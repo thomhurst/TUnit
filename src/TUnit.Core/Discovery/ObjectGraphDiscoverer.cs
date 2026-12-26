@@ -189,6 +189,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     {
         internal readonly SortedList<int, HashSet<object>> Levels = new();
         internal readonly Dictionary<object, List<(object Value, bool Injected)>> Children = new(ReferenceComparer);
+        internal ExceptionDispatchInfo? Failure { get; private set; }
+
+        internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
     }
 
     internal SortedList<int, HashSet<object>> DiscoverStaticPropertyTrackableObjects(object root, CancellationToken cancellationToken, StaticPropertyGraph? destination = null)
@@ -198,7 +201,11 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         objects[0] = new(ReferenceComparer) { root };
         var path = new HashSet<object>(ReferenceComparer);
         var children = destination.Children;
-        Visit(root, 1);
+        // An injected alias on a later branch excludes an earlier child from scope
+        // ownership. Finish capturing siblings once, then report the first failure.
+        try { Visit(root, 1); }
+        catch (Exception ex) { destination.RecordFailure(ex); }
+        destination.Failure?.Throw();
         return objects;
 
         // A shared dependency needs a lease at each depth, but a cycle must not
@@ -228,9 +235,18 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     return Add(value, level);
                 }
 
-                TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true);
-                injected = false;
-                TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken);
+                try
+                {
+                    TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true);
+                    injected = false;
+                    TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken, graph: destination);
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // An injectable getter may also be an initializer. Do not retry a
+                    // failed getter through the initializer plan for this object.
+                    destination.RecordFailure(ex);
+                }
             }
             path.Remove(obj);
         }
@@ -677,7 +693,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError = false)
+        bool retainPartialGraphOnError = false,
+        StaticPropertyGraph? graph = null)
     {
         var type = obj.GetType();
 
@@ -693,12 +710,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         if (flattened != null)
         {
-            TraverseFlattenedInitializerProperties(obj, type, flattened, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
+            TraverseFlattenedInitializerProperties(obj, type, flattened, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
             return;
         }
 
         // No source-gen registration anywhere in the hierarchy → fall back to reflection.
-        TraverseInitializerPropertiesViaReflection(obj, type, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
+        TraverseInitializerPropertiesViaReflection(obj, type, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
     }
 
     /// <summary>
@@ -901,7 +918,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError = false)
+        bool retainPartialGraphOnError = false,
+        StaticPropertyGraph? graph = null)
     {
         foreach (var propInfo in properties)
         {
@@ -925,19 +943,17 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 // Failed-row cleanup must still visit independent sibling properties.
                 // Normal discovery continues to report getter failures below.
             }
+            catch (Exception ex) when (graph != null && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+            {
+                graph.RecordFailure(ex is OperationCanceledException ? ex : InitializerPropertyFailure(type, propInfo.PropertyName, ex));
+            }
             catch (OperationCanceledException)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                DiscoveryErrors.Add(new DiscoveryError(type.Name, propInfo.PropertyName, ex.Message, ex));
-
-                throw DataSourceException.FromNestedFailure(
-                    $"Failed to access property '{propInfo.PropertyName}' on type '{type.Name}' during object graph discovery. " +
-                    $"This may indicate that a data source or its nested dependencies failed to initialize. " +
-                    $"See inner exception for details.",
-                    ex);
+                throw InitializerPropertyFailure(type, propInfo.PropertyName, ex);
             }
         }
     }
@@ -953,7 +969,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError = false)
+        bool retainPartialGraphOnError = false,
+        StaticPropertyGraph? graph = null)
     {
         var properties = PropertyCacheManager.GetCachedProperties(type);
 
@@ -990,24 +1007,29 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 // Failed-row cleanup must still visit independent sibling properties.
                 // Normal discovery continues to report getter failures below.
             }
+            catch (Exception ex) when (graph != null && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+            {
+                graph.RecordFailure(ex is OperationCanceledException ? ex : InitializerPropertyFailure(type, property.Name, ex));
+            }
             catch (OperationCanceledException)
             {
                 throw; // Propagate cancellation
             }
             catch (Exception ex)
             {
-                // Record error for diagnostics (still available via GetDiscoveryErrors())
-                DiscoveryErrors.Add(new DiscoveryError(type.Name, property.Name, ex.Message, ex));
-
-                // Propagate the exception with context about which property failed
-                // This ensures data source failures are reported as test failures
-                throw DataSourceException.FromNestedFailure(
-                    $"Failed to access property '{property.Name}' on type '{type.Name}' during object graph discovery. " +
-                    $"This may indicate that a data source or its nested dependencies failed to initialize. " +
-                    $"See inner exception for details.",
-                    ex);
+                throw InitializerPropertyFailure(type, property.Name, ex);
             }
         }
+    }
+
+    private static Exception InitializerPropertyFailure(Type type, string name, Exception ex)
+    {
+        DiscoveryErrors.Add(new DiscoveryError(type.Name, name, ex.Message, ex));
+        return DataSourceException.FromNestedFailure(
+            $"Failed to access property '{name}' on type '{type.Name}' during object graph discovery. " +
+            $"This may indicate that a data source or its nested dependencies failed to initialize. " +
+            $"See inner exception for details.",
+            ex);
     }
 
     /// <summary>
