@@ -266,7 +266,7 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
     public required string PropertyName { get; init; }
     public required string PropertyTypeFullyQualified { get; init; }
     public string? ReceiverType { get; init; }
-    public string? DeclaringType { get; init; }
+    public required string DeclaringTypeExpression { get; init; }
     public bool IsFallback { get; init; }
 
     public bool Equals(InitializerPropertyModel? other)
@@ -275,7 +275,7 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
         if (ReferenceEquals(this, other)) return true;
         return PropertyName == other.PropertyName
             && ReceiverType == other.ReceiverType
-            && DeclaringType == other.DeclaringType
+            && DeclaringTypeExpression == other.DeclaringTypeExpression
             && IsFallback == other.IsFallback
             && PropertyTypeFullyQualified == other.PropertyTypeFullyQualified;
     }
@@ -286,7 +286,7 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
         {
             var hash = (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
             hash = (hash * 397) ^ (ReceiverType?.GetHashCode() ?? 0);
-            hash = (hash * 397) ^ (DeclaringType?.GetHashCode() ?? 0);
+            hash = (hash * 397) ^ DeclaringTypeExpression.GetHashCode();
             return (hash * 397) ^ IsFallback.GetHashCode();
         }
     }

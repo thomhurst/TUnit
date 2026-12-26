@@ -313,7 +313,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var hidden = new List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)>();
         List<IPropertySymbol>? unreadable = null;
         var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
-        for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType)
+        var depth = 0;
+        for (var current = typeSymbol; current is { TypeKind: not TypeKind.Error, SpecialType: not SpecialType.System_Object }; current = current.BaseType, depth++)
         {
             var isTarget = SymbolEqualityComparer.Default.Equals(typeSymbol, current);
             foreach (var member in current.GetMembers())
@@ -376,7 +377,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 {
                     PropertyName = property.Name,
                     ReceiverType = receiver,
-                    DeclaringType = isTarget || (compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) && CanReferenceType(compilation, current)) ? current.GloballyQualified() : null,
+                    // Alias-only bases can supply a callable getter without a name we can emit.
+                    DeclaringTypeExpression = isTarget || (compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) && CanReferenceType(compilation, current))
+                        ? $"typeof({current.GloballyQualified()})"
+                        : $"typeof({typeSymbol.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth)),
                     IsFallback = !isTarget,
                     PropertyTypeFullyQualified = propertyTypeName
                 });
@@ -1086,8 +1090,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
-            if (prop.DeclaringType != null)
-                sb.AppendLine($"            DeclaringType = typeof({prop.DeclaringType}),");
+            sb.AppendLine($"            DeclaringType = {prop.DeclaringTypeExpression},");
             if (prop.IsFallback)
                 sb.AppendLine("            IsFallback = true,");
             sb.AppendLine($"            GetValue = static obj => (({prop.ReceiverType ?? model.TypeFullyQualified})obj).{IdentifierHelper.Escape(prop.PropertyName)}");

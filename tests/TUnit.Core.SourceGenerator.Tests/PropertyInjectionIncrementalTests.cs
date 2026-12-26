@@ -256,6 +256,40 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task AliasOnlyBaseRetainsDeclarationIdentityOnClosedGeneric()
+    {
+        var library = CreateCompilation().WithAssemblyName("External").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            namespace Library;
+            public class Root
+            {
+                protected IAsyncInitializer Child => null;
+            }
+            public class Restored : Root, IAsyncInitializer
+            {
+                public new IAsyncInitializer Child => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Middle : Restored { }
+            """));
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees()
+            .AddReferences(library.ToMetadataReference(aliases: ["external"]))
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+                extern alias external;
+                public class Generic<T> : external::Library.Middle { }
+                public class Leaf : Generic<int> { }
+                """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var source = GetSource(driver);
+        await Assert.That(source).Contains("PropertyName = \"Child\"");
+        await Assert.That(source).Contains("DeclaringType = typeof(global::Generic<");
+        await Assert.That(source).Contains(").BaseType!.BaseType!,");
+    }
+
+    [Test]
     public async Task AddingAFieldUpdatesOnlyTheInheritedGetterReceiver()
     {
         const string source = """
