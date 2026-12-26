@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using TUnit.Core;
 using TUnit.Core.Discovery;
@@ -168,6 +169,28 @@ internal sealed class StaticPropertyHandler
     /// </summary>
     public Task InitializeStaticPropertiesAsync(CancellationToken cancellationToken)
         => InitializeStaticPropertiesAsync(StaticPropertyRegistry.GetRegisteredProperties(), cancellationToken);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Generated properties use their registered initializers. Runtime discovery preserves the existing reflection fallback for unregistered types.")]
+    internal Task InitializeStaticPropertiesForTypesAsync(IEnumerable<Type> testTypes, CancellationToken cancellationToken)
+    {
+        var properties = StaticPropertyRegistry.GetRegisteredProperties().ToList();
+        var registered = new HashSet<(Type, string)>(properties.Select(p => (p.DeclaringType, p.PropertyName)));
+        var runtimeProperties = testTypes.Distinct().SelectMany(StaticPropertyReflectionInitializer.GetRuntimeInitializers);
+        if (!SourceRegistrar.IsEnabled)
+        {
+            runtimeProperties = runtimeProperties.Concat(StaticPropertyReflectionInitializer.GetAllRuntimeInitializers());
+        }
+
+        foreach (var property in runtimeProperties)
+        {
+            if (registered.Add((property.DeclaringType, property.PropertyName)))
+            {
+                properties.Add(property);
+            }
+        }
+
+        return InitializeStaticPropertiesAsync(properties, cancellationToken);
+    }
 
     internal async Task InitializeStaticPropertiesAsync(IEnumerable<StaticPropertyMetadata> properties, CancellationToken cancellationToken)
     {

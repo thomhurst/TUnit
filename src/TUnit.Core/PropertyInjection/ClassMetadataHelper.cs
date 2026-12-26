@@ -53,6 +53,24 @@ internal static class ClassMetadataHelper
         });
     }
 
+    [RequiresUnreferencedCode("Property metadata creation requires reflection")]
+    public static PropertyMetadata GetPropertyMetadata(PropertyInfo property)
+    {
+        var metadata = GetOrCreateClassMetadata(property.DeclaringType!);
+        // The class property list intentionally excludes non-public members and EqualityContract.
+        return metadata.Properties.FirstOrDefault(p => p.Name == property.Name) ?? new PropertyMetadata
+        {
+            Name = property.Name,
+            Type = property.PropertyType,
+            ReflectionInfo = property,
+            IsStatic = (property.GetMethod ?? property.SetMethod)!.IsStatic,
+            IsNullable = IsNullable(property),
+            Getter = instance => property.GetValue(instance),
+            ClassMetadata = metadata,
+            ContainingTypeMetadata = metadata
+        };
+    }
+
     // Match generated metadata: non-indexer properties declared on this type, including static properties.
     // Called inside the class cache factory, so back-references never recurse through that cache.
     [RequiresUnreferencedCode("Property metadata creation requires reflection")]
