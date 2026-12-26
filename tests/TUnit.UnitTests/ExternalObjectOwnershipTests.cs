@@ -336,6 +336,33 @@ public class ExternalObjectOwnershipTests
     }
 
     [Test]
+    public async Task Live_Ownership_Replays_A_Shorter_Path_Without_Reading_The_Parent_Again()
+    {
+        var child = new Initializer();
+        var parent = new CountingHolder(new AliasHolder { Alias = child });
+        Initializer path = parent;
+        for (var i = 0; i < 49; i++) path = new AliasHolder { Alias = path };
+
+        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects([path, new AliasHolder { Alias = parent }], []);
+
+        await Assert.That(owned.Contains(child)).IsTrue();
+        await Assert.That(parent.Reads).IsEqualTo(2); // Once per pass.
+    }
+
+    public sealed class CountingHolder(Initializer child) : Initializer
+    {
+        public int Reads;
+        public Initializer Child
+        {
+            get
+            {
+                Reads++;
+                return child;
+            }
+        }
+    }
+
+    [Test]
     public async Task Later_Snapshots_Keep_Previously_Registered_Dependencies_With_Their_Owner()
     {
         var service = new Service();

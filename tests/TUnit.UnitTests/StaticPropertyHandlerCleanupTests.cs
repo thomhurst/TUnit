@@ -564,12 +564,35 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    public async Task Failed_Factory_Ownership_Keeps_Siblings_Of_A_Child_With_Invalid_Metadata()
+    public async Task Live_Ownership_Reports_The_Nested_Failure_Before_Reading_Later_Getters()
+    {
+        var root = new LiveFailureRoot();
+
+        await Assert.That(() => ObjectGraphDiscoverer.DiscoverOwnedObjects([root], [])).Throws<DataSourceException>();
+
+        await Assert.That(root.First.Reads).IsEqualTo(1);
+        await Assert.That(root.Reads).IsEqualTo(0);
+    }
+
+    public sealed class LiveFailureRoot : ThrowingStaticBase
+    {
+        [ClassDataSource<FailingStaticInitializer>]
+        public FailingStaticInitializer First { get; set; } = new();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Factory_Ownership_Keeps_Siblings_Of_A_Child_With_Invalid_Metadata(bool replay)
     {
         var child = new ExternalObjectOwnershipTests.Initializer();
         var root = new SharedPathNode(new InvalidMetadataChild(), new SharedPathNode(child));
+        var path = root;
+        if (replay)
+            for (var i = 0; i < 49; i++) path = new SharedPathNode(path);
+        object[] roots = replay ? [path, new SharedPathNode(root)] : [root];
 
-        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects([root], [], retainPartialGraphOnError: true);
+        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, [], retainPartialGraphOnError: true);
 
         await Assert.That(owned.Contains(child)).IsTrue();
     }
