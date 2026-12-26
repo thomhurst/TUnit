@@ -390,13 +390,14 @@ internal static class AdaptiveParallelismSummary
         AppendLimit(summary, startLimit, currentLimit, lowestLimit, highestLimit, changes, changesPutBack, statistics?.ModalLimit);
 
         if (currentLimit < startLimit
-            && belowStartCause is AdaptiveLimitChange.MemoryPressure or AdaptiveLimitChange.CpuSaturation or AdaptiveLimitChange.GcContention or AdaptiveLimitChange.ContentionFailureBackoff or AdaptiveLimitChange.SharedBudgetCap)
+            && belowStartCause is AdaptiveLimitChange.MemoryPressure or AdaptiveLimitChange.CpuSaturation or AdaptiveLimitChange.GcContention or AdaptiveLimitChange.ContentionFailureBackoff or AdaptiveLimitChange.SharedBudgetCap or AdaptiveLimitChange.ProjectedMemoryCap)
         {
             summary.Append(belowStartCause switch
             {
                 AdaptiveLimitChange.MemoryPressure => " Memory pressure lowered the limit below its start.",
                 AdaptiveLimitChange.GcContention => " GC pause overhead lowered the limit below its start.",
                 AdaptiveLimitChange.ContentionFailureBackoff => " Contention failures lowered the limit below its start.",
+                AdaptiveLimitChange.ProjectedMemoryCap => " The estimated memory needed by more tests capped the limit below its start.",
                 AdaptiveLimitChange.SharedBudgetCap => " Collective CPU load across sibling test processes capped the limit below its start.",
                 _ => " CPU saturation lowered the limit below its start.",
             });
@@ -813,6 +814,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.Recovery,
         AdaptiveLimitChange.IdleRecovery,
         AdaptiveLimitChange.PartOutgrown,
+        AdaptiveLimitChange.ProjectedMemoryCap,
         AdaptiveLimitChange.SharedBudgetCap,
         AdaptiveLimitChange.TrialAbandoned,
     ];
@@ -866,6 +868,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.Recovery => "raised back after pressure eased",
         AdaptiveLimitChange.IdleRecovery => "raised back promptly after CPUs went idle while tests waited",
         AdaptiveLimitChange.PartOutgrown => "raised from its part of the shared budget",
+        AdaptiveLimitChange.ProjectedMemoryCap => "capped for projected memory use",
         AdaptiveLimitChange.SharedBudgetCap => "capped for collective CPU load across sibling test processes",
         AdaptiveLimitChange.TrialAbandoned => "trial dropped when its part of the shared budget changed",
         _ => change.ToString(),
@@ -961,6 +964,7 @@ internal static class AdaptiveParallelismSummary
         AdaptiveLimitChange.LowerNotJudged => "the tests that were running outlasted the measurement, so the lower limit could not be judged",
         AdaptiveLimitChange.TrialAbandoned => "the number of tests the session runs at once changed during the measurement",
         AdaptiveLimitChange.PartOutgrown => "tests wait for the limit, and the busy CPUs are not the doing of the test processes that share the budget",
+        AdaptiveLimitChange.ProjectedMemoryCap => "more tests would risk exhausting memory",
         AdaptiveLimitChange.SharedBudgetCap => "sibling test processes collectively saturated the CPUs",
         _ => change.ToString(),
     };

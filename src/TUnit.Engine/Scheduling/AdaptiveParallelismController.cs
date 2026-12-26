@@ -24,10 +24,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
 #if NET
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMilliseconds(250);
 
-    // Nothing is measured for this long. The first seconds of a run are the runtime compiling
-    // the tests and fixtures coming up, which says nothing about the limit, and a test project
-    // that finishes within them pays for a parked thread and no more: reading the machine for
-    // the first time opens files and loads code while the tests need the CPUs (#7915).
+    // Delay CPU and throughput measurements until after startup compilation. Only
+    // adaptive sessions need a memory baseline before the first wave of tests.
     internal static readonly TimeSpan WarmUp = TimeSpan.FromSeconds(2);
 
     // Once the CPU time of child processes has been wanted, it is read for this long after.
@@ -244,6 +242,12 @@ internal sealed class AdaptiveParallelismController : IDisposable
 
         try
         {
+            var machine = limits.IsAdaptive ? MachineResourceSampler.Create() : null;
+            // Some tests may already hold slots when this thread starts. Count the
+            // entire first wave so their delayed allocations are included too.
+            var projection = new TestMemoryProjection();
+            projection.Observe(machine?.Sample().MemoryUsed, 0);
+
             // Woken at once when the run ends first, so Dispose never waits for the warm-up.
             if (_stopSignal.Wait(WarmUp))
             {
@@ -255,7 +259,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 _logger.LogDebug($"Adaptive parallelism enabled: limit starts at {limits.Initial} and moves between {limits.Minimum} and {limits.Maximum}");
             }
 
-            Sample(limits);
+            Sample(limits, machine, projection);
         }
         catch (Exception ex)
         {
@@ -285,7 +289,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
     [SupportedOSPlatform("windows")]
     [SupportedOSPlatform("linux")]
     [SupportedOSPlatform("macos")]
-    private void Sample(ParallelismLimits limits)
+    private void Sample(ParallelismLimits limits, MachineResourceSampler? machine, TestMemoryProjection projection)
     {
 #if NET9_0_OR_GREATER
         Func<TimeSpan> getProcessCpuTime = static () => Environment.CpuUsage.TotalTime;
@@ -298,7 +302,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
             return process.TotalProcessorTime;
         };
 #endif
-        var machine = MachineResourceSampler.Create();
+        machine ??= MachineResourceSampler.Create();
         machine?.Sample();
         var childProcesses = new ChildProcessLoadTracker(ProcessTreeCpuSampler.Create(), SamplesPerChildProcessSample);
         var saidChildProcessesUnavailable = false;
@@ -496,6 +500,8 @@ internal sealed class AdaptiveParallelismController : IDisposable
                 // limit allows, a higher limit would start nothing.
                 var hasUnmetDemand = _limiter.HasUnmetDemand(_limiterTrials?.HasQueuedTestsWithFreePlaces() ?? false);
 
+                var activeSlots = _limiter.HeldSlots;
+                var memoryCeiling = projection.Observe(machineLoad.MemoryUsed, activeSlots);
                 var wasPolicyBusy = policy.IsBusy;
                 AdaptiveDecision decision;
 
@@ -533,10 +539,11 @@ internal sealed class AdaptiveParallelismController : IDisposable
                         LimitReached = hasUnmetDemand,
                         TrialsBlocked = _limiterTrials?.IsBusy ?? false,
                         PressureElsewhere = pressureOwner is not null,
-                        OverLimit = _limiter.HeldSlots > _limiter.CurrentLimit,
+                        OverLimit = activeSlots > _limiter.CurrentLimit,
                         BudgetMembers = shareMembers,
                         SharedCeiling = _limiter.AdaptiveSharedCeiling,
-                        ActiveSlots = _limiter.HeldSlots,
+                        ActiveSlots = activeSlots,
+                        MemoryCeiling = memoryCeiling,
                     });
                 }
 
@@ -561,6 +568,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     knownLimit = limit;
 
                     if (decision.Change is AdaptiveLimitChange.MemoryPressure
+                        or AdaptiveLimitChange.ProjectedMemoryCap
                         or AdaptiveLimitChange.GcContention
                         or AdaptiveLimitChange.ContentionFailureBackoff
                         or AdaptiveLimitChange.ProbeRevertedForFailures)
@@ -829,6 +837,7 @@ internal sealed class AdaptiveParallelismController : IDisposable
                     break;
                 case AdaptiveLimitChange.MemoryPressure when belowStart:
                 case AdaptiveLimitChange.ContentionFailureBackoff when belowStart:
+                case AdaptiveLimitChange.ProjectedMemoryCap when belowStart:
                 case AdaptiveLimitChange.SharedBudgetCap when belowStart:
                     Current = change;
                     break;
