@@ -563,6 +563,17 @@ public class StaticPropertyHandlerCleanupTests
         }
     }
 
+    [Test]
+    public async Task Failed_Factory_Ownership_Keeps_Siblings_Of_A_Child_With_Invalid_Metadata()
+    {
+        var child = new ExternalObjectOwnershipTests.Initializer();
+        var root = new SharedPathNode(new InvalidMetadataChild(), new SharedPathNode(child));
+
+        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects([root], [], retainPartialGraphOnError: true);
+
+        await Assert.That(owned.Contains(child)).IsTrue();
+    }
+
     private sealed class InvalidMetadataChild : IAsyncInitializer
     {
         [InvalidMetadata]

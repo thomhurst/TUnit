@@ -561,65 +561,56 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         foreach (var value in injectedRoots)
             if (value is not null) injected.Add(value);
 
-        if (captured != null)
-        {
-            // Search captured edges by shortest distance from any root. A long alias can
-            // otherwise mark a parent visited at the cutoff and hide its reachable children.
-            var queue = new Queue<(object Item, int Depth)>();
-            Walk(collectInjected: true);
-            return Walk(collectInjected: false);
+        // Search by shortest distance from any root. A long alias can otherwise mark
+        // a parent visited at the depth limit and hide its reachable children.
+        var queue = new Queue<(object Item, int Depth)>();
+        RecurseFunc enqueue = (value, depth) => queue.Enqueue((value, depth));
+        Walk(collectInjected: true);
+        return Walk(collectInjected: false);
 
-            HashSet<object> Walk(bool collectInjected)
+        HashSet<object> Walk(bool collectInjected)
+        {
+            var reached = new HashSet<object>(roots, ReferenceComparer);
+            TryAddObjectFunc visit = (value, _) => (collectInjected || !injected.Contains(value)) && reached.Add(value);
+            TryAddObjectFunc recordInjection = (value, _) =>
             {
-                var reached = new HashSet<object>(roots, ReferenceComparer);
-                foreach (var root in reached) queue.Enqueue((root, 1));
-                while (queue.Count != 0)
+                injected.Add(value);
+                return reached.Add(value);
+            };
+
+            foreach (var root in reached) enqueue(root, 1);
+            while (queue.Count != 0)
+            {
+                var (item, depth) = queue.Dequeue();
+                if (!CheckRecursionDepth(item, depth)) continue;
+
+                if (captured != null)
                 {
-                    var (item, depth) = queue.Dequeue();
                     // A missing entry can reflect a failed getter. Never retry it during cleanup.
-                    if (depth > MaxRecursionDepth || !captured.Children.TryGetValue(item, out var edges)) continue;
+                    if (!captured.Children.TryGetValue(item, out var edges)) continue;
                     foreach (var (child, isInjected) in edges)
                     {
-                        if (collectInjected)
-                        {
-                            if (isInjected) injected.Add(child);
-                        }
-                        else if (injected.Contains(child)) continue;
-
-                        if (reached.Add(child)) queue.Enqueue((child, depth + 1));
+                        var add = collectInjected && isInjected ? recordInjection : visit;
+                        if (add(child, depth)) enqueue(child, depth + 1);
                     }
+                    continue;
                 }
-                return reached;
+
+                try
+                {
+                    if (!MayHaveNestedObjects(item.GetType())) continue;
+                    if (collectInjected)
+                        TraverseInjectableProperties(item, recordInjection, enqueue, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
+                    TraverseInitializerProperties(item, visit, enqueue, depth, default, retainPartialGraphOnError);
+                }
+                catch when (retainPartialGraphOnError && depth > 1)
+                {
+                    // Queued children run outside their parent's getter. Keep sibling ownership
+                    // if building a child's metadata fails during failed-factory cleanup.
+                }
             }
+            return reached;
         }
-
-        var visited = new HashSet<object>(ReferenceComparer);
-        bool Visit(object value, int _) => visited.Add(value);
-        bool AddInjected(object value, int _)
-        {
-            injected.Add(value);
-            return visited.Add(value);
-        }
-        void FindInjected(object value, int depth)
-        {
-            if (!CheckRecursionDepth(value, depth)) return;
-            if (!MayHaveNestedObjects(value.GetType())) return;
-            TraverseInjectableProperties(value, AddInjected, FindInjected, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
-            TraverseInitializerProperties(value, Visit, FindInjected, depth, default, retainPartialGraphOnError);
-        }
-        foreach (var root in roots)
-            if (visited.Add(root)) FindInjected(root, 1);
-
-        var owned = new HashSet<object>(roots, ReferenceComparer);
-        bool AddOwned(object value, int _) => !injected.Contains(value) && owned.Add(value);
-        void FindOwned(object value, int depth)
-        {
-            if (!CheckRecursionDepth(value, depth)) return;
-            if (!MayHaveNestedObjects(value.GetType())) return;
-            TraverseInitializerProperties(value, AddOwned, FindOwned, depth, default, retainPartialGraphOnError);
-        }
-        foreach (var root in roots) FindOwned(root, 1);
-        return owned;
     }
 
     /// <summary>

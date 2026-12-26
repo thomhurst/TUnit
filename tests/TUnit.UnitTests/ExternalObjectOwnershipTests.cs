@@ -314,6 +314,28 @@ public class ExternalObjectOwnershipTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Live_Ownership_Uses_The_Shortest_Path_To_A_Shared_Parent(bool injected, bool shortFirst)
+    {
+        var child = new Initializer();
+        Initializer parent = injected ? new InjectedHolder { Injected = child } : new AliasHolder { Alias = child };
+        var path = parent;
+        for (var i = 0; i < 50; i++) path = new AliasHolder { Alias = path };
+        var shortcut = new AliasHolder { Alias = parent };
+        object[] roots = shortFirst ? [shortcut, path] : [path, shortcut];
+        // A missed injection would let the ordinary alias claim the child for the scope.
+        if (injected) roots = [.. roots, new AliasHolder { Alias = child }];
+
+        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, []);
+
+        await Assert.That(owned.Contains(parent)).IsTrue();
+        await Assert.That(owned.Contains(child)).IsEqualTo(!injected);
+    }
+
+    [Test]
     public async Task Later_Snapshots_Keep_Previously_Registered_Dependencies_With_Their_Owner()
     {
         var service = new Service();
