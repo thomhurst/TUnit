@@ -10,7 +10,7 @@ internal static class MockEventsBuilder
         var writer = new CodeWriter();
         var safeName = MockImplBuilder.GetSafeName(model.FullyQualifiedName);
         var mockableType = MockImplBuilder.GetMockableTypeName(model);
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         var eventsTypeName = MockImplBuilder.GetGeneratedTypeName($"{safeName}_MockEvents", model);
 
@@ -25,7 +25,7 @@ internal static class MockEventsBuilder
         {
             // Lightweight struct holding engine reference — no allocation
             writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-            using (writer.Block($"{model.Visibility} readonly struct {eventsTypeName}{constraints}"))
+            using (writer.Block($"{model.Visibility} readonly struct {safeName}_MockEvents{typeParams}{constraints}"))
             {
                 writer.AppendLine($"internal readonly global::TUnit.Mocks.MockEngine<{mockableType}> Engine;");
                 writer.AppendLine();

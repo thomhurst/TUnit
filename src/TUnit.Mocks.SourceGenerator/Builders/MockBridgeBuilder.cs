@@ -31,7 +31,7 @@ internal static class MockBridgeBuilder
         {
             BuildBridgeInterface(writer, model, safeName, staticEngineTypeName);
             writer.AppendLine();
-            BuildStaticEngineClass(writer, model, staticEngineTypeName);
+            BuildStaticEngineClass(writer, model, safeName);
         }
 
         return writer.ToString();
@@ -39,7 +39,7 @@ internal static class MockBridgeBuilder
 
     private static void BuildBridgeInterface(CodeWriter writer, MockTypeModel model, string safeName, string staticEngineTypeName)
     {
-        var typeParams = MockImplBuilder.GetTypeParameterList(model);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(model);
         var constraints = MockImplBuilder.GetConstraintClauses(model);
 
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
@@ -77,11 +77,11 @@ internal static class MockBridgeBuilder
         }
     }
 
-    private static void BuildStaticEngineClass(CodeWriter writer, MockTypeModel model, string staticEngineTypeName)
+    private static void BuildStaticEngineClass(CodeWriter writer, MockTypeModel model, string safeName)
     {
         var constraints = MockImplBuilder.GetConstraintClauses(model);
         writer.AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        using (writer.Block($"internal static class {staticEngineTypeName}{constraints}"))
+        using (writer.Block($"internal static class {MockImplBuilder.GetGeneratedTypeDeclaration($"{safeName}StaticEngine", model)}{constraints}"))
         {
             writer.AppendLine("private static readonly global::System.Threading.AsyncLocal<global::TUnit.Mocks.IMockEngineAccess?> _engine = new();");
             writer.AppendLine();
@@ -97,7 +97,7 @@ internal static class MockBridgeBuilder
     {
         var signatureReturnType = (method.IsVoid && !method.IsAsync) ? "void" : method.ReturnType;
         var paramList = MockImplBuilder.GetParameterList(method);
-        var typeParams = MockImplBuilder.GetTypeParameterList(method);
+        var typeParams = MockImplBuilder.GetTypeParameterDeclarationList(method);
         var constraints = MockImplBuilder.GetConstraintClauses(method, forExplicitImplementation: true);
 
         writer.AppendLineIfNotEmpty(method.ObsoleteAttribute);
