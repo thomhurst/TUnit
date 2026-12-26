@@ -44,11 +44,11 @@ internal sealed class ObjectGraphDiscoveryService
     }
 
     public async ValueTask VisitTestInstanceGraphAsync(object instance, TestContext context,
-        ITestInstanceDispatcher? dispatcher, Func<ObjectGraph, CancellationToken, Task> visit, CancellationToken cancellationToken)
+        ITestInstancePropertyExecutor? executor, Func<ObjectGraph, CancellationToken, Task> visit, CancellationToken cancellationToken)
     {
         if (_discoverer is ObjectGraphDiscoverer discoverer)
         {
-            await discoverer.VisitTestInstanceGraphAsync(instance, context, dispatcher, visit, cancellationToken).ConfigureAwait(false);
+            await discoverer.VisitTestInstanceGraphAsync(instance, context, executor, visit, cancellationToken).ConfigureAwait(false);
             return;
         }
 

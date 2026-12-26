@@ -15,7 +15,7 @@ internal sealed partial class ObjectGraphDiscoverer
     private static readonly ConcurrentDictionary<Type, FixtureProperty[]> FixtureProperties = new();
 
     internal async ValueTask VisitTestInstanceGraphAsync(object instance, TestContext context,
-        ITestInstanceDispatcher? dispatcher, Func<ObjectGraph, CancellationToken, Task> visit, CancellationToken cancellationToken)
+        ITestInstancePropertyExecutor? executor, Func<ObjectGraph, CancellationToken, Task> visit, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var type = instance.GetType();
@@ -29,9 +29,9 @@ internal sealed partial class ObjectGraphDiscoverer
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var value = dispatcher == null || property.IsStatic
+                var value = executor == null || property.IsStatic
                     ? property.GetValue(instance)
-                    : await ReadPropertyAsync(dispatcher, context, property.GetValue, instance, cancellationToken).ConfigureAwait(false);
+                    : await ReadPropertyAsync(executor, context, property.GetValue, instance, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (value == null || (property.InitializerName != null && value is not IAsyncInitializer) || !visited.Add(value))
                 {
@@ -54,13 +54,13 @@ internal sealed partial class ObjectGraphDiscoverer
         await visit(new ObjectGraph(objectsByDepth), cancellationToken).ConfigureAwait(false);
     }
 
-    private static ValueTask<object?> ReadPropertyAsync(ITestInstanceDispatcher dispatcher, TestContext context,
+    private static ValueTask<object?> ReadPropertyAsync(ITestInstancePropertyExecutor executor, TestContext context,
         Func<object, object?> getter, object instance, CancellationToken cancellationToken)
     {
-        return dispatcher.DispatchAsync(context, () =>
+        return executor.GetTestInstanceProperty(context, () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return new ValueTask<object?>(getter(instance));
+            return getter(instance);
         }, context.SessionCancellationToken);
     }
 

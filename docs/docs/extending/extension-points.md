@@ -129,21 +129,17 @@ Each retry re-enters construction and follows TUnit's normal instance lifecycle.
 
 The assignment callback controls setters. During execution, TUnit can also read a fixture property to discover dependencies before initialization. The getter may return a different object from the value that was assigned. TUnit skips this read for injected strings, primitives, enums, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan` and `Guid`, including nullable forms of these value types.
 
-If a getter needs the fixture's dispatcher, implement `ITestInstanceDispatcher` on the selected executor. It extends `ITestInstanceExecutor` with `ValueTask<T> DispatchAsync<T>(TestContext, Func<ValueTask<T>>, CancellationToken)`. TUnit still calls the four lifecycle methods directly. It uses the generic callback for additional operations on the fixture, currently one dependency getter at a time.
+If a getter needs the fixture's execution context, implement `ITestInstancePropertyExecutor` on the selected executor. It extends `ITestInstanceExecutor` with `ValueTask<object?> GetTestInstanceProperty(TestContext, Func<object?>, CancellationToken)`. Executors implementing only `ITestInstanceExecutor` keep ordinary getter execution.
 
-Run the supplied operation exactly once in the fixture's execution context, await its completion and return its actual result, including null. The token is the session token. The same cancellation and deferred cleanup rules apply as for dispatched fixture initialization.
+Invoke the supplied getter exactly once in the fixture's execution context and return its actual result, including null. Await any work you start, even after cancellation. The token is the session token. The same cancellation and deferred cleanup rules apply as for dispatched fixture initialization.
 
-This covers instance getters read directly on the fixture during the injected-property and `IAsyncInitializer` passes, including inherited properties. A property eligible for both passes can be read twice. Static getters, nested getters and dependency initialization stay outside the callback. Executors implementing only `ITestInstanceExecutor` keep ordinary getter execution.
+TUnit calls the executor for instance getters it discovers and reads directly on the fixture during the injected-property and `IAsyncInitializer` passes, including inherited getters. The executor does not change which properties TUnit discovers. A property eligible for both passes can be read twice.
+
+Static getters, nested getters and dependency initialization and disposal stay outside the callback. A dependency can be shared by tests with different execution contexts. If it needs a UI thread, keep its getters free of UI access and dispatch the UI work explicitly during setup or cleanup.
 
 Reading a getter does not transfer disposal ownership. If the getter returns a different disposable initializer from the injected value, make sure the fixture or another owner disposes it. Leave objects already owned by TUnit or a DI scope to their existing owner.
 
-### Sharing a fixture dispatcher
-
-If all four lifecycle stages use the same dispatcher as the getters, derive from `TUnit.Core.TestInstanceDispatcher` and override `DispatchAsync<T>`. The base class forwards each stage once with the original context and session token. The result of construction is the original fixture. Implement `ITestExecutor` for the test body and, if needed, `IHookExecutor` for hooks.
-
-Each lifecycle method is virtual. For example, an adapter can override `DisposeTestInstance` to record cleanup errors around a single call to `base.DisposeTestInstance`. A cancelled session token must never prevent disposal of an owned fixture.
-
-**Avoid reentrancy.** The base method already calls `DispatchAsync<T>`. If you acquire a semaphore in the dispatcher and call the base method while holding it, the nested dispatch can wait forever for the same semaphore. Invoke the supplied action directly in the target context and await it before releasing the gate. If code can re-enter your dispatcher, handle calls from the owning context without queuing behind the active operation.
+**Avoid reentrancy.** If the executor serializes operations with a semaphore, invoke the getter directly in the target context. Queuing another dispatch behind the active operation can deadlock.
 
 Completing a task on the dispatcher thread can let TUnit's continuation run inline on that thread. If your executor uses a `TaskCompletionSource<T>` and needs to prevent this, use `TaskCreationOptions.RunContinuationsAsynchronously`.
 

@@ -353,9 +353,9 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
     {
         if (includeNestedObjects && ObjectGraphDiscoverer.MayHaveNestedObjects(obj.GetType()))
         {
-            if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstanceDispatcher dispatcher)
+            if (testContext.InternalDiscoveredTest?.TestExecutor is ITestInstancePropertyExecutor executor)
             {
-                var graph = await DiscoverWithDispatcherAsync(obj, testContext, dispatcher, cancellationToken);
+                var graph = await DiscoverWithExecutorAsync(obj, testContext, executor, cancellationToken);
                 await InitializeGraphAsync(graph, ObjectInitializer.InitializeAsync, cancellationToken);
             }
             else
@@ -410,8 +410,8 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         return ObjectInitializer.InitializeAsync(obj, cancellationToken);
     }
 
-    private async ValueTask<ObjectGraph> DiscoverWithDispatcherAsync(object instance, TestContext context,
-        ITestInstanceDispatcher dispatcher, CancellationToken cancellationToken)
+    private async ValueTask<ObjectGraph> DiscoverWithExecutorAsync(object instance, TestContext context,
+        ITestInstancePropertyExecutor executor, CancellationToken cancellationToken)
     {
         var testToken = context.Execution.CancellationToken;
         var token = testToken.CanBeCanceled ? testToken : cancellationToken;
@@ -419,7 +419,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // Only getter reads belong to the cancellable fixture operation. Initialize the
         // returned dependencies after leaving that operation, as before.
         await RunFixtureOperationAsync(context, token, () =>
-            _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(instance, context, dispatcher, (result, _) =>
+            _objectGraphDiscoveryService.VisitTestInstanceGraphAsync(instance, context, executor, (result, _) =>
             {
                 graph = result;
                 return Task.CompletedTask;

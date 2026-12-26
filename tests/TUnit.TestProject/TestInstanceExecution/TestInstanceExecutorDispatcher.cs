@@ -5,7 +5,7 @@ namespace TUnit.TestProject.TestInstanceExecution;
 
 // A framework-independent stand-in for a UI dispatcher. Each logical test owns one
 // thread, including all retry attempts, until its final registration cleanup.
-public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstanceDispatcher, ITestRegisteredEventReceiver
+public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstancePropertyExecutor, ITestRegisteredEventReceiver
 {
     public int Order => 0;
 
@@ -51,10 +51,10 @@ public sealed class TestInstanceExecutorDispatcher : ITestExecutor, ITestInstanc
     public ValueTask SetTestInstanceProperties(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) =>
         Execute(context, "executor:properties", action, cancellationToken);
 
-    public ValueTask<T> DispatchAsync<T>(TestContext context, Func<ValueTask<T>> action, CancellationToken cancellationToken)
+    public ValueTask<object?> GetTestInstanceProperty(TestContext context, Func<object?> action, CancellationToken cancellationToken)
     {
         CheckSessionToken(context, cancellationToken);
-        return TestInstanceExecutorState.For(context).Dispatcher!.InvokeAsync(action);
+        return TestInstanceExecutorState.For(context).Dispatcher!.InvokeAsync(() => new ValueTask<object?>(action()));
     }
 
     public ValueTask InitializeTestInstance(TestContext context, Func<ValueTask> action, CancellationToken cancellationToken) =>
