@@ -439,6 +439,45 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(unrelated.Reads).IsEqualTo(1);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Nondisposable_Fixture_Preserves_Scope_Ownership_For_Another_Tracker(bool cancel)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var service = new HiddenService();
+        if (cancel) service.OnRead = cancellation.Cancel;
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(NonDisposableRoot), PropertyName = "OtherTracker" + cancel,
+            PropertyType = typeof(NonDisposableRoot),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(service), service);
+                return Task.FromResult<object?>(new NonDisposableRoot());
+            }
+        };
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        tracker.TrackStaticLeaseObject(service.Child);
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token)).Throws<InvalidOperationException>();
+            if (cancel)
+                await Assert.That(failure?.GetBaseException()).IsTypeOf<OperationCanceledException>();
+            else
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            await tracker.ReleaseStaticLeaseObjectAsync(service.Child);
+        }
+
+        await Assert.That(service.Child.DisposeCount).IsEqualTo(1);
+    }
+
     private sealed class NonDisposableRoot : IAsyncInitializer
     {
         public IAsyncInitializer Child { get; } = new InvalidMetadataChild();

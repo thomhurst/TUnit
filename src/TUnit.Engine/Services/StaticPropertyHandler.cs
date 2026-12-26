@@ -154,10 +154,9 @@ internal sealed class StaticPropertyHandler
                                 foreach (var obj in level.Value) ranks[obj] = level.Key;
                             _trackedObjects.Sort((left, right) => ranks[left].CompareTo(ranks[right]));
                         }
-                        // Complete back-references and injected exclusions from the same
-                        // snapshot. On failure even the root can need a disposal owner.
-                        if (_context.EventsIfCreated?.DataRowScopes is { } scopes
-                            && (graph.Failure == null || _trackedObjects.Exists(static item => item is IDisposable or IAsyncDisposable)))
+                        // Another tracker can hold a scoped child even when this fixture
+                        // failed before acquiring any disposable leases.
+                        if (_context.EventsIfCreated?.DataRowScopes is { } scopes)
                         {
                             foreach (var owner in scopes.GetOwners())
                                 owner.CaptureStaticOwnership(graph);
