@@ -102,6 +102,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IFormatter_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IFormatter;M0:Format`0(0:string)|string;M1:Format`0(0:int)|string;M2:Format`0(0:string~0:string)|string;M3:Format`0(0:string~0:string~0:string)|string;";
         public static IFormatter_Format_M0_MockCall Format(this global::TUnit.Mocks.Mock<global::IFormatter> mock, global::TUnit.Mocks.Arguments.Arg<string> value)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { value.Matcher };
@@ -267,7 +268,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IFormatter_Format_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IFormatter_Format_M0_MockCall, string>
     {
-        internal IFormatter_Format_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IFormatter_Format_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -295,7 +296,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IFormatter_Format_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<IFormatter_Format_M1_MockCall, string>
     {
-        internal IFormatter_Format_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IFormatter_Format_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -323,7 +324,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IFormatter_Format_M2_MockCall : global::TUnit.Mocks.MockMethodCallBase<IFormatter_Format_M2_MockCall, string>
     {
-        internal IFormatter_Format_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IFormatter_Format_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -351,7 +352,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IFormatter_Format_M3_MockCall : global::TUnit.Mocks.MockMethodCallBase<IFormatter_Format_M3_MockCall, string>
     {
-        internal IFormatter_Format_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IFormatter_Format_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

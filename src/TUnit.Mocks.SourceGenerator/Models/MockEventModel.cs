@@ -71,6 +71,13 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
     /// </summary>
     public EquatableArray<MockParameterModel> RaiseParameterList { get; init; } = EquatableArray<MockParameterModel>.Empty;
 
+    /// <summary>
+    /// Whether every raise-parameter type can legally appear in a <c>public</c> member declaration.
+    /// False when a parameter's type (or a type argument of it) is internal — a public raiser
+    /// interface would then fail with CS0051, so the contract must stay internal.
+    /// </summary>
+    public bool RaiseParametersPubliclyNameable { get; init; } = true;
+
     /// <summary>The C# attribute syntax to copy onto generated event forwards when the
     /// source event carries <see cref="System.ObsoleteAttribute"/>. Empty when not obsolete.</summary>
     public string ObsoleteAttribute { get; init; } = "";
@@ -88,6 +95,7 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             && OverrideAccessModifier == other.OverrideAccessModifier
             && IsStaticAbstract == other.IsStaticAbstract
             && IsSignatureAccessibleFromAssembly == other.IsSignatureAccessibleFromAssembly
+            && RaiseParametersPubliclyNameable == other.RaiseParametersPubliclyNameable
             && OwnerTypeIndex == other.OwnerTypeIndex
             && RaiseParameterList == other.RaiseParameterList
             && ObsoleteAttribute == other.ObsoleteAttribute;
@@ -106,6 +114,7 @@ internal sealed record MockEventModel : IEquatable<MockEventModel>
             hash = hash * 31 + AdditionalExplicitInterfaceNames.GetHashCode();
             hash = hash * 31 + OverrideAccessModifier.GetHashCode();
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
+            hash = hash * 31 + RaiseParametersPubliclyNameable.GetHashCode();
             hash = hash * 31 + ObsoleteAttribute.GetHashCode();
             hash = hash * 31 + OwnerTypeIndex;
             return hash;

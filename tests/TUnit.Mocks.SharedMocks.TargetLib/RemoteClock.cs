@@ -31,4 +31,14 @@ public static class SharedMocks
     // Generates RemoteBox<int>.Mock(string) only: class mocks keep their constructed type, so the
     // extension does not apply to RemoteBox<string>.
     public static object CreateRemoteBox() => RemoteBox<int>.Mock("int-box");
+
+    // Generates the public GuardedClock member surface in this assembly. The class carries an
+    // internal virtual member that consumes member id 0 here; see ReuseSurfaceTypes.cs.
+    public static object CreateGuardedClock() => Mock.Of<GuardedClock>();
+
+    // Generates the typed-raise (ref-parameter) event surface; see ReuseSurfaceTypes.cs.
+    public static object CreateRefEvents() => IRefEvents.Mock();
+
+    // Generates the non-span ref-struct out-parameter surface; see ReuseSurfaceTypes.cs.
+    public static object CreateRations() => IRations.Mock();
 }

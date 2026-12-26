@@ -94,6 +94,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IDialogReference_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IDialogReference;M0:GetReturnValueAsync`1()|global::System.Threading.Tasks.Task<T?>;";
         public static IDialogReference_GetReturnValueAsync_M0_MockCall<T> GetReturnValueAsync<T>(this global::TUnit.Mocks.Mock<global::IDialogReference> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -151,7 +152,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDialogReference_GetReturnValueAsync_M0_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IDialogReference_GetReturnValueAsync_M0_MockCall<T>, T?>
     {
-        internal IDialogReference_GetReturnValueAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IDialogReference_GetReturnValueAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -398,6 +399,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IDialogService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IDialogService;M0:UpdateDialogAsync`1(0:string~0:global::DialogParameters<TData>)|global::System.Threading.Tasks.Task<global::IDialogReference?>;M1:ShowDialogAsync`1(0:object~0:global::DialogParameters)|global::System.Threading.Tasks.Task<global::IDialogReference>;E:OnShow|global::System.Action<global::IDialogReference, global::System.Type?, global::DialogParameters, object>?";
         public static IDialogService_UpdateDialogAsync_M0_MockCall<TData> UpdateDialogAsync<TData>(this global::TUnit.Mocks.Mock<global::IDialogService> mock, global::TUnit.Mocks.Arguments.Arg<string> id, global::TUnit.Mocks.Arguments.Arg<global::DialogParameters<TData>> parameters) where TData : class
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { id.Matcher, parameters.Matcher };
@@ -510,7 +512,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDialogService_UpdateDialogAsync_M0_MockCall<TData> : global::TUnit.Mocks.MockMethodCallBase<IDialogService_UpdateDialogAsync_M0_MockCall<TData>, global::IDialogReference?> where TData : class
     {
-        internal IDialogService_UpdateDialogAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IDialogService_UpdateDialogAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -596,7 +598,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDialogService_ShowDialogAsync_M1_MockCall<TDialog> : global::TUnit.Mocks.MockMethodCallBase<IDialogService_ShowDialogAsync_M1_MockCall<TDialog>, global::IDialogReference> where TDialog : global::IDialogContentComponent
     {
-        internal IDialogService_ShowDialogAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IDialogService_ShowDialogAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>

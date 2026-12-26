@@ -108,6 +108,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IFoo_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IFoo;M0:DoSomethingAsync`1()|global::System.Threading.Tasks.Task<T?>;M1:GetValue`1()|T?;M2:GetPair`1()|(T?, string);";
         public static IFoo_DoSomethingAsync_M0_MockCall<T> DoSomethingAsync<T>(this global::TUnit.Mocks.Mock<global::IFoo> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -177,7 +178,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IFoo_DoSomethingAsync_M0_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IFoo_DoSomethingAsync_M0_MockCall<T>, T?>
     {
-        internal IFoo_DoSomethingAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IFoo_DoSomethingAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>

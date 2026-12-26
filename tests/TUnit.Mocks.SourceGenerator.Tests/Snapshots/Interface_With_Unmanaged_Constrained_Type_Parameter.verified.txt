@@ -75,6 +75,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IConstrainedSource_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IConstrainedSource<T>;M0:Get`0()|T;";
         public static global::TUnit.Mocks.MockMethodCall<T> Get<T>(this global::TUnit.Mocks.Mock<global::IConstrainedSource<T>> mock) where T : unmanaged, global::System.IDisposable
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -244,6 +245,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class ISnapshotSource_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::ISnapshotSource<T>;M0:Fill`0(2:T)|void;";
         public static ISnapshotSource_T__Fill_M0_MockCall<T> Fill<T>(this global::TUnit.Mocks.Mock<global::ISnapshotSource<T>> mock, global::TUnit.Mocks.Arguments.Arg<T> snapshot) where T : unmanaged
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { snapshot.Matcher };
@@ -301,7 +303,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class ISnapshotSource_T__Fill_M0_MockCall<T> : global::TUnit.Mocks.VoidMockMethodCallBase<ISnapshotSource_T__Fill_M0_MockCall<T>> where T : unmanaged
     {
-        internal ISnapshotSource_T__Fill_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public ISnapshotSource_T__Fill_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>

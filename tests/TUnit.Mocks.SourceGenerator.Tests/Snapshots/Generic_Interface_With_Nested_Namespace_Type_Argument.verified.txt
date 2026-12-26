@@ -91,6 +91,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Sandbox_IService_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::Sandbox.IService<T>;M0:GetConfig`0()|T;M1:Apply`0(0:T)|void;";
         public static global::TUnit.Mocks.MockMethodCall<T> GetConfig<T>(this global::TUnit.Mocks.Mock<global::Sandbox.IService<T>> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -161,7 +162,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class Sandbox_IService_T__Apply_M1_MockCall<T> : global::TUnit.Mocks.VoidMockMethodCallBase<Sandbox_IService_T__Apply_M1_MockCall<T>>
     {
-        internal Sandbox_IService_T__Apply_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public Sandbox_IService_T__Apply_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>

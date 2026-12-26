@@ -34,6 +34,15 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
     /// that member already generates it, and a second copy would be a duplicate overload (CS0111).
     /// </summary>
     public bool IsSharedSlotAlias { get; init; }
+    /// <summary>
+    /// For a <see cref="IsSharedSlotAlias"/> member in a multi-type union: the
+    /// <see cref="OwnerTypeIndex"/> of the member whose ids this alias shares (0 = the primary's
+    /// member, the common case). Secondary deconfliction records id moves by value, so an alias
+    /// may only follow a move keyed by its id when the partner is itself secondary — a primary
+    /// partner keeps its remapped id, and a same-valued secondary move would otherwise strand the
+    /// alias on a slot the primary's setups never configure (#7974 review).
+    /// </summary>
+    public int SharedSlotPartnerOwnerTypeIndex { get; init; }
     public int SetterMemberId { get; init; }
     public bool IsIndexer { get; init; }
     public bool IsGenericMethod { get; init; }
@@ -189,6 +198,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             && HasSetter == other.HasSetter
             && IsInitOnly == other.IsInitOnly
             && IsSharedSlotAlias == other.IsSharedSlotAlias
+            && SharedSlotPartnerOwnerTypeIndex == other.SharedSlotPartnerOwnerTypeIndex
             && SetterMemberId == other.SetterMemberId
             && IsIndexer == other.IsIndexer
             && IsGenericMethod == other.IsGenericMethod
@@ -240,6 +250,7 @@ internal sealed record MockMemberModel : IEquatable<MockMemberModel>
             hash = hash * 31 + AutoMockByValueTypeParameters.GetHashCode();
             hash = hash * 31 + IsSignatureAccessibleFromAssembly.GetHashCode();
             hash = hash * 31 + OwnerTypeIndex;
+            hash = hash * 31 + SharedSlotPartnerOwnerTypeIndex;
             hash = hash * 31 + IsReturnTypeStaticAbstractInterface.GetHashCode();
             hash = hash * 31 + (ExplicitInterfaceName?.GetHashCode() ?? 0);
             hash = hash * 31 + ExplicitInterfaceCanDelegate.GetHashCode();

@@ -290,6 +290,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class TestNamespace_IInvoker_TContext__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::TestNamespace.IInvoker<TContext>;M0:Invoke`1(0:object)|TResult;M1:RoundTrip`1(0:TContext~0:TState)|TState;M2:Count`0()|int;";
         extension<TContext>(global::TUnit.Mocks.Mock<global::TestNamespace.IInvoker<TContext>> mock)
         {
             public TestNamespace_IInvoker_TContext__Invoke_M0_MockCall<TResult, TContext> Invoke<TResult>(global::TUnit.Mocks.Arguments.Arg<object> message)
@@ -439,7 +440,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IInvoker_TContext__Invoke_M0_MockCall<TResult, TContext> : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_IInvoker_TContext__Invoke_M0_MockCall<TResult, TContext>, TResult>
     {
-        internal TestNamespace_IInvoker_TContext__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IInvoker_TContext__Invoke_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -467,7 +468,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class TestNamespace_IInvoker_TContext__RoundTrip_M1_MockCall<TState, TContext> : global::TUnit.Mocks.MockMethodCallBase<TestNamespace_IInvoker_TContext__RoundTrip_M1_MockCall<TState, TContext>, TState> where TState : struct
     {
-        internal TestNamespace_IInvoker_TContext__RoundTrip_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public TestNamespace_IInvoker_TContext__RoundTrip_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

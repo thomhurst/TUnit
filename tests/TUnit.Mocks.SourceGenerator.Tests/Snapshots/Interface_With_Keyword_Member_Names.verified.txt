@@ -105,6 +105,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IEscapedNames_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IEscapedNames;P0:class[]|int;M1:record`0()|string;M2:event`0(0:int)|void;M3:namespace`0(0:int~0:int)|int;";
         public static global::TUnit.Mocks.MockMethodCall<string> record(this global::TUnit.Mocks.Mock<global::IEscapedNames> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -216,7 +217,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEscapedNames_event_M2_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<IEscapedNames_event_M2_MockCall>
     {
-        internal IEscapedNames_event_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IEscapedNames_event_M2_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Execute a typed callback using the actual method parameters.</summary>
@@ -237,7 +238,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IEscapedNames_namespace_M3_MockCall : global::TUnit.Mocks.MockMethodCallBase<IEscapedNames_namespace_M3_MockCall, int>
     {
-        internal IEscapedNames_namespace_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IEscapedNames_namespace_M3_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

@@ -119,6 +119,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IServiceFactory_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IServiceFactory;M0:GetName`0()|string;M1:CreateDefaultConfig`0()|global::ClientConfig;P2:ServiceId[]|string;S3:ServiceId[]|string;";
         public static global::TUnit.Mocks.MockMethodCall<string> GetName(this global::TUnit.Mocks.Mock<global::IServiceFactoryMockable> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

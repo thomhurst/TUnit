@@ -81,6 +81,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IConflictA_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IConflictA;P0:Tag[]|string;";
         extension(global::TUnit.Mocks.Mock<global::IConflictA> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<string> Tag
@@ -241,6 +242,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IConflictA__IConflictB_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IConflictA;P0:IConflictB_Tag[]|int;";
         [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
         internal static int __Id(global::TUnit.Mocks.MockEngine<global::IConflictA> engine, int localId)
         {

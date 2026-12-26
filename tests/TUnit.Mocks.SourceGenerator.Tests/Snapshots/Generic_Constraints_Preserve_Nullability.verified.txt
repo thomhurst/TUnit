@@ -122,6 +122,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IService;M0:Get`1(0:string)|global::System.Threading.Tasks.Task<T>;M1:Base`1()|T;M2:Required`1()|T;M3:Value`1()|T?;M4:Unmanaged`1()|T;";
         public static IService_Get_M0_MockCall<T> Get<T>(this global::TUnit.Mocks.Mock<global::IService> mock, global::TUnit.Mocks.Arguments.Arg<string> key) where T : class?
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher };
@@ -210,7 +211,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IService_Get_M0_MockCall<T> : global::TUnit.Mocks.MockMethodCallBase<IService_Get_M0_MockCall<T>, T> where T : class?
     {
-        internal IService_Get_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
+        public IService_Get_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers, global::System.Collections.Immutable.ImmutableArray<global::System.Type> typeArguments)
             : base(engine, memberId, memberName, matchers, typeArguments) { }
 
         /// <summary>Configure a fixed return value.</summary>

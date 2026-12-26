@@ -93,6 +93,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IPagedResult_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IPagedResult<T>;P0:TotalCount[]|int;P1:PageSize[]|int;M2:GetEnumerator`0()|global::System.Collections.Generic.IEnumerator<T>;";
         public static global::TUnit.Mocks.MockMethodCall<global::System.Collections.Generic.IEnumerator<T>> GetEnumerator<T>(this global::TUnit.Mocks.Mock<global::IPagedResult<T>> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

@@ -108,6 +108,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IBufferProcessor_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IBufferProcessor;M0:Process`0(0:global::System.ReadOnlySpan<byte>)|void;M1:Parse`0(0:global::System.ReadOnlySpan<char>)|int;M2:GetName`0()|string;";
         #if NET9_0_OR_GREATER
         public static global::TUnit.Mocks.VoidMockMethodCall Process(this global::TUnit.Mocks.Mock<global::IBufferProcessor> mock, global::TUnit.Mocks.Arguments.RefStructArg<global::System.ReadOnlySpan<byte>> data)
         {

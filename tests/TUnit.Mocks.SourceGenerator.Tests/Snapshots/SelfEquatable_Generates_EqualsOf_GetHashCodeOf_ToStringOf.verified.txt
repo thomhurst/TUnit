@@ -111,6 +111,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class SelfEquatableSnapshot_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::SelfEquatableSnapshot;M0:Equals`0(0:global::SelfEquatableSnapshot?)|bool;M1:Equals`0(0:object?)|bool;M2:GetHashCode`0()|int;M3:ToString`0()|string;";
         public static SelfEquatableSnapshot_Equals_M0_MockCall EqualsOf(this global::TUnit.Mocks.Mock<global::SelfEquatableSnapshot> mock, global::TUnit.Mocks.Arguments.Arg<global::SelfEquatableSnapshot?> other)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { other.Matcher };
@@ -206,7 +207,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class SelfEquatableSnapshot_Equals_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<SelfEquatableSnapshot_Equals_M0_MockCall, bool>
     {
-        internal SelfEquatableSnapshot_Equals_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public SelfEquatableSnapshot_Equals_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -234,7 +235,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class SelfEquatableSnapshot_Equals_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<SelfEquatableSnapshot_Equals_M1_MockCall, bool>
     {
-        internal SelfEquatableSnapshot_Equals_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public SelfEquatableSnapshot_Equals_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>

@@ -6,6 +6,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class RealClass_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::RealClass;M0:Describe`0()|string;";
         public static global::TUnit.Mocks.MockMethodCall<string> Describe(this global::TUnit.Mocks.Mock<global::RealClass> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

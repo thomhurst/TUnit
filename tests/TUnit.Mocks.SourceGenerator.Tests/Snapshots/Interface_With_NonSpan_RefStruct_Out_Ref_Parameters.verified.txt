@@ -114,6 +114,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class Sandbox_ICursorParser_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::Sandbox.ICursorParser;M0:TryRead`0(0:string~1:global::Sandbox.Cursor)|bool;M1:Advance`0(2:global::Sandbox.Cursor)|void;";
         public static Sandbox_ICursorParser_TryRead_M0_MockCall TryRead(this global::TUnit.Mocks.Mock<global::Sandbox.ICursorParser> mock, global::TUnit.Mocks.Arguments.Arg<string> input)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { input.Matcher };
@@ -192,7 +193,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class Sandbox_ICursorParser_TryRead_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<Sandbox_ICursorParser_TryRead_M0_MockCall, bool>
     {
-        internal Sandbox_ICursorParser_TryRead_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public Sandbox_ICursorParser_TryRead_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a typed computed return value using the actual method parameters.</summary>
@@ -223,7 +224,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class Sandbox_ICursorParser_Advance_M1_MockCall : global::TUnit.Mocks.VoidMockMethodCallBase<Sandbox_ICursorParser_Advance_M1_MockCall>
     {
-        internal Sandbox_ICursorParser_Advance_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public Sandbox_ICursorParser_Advance_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Sets the 'cursor' ref parameter to the specified value when this setup matches.</summary>

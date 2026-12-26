@@ -83,6 +83,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IDeprecatedApi_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IDeprecatedApi;M0:WithDiagnosticId`0()|string?;";
         public static global::TUnit.Mocks.MockMethodCall<string?> WithDiagnosticId(this global::TUnit.Mocks.Mock<global::IDeprecatedApi> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();

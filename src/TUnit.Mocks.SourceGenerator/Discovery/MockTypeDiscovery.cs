@@ -234,6 +234,10 @@ internal static class MockTypeDiscovery
 
         // Per additional interface: compute the standalone→union member-ID map (registered on the
         // engine by the factory) and build the pair model that generates the shared setup surface.
+        // A reused primary surface carries the referenced assembly's member ids, so the union's
+        // primary-part slots must be remapped to dispatch those same ids before the maps are
+        // computed against them.
+        multiTypeModel = MockSurfaceReuse.RemapUnionForReusedPrimary(multiTypeModel, singleTypeModel, compilation);
         var surfaceContext = SecondarySurfaceFactory.CreateContext(multiTypeModel, singleTypeModel);
         var mapsBuilder = ImmutableArray.CreateBuilder<EquatableArray<int>>(additionalTypes.Count);
         var pairModels = new List<MockTypeModel>();
@@ -480,7 +484,7 @@ internal static class MockTypeDiscovery
             EquatableArray<MockConstructorModel>.Empty);
         methodModel = delegateMethods.AsImmutableArray()[0];
 
-        return new MockTypeModel
+        var model = new MockTypeModel
         {
             FullyQualifiedName = delegateType.GetFullyQualifiedName(),
             OpenGenericTypeOfExpression = delegateType.GetOpenGenericTypeOfExpression(),
@@ -498,6 +502,9 @@ internal static class MockTypeDiscovery
             IsPublic = TypeAccessibility.IsEffectivelyPublic(delegateType),
             UseFallbackNamespace = MockNamespaceConflictDetector.HasConflict(compilation, delegateType),
         };
+
+        // Same cross-assembly reuse as regular mocks — see CreateSingleTypeModel.
+        return MockSurfaceReuse.Decide(model, delegateType, compilation);
     }
 
     private static ImmutableArray<MockTypeModel> BuildModelWithTransitiveDependencies(
@@ -598,7 +605,7 @@ internal static class MockTypeDiscovery
         properties = WithoutRefStructUnsafeAutoMocks(namedType, properties, methods, constructors);
         methods = safeMethods;
 
-        return new MockTypeModel
+        var model = new MockTypeModel
         {
             FullyQualifiedName = namedType.GetFullyQualifiedName(),
             OpenGenericTypeOfExpression = namedType.GetOpenGenericTypeOfExpression(),
@@ -623,6 +630,14 @@ internal static class MockTypeDiscovery
             IsPublic = TypeAccessibility.IsEffectivelyPublic(namedType),
             UseFallbackNamespace = MockNamespaceConflictDetector.HasConflict(compilation, namedType)
         };
+
+        // The member surface class this model would emit may already be declared by a referenced
+        // assembly that mocks the same type; emitting a second copy makes every setup call
+        // ambiguous (CS0121). Whether the referenced surface may be reused instead — and this
+        // model's member ids remapped onto it — is decided by MockSurfaceReuse from a surface
+        // fingerprint, the mocked type's symbol identity, and the cross-assembly contracts reuse
+        // depends on. See MockTypeModel.MemberSurfaceDeclaredElsewhere.
+        return MockSurfaceReuse.Decide(model, namedType, compilation);
     }
 
     /// <summary>
@@ -716,7 +731,12 @@ internal static class MockTypeDiscovery
                 HasReferenceTypeConstraint = tp.HasReferenceTypeConstraint,
                 IsReferenceType = tp.IsReferenceType,
                 HasValueTypeConstraint = tp.HasValueTypeConstraint,
-                HasAnnotatedNullableUsage = false
+                HasAnnotatedNullableUsage = false,
+                // The raiser interfaces restate this clause on their own declarations; a constraint
+                // naming an internal type cannot sit on a public interface (CS0703), so
+                // EventRaiserBuilder keeps those contracts internal, like it does for internal
+                // raise parameter types (#7974 review).
+                ConstraintsPubliclyNameable = tp.ConstraintTypes.All(TypeAccessibility.IsEffectivelyPublic)
             })
             .ToImmutableArray();
     }

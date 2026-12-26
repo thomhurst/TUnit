@@ -114,6 +114,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IDynamicService_MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IDynamicService;M0:GetAsync`0()|global::System.Threading.Tasks.Task<dynamic>;M1:ComputeAsync`0()|global::System.Threading.Tasks.ValueTask<dynamic>;";
         public static IDynamicService_GetAsync_M0_MockCall GetAsync(this global::TUnit.Mocks.Mock<global::IDynamicService> mock)
         {
             var matchers = global::System.Array.Empty<global::TUnit.Mocks.Arguments.IArgumentMatcher>();
@@ -177,7 +178,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDynamicService_GetAsync_M0_MockCall : global::TUnit.Mocks.MockMethodCallBase<IDynamicService_GetAsync_M0_MockCall, dynamic>
     {
-        internal IDynamicService_GetAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IDynamicService_GetAsync_M0_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>
@@ -215,7 +216,7 @@ namespace TUnit.Mocks.Generated
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public sealed class IDynamicService_ComputeAsync_M1_MockCall : global::TUnit.Mocks.MockMethodCallBase<IDynamicService_ComputeAsync_M1_MockCall, dynamic>
     {
-        internal IDynamicService_ComputeAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
+        public IDynamicService_ComputeAsync_M1_MockCall(global::TUnit.Mocks.IMockEngineAccess engine, int memberId, string memberName, global::TUnit.Mocks.Arguments.IArgumentMatcher[] matchers)
             : base(engine, memberId, memberName, matchers, default) { }
 
         /// <summary>Configure a fixed return value.</summary>

@@ -75,6 +75,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IChild_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IChild<T>;P0:Value[]|T;";
         extension<T>(global::TUnit.Mocks.Mock<global::IChild<T>> mock)
         {
             public global::TUnit.Mocks.PropertyMockCall<T> Value
@@ -236,6 +237,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IIndexedLookup_T__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IIndexedLookup<T>;P0:this[0:int]|global::IChild<T>;";
         public static global::TUnit.Mocks.MockMethodCall<global::IChild<T>> Item<T>(this global::TUnit.Mocks.Mock<global::IIndexedLookup<T>> mock, global::TUnit.Mocks.Arguments.Arg<int> index)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { index.Matcher };
@@ -404,6 +406,7 @@ namespace TUnit.Mocks.Generated
 {
     public static class IndexedBase_int__MockMemberExtensions
     {
+        public const string MemberSurfaceFingerprint = "mock-surface-v1;t=global::IndexedBase<int>;P0:this[0:string]|global::IChild<int>;P1:this[0:int]|global::IChild<int>;";
         public static global::TUnit.Mocks.MockMethodCall<global::IChild<int>> Item(this global::TUnit.Mocks.Mock<global::IndexedBase<int>> mock, global::TUnit.Mocks.Arguments.Arg<string> key)
         {
             var matchers = new global::TUnit.Mocks.Arguments.IArgumentMatcher[] { key.Matcher };
