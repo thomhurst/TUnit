@@ -412,23 +412,16 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             if (blocker.Name != property.Name || !compilation.ClassifyConversion(blocker.Type, property.Type).IsIdentity)
                 continue;
 
-            string? replacementOwner = null;
-            if (blocker.GetMethod is { } replacement)
-            {
-                // Skipping an obsolete getter must not erase a valid ancestor registration.
-                if (blocker.IsObsoleteError() || replacement.IsObsoleteError() ||
-                    !compilation.IsSymbolAccessibleWithin(blocker.ContainingType, compilation.Assembly) ||
-                    !CanReferenceType(compilation, blocker.ContainingType))
-                    return false;
-                replacementOwner = $"typeof({blocker.ContainingType.GloballyQualified()})";
-            }
-            else if (depth != 0)
-            {
-                // An inherited setter can itself be hidden by a nearer internal getter
-                // missing from the reference assembly. Preserve the setter's actual owner.
-                replacementOwner = DeclaringTypeExpression(compilation, target, blocker.ContainingType, depth);
-            }
+            // Skipping an obsolete getter must not erase a valid ancestor registration.
+            if (blocker.GetMethod is { } replacement &&
+                (blocker.IsObsoleteError() || replacement.IsObsoleteError() || blocker.ContainingType.IsObsoleteError()))
+                return false;
 
+            // A nearer internal getter can be missing from the reference assembly.
+            // Preserve the actual declaring type even when the base needs an extern alias.
+            var replacementOwner = depth == 0 && blocker.GetMethod == null
+                ? null
+                : DeclaringTypeExpression(compilation, target, blocker.ContainingType, depth);
             var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
             hidden.Add((property.Name, propertyTypeName, declaredOnly, replacementOwner));
             if (!declaredOnly)

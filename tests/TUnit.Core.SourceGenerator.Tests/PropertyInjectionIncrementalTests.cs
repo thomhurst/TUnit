@@ -269,11 +269,13 @@ public class PropertyInjectionIncrementalTests
             {
                 public new IAsyncInitializer Child => null;
                 public IAsyncInitializer Other => null;
+                public IAsyncInitializer Forwarded => null;
                 public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
             }
             public class Middle : Restored
             {
                 protected new IAsyncInitializer Other { set { } }
+                protected new IAsyncInitializer Forwarded => base.Forwarded;
             }
             """));
         var compilation = CreateCompilation().RemoveAllSyntaxTrees()
@@ -292,6 +294,7 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(source).Contains("DeclaringType = typeof(global::Generic<");
         await Assert.That(source).Contains(").BaseType!.BaseType!,");
         await Assert.That(source).Contains(").BaseType!.GetProperty(\"Other\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(source).Contains(").BaseType!.GetProperty(\"Forwarded\", global::System.Reflection.BindingFlags.DeclaredOnly");
     }
 
     [Test]
