@@ -76,6 +76,8 @@ internal sealed class DisposalCoordinatingHost(IHost inner) : IHost, IAsyncDispo
         catch (Exception exception)
         {
             _disposed.TrySetException(exception);
+            // The initiating caller gets the exception directly. There may be no other waiter.
+            _ = _disposed.Task.Exception;
             throw;
         }
         finally
@@ -117,6 +119,8 @@ internal sealed class DisposalCoordinatingHost(IHost inner) : IHost, IAsyncDispo
         catch (Exception exception)
         {
             _disposed.TrySetException(exception);
+            // The initiating caller gets the exception directly. There may be no other waiter.
+            _ = _disposed.Task.Exception;
             throw;
         }
         finally
