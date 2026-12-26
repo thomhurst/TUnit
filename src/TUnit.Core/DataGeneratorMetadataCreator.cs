@@ -243,7 +243,8 @@ internal static class DataGeneratorMetadataCreator
         TestContext? testContext = null,
         object? testClassInstance = null,
         TestContextEvents? events = null,
-        ConcurrentDictionary<string, object?>? objectBag = null)
+        ConcurrentDictionary<string, object?>? objectBag = null,
+        PropertyInfo? readableProperty = null)
     {
         var propertyMetadata = new PropertyMetadata
         {
@@ -252,7 +253,7 @@ internal static class DataGeneratorMetadataCreator
             ClassMetadata = GetClassMetadataForType(containingType),
             Type = property.PropertyType,
             ReflectionInfo = property,
-            Getter = parent => property.GetValue(parent),
+            Getter = parent => (readableProperty ?? property) is { CanRead: true } readable ? readable.GetValue(parent) : null,
             ContainingTypeMetadata = GetClassMetadataForType(containingType)
         };
 

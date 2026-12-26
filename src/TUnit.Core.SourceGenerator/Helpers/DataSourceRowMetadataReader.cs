@@ -62,21 +62,7 @@ internal static class DataSourceRowMetadataReader
             return true;
         }
 
-        return compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) && !IsObsoleteError(property) && !IsObsoleteError(getter);
-
-        static bool IsObsoleteError(ISymbol symbol)
-        {
-            foreach (var attribute in symbol.GetAttributes())
-            {
-                if (attribute.AttributeClass is { Name: "ObsoleteAttribute", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }
-                    && attribute.ConstructorArguments is [_, { Value: true }])
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
+        return compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) && !property.IsObsoleteError() && !getter.IsObsoleteError();
     }
 
     // Mirrors the reflection fallback, which takes the value `as` the expected type.

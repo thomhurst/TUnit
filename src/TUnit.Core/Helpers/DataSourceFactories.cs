@@ -324,7 +324,7 @@ public static class DataSourceFactories
     private static TupleRowBinding GetTupleRowBinding(DataGeneratorMetadata dataGeneratorMetadata)
         => dataGeneratorMetadata.MembersToGenerate switch
         {
-            [PropertyMetadata property] when TupleHelper.IsTupleType(property.Type) => TupleRowBinding.PreserveWhole,
+            [PropertyMetadata property] when TupleHelper.IsTupleType(Nullable.GetUnderlyingType(property.Type) ?? property.Type) => TupleRowBinding.PreserveWhole,
             [ParameterMetadata parameter] when TupleHelper.IsTupleType(parameter.Type) => TupleRowBinding.PreserveUnlessInitializer,
             // Generated metadata erases a sole (T, string) parameter of an open generic class to object but keeps its
             // tuple shape, which the row must keep too (#7367).

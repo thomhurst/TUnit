@@ -26,6 +26,10 @@ internal static class TupleValueResolver
             return null;
         }
 
+        // Nullable tuples box as their underlying ValueTuple. Keep the nullable type
+        // in injection metadata for exact property and setter lookup.
+        propertyType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+
         // Handle non-tuple properties
         if (!TupleFactory.IsTupleType(propertyType))
         {

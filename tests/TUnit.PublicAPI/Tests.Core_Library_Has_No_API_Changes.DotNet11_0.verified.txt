@@ -2123,7 +2123,9 @@ namespace .Discovery
     public sealed class InitializerPropertyInfo
     {
         public InitializerPropertyInfo() { }
+        public ? DeclaringType { get; init; }
         public required <object, object?> GetValue { get; init; }
+        public bool IsFallback { get; init; }
         public required string PropertyName { get; init; }
         public required  PropertyType { get; init; }
     }
@@ -2132,6 +2134,11 @@ namespace .Discovery
         public static .[]? GetProperties( type) { }
         public static bool HasRegistration( type) { }
         public static int Register( type, .[] properties) { }
+        public static int Register( type, .[] properties, [.(new string[] {
+                "Name",
+                "PropertyType",
+                "DeclaredOnly",
+                "Replacement"})] <string, , bool, .PropertyInfo?>[] hiddenProperties) { }
     }
 }
 namespace .Enums

@@ -44,6 +44,11 @@ internal static class PropertyInjectionPlanBuilder
             {
                 foreach (var metadata in propertySource.GetPropertyMetadata())
                 {
+                    // A separately registered base can reintroduce a write-only property
+                    // omitted by the derived model. Preserve visible inherited setters.
+                    if (metadata.GetProperty == null && metadata.ContainingType != type && IsHiddenWriteOnly(type, metadata))
+                        continue;
+
                     // Skip if we've already processed a property with this name (overridden in derived class)
                     if (processedProperties.Add(metadata.PropertyName))
                     {
@@ -64,36 +69,67 @@ internal static class PropertyInjectionPlanBuilder
         };
     }
 
+    private static bool IsHiddenWriteOnly(Type type, PropertyInjectionMetadata metadata)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var declared = metadata.ContainingType.GetProperty(metadata.PropertyName, flags, null, metadata.PropertyType, Type.EmptyTypes, null);
+        if (declared is not { CanRead: false }) return false;
+        for (var current = type; current != null && current != metadata.ContainingType; current = current.BaseType)
+            if (DeclaresProperty(current, metadata.PropertyName)) return true;
+        return false;
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained derived declarations can hide a write-only setter from an independently registered base.")]
+        static bool DeclaresProperty(Type owner, string name)
+            => owner.GetProperties(flags).Any(property => property.CanWrite && property.Name == name);
+    }
+
     /// <summary>
     /// Creates an injection plan for reflection mode.
     /// </summary>
     [RequiresUnreferencedCode("Reflection mode requires runtime property discovery")]
     public static PropertyInjectionPlan BuildReflectionPlan(Type type)
     {
-        var propertyDataSourcePairs = new List<(PropertyInfo property, IDataSourceAttribute dataSource)>();
+        var propertyDataSourcePairs = new List<ReflectedInjection>();
         var processedProperties = new HashSet<string>();
+        var declaredNames = new HashSet<string>();
 
         // Walk up the inheritance chain to find all properties with data source attributes
         WalkInheritanceChain(type, currentType =>
         {
             var properties = currentType.GetProperties(
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                .Where(p => p.CanWrite || p.SetMethod?.IsPublic == false);  // Include init-only properties
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
 
             foreach (var property in properties)
             {
-                // Skip if we've already processed a property with this name (overridden in derived class)
-                if (!processedProperties.Add(property.Name))
+                // Only an annotated declaration can replace an inherited injection.
+                if (!property.CanWrite || processedProperties.Contains(property.Name))
                 {
                     continue;
                 }
+                var hidden = !declaredNames.Add(property.Name);
+
+                // Check visibility before constructing data sources on excluded declarations.
+                // A setter override can still inherit a readable base getter.
+                var readable = property.CanRead ? property : null;
+                if (readable == null && property.SetMethod!.GetBaseDefinition().DeclaringType is { } origin && origin != currentType)
+                {
+                    readable = origin.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic |
+                        BindingFlags.Instance | BindingFlags.DeclaredOnly, null, property.PropertyType, Type.EmptyTypes, null);
+                    if (readable?.CanRead != true) readable = null;
+                }
+                if (readable == null && hidden) continue;
+                if (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+                    readable?.GetMethod?.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+                    (property.SetMethod?.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true &&
+                     !property.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit"))) continue;
 
                 // Check for data source attributes, including inherited attributes
                 foreach (var attr in property.GetCustomAttributes(inherit: true))
                 {
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {
-                        propertyDataSourcePairs.Add((property, dataSourceAttr));
+                        processedProperties.Add(property.Name);
+                        propertyDataSourcePairs.Add(new(property, readable, dataSourceAttr));
                         break; // Only one data source per property
                     }
                 }
@@ -141,6 +177,10 @@ internal static class PropertyInjectionPlanBuilder
     }
 }
 
+// The annotated declaration owns the data source, setter and cache key. Only reads
+// can use a different declaration when an override provides just the setter.
+internal readonly record struct ReflectedInjection(PropertyInfo Property, PropertyInfo? Readable, IDataSourceAttribute DataSource);
+
 /// <summary>
 /// Represents a plan for injecting properties into an object.
 /// Provides iterator methods to abstract source-gen vs reflection branching (DRY).
@@ -149,7 +189,7 @@ internal sealed class PropertyInjectionPlan
 {
     public required Type Type { get; init; }
     public required PropertyInjectionMetadata[] SourceGeneratedProperties { get; init; }
-    public required (PropertyInfo Property, IDataSourceAttribute DataSource)[] ReflectionProperties { get; init; }
+    public required ReflectedInjection[] ReflectionProperties { get; init; }
     public required bool HasProperties { get; init; }
 
     /// <summary>
@@ -160,7 +200,7 @@ internal sealed class PropertyInjectionPlan
     /// <param name="onReflection">Action to invoke for each reflection property.</param>
     public void ForEachProperty(
         Action<PropertyInjectionMetadata> onSourceGenerated,
-        Action<(PropertyInfo Property, IDataSourceAttribute DataSource)> onReflection)
+        Action<ReflectedInjection> onReflection)
     {
         if (SourceGeneratedProperties.Length > 0)
         {
@@ -183,7 +223,7 @@ internal sealed class PropertyInjectionPlan
     /// </summary>
     public async Task ForEachPropertyAsync(
         Func<PropertyInjectionMetadata, Task> onSourceGenerated,
-        Func<(PropertyInfo Property, IDataSourceAttribute DataSource), Task> onReflection)
+        Func<ReflectedInjection, Task> onReflection)
     {
         if (SourceGeneratedProperties.Length > 0)
         {
@@ -206,7 +246,7 @@ internal sealed class PropertyInjectionPlan
     /// </summary>
     public Task ForEachPropertyParallelAsync(
         Func<PropertyInjectionMetadata, Task> onSourceGenerated,
-        Func<(PropertyInfo Property, IDataSourceAttribute DataSource), Task> onReflection)
+        Func<ReflectedInjection, Task> onReflection)
     {
         if (SourceGeneratedProperties.Length > 0)
         {
@@ -243,12 +283,9 @@ internal sealed class PropertyInjectionPlan
         }
         else if (ReflectionProperties.Length > 0)
         {
-            foreach (var (property, _) in ReflectionProperties)
+            foreach (var property in ReflectionProperties)
             {
-                if (property.CanRead)
-                {
-                    yield return property.GetValue(instance);
-                }
+                if (property.Readable != null) yield return property.Readable.GetValue(instance);
             }
         }
     }

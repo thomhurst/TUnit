@@ -314,6 +314,55 @@ public class ExternalObjectOwnershipTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Live_Ownership_Uses_The_Shortest_Path_To_A_Shared_Parent(bool injected, bool shortFirst)
+    {
+        var child = new Initializer();
+        Initializer parent = injected ? new InjectedHolder { Injected = child } : new AliasHolder { Alias = child };
+        var path = parent;
+        for (var i = 0; i < 50; i++) path = new AliasHolder { Alias = path };
+        var shortcut = new AliasHolder { Alias = parent };
+        object[] roots = shortFirst ? [shortcut, path] : [path, shortcut];
+        // A missed injection would let the ordinary alias claim the child for the scope.
+        if (injected) roots = [.. roots, new AliasHolder { Alias = child }];
+
+        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, []);
+
+        await Assert.That(owned.Contains(parent)).IsTrue();
+        await Assert.That(owned.Contains(child)).IsEqualTo(!injected);
+    }
+
+    [Test]
+    public async Task Live_Ownership_Replays_A_Shorter_Path_Without_Reading_The_Parent_Again()
+    {
+        var child = new Initializer();
+        var parent = new CountingHolder(new AliasHolder { Alias = child });
+        Initializer path = parent;
+        for (var i = 0; i < 49; i++) path = new AliasHolder { Alias = path };
+
+        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects([path, new AliasHolder { Alias = parent }], []);
+
+        await Assert.That(owned.Contains(child)).IsTrue();
+        await Assert.That(parent.Reads).IsEqualTo(2); // Once per pass.
+    }
+
+    public sealed class CountingHolder(Initializer child) : Initializer
+    {
+        public int Reads;
+        public Initializer Child
+        {
+            get
+            {
+                Reads++;
+                return child;
+            }
+        }
+    }
+
+    [Test]
     public async Task Later_Snapshots_Keep_Previously_Registered_Dependencies_With_Their_Owner()
     {
         var service = new Service();

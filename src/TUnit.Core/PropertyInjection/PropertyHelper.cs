@@ -16,13 +16,15 @@ internal static class PropertyHelper
     public static PropertyInfo GetPropertyInfo(
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)]
         Type containingType,
-        string propertyName)
+        string propertyName,
+        Type propertyType)
     {
-        // Use binding flags to find both public and non-public properties
-        // This is necessary to support internal properties on internal classes
-        var property = containingType.GetProperty(
-            propertyName,
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+        // Generated metadata identifies the declaration. Older registrations may name
+        // a derived type or use a different property type for nullable values.
+        var property = containingType.GetProperty(propertyName, flags | BindingFlags.DeclaredOnly, null, propertyType, Type.EmptyTypes, null)
+            ?? containingType.GetProperty(propertyName, flags, null, propertyType, Type.EmptyTypes, null)
+            ?? containingType.GetProperty(propertyName, flags);
 
         if (property == null)
         {

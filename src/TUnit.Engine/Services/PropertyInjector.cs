@@ -27,9 +27,6 @@ internal sealed class PropertyInjector
     // Object pool for visited dictionaries to reduce allocations
     private static readonly ConcurrentBag<ConcurrentDictionary<object, byte>> _visitedObjectsPool = new();
 
-    // Cache for PropertyInfo lookups by (ContainingType, PropertyName) to avoid repeated reflection
-    private static readonly ConcurrentDictionary<(Type, string), PropertyInfo?> _propertyInfoCache = new();
-
     public PropertyInjector(Lazy<IInitializationCallback> initializationCallback, string testSessionId)
     {
         _initializationCallback = initializationCallback;
@@ -210,6 +207,7 @@ internal sealed class PropertyInjector
         }
         catch (Exception ex)
         {
+            events.StaticInjectionFailed?.Invoke(instance);
             throw new InvalidOperationException(
                 $"Failed to inject properties for type '{instance.GetType().Name}': {ex.Message}", ex);
         }
@@ -264,9 +262,11 @@ internal sealed class PropertyInjector
         ConcurrentDictionary<object, byte> visitedObjects,
         CancellationToken cancellationToken)
     {
-        var property = GetCachedPropertyInfo(metadata.ContainingType, metadata.PropertyName);
-        if (IsPropertyAlreadyPopulated(property, instance))
+        var getter = metadata.GetOrCreateGetter();
+        if (getter == null) throw MissingGetter(instance, metadata.PropertyName);
+        if (!metadata.PropertyType.IsValueType && getter(instance) is { } existing)
         {
+            events.StaticPropertyRead?.Invoke(instance, existing);
             return;
         }
 
@@ -300,6 +300,7 @@ internal sealed class PropertyInjector
 
         // Set the property value
         metadata.SetProperty(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue, metadata.PropertyName, metadata.PropertyType, getter);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -313,7 +314,7 @@ internal sealed class PropertyInjector
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection mode is not used in AOT")]
     private Task InjectReflectionPropertiesAsync(
         object instance,
-        (PropertyInfo Property, IDataSourceAttribute DataSource)[] properties,
+        ReflectedInjection[] properties,
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
         TestContextEvents events,
@@ -321,22 +322,23 @@ internal sealed class PropertyInjector
         CancellationToken cancellationToken)
     {
         return ParallelTaskHelper.ForEachAsync(properties,
-            pair => InjectReflectionPropertyAsync(instance, pair.Property, pair.DataSource, objectBag, methodMetadata, events, visitedObjects, cancellationToken));
+            pair => InjectReflectionPropertyAsync(instance, pair, objectBag, methodMetadata, events, visitedObjects, cancellationToken));
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection mode is not used in AOT")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "PropertyType is preserved through reflection discovery — annotation can't flow through PropertyInfo.PropertyType")]
     private async Task InjectReflectionPropertyAsync(
         object instance,
-        PropertyInfo property,
-        IDataSourceAttribute dataSource,
+        ReflectedInjection injection,
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
         TestContextEvents events,
         ConcurrentDictionary<object, byte> visitedObjects,
         CancellationToken cancellationToken)
     {
-        if (IsPropertyAlreadyPopulated(property, instance))
+        var property = injection.Property;
+        if (injection.Readable == null) throw MissingGetter(instance, property.Name);
+        if (IsPropertyAlreadyPopulated(injection.Readable, instance, events))
         {
             return;
         }
@@ -346,7 +348,7 @@ internal sealed class PropertyInjector
 
         var resolvedValue = await ResolvePropertyDataAsync(
             PropertyInitializationContext.ForReflection(
-                instance, property, dataSource, propertySetter, objectBag, methodMetadata, events, visitedObjects, testContext),
+                instance, injection, propertySetter, objectBag, methodMetadata, events, visitedObjects, testContext),
             cancellationToken);
 
         if (resolvedValue == null)
@@ -360,16 +362,25 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
         propertySetter(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Readable.GetValue);
     }
 
-    private static bool IsPropertyAlreadyPopulated(PropertyInfo? property, object instance)
+    // Test-class registration caches its values separately. Static and nested
+    // injection must be able to read a dependency before acquiring it for tracking.
+    private static InvalidOperationException MissingGetter(object instance, string name)
+        => new($"Injected property '{instance.GetType().Name}.{name}' requires a getter for lifecycle tracking.");
+
+    private static bool IsPropertyAlreadyPopulated(PropertyInfo? property, object instance, TestContextEvents events)
     {
         if (property is null || !property.CanRead || property.PropertyType.IsValueType)
         {
             return false;
         }
 
-        return property.GetValue(instance) is not null;
+        if (property.GetValue(instance) is not { } value) return false;
+        // A later injection failure can prevent the nested-property pass from running.
+        events.StaticPropertyRead?.Invoke(instance, value);
+        return true;
     }
 
     private Task RecurseIntoNestedPropertiesAsync(
@@ -404,21 +415,28 @@ internal sealed class PropertyInjector
             for (var i = 0; i < plan.SourceGeneratedProperties.Length; i++)
             {
                 var metadata = plan.SourceGeneratedProperties[i];
-                var property = GetCachedPropertyInfo(metadata.ContainingType, metadata.PropertyName);
-                if (property == null || !property.CanRead)
+                var getter = metadata.GetOrCreateGetter();
+                if (getter == null)
                 {
                     continue;
                 }
 
-                await RecurseIntoPropertyValueAsync(property.GetValue(instance), objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                events.StaticPropertyReading?.Invoke(instance, metadata.PropertyName);
+                var value = getter(instance);
+                events.StaticPropertyRead?.Invoke(instance, value);
+                await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
         else if (plan.ReflectionProperties.Length > 0)
         {
             for (var i = 0; i < plan.ReflectionProperties.Length; i++)
             {
-                var (property, _) = plan.ReflectionProperties[i];
-                await RecurseIntoPropertyValueAsync(property.GetValue(instance), objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                var (property, readable, _) = plan.ReflectionProperties[i];
+                if (readable == null) continue;
+                events.StaticPropertyReading?.Invoke(instance, property.Name);
+                var value = readable.GetValue(instance);
+                events.StaticPropertyRead?.Invoke(instance, value);
+                await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
     }
@@ -489,7 +507,7 @@ internal sealed class PropertyInjector
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection mode is not used in AOT")]
     private Task ResolveAndCacheReflectionPropertiesAsync(
-        (PropertyInfo Property, IDataSourceAttribute DataSource)[] properties,
+        ReflectedInjection[] properties,
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
         TestContextEvents events,
@@ -497,19 +515,19 @@ internal sealed class PropertyInjector
         CancellationToken cancellationToken)
     {
         return ParallelTaskHelper.ForEachAsync(properties,
-            pair => ResolveAndCacheReflectionPropertyAsync(pair.Property, pair.DataSource, objectBag, methodMetadata, events, testContext, cancellationToken));
+            pair => ResolveAndCacheReflectionPropertyAsync(pair, objectBag, methodMetadata, events, testContext, cancellationToken));
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection mode is not used in AOT")]
     private async Task ResolveAndCacheReflectionPropertyAsync(
-        PropertyInfo property,
-        IDataSourceAttribute dataSource,
+        ReflectedInjection injection,
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
         TestContextEvents events,
         TestContext testContext,
         CancellationToken cancellationToken)
     {
+        var property = injection.Property;
         var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(property);
 
         // Check if already cached. Read through the public property (which returns the empty
@@ -524,7 +542,7 @@ internal sealed class PropertyInjector
         var propertySetter = PropertySetterFactory.CreateSetter(property);
 
         var resolvedValue = await ResolvePropertyDataAsync(
-            PropertyInitializationContext.ForReflectionCaching(property, dataSource, propertySetter, objectBag, methodMetadata, events, testContext),
+            PropertyInitializationContext.ForReflectionCaching(injection, propertySetter, objectBag, methodMetadata, events, testContext),
             cancellationToken);
 
         if (resolvedValue != null)
@@ -563,6 +581,7 @@ internal sealed class PropertyInjector
 #if NET
                 TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
 #endif
+                context.Events.StaticPropertyResolved?.Invoke(context.Instance, value);
                 // EnsureInitializedAsync handles property injection and initialization.
                 // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
                 // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.
@@ -620,7 +639,8 @@ internal sealed class PropertyInjector
                 context.TestContext,
                 context.Instance,
                 context.Events,
-                context.ObjectBag);
+                context.ObjectBag,
+                context.ReadableProperty);
         }
 
         throw new InvalidOperationException("Cannot create data generator metadata: no property information available");
@@ -641,7 +661,7 @@ internal sealed class PropertyInjector
         }
 
         // Cache the PropertyInfo lookup to avoid repeated reflection
-        var propertyInfo = PropertyHelper.GetPropertyInfo(metadata.ContainingType, context.PropertyName);
+        var propertyInfo = PropertyHelper.GetPropertyInfo(metadata.ContainingType, context.PropertyName, metadata.PropertyType);
 
         var propertyMetadata = new PropertyMetadata
         {
@@ -650,7 +670,7 @@ internal sealed class PropertyInjector
             ClassMetadata = ClassMetadataHelper.GetOrCreateClassMetadata(metadata.ContainingType),
             Type = context.PropertyType,
             ReflectionInfo = propertyInfo,
-            Getter = parent => propertyInfo.GetValue(parent!)!,
+            Getter = parent => metadata.GetOrCreateGetter()?.Invoke(parent!),
             ContainingTypeMetadata = ClassMetadataHelper.GetOrCreateClassMetadata(metadata.ContainingType)
         };
 
@@ -663,15 +683,6 @@ internal sealed class PropertyInjector
             context.TestContext?.Metadata.TestDetails.ClassInstance,
             context.Events,
             context.ObjectBag);
-    }
-
-    /// <summary>
-    /// Gets a cached PropertyInfo for the given type and property name, avoiding repeated reflection calls.
-    /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2080", Justification = "Source-gen properties have their types preserved at compile time")]
-    private static PropertyInfo? GetCachedPropertyInfo(Type containingType, string propertyName)
-    {
-        return _propertyInfoCache.GetOrAdd((containingType, propertyName), key => key.Item1.GetProperty(key.Item2));
     }
 
     /// <summary>

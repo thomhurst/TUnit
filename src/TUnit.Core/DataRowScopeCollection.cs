@@ -45,6 +45,38 @@ internal sealed class DataRowScopeCollection
         lock (_lock) return _owners.ToArray();
     }
 
+    internal bool IsTrackerOwnedResult(object instance)
+    {
+        lock (_lock)
+            return _objects.TryGetValue(instance, out var owners) && owners.Any(owner => !owner.OwnsCreatedObjects);
+    }
+
+    // A discarded service can still be leased by a different session. Delay only the
+    // scopes that own or supplied that service or one of its captured dependencies.
+    internal Func<ValueTask>? RetainDiscoveryScopes(HashSet<object> dependencies)
+    {
+        var retained = new HashSet<ScopeOwner>();
+        lock (_lock)
+        {
+            foreach (var dependency in dependencies)
+                if (_objects.TryGetValue(dependency, out var owners)) retained.UnionWith(owners);
+        }
+        foreach (var owner in GetOwners())
+            if (dependencies.Any(owner.Owns)) retained.Add(owner);
+        if (retained.Count == 0) return null;
+        foreach (var owner in retained) owner.RetainDiscoveryReference();
+        return async () =>
+        {
+            List<Exception>? errors = null;
+            foreach (var owner in retained)
+            {
+                try { await owner.ReleaseReferenceAsync().ConfigureAwait(false); }
+                catch (Exception ex) { (errors ??= []).Add(ex); }
+            }
+            if (errors != null) throw new AggregateException("Errors releasing discovery scopes", errors);
+        };
+    }
+
     internal void CaptureOwnership(IEnumerable<object?>? injectedRoots = null)
     {
         foreach (var owner in GetOwners()) owner.CaptureOwnership(injectedRoots ?? []);
@@ -130,6 +162,7 @@ internal sealed class DataRowScopeCollection
         private readonly ConditionalWeakTable<object, object> _ownedObjects = new();
         private static readonly object Membership = new();
         private int _disposed;
+        private int _references = 1;
 
         internal ScopeOwner(object? scope)
         {
@@ -170,11 +203,24 @@ internal sealed class DataRowScopeCollection
             CaptureOwnership(roots, injectedRoots);
         }
 
-        // A foreign row consumes only this graph; other roots may already be disposed.
-        internal void CaptureOwnershipFor(object root, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false)
-            => CaptureOwnership([root], injectedRoots, retainPartialGraphOnError);
+        internal object[] GetStaticRoots()
+        {
+            if (!OwnsCreatedObjects) return [];
+            lock (_ownershipLock) return _roots.ToArray();
+        }
 
-        private void CaptureOwnership(object[] roots, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false)
+        internal void CaptureStaticOwnership(ObjectGraphDiscoverer.StaticPropertyGraph captured)
+        {
+            var roots = GetStaticRoots();
+            foreach (var root in roots) captured.CaptureHiddenRoot(root);
+            CaptureOwnership(roots, [], retainPartialGraphOnError: true, captured);
+        }
+
+        // A foreign row consumes only this graph; other roots may already be disposed.
+        internal void CaptureOwnershipFor(object root, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
+            => CaptureOwnership([root], injectedRoots, retainPartialGraphOnError, captured);
+
+        private void CaptureOwnership(object[] roots, IEnumerable<object?> injectedRoots, bool retainPartialGraphOnError = false, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
         {
             if (!OwnsCreatedObjects || roots.Length == 0) return;
             // Discover outside the ownership lock: user getters can enter tracker code.
@@ -182,7 +228,7 @@ internal sealed class DataRowScopeCollection
             var injected = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
             lock (_ownershipLock)
                 CollectInjectedIdentities(injected);
-            var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, injectedRoots, injected, retainPartialGraphOnError);
+            var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, injectedRoots, injected, retainPartialGraphOnError, captured);
             lock (_ownershipLock)
             {
                 CollectInjectedIdentities(injected);
@@ -249,12 +295,14 @@ internal sealed class DataRowScopeCollection
             });
         }
 
-        internal async ValueTask DisposeAsync()
+        internal void RetainDiscoveryReference() => Interlocked.Increment(ref _references);
+
+        internal ValueTask DisposeAsync()
+            => Interlocked.Exchange(ref _disposed, 1) == 0 ? ReleaseReferenceAsync() : default;
+
+        internal async ValueTask ReleaseReferenceAsync()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            {
-                return;
-            }
+            if (Interlocked.Decrement(ref _references) != 0) return;
 
             if (_scope is IAsyncDisposable asyncDisposable)
             {
