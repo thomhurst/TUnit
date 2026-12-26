@@ -33,6 +33,7 @@ internal sealed class StaticPropertyHandler
         private int _owners;
         private TestBuilderContext? _context;
         private readonly List<object> _trackedObjects = new();
+        private Dictionary<object, Func<ValueTask>?>? _discoveryReleases;
         private Task? _initialization;
         private Exception? _error;
         private ObjectTracker? _tracker;
@@ -80,13 +81,31 @@ internal sealed class StaticPropertyHandler
                             }
                         }
                         Dictionary<object, Dictionary<string, (Type PropertyType, Func<object, object?> Getter)>>? unread = null;
-                        _context.Events.StaticPropertyResolved = (target, item) => Record(target, item, InjectionEdge.Resolved);
+                        _context.Events.StaticPropertyResolved = (target, item) =>
+                        {
+                            Record(target, item, InjectionEdge.Resolved);
+                            // A DI scope can delegate disposal to TUnit. Discovery or the setter
+                            // may fail before the result becomes reachable from the fixture.
+                            if (ReferenceEquals(item, value) || _context.Events.DataRowScopes?.IsTrackerOwnedResult(item) != true) return;
+                            lock (injections)
+                            {
+                                if ((discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance)).Add(item))
+                                    _tracker.TrackStaticLeaseObject(item);
+                            }
+                        };
                         _context.Events.StaticPropertyAssigned = (target, item, name, propertyType, getter) =>
                         {
                             Record(target, item, InjectionEdge.Assigned);
                             if (getter == null || item == null) return;
                             lock (injections)
                             {
+                                // An unchanged struct can own an injected resource even when
+                                // only the child is disposable. Keep the parent lookup stable.
+                                if (propertyType.IsValueType)
+                                {
+                                    graph.BoxedAssignments ??= new(ReferenceEqualityComparer<object>.Instance);
+                                    graph.BoxedAssignments.GetOrAdd(target, static _ => new())[name] = item;
+                                }
                                 unread ??= new(ReferenceEqualityComparer<object>.Instance);
                                 if (!unread.TryGetValue(target, out var pending)) unread.Add(target, pending = []);
                                 pending[name] = (propertyType, getter);
@@ -121,7 +140,7 @@ internal sealed class StaticPropertyHandler
                             // ownership even if a later getter returns a different child.
                             using var scan = new ObjectTracker.ScopeSnapshotHold();
                             scan.Protect(target);
-                            var captured = new ObjectGraphDiscoverer.StaticPropertyGraph { Hold = scan };
+                            var captured = new ObjectGraphDiscoverer.StaticPropertyGraph { Hold = scan, BoxedAssignments = graph.BoxedAssignments };
                             try
                             {
                                 new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(target, token, captured);
@@ -132,12 +151,14 @@ internal sealed class StaticPropertyHandler
                                 lock (injections)
                                 {
                                     (discoveryGraph ??= new()).IncludeScopeOwnership(captured);
-                                    // Keep discovery initializers and existing tracker references alive.
-                                    // Observing an ordinary untracked child does not transfer ownership.
+                                    // An owning scope cannot publish its graph until injection completes.
+                                    // Protect its children even if another tracker first leases one during
+                                    // the discovery initializer. Ordinary unowned reads transfer no ownership.
+                                    var scoped = ObjectTracker.IsExternallyOwned(target);
                                     foreach (var child in scan.Candidates)
                                     {
                                         if (ReferenceEquals(child, value) || discoveryLeases?.Contains(child) == true) continue;
-                                        if (_tracker.TrackStaticLeaseObject(child, onlyIfTracked: child is not IAsyncDiscoveryInitializer))
+                                        if (_tracker.TrackStaticLeaseObject(child, onlyIfTracked: !scoped && child is not IAsyncDiscoveryInitializer))
                                             (discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance)).Add(child);
                                     }
                                 }
@@ -177,7 +198,7 @@ internal sealed class StaticPropertyHandler
                             // keep earlier service identities separate from its live graph.
                             if (cancellationToken.IsCancellationRequested)
                                 graph.RecordFailure(new OperationCanceledException(cancellationToken));
-                            scopeSnapshot = new() { Hold = hold };
+                            scopeSnapshot = new() { Hold = hold, BoxedAssignments = graph.BoxedAssignments };
                             scopeSnapshot.Children.Add(value, []);
                             foreach (var owner in localScopes.GetOwners())
                             foreach (var root in owner.GetStaticRoots())
@@ -243,8 +264,14 @@ internal sealed class StaticPropertyHandler
                         if (discoveryLeases != null)
                         {
                             _trackedObjects.AddRange(discoveryLeases);
+                            var combined = graph.OrderDiscoveryLeases(value, _trackedObjects);
+                            if (localScopes != null && discoveryLeases.Count > 0)
+                            {
+                                _discoveryReleases = new(ReferenceEqualityComparer<object>.Instance);
+                                foreach (var item in discoveryLeases)
+                                    _discoveryReleases.Add(item, localScopes.RetainDiscoveryScopes(combined.GetDependencies(item)));
+                            }
                             discoveryLeases.Clear();
-                            graph.OrderDiscoveryLeases(value, _trackedObjects);
                         }
                         else if (!ReferenceEquals(initializationLevels, graph.Levels))
                         {
@@ -308,7 +335,9 @@ internal sealed class StaticPropertyHandler
                 var errors = new List<Exception>();
                 // A fixture (including a nested fixture) can also belong to another static
                 // property. Keep this graph's scopes until every fixture's final lease ends.
-                var remaining = _trackedObjects.Count;
+                // A discovery-only lease has its own scope references. The extra count
+                // keeps the session alive until this entire release pass has finished.
+                var remaining = _trackedObjects.Count - (_discoveryReleases?.Count ?? 0) + 1;
                 async ValueTask ReleaseScopesAsync()
                 {
                     if (Interlocked.Decrement(ref remaining) != 0) return;
@@ -318,13 +347,13 @@ internal sealed class StaticPropertyHandler
                 }
                 foreach (var obj in _trackedObjects)
                 {
-                    try { await tracker.ReleaseStaticLeaseObjectAsync(obj, ReleaseScopesAsync).ConfigureAwait(false); }
+                    var release = _discoveryReleases?.TryGetValue(obj, out var callback) == true ? callback : ReleaseScopesAsync;
+                    try { await tracker.ReleaseStaticLeaseObjectAsync(obj, release).ConfigureAwait(false); }
                     catch (Exception ex) { errors.Add(ex); }
                 }
-                if (_trackedObjects.Count == 0)
-                {
-                    await TestOnDisposeRaiser.RaiseForSessionAsync(context, errors).ConfigureAwait(false);
-                }
+                _discoveryReleases = null;
+                try { await ReleaseScopesAsync().ConfigureAwait(false); }
+                catch (Exception ex) { errors.Add(ex); }
                 _trackedObjects.Clear();
                 if (errors.Count > 0) throw new AggregateException("Errors occurred while disposing shared static property", errors);
             }

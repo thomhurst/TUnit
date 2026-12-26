@@ -195,6 +195,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
         internal Dictionary<object, HashSet<object>>? RecoveredInjections;
         internal Dictionary<object, List<(Type PropertyType, Lazy<object?> Read)>>? PendingAssignments;
+        internal ConcurrentDictionary<object, ConcurrentDictionary<string, object>>? BoxedAssignments;
         private StaticPropertyGraph? _assignmentEdges;
         internal bool OwnershipOnly { get; private init; }
         internal ObjectTracker.ScopeSnapshotHold? Hold;
@@ -203,6 +204,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
         internal bool TryRead(object instance, object property) => !Pending.TryGetValue(instance, out var seen) || seen.Add(property);
+
+        // The getter boxes a struct again. Keep the assigned box for an unchanged
+        // copy, but never substitute it for a replacement stored by the setter.
+        internal object ReconcileBox(object target, string name, object value)
+            => BoxedAssignments != null && BoxedAssignments.TryGetValue(target, out var slots) && slots.TryGetValue(name, out var assigned)
+                && System.Runtime.CompilerServices.RuntimeHelpers.Equals(assigned, value) ? assigned : value;
 
         internal void IncludeScopeOwnership(StaticPropertyGraph before)
         {
@@ -322,7 +329,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal SortedList<int, HashSet<object>> GetInitializationLevels(object root)
             => ReachedDepthLimit ? OrderByDependencies(root) : Levels;
 
-        internal void OrderDiscoveryLeases(object root, List<object> leases)
+        internal StaticPropertyGraph OrderDiscoveryLeases(object root, List<object> leases)
         {
             // A discovery-only parent and a later fixture parent can share a child.
             // Include unleased intermediates in the ordering, without initializing them.
@@ -336,6 +343,21 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             foreach (var level in combined.OrderByDependencies(root))
                 foreach (var item in level.Value) ranks[item] = level.Key;
             leases.Sort((left, right) => ranks[left].CompareTo(ranks[right]));
+            return combined;
+        }
+
+        internal HashSet<object> GetDependencies(object root)
+        {
+            var seen = new HashSet<object>(ReferenceComparer) { root };
+            var pending = new Stack<object>();
+            pending.Push(root);
+            while (pending.Count != 0)
+            {
+                if (!Children.TryGetValue(pending.Pop(), out var children)) continue;
+                foreach (var (child, _) in children)
+                    if (seen.Add(child)) pending.Push(child);
+            }
+            return seen;
         }
 
         private SortedList<int, HashSet<object>> OrderByDependencies(object root)
@@ -389,7 +411,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             // Only the captured reads are shared, never leases or initialization.
             var ownership = new StaticPropertyGraph
             {
-                Children = Children, Pending = Pending, DeferredInitializers = DeferredInitializers, OwnershipOnly = true, Hold = Hold
+                Children = Children, Pending = Pending, DeferredInitializers = DeferredInitializers, OwnershipOnly = true, Hold = Hold,
+                BoxedAssignments = BoxedAssignments
             };
             try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, CancellationToken.None, ownership); }
             catch (Exception ex) { RecordFailure(ex); }
@@ -982,6 +1005,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                 if (graph != null && !graph.TryRead(obj, metadata)) continue;
                 var value = getter(obj);
+                if (value != null && graph?.BoxedAssignments != null) value = graph.ReconcileBox(obj, metadata.PropertyName, value);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);
@@ -1019,6 +1043,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 if (prop.Readable == null || graph != null && !graph.TryRead(obj, prop.Property)) continue;
                 var value = prop.Readable.GetValue(obj);
+                if (value != null && graph?.BoxedAssignments != null) value = graph.ReconcileBox(obj, prop.Property.Name, value);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);

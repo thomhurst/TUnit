@@ -464,6 +464,56 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(fixture.Assigned.DisposeCount).IsEqualTo(1);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Discovery_Only_Child_Retains_Only_Its_Own_Scope(bool scoped)
+    {
+        DiscardedServiceFixture fixture = scoped ? new ScopedDiscard() : new TrackerDiscard();
+        var handler = CreateDiscoveryHandler();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+        {
+            DeclaringType = fixture.GetType(), PropertyName = "DiscardedService" + scoped,
+            PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+        });
+        var child = (DiscoveryChild)fixture.Rejected.Stable;
+        tracker.TrackStaticLeaseObject(child);
+        try
+        {
+            await handler.DisposeStaticPropertiesAsync([], []);
+            await Assert.That(fixture.Unrelated.DisposeCount).IsEqualTo(1);
+            await Assert.That(child.DisposeCount).IsEqualTo(0);
+            if (scoped) await Assert.That(fixture.Rejected.DisposeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            await tracker.ReleaseStaticLeaseObjectAsync(child);
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(child.DisposeCount).IsEqualTo(1);
+        await Assert.That(fixture.Rejected.DisposeCount).IsEqualTo(1);
+    }
+
+    public abstract class DiscardedServiceFixture
+    {
+        internal DiscoveryBranch Rejected = null!;
+        [SharedScope]
+        public SharedScopeService Unrelated { get; set; } = null!;
+    }
+
+    public sealed class ScopedDiscard : DiscardedServiceFixture
+    {
+        [DiscoverySource]
+        public DiscoveryBranch? Value { get => null; set => Rejected = value!; }
+    }
+
+    public sealed class TrackerDiscard : DiscardedServiceFixture
+    {
+        [ClassDataSource<DiscoveryBranch>]
+        public DiscoveryBranch? Value { get => null; set => Rejected = value!; }
+    }
+
     private static StaticPropertyHandler CreateDiscoveryHandler()
     {
         var session = CreateSession();
@@ -559,6 +609,181 @@ public class StaticPropertyHandlerCleanupTests
             await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
         }
         await Assert.That(child!.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Discovery_Failure_Before_Assignment_Releases_A_Tracker_Owned_Service()
+    {
+        var fixture = new NonOwningFixture();
+        var handler = CreateDiscoveryHandler();
+        NonOwningScope? scope = null;
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "NonOwning",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            })).Throws<InvalidOperationException>();
+            var error = failure!.GetBaseException();
+            await Assert.That(error.Message).IsEqualTo("Service failed");
+            scope = (NonOwningScope)error.Data["Scope"]!;
+            await Assert.That(fixture.Service).IsNull();
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(scope!.DisposeCount).IsEqualTo(1);
+        await Assert.That(scope.Service.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("success")]
+    [Arguments("replacement")]
+    [Arguments("setter")]
+    [Arguments("getter")]
+    public async Task Static_Disposable_Value_Is_Released_Once_Per_Property(string scenario)
+    {
+        var fixture = new ValueFixture(scenario);
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            var metadata = new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "Value" + scenario,
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            };
+            if (scenario is "success" or "replacement")
+                await InitializeWithoutAmbientTestAsync(handler, metadata);
+            else
+            {
+                var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+                await Assert.That(failure.GetBaseException().Message).IsEqualTo(scenario);
+            }
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(fixture.Service.Counter.DisposeCount).IsEqualTo(1);
+        if (scenario != "setter")
+        {
+            await Assert.That(fixture.Second.Counter.DisposeCount).IsEqualTo(1);
+            await Assert.That(fixture.Third.Counter.DisposeCount).IsEqualTo(1);
+            await Assert.That(fixture.Input.Counter.DisposeCount).IsEqualTo(1);
+            await Assert.That(fixture.Wrapper.Inner.Counter.DisposeCount).IsEqualTo(1);
+        }
+    }
+
+    public sealed class ValueFixture(string scenario) : IAsyncInitializer
+    {
+        private DisposableValue _service;
+
+        [ValueSource]
+        public DisposableValue Service
+        {
+            get => _service;
+            set
+            {
+                _service = value;
+                if (scenario == "setter") throw new InvalidOperationException("setter");
+            }
+        }
+
+        [MethodDataSource(typeof(ValueFixture), nameof(CreateSecond))]
+        public DisposableValue Second { get; set; }
+        public static DisposableValue CreateSecond() => new(new());
+
+        [MethodDataSource(typeof(ValueFixture), nameof(CreateWrapper))]
+        public ValueContainer Wrapper { get; set; }
+        public static ValueContainer CreateWrapper() => new();
+
+        internal DiscoveryValue Input;
+        [ValueSource]
+        public DiscoveryValue Third
+        {
+            get;
+            set
+            {
+                Input = value;
+                field = scenario == "replacement" ? new DiscoveryValue(new()) : value;
+            }
+        }
+        public IAsyncInitializer? Child => scenario == "getter" ? throw new InvalidOperationException("getter") : null;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public struct ValueContainer
+    {
+        [ValueSource]
+        public DisposableValue Inner { get; set; }
+    }
+
+    public sealed class ValueSourceAttribute : DependencyInjectionDataSourceAttribute<object>
+    {
+        public override object CreateScope(DataGeneratorMetadata metadata) => new();
+        protected override bool ScopeOwnsCreatedObjects(object scope) => false;
+        public override object Create(object scope, Type type)
+            => type == typeof(DiscoveryValue) ? new DiscoveryValue(new()) : new DisposableValue(new());
+    }
+
+    public readonly struct DiscoveryValue(ExternalObjectOwnershipTests.Initializer counter) : IAsyncDiscoveryInitializer, IDisposable
+    {
+        internal readonly ExternalObjectOwnershipTests.Initializer Counter = counter;
+        public Task InitializeAsync() => Task.CompletedTask;
+        public void Dispose() => Counter.Dispose();
+        public override bool Equals(object? obj) => obj is DiscoveryValue;
+        public override int GetHashCode() => 0;
+    }
+
+    public readonly struct DisposableValue(ExternalObjectOwnershipTests.Initializer counter) : IDisposable
+    {
+        internal readonly ExternalObjectOwnershipTests.Initializer Counter = counter;
+        public void Dispose() => Counter.Dispose();
+        public override bool Equals(object? obj) => obj is DisposableValue;
+        public override int GetHashCode() => 0;
+    }
+
+    public sealed class NonOwningFixture
+    {
+        [NonOwningSource]
+        public FailingService? Service { get; set; }
+    }
+
+    public sealed class NonOwningSourceAttribute : DependencyInjectionDataSourceAttribute<NonOwningScope>
+    {
+        public override NonOwningScope CreateScope(DataGeneratorMetadata metadata) => new();
+        protected override bool ScopeOwnsCreatedObjects(NonOwningScope scope) => false;
+        public override object Create(NonOwningScope scope, Type type) => scope.Service;
+    }
+
+    public sealed class NonOwningScope : IDisposable
+    {
+        internal readonly FailingService Service;
+        internal int DisposeCount;
+        public NonOwningScope() => Service = new FailingService(this);
+        public void Dispose() => DisposeCount++;
+    }
+
+    public class FailingServiceBase(NonOwningScope scope)
+    {
+        public IAsyncInitializer Child
+        {
+            get
+            {
+                var error = new InvalidOperationException("Service failed");
+                error.Data["Scope"] = scope;
+                throw error;
+            }
+        }
+    }
+
+    public sealed class FailingService(NonOwningScope scope) : FailingServiceBase(scope), IAsyncInitializer, IDisposable
+    {
+        internal int DisposeCount;
+        public IAsyncInitializer? Optional => null;
+        public Task InitializeAsync() => Task.CompletedTask;
+        public void Dispose() => DisposeCount++;
     }
 
     public sealed class FailingBranchFixture
@@ -1052,6 +1277,27 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Discovery_Protects_A_Scoped_Child_First_Leased_During_Initialization()
+    {
+        var fixture = new LateLeaseFixture();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "LateLease",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            }).WaitAsync(TimeSpan.FromSeconds(10));
+            await Assert.That(((ReleasingChild)fixture.Service.Child).InitializedWhileAlive).IsTrue();
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(((ReleasingChild)fixture.Service.Child).DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Static_Write_Only_Injection_Requires_A_Getter_Before_Acquiring_The_Resource(bool nested)
@@ -1089,6 +1335,30 @@ public class StaticPropertyHandlerCleanupTests
     {
         public WriteOnlyResource() => throw new InvalidOperationException("Unexpected acquisition");
         public void Dispose() { }
+    }
+
+    public sealed class LateLeaseFixture
+    {
+        [LateLeaseSource]
+        public LateLeaseService Service { get; set; } = null!;
+    }
+
+    public sealed class LateLeaseSourceAttribute : DependencyInjectionDataSourceAttribute<LateLeaseService>
+    {
+        public override LateLeaseService CreateScope(DataGeneratorMetadata metadata) => new();
+        public override object Create(LateLeaseService scope, Type type) => scope;
+    }
+
+    public sealed class LateLeaseService : IAsyncDiscoveryInitializer, IDisposable
+    {
+        public IAsyncInitializer Child { get; } = new ReleasingChild(_ => { });
+        public async Task InitializeAsync()
+        {
+            var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+            tracker.TrackStaticLeaseObject(Child);
+            await tracker.ReleaseStaticLeaseObjectAsync(Child);
+        }
+        public void Dispose() => ((IDisposable)Child).Dispose();
     }
 
     public sealed class ReleasingDiscoveryFixture
