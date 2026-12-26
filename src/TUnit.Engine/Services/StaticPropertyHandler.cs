@@ -65,24 +65,24 @@ internal sealed class StaticPropertyHandler
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
                         var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
-                        var assigned = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
-                        var retained = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
-                        _context.Events.StaticPropertyAssigned = (target, item) =>
+                        var injections = new Dictionary<object, List<(object Value, bool Read)>>(ReferenceEqualityComparer<object>.Instance);
+                        void Record(object target, object? item, bool read)
                         {
-                            if (ReferenceEquals(target, value) && item != null)
-                                lock (assigned) assigned.Add(item);
-                        };
-                        _context.Events.StaticPropertyRead = (target, item) =>
-                        {
-                            if (ReferenceEquals(target, value) && item != null)
-                                lock (retained) retained.Add(item);
-                        };
+                            if (item == null) return;
+                            lock (injections)
+                            {
+                                if (!injections.TryGetValue(target, out var edges)) injections.Add(target, edges = []);
+                                edges.Add((item, read));
+                            }
+                        }
+                        _context.Events.StaticPropertyAssigned = (target, item) => Record(target, item, read: false);
+                        _context.Events.StaticPropertyRead = (target, item) => Record(target, item, read: true);
                         try
                         {
                             await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
                                 methodMetadata: null, _context.Events).ConfigureAwait(false);
                         }
-                        catch (Exception ex) when (assigned.Count != 0)
+                        catch (Exception ex) when (injections.ContainsKey(value))
                         {
                             // A later failure must not bypass cleanup of successful assignments.
                             graph.RecordFailure(ex);
@@ -125,20 +125,11 @@ internal sealed class StaticPropertyHandler
                             // can release them without reading the fixture again.
                             graph.RecordFailure(ex);
                         }
-                        if (graph.Failure != null)
-                        {
-                            // A scope failure or cancellation can interrupt discovery before
-                            // the fixture's injected properties are recorded. Only assignments
-                            // require extra leases. Prepopulated values still exclude aliases.
-                            graph.RecoveredInjections = (value, retained);
-                            if (!graph.Children.ContainsKey(value)) graph.Children.Add(value, []);
-                            graph.Levels[0] = new(ReferenceEqualityComparer<object>.Instance) { value };
-                            if (graph.Levels.TryGetValue(1, out var children)) children.UnionWith(assigned);
-                            else graph.Levels[1] = assigned;
-                        }
                         // Only the fixture walk determines initialization. Earlier service
                         // identities still participate in ownership, without extra leases.
-                        var initializationLevels = graph.GetInitializationLevels(value);
+                        var initializationLevels = graph.Failure == null
+                            ? graph.GetInitializationLevels(value)
+                            : graph.RecoverAssignments(value, injections);
                         if (scopeSnapshot != null) graph.IncludeScopeOwnership(scopeSnapshot);
                         foreach (var level in graph.Levels)
                         {

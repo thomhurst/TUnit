@@ -564,15 +564,18 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Failed_Static_Injection_Releases_Assignments_And_Preserves_The_First_Error(bool scoped)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task Failed_Static_Injection_Releases_Assignments_And_Preserves_The_First_Error(bool scoped, bool nested)
     {
         var fixture = new FailingInjectionFixture();
+        object root = nested ? new NestedInjectionFixture { Child = fixture } : fixture;
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(FailingInjectionFixture), PropertyName = "Injection" + scoped,
-            PropertyType = typeof(FailingInjectionFixture),
+            DeclaringType = root.GetType(), PropertyName = "Injection" + scoped + nested,
+            PropertyType = root.GetType(),
             InitializerAsync = () =>
             {
                 if (scoped)
@@ -584,7 +587,7 @@ public class StaticPropertyHandlerCleanupTests
                     scopes.RegisterObject(owner, fixture);
                     scopes.RegisterObject(owner, new SharedPathNode(fixture.Existing));
                 }
-                return Task.FromResult<object?>(fixture);
+                return Task.FromResult<object?>(root);
             }
         };
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
@@ -603,6 +606,32 @@ public class StaticPropertyHandlerCleanupTests
 
         await Assert.That(fixture.Assigned!.DisposeCount).IsEqualTo(1);
         await Assert.That(fixture.Existing.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Assignment_Recovery_Orders_Leases_Through_Unleased_Parents_And_Ignores_Unrelated_Sources()
+    {
+        var root = new object();
+        var parent = new object();
+        var existing = new object();
+        var child = new object();
+        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        var order = graph.RecoverAssignments(root, new(ReferenceEqualityComparer.Instance)
+        {
+            [existing] = [(child, false)],
+            [parent] = [(existing, true)],
+            [root] = [(parent, false), (parent, true)],
+            [new object()] = [(new object(), false)]
+        });
+
+        await Assert.That(graph.Levels[1].SetEquals([parent, child])).IsTrue();
+        await Assert.That(order.Single(x => x.Value.Contains(parent)).Key).IsLessThan(order.Single(x => x.Value.Contains(child)).Key);
+    }
+
+    public sealed class NestedInjectionFixture
+    {
+        [ClassDataSource<FailingInjectionFixture>]
+        public required FailingInjectionFixture Child { get; set; }
     }
 
     public sealed class FailingInjectionFixture

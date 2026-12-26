@@ -193,7 +193,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // or a thrown exception leaves no edge in Children but still counts as a read.
         internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
-        internal (object Root, HashSet<object> Values)? RecoveredInjections;
+        internal Dictionary<object, HashSet<object>>? RecoveredInjections;
         internal bool OwnershipOnly { get; private init; }
         internal bool ReachedDepthLimit;
         internal ExceptionDispatchInfo? Failure { get; private set; }
@@ -213,10 +213,56 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             ReachedDepthLimit |= before.ReachedDepthLimit;
         }
 
-        internal SortedList<int, HashSet<object>> GetInitializationLevels(object root)
+        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, bool Read)>> injections)
         {
-            if (!ReachedDepthLimit) return Levels;
+            if (!Children.ContainsKey(root)) Children.Add(root, []);
+            Levels[0] = new(ReferenceComparer) { root };
+            if (!injections.ContainsKey(root)) return GetInitializationLevels(root);
 
+            // Data sources can share these callbacks. Follow only the assignments and
+            // getter reads connected to this fixture, including prepopulated parents.
+            var leased = new HashSet<object>(ReferenceComparer);
+            foreach (var level in Levels.Values) leased.UnionWith(level);
+            var order = new StaticPropertyGraph();
+            var reached = new HashSet<object>(ReferenceComparer) { root };
+            var pending = new Queue<object>();
+            pending.Enqueue(root);
+            while (pending.Count != 0)
+            {
+                var target = pending.Dequeue();
+                if (!injections.TryGetValue(target, out var edges)) continue;
+                order.Children[target] = new(edges);
+                foreach (var (item, read) in edges)
+                {
+                    if (reached.Add(item)) pending.Enqueue(item);
+                    // Only assignments need extra leases. Only getter reads establish
+                    // exclusions, since a setter may have discarded its argument.
+                    if (read)
+                    {
+                        RecoveredInjections ??= new(ReferenceComparer);
+                        if (!RecoveredInjections.TryGetValue(target, out var values))
+                            RecoveredInjections.Add(target, values = new(ReferenceComparer));
+                        values.Add(item);
+                    }
+                    else if (leased.Add(item))
+                        TryAddToHashSet(Levels, 1, item);
+                }
+            }
+
+            // Rank parents before children even through unleased intermediates.
+            // Keep these ordering edges out of live ownership discovery.
+            order.IncludeScopeOwnership(this);
+            order.Levels[0] = Levels[0];
+            reached.UnionWith(leased);
+            order.Levels[1] = reached;
+            return order.OrderByDependencies(root);
+        }
+
+        internal SortedList<int, HashSet<object>> GetInitializationLevels(object root)
+            => ReachedDepthLimit ? OrderByDependencies(root) : Levels;
+
+        private SortedList<int, HashSet<object>> OrderByDependencies(object root)
+        {
             // A deep alias can hit the cutoff before its child, even though a
             // shorter path captured both. Order only leased nodes by their known
             // edges, without extending discovery or changing any lease depths.
@@ -580,9 +626,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     if (depth > MaxRecursionDepth) continue;
                     // A failed fixture walk can miss injected aliases. They exclude identities
                     // from ownership without causing new getter reads during recovery.
-                    if (collectInjected && captured.RecoveredInjections is { } recovered && ReferenceEquals(item, recovered.Root))
+                    if (collectInjected && captured.RecoveredInjections?.TryGetValue(item, out var recovered) == true)
                     {
-                        foreach (var value in recovered.Values)
+                        foreach (var value in recovered)
                         {
                             injected.Add(value);
                             if (reached.Add(value)) queue.Enqueue((value, depth + 1));
