@@ -193,7 +193,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // or a thrown exception leaves no edge in Children but still counts as a read.
         internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
-        internal (object Root, List<object> Values)? RecoveredInjections;
+        internal (object Root, HashSet<object> Values)? RecoveredInjections;
         internal bool OwnershipOnly { get; private init; }
         internal bool ReachedDepthLimit;
         internal ExceptionDispatchInfo? Failure { get; private set; }

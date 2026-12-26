@@ -566,6 +566,67 @@ public class StaticPropertyHandlerCleanupTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
+    public async Task Failed_Static_Injection_Releases_Assignments_And_Preserves_The_First_Error(bool scoped)
+    {
+        var fixture = new FailingInjectionFixture();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(FailingInjectionFixture), PropertyName = "Injection" + scoped,
+            PropertyType = typeof(FailingInjectionFixture),
+            InitializerAsync = () =>
+            {
+                if (scoped)
+                {
+                    var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                    fixture.Service = new HiddenService { Other = new InvalidMetadataChild() };
+                    var owner = scopes.Register(fixture.Service);
+                    scopes.RegisterObject(owner, fixture.Service);
+                    scopes.RegisterObject(owner, fixture);
+                    scopes.RegisterObject(owner, new SharedPathNode(fixture.Existing));
+                }
+                return Task.FromResult<object?>(fixture);
+            }
+        };
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        var handler = CreateInitializingHandler(CreateSession(), tracker);
+        tracker.TrackStaticLeaseObject(fixture.Existing);
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Post-assignment read failed");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            await tracker.ReleaseStaticLeaseObjectAsync(fixture.Existing);
+        }
+
+        await Assert.That(fixture.Assigned!.DisposeCount).IsEqualTo(1);
+        await Assert.That(fixture.Existing.DisposeCount).IsEqualTo(1);
+    }
+
+    public sealed class FailingInjectionFixture
+    {
+        internal HiddenService? Service;
+        internal ExternalObjectOwnershipTests.Initializer? Assigned;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer? Value
+        {
+            get => Assigned == null ? null : throw new InvalidOperationException("Post-assignment read failed");
+            set
+            {
+                Assigned = value;
+                if (Service != null) Service.Child = value!;
+            }
+        }
+
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Existing { get; set; } = new();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task Failed_Static_Discovery_Respects_A_Prepopulated_Injected_Alias(bool cancelDuringScopeScan)
     {
         using var cancellation = new CancellationTokenSource();

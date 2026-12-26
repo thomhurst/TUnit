@@ -265,7 +265,7 @@ internal sealed class PropertyInjector
         CancellationToken cancellationToken)
     {
         var property = GetCachedPropertyInfo(metadata.ContainingType, metadata.PropertyName);
-        if (IsPropertyAlreadyPopulated(property, instance))
+        if (IsPropertyAlreadyPopulated(property, instance, events))
         {
             return;
         }
@@ -337,7 +337,7 @@ internal sealed class PropertyInjector
         ConcurrentDictionary<object, byte> visitedObjects,
         CancellationToken cancellationToken)
     {
-        if (IsPropertyAlreadyPopulated(property, instance))
+        if (IsPropertyAlreadyPopulated(property, instance, events))
         {
             return;
         }
@@ -364,14 +364,17 @@ internal sealed class PropertyInjector
         events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
     }
 
-    private static bool IsPropertyAlreadyPopulated(PropertyInfo? property, object instance)
+    private static bool IsPropertyAlreadyPopulated(PropertyInfo? property, object instance, TestContextEvents events)
     {
         if (property is null || !property.CanRead || property.PropertyType.IsValueType)
         {
             return false;
         }
 
-        return property.GetValue(instance) is not null;
+        if (property.GetValue(instance) is not { } value) return false;
+        // A later injection failure can prevent the nested-property pass from running.
+        events.StaticPropertyRead?.Invoke(instance, value);
+        return true;
     }
 
     private Task RecurseIntoNestedPropertiesAsync(

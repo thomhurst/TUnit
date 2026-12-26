@@ -64,8 +64,9 @@ internal sealed class StaticPropertyHandler
                     {
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
+                        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
                         var assigned = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
-                        var retained = new List<object>();
+                        var retained = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
                         _context.Events.StaticPropertyAssigned = (target, item) =>
                         {
                             if (ReferenceEquals(target, value) && item != null)
@@ -73,14 +74,18 @@ internal sealed class StaticPropertyHandler
                         };
                         _context.Events.StaticPropertyRead = (target, item) =>
                         {
-                            // Nested injection also reads prepopulated properties whose setters were skipped.
                             if (ReferenceEquals(target, value) && item != null)
-                                retained.Add(item);
+                                lock (retained) retained.Add(item);
                         };
                         try
                         {
                             await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
                                 methodMetadata: null, _context.Events).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (assigned.Count != 0)
+                        {
+                            // A later failure must not bypass cleanup of successful assignments.
+                            graph.RecordFailure(ex);
                         }
                         finally
                         {
@@ -89,7 +94,6 @@ internal sealed class StaticPropertyHandler
                         }
                         // A getter can return a fresh object on every read. Lease and initialize
                         // the same instances, keeping parent-first release order.
-                        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
                         ObjectGraphDiscoverer.StaticPropertyGraph? scopeSnapshot = null;
                         if (_context.EventsIfCreated?.DataRowScopes is { } localScopes)
                         {
