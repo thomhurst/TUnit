@@ -41,12 +41,12 @@ public sealed class String_IsQuoted_Assertion : Assertion<string>
         var result = value!.IsQuoted();
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
     {
-        return "be \"quoted\" \\t here";
+        return "to be \"quoted\" \\t here";
     }
 }
 
@@ -87,12 +87,12 @@ public sealed class String_ContainsQuoted_String_Char_Char_Assertion : Assertion
         var result = value!.ContainsQuoted(_needle, _separator, _quote);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
     {
-        return $"contain \"{_needle}\" \\ {_needle.Length} chars";
+        return $"to contain \"{_needle}\" \\ {_needle.Length} chars";
     }
 }
 
@@ -129,12 +129,12 @@ public sealed class String_MatchesBraced_String_Assertion : Assertion<string>
         var result = value!.MatchesBraced(_needle);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
     {
-        return $"match \"{_needle.Replace("{", "(")}\" {{literal}}";
+        return $"to match \"{_needle.Replace("{", "(")}\" {{literal}}";
     }
 }
 
@@ -171,12 +171,12 @@ public sealed class String_MatchesVerbatim_String_Assertion : Assertion<string>
         var result = value!.MatchesVerbatim(_needle);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
     {
-        return $"match {_needle.Replace(@"\", string.Empty)} \\";
+        return $"to match {_needle.Replace(@"\", string.Empty)} \\";
     }
 }
 
@@ -213,12 +213,12 @@ public sealed class String_MatchesVerbatimInterpolated_String_Assertion : Assert
         var result = value!.MatchesVerbatimInterpolated(_needle);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
     {
-        return $"wrap {$@"<{_needle}>\"} and {@$"[{_needle.Replace("}", "")}]"}";
+        return $"to wrap {$@"<{_needle}>\"} and {@$"[{_needle.Replace("}", "")}]"}";
     }
 }
 
@@ -255,12 +255,12 @@ public sealed class String_MatchesRaw_String_Assertion : Assertion<string>
         var result = value!.MatchesRaw(_needle);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
     {
-        return $"raw {_needle + """say "hi" \"""} and {$"""<{_needle}>"""}";
+        return $"to raw {_needle + """say "hi" \"""} and {$"""<{_needle}>"""}";
     }
 }
 
@@ -297,12 +297,12 @@ public sealed class String_HasFormattedLength_String_Assertion : Assertion<strin
         var result = value!.HasFormattedLength(_needle);
         return result
             ? _passedTask
-            : Task.FromResult(AssertionResult.Failed($"found {value}"));
+            : Task.FromResult(AssertionResult.Failed(value is string && string.IsNullOrWhiteSpace(value as string) ? $"found \"{value}\"" : $"found {value}"));
     }
 
     protected override string GetExpectation()
     {
-        return $"have {_needle.Length:0'\"x\\'} chars, {_needle,5} aligned";
+        return $"to have {_needle.Length:0'\"x\\'} chars, {_needle,5} aligned";
     }
 }
 

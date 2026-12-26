@@ -42,22 +42,7 @@ public class AndAssertion<TValue> : Assertion<TValue>
                 // First assertion failed - build combined message showing both parts
                 var firstException = currentScope.GetLastException();
                 currentScope.RemoveLastExceptions(1);
-
-                var combinedExpectation = BuildCombinedExpectation();
-                var butIndex = firstException.Message.IndexOf("but ");
-                if (butIndex >= 0)
-                {
-                    var restOfMessage = firstException.Message.Substring(butIndex);
-                    var combinedException = AssertionException.Create($"""
-                        Expected {combinedExpectation}
-                        {restOfMessage}
-                        """, firstException.InnerException);
-                    currentScope.AddException(combinedException);
-                }
-                else
-                {
-                    currentScope.AddException((AssertionException)firstException);
-                }
+                currentScope.AddException(firstException.WithExpectation(BuildCombinedExpectation()));
 
                 return default;
             }
@@ -79,22 +64,7 @@ public class AndAssertion<TValue> : Assertion<TValue>
                 // Second failed - build combined message
                 var secondException = currentScope.GetLastException();
                 currentScope.RemoveLastExceptions(1);
-
-                var combinedExpectation = BuildCombinedExpectation();
-                var butIndex = secondException.Message.IndexOf("but ");
-                if (butIndex >= 0)
-                {
-                    var restOfMessage = secondException.Message.Substring(butIndex);
-                    var combinedException = AssertionException.Create($"""
-                        Expected {combinedExpectation}
-                        {restOfMessage}
-                        """, secondException.InnerException);
-                    currentScope.AddException(combinedException);
-                }
-                else
-                {
-                    currentScope.AddException((AssertionException)secondException);
-                }
+                currentScope.AddException(secondException.WithExpectation(BuildCombinedExpectation()));
 
                 return default;
             }
@@ -110,40 +80,16 @@ public class AndAssertion<TValue> : Assertion<TValue>
                 var result = await _second.ExecuteCoreAsync();
                 return result;
             }
-            catch (AssertionException ex)
+            catch (AssertionException ex) when (ex.Failure is not null)
             {
                 // Second failed - build combined message
-                var combinedExpectation = BuildCombinedExpectation();
-                var butIndex = ex.Message.IndexOf("but ");
-                if (butIndex >= 0)
-                {
-                    var restOfMessage = ex.Message.Substring(butIndex);
-                    throw AssertionException.Create($"""
-                        Expected {combinedExpectation}
-                        {restOfMessage}
-                        """, ex.InnerException);
-                }
-                throw;
+                throw ex.WithExpectation(BuildCombinedExpectation());
             }
         }
     }
 
-    private string BuildCombinedExpectation()
-    {
-        var firstExpectation = _first.InternalGetExpectation();
-        var firstBecause = _first.InternalBecauseMessage;
-        var secondExpectation = _second.InternalGetExpectation();
-
-        if (firstBecause != null)
-        {
-            var becausePrefix = firstBecause.StartsWith("because ", StringComparison.OrdinalIgnoreCase)
-                ? firstBecause
-                : $"because {firstBecause}";
-            return $"{firstExpectation}, {becausePrefix}\n\tand {secondExpectation}";
-        }
-
-        return $"{firstExpectation}\n\tand {secondExpectation}";
-    }
+    private string BuildCombinedExpectation() =>
+        $"{_first.GetExpectationWithReason()}\n\tand {_second.GetExpectationWithReason()}";
 
     protected override string GetExpectation() => BuildCombinedExpectation();
 }

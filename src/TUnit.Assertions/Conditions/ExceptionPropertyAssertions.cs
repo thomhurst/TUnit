@@ -414,7 +414,7 @@ public class ExceptionParameterNameAssertion<TException> : Assertion<TException>
         }
 
         return Task.FromResult(AssertionResult.Failed(
-            $"WithParameterName can only be used with ArgumentException, but exception is {exception.GetType().Name}"));
+            $"{exception.GetType().Name} has no parameter name"));
     }
 
     protected override string GetExpectation() =>

@@ -46,7 +46,7 @@ public sealed class Int_IsBlittableDefault_T_Assertion<T> : Assertion<int>
 
     protected override string GetExpectation()
     {
-        return $"be blittable default";
+        return $"to be blittable default";
     }
 }
 

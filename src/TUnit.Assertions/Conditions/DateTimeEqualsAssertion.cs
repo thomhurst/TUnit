@@ -40,16 +40,4 @@ public class DateTimeEqualsAssertion : ToleranceBasedEqualsAssertion<DateTime, T
     {
         return actual == expected;
     }
-
-    protected override string FormatDifferenceMessage(DateTime actual, object difference)
-    {
-        return $"difference was {difference}";
-    }
-
-    protected override string GetExpectation()
-    {
-        // Override to use "equal to" instead of just tolerance message
-        var baseExpectation = base.GetExpectation();
-        return baseExpectation.Replace("to be within", "to be equal to expected within").Replace(" of ", " ");
-    }
 }

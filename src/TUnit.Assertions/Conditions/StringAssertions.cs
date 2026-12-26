@@ -564,7 +564,7 @@ public class StringLengthWithInlineAssertionAssertion : Assertion<string>
     {
         if (_innerAssertion != null)
         {
-            return $"length {_innerAssertion.InternalGetExpectation()}";
+            return $"length {_innerAssertion.GetChainExpectation()}";
         }
 
         return "to satisfy length assertion";
@@ -689,7 +689,7 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
 
             if (matches.Count == 0)
             {
-                throw new InvalidOperationException($"The regex \"{pattern}\" does not match with \"{stringValue}\"");
+                throw new RegexNoMatchException(pattern, stringValue);
             }
 
             return new RegexMatchCollection(matches);
@@ -704,6 +704,11 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
         if (exception != null)
         {
             // Check what type of exception it is
+            if (exception is RegexNoMatchException noMatch)
+            {
+                return Task.FromResult(AssertionResult.Failed($"received \"{noMatch.Value}\"", exception));
+            }
+
             if (exception is InvalidOperationException)
             {
                 return Task.FromResult(AssertionResult.Failed(exception.Message, exception));
@@ -717,16 +722,7 @@ public class StringMatchesAssertion : Assertion<RegexMatchCollection>
         return AssertionResult._passedTask;
     }
 
-    protected override string GetExpectation()
-    {
-        // Check expression builder to detect if variable was named "regex" (GeneratedRegex pattern)
-        var expression = Context.ExpressionBuilder.ToString();
-        if (expression.Contains(".Matches(regex)") || expression.Contains(".Matches(Matches_"))
-        {
-            return "to match regex";
-        }
-        return "to match pattern";
-    }
+    protected override string GetExpectation() => $"to match pattern \"{_pattern}\"";
 }
 
 /// <summary>
@@ -832,16 +828,13 @@ public class StringDoesNotMatchAssertion : Assertion<string>
         return Task.FromResult(AssertionResult.Failed($"received \"{value}\" which matches the pattern \"{_pattern}\""));
     }
 
-    protected override string GetExpectation()
-    {
-        // Check expression builder to detect if variable was named "regex" (GeneratedRegex pattern)
-        var expression = Context.ExpressionBuilder.ToString();
-        if (expression.Contains(".DoesNotMatch(regex)") || expression.Contains(".DoesNotMatch(DoesNotMatch_") || expression.Contains(".DoesNotMatch(FindNumber"))
-        {
-            return "to not match regex";
-        }
-        return "to not match pattern";
-    }
+    protected override string GetExpectation() => $"to not match pattern \"{_pattern}\"";
+}
+
+file sealed class RegexNoMatchException(string pattern, string value)
+    : InvalidOperationException($"The regex \"{pattern}\" does not match with \"{value}\"")
+{
+    public string Value { get; } = value;
 }
 
 file static class RegexOptionsHelper

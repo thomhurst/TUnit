@@ -29,7 +29,6 @@ public class DateTimeEqualsExactAssertion : Assertion<DateTime>
             return AssertionResult._passedTask;
         }
 
-        return Task.FromResult(AssertionResult.Failed(
-            $"Expected {Context.ExpressionBuilder} to exactly equal {_expected:O}, but it was {metadata.Value:O}"));
+        return Task.FromResult(AssertionResult.Failed($"received {metadata.Value:O}"));
     }
 }

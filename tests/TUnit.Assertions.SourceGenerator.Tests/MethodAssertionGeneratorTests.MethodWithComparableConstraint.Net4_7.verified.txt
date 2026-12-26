@@ -46,7 +46,7 @@ public sealed class Int_IsGreaterThan_T_Assertion<T> : Assertion<int>
 
     protected override string GetExpectation()
     {
-        return $"be greater than {0}";
+        return $"to be greater than {0}";
     }
 }
 
@@ -87,7 +87,7 @@ public sealed class Int_IsBetween_T_T_Assertion<T> : Assertion<int>
 
     protected override string GetExpectation()
     {
-        return $"be between {0} and {1}";
+        return $"to be between {0} and {1}";
     }
 }
 

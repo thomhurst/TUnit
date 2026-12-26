@@ -1,3 +1,4 @@
+using TUnit.Assertions.Attributes;
 using TUnit.Assertions.Enums;
 
 namespace TUnit.Assertions.Tests.Bugs;
@@ -50,6 +51,38 @@ public class Null_And_Empty_In_Failure_Messages_Tests
         await AssertMessage(async () => await Assert.That(Null).IsNotEqualTo(Null), "to not be equal to null", "received null");
         await AssertMessage(async () => await Assert.That(Empty).IsNotEqualTo(Empty), "to not be equal to \"\"", "received \"\"");
         await AssertMessage(async () => await Assert.That(NoNumber).IsNotEqualTo(NoNumber), "to not be equal to null", "received null");
+    }
+
+    [Test]
+    public async Task Generated_Assertion()
+    {
+        object blank = " ";
+
+        await AssertMessage(async () => await Assert.That(Empty).IsNull(), "to be null", "found \"\"");
+        await AssertMessage(async () => await Assert.That(blank).IsNull(), "to be null", "found \" \"");
+        await AssertMessage(async () => await Assert.That(blank).IsTrue(), "to be true", "found \" \"");
+        await AssertMessage(async () => await Assert.That("a").IsNull(), "to be null", "found a");
+        await AssertMessage(async () => await Assert.That(Empty).HasGenericText<string>(), "to have text", "found \"\"");
+        await AssertMessage(async () => await Assert.That(Null).HasGenericText<string?>(), "to have text", "found null");
+        await AssertMessage(async () => await Assert.That("a").HasGenericText<string>(), "to have text", "found a");
+        await AssertMessage(async () => await Assert.That(5).HasGenericText<int>(), "to have text", "found 5");
+        await AssertMessage(async () => await Assert.That(Empty).HasTextAsync(), "to have text", "found \"\"");
+    }
+
+    // The generated code looks for a string, which this type can never be, and must compile all the same.
+    [Test]
+    public async Task Generated_Assertion_For_A_Class_Constraint()
+    {
+        await AssertMessage(async () => await Assert.That(Stream.Null).IsClosed<Stream>(), "to be closed", $"found {Stream.Null}");
+    }
+
+    [Test]
+    public async Task Generated_Assertion_Formats_The_Value_Once()
+    {
+        var value = new CountedToString();
+
+        await AssertMessage(async () => await Assert.That((object)value).IsNull(), "to be null", "found text 1");
+        await AssertMessage(async () => await Assert.That(value).HasGenericText<CountedToString>(), "to have text", "found text 2");
     }
 
     [Test]
@@ -183,10 +216,29 @@ public class Null_And_Empty_In_Failure_Messages_Tests
         }
     }
 
+    private sealed class CountedToString
+    {
+        private int _calls;
+
+        public override string ToString() => $"text {++_calls}";
+    }
+
     private sealed class Formattable : IFormattable
     {
         public override string ToString() => "plain";
 
         public string ToString(string? format, IFormatProvider? formatProvider) => "formatted";
     }
+}
+
+public static partial class BlankValueAssertions
+{
+    [GenerateAssertion(ExpectationMessage = "have text")]
+    public static bool HasGenericText<T>(this T value) => false;
+
+    [GenerateAssertion(ExpectationMessage = "to be closed")]
+    public static bool IsClosed<T>(this T value) where T : Stream => !value.CanRead;
+
+    [GenerateAssertion(ExpectationMessage = "to have text")]
+    public static Task<bool> HasTextAsync(this string value) => Task.FromResult(false);
 }
