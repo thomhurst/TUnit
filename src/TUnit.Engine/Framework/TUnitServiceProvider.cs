@@ -279,7 +279,7 @@ internal class TUnitServiceProvider : IServiceProvider, IAsyncDisposable
 
         var dynamicTestQueue = Register<IDynamicTestQueue>(new DynamicTestQueue(MessageBus));
 
-        var deferredTestExpander = Register(new DeferredTestExpander(TestBuilderPipeline, TestFilterService, objectTracker));
+        var deferredTestExpander = Register(new DeferredTestExpander(TestBuilderPipeline));
 
         var testScheduler = Register<ITestScheduler>(new TestScheduler(
             Logger,
