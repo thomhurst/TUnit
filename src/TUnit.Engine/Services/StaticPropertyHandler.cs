@@ -66,6 +66,7 @@ internal sealed class StaticPropertyHandler
                     {
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
+                        var existingOwners = _context.EventsIfCreated?.DataRowScopes?.GetOwners();
                         await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
                             methodMetadata: null, _context.Events).ConfigureAwait(false);
                         // A getter can return a fresh object on every read. Lease and initialize
@@ -94,6 +95,14 @@ internal sealed class StaticPropertyHandler
                                 _tracker.TrackStaticLeaseObject(obj);
                                 _trackedObjects.Add(obj);
                             }
+                        }
+                        // A setter can expose only a child of the resolved service.
+                        // Check the scopes created by injection, not unrelated factory roots.
+                        if (discoveryError != null && _context.EventsIfCreated?.DataRowScopes is { } scopes)
+                        {
+                            foreach (var owner in scopes.GetOwners())
+                                if (existingOwners?.Contains(owner) != true)
+                                    owner.CaptureInjectedOwnershipAfterFailure(graph, cancellationToken);
                         }
                         discoveryError?.Throw();
                         // Only a successful traversal can safely refresh other roots in the scope.

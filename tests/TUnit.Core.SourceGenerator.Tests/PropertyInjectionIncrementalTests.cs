@@ -366,8 +366,14 @@ public class PropertyInjectionIncrementalTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
 
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("typedInstance.Visible =");
-        await Assert.That(GetSource(driver)).Contains("typedInstance.Inherited =");
+        var generated = driver.GetRunResult().GeneratedTrees.Single(tree => tree.FilePath.EndsWith("Derived_int__Generic_PropertyInjection.g.cs", StringComparison.Ordinal)).ToString();
+        await Assert.That(generated).Contains("((global::Base<int>)instance).Visible");
+        await Assert.That(generated).Contains("var typedInstance = (global::Base<int>)instance;");
+        await Assert.That(generated).Contains("typedInstance.Visible =");
+        await Assert.That(generated).Contains("typedInstance.Inherited =");
+        await Assert.That(generated).DoesNotContain("Protected");
+        await Assert.That(generated).DoesNotContain("WriteOnly");
+        await Assert.That(generated).DoesNotContain("Old");
     }
 
     [Test]

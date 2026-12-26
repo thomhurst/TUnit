@@ -188,10 +188,23 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     internal sealed class StaticPropertyGraph
     {
         internal readonly SortedList<int, HashSet<object>> Levels = new();
-        internal readonly Dictionary<object, List<(object Value, bool Injected)>> Children = new(ReferenceComparer);
+        internal Dictionary<object, List<(object Value, bool Injected)>> Children { get; private init; } = new(ReferenceComparer);
         internal ExceptionDispatchInfo? Failure { get; private set; }
 
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
+
+        internal void CaptureHiddenRoot(object root, CancellationToken cancellationToken)
+        {
+            if (Children.ContainsKey(root) || cancellationToken.IsCancellationRequested) return;
+            // Share the captured reads, but never lease or initialize a service just
+            // because its scope may own one of the fixture's children.
+            var ownership = new StaticPropertyGraph { Children = Children };
+            try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, cancellationToken, ownership); }
+            catch (Exception) when (ownership.Failure != null)
+            {
+                // Keep the partial ownership graph and the original fixture failure.
+            }
+        }
 
         // Only a completed injection pass reaches the initializer pass. Match the
         // declaration too, since a hidden base property can have the same signature.
@@ -462,14 +475,17 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         }
         void FindInjected(object value, int depth)
         {
-            if (!CheckRecursionDepth(value, depth) || !MayHaveNestedObjects(value.GetType())) return;
+            if (!CheckRecursionDepth(value, depth)) return;
             if (captured != null && captured.Children.TryGetValue(value, out var children))
             {
                 foreach (var (child, isInjected) in children)
                     if (isInjected ? AddInjected(child, depth) : Visit(child, depth)) FindInjected(child, depth + 1);
                 return;
             }
+            // Metadata discovery may itself have failed. A partial snapshot must
+            // never rebuild a missing plan and mask the original exception.
             if (captured != null && retainPartialGraphOnError) return;
+            if (!MayHaveNestedObjects(value.GetType())) return;
             TraverseInjectableProperties(value, AddInjected, FindInjected, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
             TraverseInitializerProperties(value, Visit, FindInjected, depth, default, retainPartialGraphOnError);
         }
@@ -480,7 +496,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         bool AddOwned(object value, int _) => !injected.Contains(value) && owned.Add(value);
         void FindOwned(object value, int depth)
         {
-            if (!CheckRecursionDepth(value, depth) || !MayHaveNestedObjects(value.GetType())) return;
+            if (!CheckRecursionDepth(value, depth)) return;
             if (captured != null && captured.Children.TryGetValue(value, out var children))
             {
                 foreach (var (child, isInjected) in children)
@@ -488,6 +504,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 return;
             }
             if (captured != null && retainPartialGraphOnError) return;
+            if (!MayHaveNestedObjects(value.GetType())) return;
             TraverseInitializerProperties(value, AddOwned, FindOwned, depth, default, retainPartialGraphOnError);
         }
         foreach (var root in roots) FindOwned(root, 1);

@@ -143,6 +143,78 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Static_Discovery_Does_Not_Dispose_The_Child_Of_A_Hidden_Injected_Service_Twice()
+    {
+        var root = new HiddenServiceRoot();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(HiddenServiceRoot), PropertyName = "HiddenService",
+            PropertyType = typeof(HiddenServiceRoot), InitializerAsync = () => Task.FromResult<object?>(root)
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Inherited getter failed");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(root.ScopeDisposals).IsEqualTo(1);
+        await Assert.That(root.Child.DisposeCount).IsEqualTo(1);
+        await Assert.That(root.Reads).IsEqualTo(1);
+    }
+
+    public class HiddenServiceRoot : ThrowingStaticBase, IAsyncInitializer
+    {
+        public int ScopeDisposals;
+        public ExternalObjectOwnershipTests.Initializer Child { get; private set; } = null!;
+        [HiddenServiceSource]
+        public HiddenService? Service
+        {
+            get => null;
+            set
+            {
+                Child = value!.Child;
+                value.Disposed = () => ScopeDisposals++;
+                value.Other = new InvalidMetadataChild();
+            }
+        }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public sealed class HiddenService : IDisposable
+    {
+        public Action? Disposed;
+        public ExternalObjectOwnershipTests.Initializer Child { get; } = new();
+        public IAsyncInitializer? Other { get; set; }
+        public void Dispose()
+        {
+            Child.Dispose();
+            Disposed?.Invoke();
+        }
+    }
+
+    private sealed class InvalidMetadataChild : IAsyncInitializer
+    {
+        [InvalidMetadata]
+        public string? Value { get; set; }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class InvalidMetadataAttribute : Attribute
+    {
+        public InvalidMetadataAttribute() => throw new InvalidOperationException("Failed to inspect hidden service");
+    }
+
+    public sealed class HiddenServiceSourceAttribute : DependencyInjectionDataSourceAttribute<HiddenService>
+    {
+        public override HiddenService CreateScope(DataGeneratorMetadata metadata) => new();
+        public override object Create(HiddenService scope, Type type) => scope;
+    }
+
+    [Test]
     public async Task Static_Discovery_Does_Not_Retry_A_Failing_Injected_Getter_As_An_Initializer()
     {
         var fixture = new ThrowingInjectedGetter();
