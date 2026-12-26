@@ -37,6 +37,8 @@ public class MyTestClass
 
 If the HTTP call takes longer than 30 seconds, `cancellationToken` is cancelled, the `GetAsync` call throws an `OperationCanceledException`, and the test is reported as failed due to timeout.
 
+A test also fails when it catches that exception, or expects it with `Throws<OperationCanceledException>()`, and then ends normally. To test a cancellation, cancel a `CancellationTokenSource` of your own.
+
 ## Timeout and Retries
 
 When a test has both `[Timeout]` and `[Retry]`, each retry attempt gets its own fresh timeout. If the first attempt times out at 5 seconds, the retry starts from zero with a new 5-second window:
