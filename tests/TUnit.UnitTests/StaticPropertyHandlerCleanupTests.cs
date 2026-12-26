@@ -564,6 +564,41 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Failed_Scope_Scan_Respects_A_Prepopulated_Injected_Alias()
+    {
+        var child = new ExternalObjectOwnershipTests.Initializer();
+        var fixture = new InjectedSubtreeFixture { AlreadySet = child, UseScopedChild = true };
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(InjectedSubtreeFixture), PropertyName = "Prepopulated",
+            PropertyType = typeof(InjectedSubtreeFixture),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                var owner = scopes.Register(new OwnershipScope());
+                scopes.RegisterObject(owner, fixture);
+                scopes.RegisterObject(owner, new SharedPathNode(child, new InvalidMetadataChild()));
+                return Task.FromResult<object?>(fixture);
+            }
+        };
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        var handler = CreateInitializingHandler(CreateSession(), tracker);
+        tracker.TrackStaticLeaseObject(child);
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            await tracker.ReleaseStaticLeaseObjectAsync(child);
+        }
+
+        await Assert.That(child.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments(false, false)]
     [Arguments(true, false)]
     [Arguments(true, true)]

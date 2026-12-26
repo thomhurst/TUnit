@@ -73,8 +73,8 @@ internal sealed class StaticPropertyHandler
                         };
                         _context.Events.StaticPropertyRead = (target, item) =>
                         {
-                            // Nested injection reads the root after all its setters finish.
-                            if (ReferenceEquals(target, value) && item != null && assigned.Contains(item))
+                            // Nested injection also reads prepopulated properties whose setters were skipped.
+                            if (ReferenceEquals(target, value) && item != null)
                                 retained.Add((item, true));
                         };
                         try
@@ -116,8 +116,8 @@ internal sealed class StaticPropertyHandler
                                 new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
                             else
                             {
-                                // Lease every assignment, but a discarded setter argument must
-                                // not revoke scope ownership of the same object.
+                                // Setter arguments need leases. Only the values observed through
+                                // injected getters establish exclusions from scope ownership.
                                 graph.Children[value] = retained;
                                 graph.Levels[0] = new(ReferenceEqualityComparer<object>.Instance) { value };
                                 graph.Levels[1] = assigned;
