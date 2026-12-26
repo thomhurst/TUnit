@@ -300,7 +300,7 @@ When using nested property injection, the `Shared` parameter controls object lif
 3. **Implement IAsyncDisposable**: Ensure proper cleanup of resources
 4. **Order Independence**: Don't rely on initialization order between sibling properties
 5. **Error Handling**: Initialization failures will fail the test with clear error messages
-6. **Keep getters nonblocking**. While discovering a static fixture, TUnit can delay another session's final release of a shared dependency until it knows which scope owns it. A getter that waits for that release can deadlock. Return the dependency directly and put asynchronous coordination in `IAsyncInitializer.InitializeAsync` after discovery.
+6. **Keep getters nonblocking**. While discovering a static fixture, TUnit can delay another session's final release of a shared dependency until it knows which scope owns it. A getter that waits for that release can deadlock. If a sibling fails during injection, TUnit may still read a property to check whether its setter retained a shared value. Keep getters independent of sibling setup and put asynchronous coordination in `IAsyncInitializer.InitializeAsync` after discovery.
 
 ### Advanced Scenarios
 

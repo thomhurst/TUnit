@@ -194,6 +194,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
         internal Dictionary<object, HashSet<object>>? RecoveredInjections;
+        internal Dictionary<object, List<(object Assigned, Lazy<object?> Read)>>? PendingAssignments;
         private StaticPropertyGraph? _assignmentEdges;
         internal bool OwnershipOnly { get; private init; }
         internal ObjectTracker.ScopeSnapshotHold? Hold;
@@ -266,6 +267,37 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             reached.UnionWith(leased);
             order.Levels[1] = reached;
             return order.OrderByDependencies(root);
+        }
+
+        // A scope can expose just the injected grandchild, without exposing its parent.
+        // Follow recorded edges, including ordinary discovery properties, without reading getters.
+        internal bool CouldExposeAlias(object assigned, HashSet<object> visible, HashSet<object> injected)
+        {
+            if (visible.Contains(assigned) && !injected.Contains(assigned)) return true;
+            var seen = new HashSet<object>(ReferenceComparer) { assigned };
+            var pending = new Stack<object>();
+            pending.Push(assigned);
+            while (pending.Count > 0)
+            {
+                var item = pending.Pop();
+                if (Children.TryGetValue(item, out var edges))
+                    foreach (var (child, isInjected) in edges)
+                        if (Visit(child, isInjected)) return true;
+                if (RecoveredInjections?.TryGetValue(item, out var recovered) == true)
+                    foreach (var child in recovered)
+                        if (Visit(child, true)) return true;
+                if (PendingAssignments?.TryGetValue(item, out var checks) == true)
+                    foreach (var (child, _) in checks)
+                        if (Visit(child, true)) return true;
+            }
+            return false;
+
+            bool Visit(object child, bool isInjected)
+            {
+                if (isInjected && visible.Contains(child) && !injected.Contains(child)) return true;
+                if (seen.Add(child)) pending.Push(child);
+                return false;
+            }
         }
 
         internal SortedList<int, HashSet<object>> GetInitializationLevels(object root)
@@ -649,10 +681,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             // Search captured edges by shortest distance from any root. A long alias can
             // otherwise mark a parent visited at the cutoff and hide its reachable children.
             var queue = new Queue<(object Item, int Depth)>();
-            Walk(collectInjected: true);
+            var visible = Walk(collectInjected: true);
+            if (captured.PendingAssignments != null)
+                Walk(collectInjected: true, visible);
             return Walk(collectInjected: false);
 
-            HashSet<object> Walk(bool collectInjected)
+            HashSet<object> Walk(bool collectInjected, HashSet<object>? aliases = null)
             {
                 var reached = new HashSet<object>(roots, ReferenceComparer);
                 foreach (var root in reached) queue.Enqueue((root, 1));
@@ -660,6 +694,20 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 {
                     var (item, depth) = queue.Dequeue();
                     if (depth > MaxRecursionDepth) continue;
+                    if (aliases != null && captured.PendingAssignments!.TryGetValue(item, out var pending))
+                    {
+                        foreach (var (assigned, read) in pending)
+                        {
+                            if (!captured.CouldExposeAlias(assigned, aliases, injected)) continue;
+                            try
+                            {
+                                if (read.Value is not { } retained) continue;
+                                injected.Add(retained);
+                                if (reached.Add(retained)) queue.Enqueue((retained, depth + 1));
+                            }
+                            catch { /* Preserve the original injection failure. */ }
+                        }
+                    }
                     // A failed fixture walk can miss injected aliases. They exclude identities
                     // from ownership without causing new getter reads during recovery.
                     if (collectInjected && captured.RecoveredInjections?.TryGetValue(item, out var recovered) == true)

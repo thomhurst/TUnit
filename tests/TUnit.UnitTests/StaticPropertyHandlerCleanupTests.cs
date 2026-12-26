@@ -1510,17 +1510,23 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Failed_Sibling_Injection_Respects_The_Value_Retained_By_A_Successful_Setter(bool retain)
+    [Arguments(false, "direct")]
+    [Arguments(true, "direct")]
+    [Arguments(true, "none")]
+    [Arguments(true, "child")]
+    [Arguments(true, "leaf")]
+    [Arguments(true, "ordinary")]
+    [Arguments(true, "unrelated")]
+    public async Task Failed_Sibling_Injection_Respects_The_Value_Retained_By_A_Successful_Setter(bool retain, string alias)
     {
-        var fixture = new SiblingFailure { Retain = retain };
-        var handler = CreateInitializingHandler(CreateSession());
+        var fixture = new SiblingFailure { Retain = retain, AliasKind = alias };
+        var nested = alias is not ("direct" or "none");
+        var handler = nested ? CreateDiscoveryHandler() : CreateInitializingHandler(CreateSession());
         try
         {
             var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
             {
-                DeclaringType = typeof(SiblingFailure), PropertyName = "SiblingFailure" + retain,
+                DeclaringType = typeof(SiblingFailure), PropertyName = "SiblingFailure" + retain + alias,
                 PropertyType = typeof(SiblingFailure),
                 InitializerAsync = () =>
                 {
@@ -1537,17 +1543,38 @@ public class StaticPropertyHandlerCleanupTests
         }
         await Assert.That(fixture.Reads).IsEqualTo(1);
         await Assert.That(fixture.Assigned.DisposeCount).IsEqualTo(1);
+        if (nested)
+        {
+            await Assert.That(fixture.Assigned.Child.DisposeCount).IsEqualTo(1);
+            await Assert.That(fixture.Assigned.Middle.Injected.DisposeCount).IsEqualTo(1);
+        }
+        await Assert.That(fixture.PostAssignmentReads).IsEqualTo(alias is "direct" or "child" or "leaf" ? 1 : 0);
     }
+
+    public sealed class SiblingBranch : ExternalObjectOwnershipTests.Initializer
+    {
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Child { get; set; } = null!;
+        public ExternalObjectOwnershipTests.InjectedHolder Middle { get; } = new() { Injected = new DiscoveryLeaf() };
+    }
+
+    public sealed class DiscoveryLeaf : ExternalObjectOwnershipTests.Initializer, IAsyncDiscoveryInitializer;
 
     public sealed class SiblingFailure : IDisposable
     {
         internal bool Retain;
+        internal string AliasKind = null!;
+        internal int PostAssignmentReads;
         internal int Reads;
-        internal ExternalObjectOwnershipTests.Initializer Assigned = null!;
-        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
-        public ExternalObjectOwnershipTests.Initializer? Value
+        internal SiblingBranch Assigned = null!;
+        [ClassDataSource<SiblingBranch>]
+        public SiblingBranch? Value
         {
-            get => Retain ? Assigned : null;
+            get
+            {
+                if (Assigned != null) PostAssignmentReads++;
+                return Retain ? Assigned : null;
+            }
             set => Assigned = value!;
         }
 
@@ -1562,7 +1589,14 @@ public class StaticPropertyHandlerCleanupTests
             set { }
         }
 
-        public IAsyncInitializer Alias => Assigned;
+        public IAsyncInitializer? Alias => AliasKind switch
+        {
+            "direct" => Assigned,
+            "child" => Assigned.Child,
+            "leaf" => Assigned.Middle.Injected,
+            "ordinary" => Assigned.Middle,
+            _ => null
+        };
         public void Dispose()
         {
             if (!Retain) Assigned.Dispose();

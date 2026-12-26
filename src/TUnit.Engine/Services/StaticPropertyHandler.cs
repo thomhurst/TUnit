@@ -79,17 +79,17 @@ internal sealed class StaticPropertyHandler
                                 edges.Add((item, kind));
                             }
                         }
-                        Dictionary<object, Dictionary<string, Func<object, object?>>>? unread = null;
+                        Dictionary<object, Dictionary<string, (object Assigned, Func<object, object?> Getter)>>? unread = null;
                         _context.Events.StaticPropertyResolved = (target, item) => Record(target, item, InjectionEdge.Resolved);
                         _context.Events.StaticPropertyAssigned = (target, item, name, getter) =>
                         {
                             Record(target, item, InjectionEdge.Assigned);
-                            if (getter == null) return;
+                            if (getter == null || item == null) return;
                             lock (injections)
                             {
                                 unread ??= new(ReferenceEqualityComparer<object>.Instance);
                                 if (!unread.TryGetValue(target, out var pending)) unread.Add(target, pending = []);
-                                pending[name] = getter;
+                                pending[name] = (item, getter);
                             }
                         };
                         _context.Events.StaticPropertyReading = (target, property) =>
@@ -101,18 +101,17 @@ internal sealed class StaticPropertyHandler
                         _context.Events.StaticInjectionFailed = target =>
                         {
                             // Even the first getter can throw before producing an edge.
-                            Dictionary<string, Func<object, object?>>? pending;
                             lock (injections)
                             {
-                                if (!graph.DeferredInitializers.Add(target) || unread == null || !unread.TryGetValue(target, out pending)) return;
+                                if (!graph.DeferredInitializers.Add(target) || unread == null ||
+                                    !unread.TryGetValue(target, out var pending) || pending.Count == 0) return;
                                 unread.Remove(target);
-                            }
-                            // A sibling can fail after a successful setter but before recursion.
-                            // Only its unread getter can distinguish a retained value from a discard.
-                            foreach (var getter in pending.Values)
-                            {
-                                try { Record(target, getter(target), InjectionEdge.Read); }
-                                catch { /* Preserve the original injection failure. */ }
+                                // Do not call user getters from the failure callback. The ownership
+                                // walk may need to distinguish a retained alias from a discarded value.
+                                graph.PendingAssignments ??= new(ReferenceEqualityComparer<object>.Instance);
+                                var checks = graph.PendingAssignments[target] = new(pending.Count);
+                                foreach (var (assigned, getter) in pending.Values)
+                                    checks.Add((assigned, new Lazy<object?>(() => getter(target))));
                             }
                         };
                         _context.Events.StaticDiscovery = async (target, token) =>
