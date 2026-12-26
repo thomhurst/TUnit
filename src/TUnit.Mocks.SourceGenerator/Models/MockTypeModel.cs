@@ -104,6 +104,13 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
     public bool LacksAccessibleConstructor
         => IsPartialMock && !IsInterface && !IsDelegateType && Constructors.Length == 0;
 
+    /// <summary>
+    /// True for an unbound generic class such as <c>typeof(Base&lt;&gt;)</c> in
+    /// <c>[assembly: GenerateMock]</c>. It has no accessible constructor and cannot be named in
+    /// generated code, so TM006 is reported and nothing is emitted. See issue #8172.
+    /// </summary>
+    public bool IsUnboundGenericType { get; init; }
+
     public bool Equals(MockTypeModel? other)
     {
         if (other is null) return false;
@@ -119,6 +126,7 @@ internal sealed record MockTypeModel : IEquatable<MockTypeModel>
             && IsPartialMock == other.IsPartialMock
             && IsDelegateType == other.IsDelegateType
             && IsWrapMock == other.IsWrapMock
+            && IsUnboundGenericType == other.IsUnboundGenericType
             && IsPublic == other.IsPublic
             && UseFallbackNamespace == other.UseFallbackNamespace
             && TypeParameters.Equals(other.TypeParameters)

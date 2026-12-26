@@ -313,6 +313,13 @@ public class MockGenerator : IIncrementalGenerator
         }
         else if (model.LacksAccessibleConstructor)
         {
+            if (model.IsUnboundGenericType)
+            {
+                // `typeof(Base<>)` cannot be named in the stub's extension block (CS7003), and no
+                // call site can bind to it, so TM006 stays the only error. See issue #8172.
+                return;
+            }
+
             // Unsubclassable class (every constructor private / cross-assembly internal).
             // Emit only the static Mock() entry point so the call site still binds and the
             // TM006 analyzer diagnostic is the single error the user sees, instead of a

@@ -35,6 +35,31 @@ public class MockGeneratorDiagnosticTests : SnapshotTestBase
     }
 
     [Test]
+    public async Task Attribute_With_Open_Generic_Class_Reports_TM006_Without_Emitting_Extension()
+    {
+        // Issue #8172: the stub's `extension(global::SeededBase<> _)` fails with CS7003.
+        var source = """
+            using TUnit.Mocks;
+
+            [assembly: GenerateMock(typeof(SeededBase<>))]
+
+            public abstract class SeededBase<T>
+            {
+                protected SeededBase(T seed) { }
+
+                public abstract int Size();
+            }
+            """;
+
+        var (sources, diagnostics) = RunGeneratorForDiagnostics(source);
+
+        var diagnostic = diagnostics.Single();
+        await Assert.That(diagnostic.Id).IsEqualTo("TM006");
+        await Assert.That(diagnostic.GetMessage()).Contains("global::SeededBase<>");
+        await Assert.That(sources.Any(s => s.Contains("SeededBase", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
     public async Task Unexpected_Generation_Failure_Reports_Diagnostic_And_Does_Not_Stop_Other_Mocks()
     {
         var source = """
