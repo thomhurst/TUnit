@@ -143,19 +143,26 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    public async Task Static_Discovery_Does_Not_Dispose_The_Child_Of_A_Hidden_Injected_Service_Twice()
+    [Arguments("fixture")]
+    [Arguments("cancel")]
+    [Arguments("scope")]
+    public async Task Static_Discovery_Does_Not_Dispose_The_Child_Of_A_Hidden_Injected_Service_Twice(string failurePoint)
     {
-        var root = new HiddenServiceRoot();
+        using var cancellation = new CancellationTokenSource();
+        var root = new HiddenServiceRoot { FailurePoint = failurePoint, Cancellation = cancellation };
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(HiddenServiceRoot), PropertyName = "HiddenService",
+            DeclaringType = typeof(HiddenServiceRoot), PropertyName = "HiddenService" + failurePoint,
             PropertyType = typeof(HiddenServiceRoot), InitializerAsync = () => Task.FromResult<object?>(root)
         };
         var handler = CreateInitializingHandler(CreateSession());
         try
         {
-            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
-            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Inherited getter failed");
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token)).Throws<InvalidOperationException>();
+            if (failurePoint == "cancel")
+                await Assert.That(failure?.GetBaseException()).IsTypeOf<OperationCanceledException>();
+            else
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo(failurePoint == "fixture" ? "Inherited getter failed" : "Failed to inspect hidden service");
         }
         finally
         {
@@ -166,7 +173,25 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(root.Reads).IsEqualTo(1);
     }
 
-    public class HiddenServiceRoot : ThrowingStaticBase, IAsyncInitializer
+    public class HiddenServiceBase
+    {
+        internal string FailurePoint = null!;
+        internal CancellationTokenSource Cancellation = null!;
+        public int Reads;
+        public IAsyncInitializer? Inherited
+        {
+            get
+            {
+                Reads++;
+                if (FailurePoint == "fixture") throw new InvalidOperationException("Inherited getter failed");
+                if (FailurePoint == "cancel") Cancellation.Cancel();
+                Cancellation.Token.ThrowIfCancellationRequested();
+                return null;
+            }
+        }
+    }
+
+    public class HiddenServiceRoot : HiddenServiceBase, IAsyncInitializer
     {
         public int ScopeDisposals;
         public ExternalObjectOwnershipTests.Initializer Child { get; private set; } = null!;

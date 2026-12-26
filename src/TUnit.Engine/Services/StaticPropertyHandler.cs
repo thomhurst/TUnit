@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
-using System.Runtime.ExceptionServices;
 using TUnit.Core;
 using TUnit.Core.Discovery;
 using TUnit.Core.Helpers;
@@ -72,7 +71,6 @@ internal sealed class StaticPropertyHandler
                         // A getter can return a fresh object on every read. Lease and initialize
                         // the same instances, keeping parent-first release order.
                         var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
-                        ExceptionDispatchInfo? discoveryError = null;
                         try
                         {
                             new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
@@ -81,7 +79,7 @@ internal sealed class StaticPropertyHandler
                         {
                             // Lease children discovered before a getter failed so session cleanup
                             // can release them without reading the fixture again.
-                            discoveryError = ExceptionDispatchInfo.Capture(ex);
+                            graph.RecordFailure(ex);
                         }
                         // A scope must claim the captured instances, including after a getter
                         // failed. Replaying a getter could transfer ownership of another object.
@@ -90,23 +88,23 @@ internal sealed class StaticPropertyHandler
                             foreach (var obj in level.Value)
                             {
                                 foreach (var owner in ExternalObjectOwnership.FindOwners(obj))
-                                    owner.CaptureOwnershipFor(obj, [], retainPartialGraphOnError: discoveryError != null, captured: graph);
+                                    owner.CaptureOwnershipFor(obj, [], retainPartialGraphOnError: true, captured: graph);
                                 if (ReferenceEquals(obj, value)) continue;
                                 _tracker.TrackStaticLeaseObject(obj);
                                 _trackedObjects.Add(obj);
                             }
                         }
                         // A setter can expose only a child of the resolved service.
-                        // Check the scopes created by injection, not unrelated factory roots.
-                        if (discoveryError != null && _context.EventsIfCreated?.DataRowScopes is { } scopes)
+                        // Publish partial ownership even if a service getter fails.
+                        // After fixture failure, skip unrelated factory roots.
+                        if (_context.EventsIfCreated?.DataRowScopes is { } scopes)
                         {
+                            var fixtureFailed = graph.Failure != null;
                             foreach (var owner in scopes.GetOwners())
-                                if (existingOwners?.Contains(owner) != true)
-                                    owner.CaptureInjectedOwnershipAfterFailure(graph, cancellationToken);
+                                if (!fixtureFailed || existingOwners?.Contains(owner) != true)
+                                    owner.CaptureStaticOwnership(graph);
                         }
-                        discoveryError?.Throw();
-                        // Only a successful traversal can safely refresh other roots in the scope.
-                        _context.EventsIfCreated?.DataRowScopes?.CaptureOwnership(captured: graph);
+                        graph.Failure?.Throw();
                         _initialization = InitializeGraphAsync(value, graph.Levels, cancellationToken);
                         await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
                         _initialization = null;

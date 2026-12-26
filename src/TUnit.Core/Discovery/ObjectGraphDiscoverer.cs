@@ -193,17 +193,15 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
 
-        internal void CaptureHiddenRoot(object root, CancellationToken cancellationToken)
+        internal void CaptureHiddenRoot(object root)
         {
-            if (Children.ContainsKey(root) || cancellationToken.IsCancellationRequested) return;
-            // Share the captured reads, but never lease or initialize a service just
-            // because its scope may own one of the fixture's children.
+            if (Children.ContainsKey(root)) return;
+            // Ownership is part of cleanup. Cancellation stops fixture discovery,
+            // but cannot transfer an injected service's children to the tracker.
+            // Only the captured reads are shared, never leases or initialization.
             var ownership = new StaticPropertyGraph { Children = Children };
-            try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, cancellationToken, ownership); }
-            catch (Exception) when (ownership.Failure != null)
-            {
-                // Keep the partial ownership graph and the original fixture failure.
-            }
+            try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, CancellationToken.None, ownership); }
+            catch (Exception ex) { RecordFailure(ex); }
         }
 
         // Only a completed injection pass reaches the initializer pass. Match the
@@ -247,7 +245,13 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         void Visit(object obj, int depth)
         {
             if (!CheckRecursionDepth(obj, depth)) return;
-            cancellationToken.ThrowIfCancellationRequested();
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // Do not resume this cancelled visit during scope cleanup. An object
+                // beyond the depth limit can still be inspected as a scope root.
+                if (!children.ContainsKey(obj)) children.Add(obj, []);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             if (!MayHaveNestedObjects(obj.GetType())) return;
 
             path.Add(obj);

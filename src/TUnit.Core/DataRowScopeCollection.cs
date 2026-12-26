@@ -45,9 +45,9 @@ internal sealed class DataRowScopeCollection
         lock (_lock) return _owners.ToArray();
     }
 
-    internal void CaptureOwnership(IEnumerable<object?>? injectedRoots = null, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
+    internal void CaptureOwnership(IEnumerable<object?>? injectedRoots = null)
     {
-        foreach (var owner in GetOwners()) owner.CaptureOwnership(injectedRoots ?? [], captured);
+        foreach (var owner in GetOwners()) owner.CaptureOwnership(injectedRoots ?? []);
     }
 
     internal DataRowScopeCollection Clone()
@@ -163,19 +163,19 @@ internal sealed class DataRowScopeCollection
 
         // Remember previously exposed identities weakly: the container owns their lifetime.
         // A changed graph must not make this handle retain otherwise unreachable dependencies.
-        internal void CaptureOwnership(IEnumerable<object?> injectedRoots, ObjectGraphDiscoverer.StaticPropertyGraph? captured = null)
+        internal void CaptureOwnership(IEnumerable<object?> injectedRoots)
         {
             object[] roots;
             lock (_ownershipLock) roots = _roots.ToArray();
-            CaptureOwnership(roots, injectedRoots, captured: captured);
+            CaptureOwnership(roots, injectedRoots);
         }
 
-        internal void CaptureInjectedOwnershipAfterFailure(ObjectGraphDiscoverer.StaticPropertyGraph captured, CancellationToken cancellationToken)
+        internal void CaptureStaticOwnership(ObjectGraphDiscoverer.StaticPropertyGraph captured)
         {
             if (!OwnsCreatedObjects) return;
             object[] roots;
             lock (_ownershipLock) roots = _roots.ToArray();
-            foreach (var root in roots) captured.CaptureHiddenRoot(root, cancellationToken);
+            foreach (var root in roots) captured.CaptureHiddenRoot(root);
             CaptureOwnership(roots, [], retainPartialGraphOnError: true, captured);
         }
 
