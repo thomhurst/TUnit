@@ -34,7 +34,7 @@ internal sealed class StaticPropertyHandler
         private Task? _initialization;
         private Exception? _error;
         private ObjectTracker? _tracker;
-        private StaticPropertyMetadata? _property;
+        private StaticPropertyMetadata? _publishedProperty;
 
         public async ValueTask AcquireAsync(StaticPropertyHandler handler, StaticPropertyMetadata property, CancellationToken cancellationToken)
         {
@@ -55,7 +55,6 @@ internal sealed class StaticPropertyHandler
 
                 _context = new TestBuilderContext { TestMetadata = handler._staticPropertyContext.TestMetadata };
                 _tracker = handler._objectTracker;
-                _property = property;
                 var previous = TestSessionContext.StaticInitializationContext.Value;
                 TestSessionContext.StaticInitializationContext.Value = _context;
                 try
@@ -140,6 +139,15 @@ internal sealed class StaticPropertyHandler
                                 _trackedObjects.Add(obj);
                             }
                         }
+                        if (!ReferenceEquals(initializationLevels, graph.Levels))
+                        {
+                            // At the cutoff a parent can have a deeper alias than its
+                            // child. Release all of its leases before the child's last one.
+                            var ranks = new Dictionary<object, int>(ReferenceEqualityComparer<object>.Instance);
+                            foreach (var level in initializationLevels)
+                                foreach (var obj in level.Value) ranks[obj] = level.Key;
+                            _trackedObjects.Sort((left, right) => ranks[left].CompareTo(ranks[right]));
+                        }
                         // Complete back-references and injected exclusions from the same
                         // snapshot. On failure even the root can need a disposal owner.
                         if (_context.EventsIfCreated?.DataRowScopes is { } scopes
@@ -153,6 +161,7 @@ internal sealed class StaticPropertyHandler
                         await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
                         _initialization = null;
                         StaticPropertyRegistry.StoreInitializedValue(property.DeclaringType, property.PropertyName, value);
+                        _publishedProperty = property;
                     }
                 }
                 catch (Exception ex)
@@ -187,8 +196,9 @@ internal sealed class StaticPropertyHandler
                 }
                 var context = _context!;
                 var tracker = _tracker!;
-                StaticPropertyRegistry.RemoveInitializedValue(_property!.DeclaringType, _property.PropertyName);
-                _property = null;
+                if (_publishedProperty is { } property)
+                    StaticPropertyRegistry.RemoveInitializedValue(property.DeclaringType, property.PropertyName);
+                _publishedProperty = null;
                 _context = null;
                 _error = null;
                 _tracker = null;

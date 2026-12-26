@@ -72,6 +72,7 @@ public class StaticPropertyHandlerCleanupTests
             await handler.DisposeStaticPropertiesAsync([], []);
         }
         await Assert.That(parent.InitializedAfterChild).IsTrue();
+        await Assert.That(parent.DisposedWithLiveChild).IsTrue();
         await Assert.That(child.InitializeCount).IsEqualTo(1);
         await Assert.That(child.DisposeCount).IsEqualTo(1);
     }
@@ -760,6 +761,26 @@ public class StaticPropertyHandlerCleanupTests
             await Assert.That(() => acquisition.WaitAsync(TimeSpan.FromMinutes(1))).Throws<InvalidOperationException>();
             cleanup = handler.ReleaseSessionCallbacksAfterFailedInitializationAsync().AsTask();
             await Assert.That(cleanup.IsCompleted).IsFalse();
+
+            var other = CreateInitializingHandler(CreateSession());
+            var replacement = new object();
+            var registration = new StaticPropertyMetadata
+            {
+                DeclaringType = metadata.DeclaringType, PropertyName = metadata.PropertyName,
+                PropertyType = typeof(object), InitializerAsync = () => Task.FromResult<object?>(replacement)
+            };
+            try
+            {
+                await InitializeWithoutAmbientTestAsync(other, registration);
+                resource.Finish.TrySetResult();
+                await cleanup;
+                await Assert.That(StaticPropertyRegistry.TryGetInitializedValue(metadata.DeclaringType, metadata.PropertyName, out var current)).IsTrue();
+                await Assert.That(ReferenceEquals(current, replacement)).IsTrue();
+            }
+            finally
+            {
+                await other.DisposeStaticPropertiesAsync([], []);
+            }
         }
         finally
         {
