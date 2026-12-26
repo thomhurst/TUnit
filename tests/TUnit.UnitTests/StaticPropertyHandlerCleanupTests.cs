@@ -1517,11 +1517,18 @@ public class StaticPropertyHandlerCleanupTests
     [Arguments(true, "leaf")]
     [Arguments(true, "ordinary")]
     [Arguments(true, "unrelated")]
+    [Arguments(true, "replacement")]
     public async Task Failed_Sibling_Injection_Respects_The_Value_Retained_By_A_Successful_Setter(bool retain, string alias)
     {
         var fixture = new SiblingFailure { Retain = retain, AliasKind = alias };
         var nested = alias is not ("direct" or "none");
         var handler = nested ? CreateDiscoveryHandler() : CreateInitializingHandler(CreateSession());
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        if (alias == "replacement")
+        {
+            fixture.Replacement = new SiblingValue();
+            tracker.TrackStaticLeaseObject(fixture.Replacement);
+        }
         try
         {
             var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
@@ -1539,19 +1546,29 @@ public class StaticPropertyHandlerCleanupTests
         }
         finally
         {
-            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            try
+            {
+                if (fixture.Replacement != null) await tracker.ReleaseStaticLeaseObjectAsync(fixture.Replacement);
+            }
+            finally
+            {
+                await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            }
         }
         await Assert.That(fixture.Reads).IsEqualTo(1);
         await Assert.That(fixture.Assigned.DisposeCount).IsEqualTo(1);
+        if (fixture.Replacement != null) await Assert.That(fixture.Replacement.DisposeCount).IsEqualTo(1);
         if (nested)
         {
             await Assert.That(fixture.Assigned.Child.DisposeCount).IsEqualTo(1);
             await Assert.That(fixture.Assigned.Middle.Injected.DisposeCount).IsEqualTo(1);
         }
-        await Assert.That(fixture.PostAssignmentReads).IsEqualTo(alias is "direct" or "child" or "leaf" ? 1 : 0);
+        await Assert.That(fixture.PostAssignmentReads).IsEqualTo(alias is "direct" or "child" or "leaf" or "replacement" ? 1 : 0);
     }
 
-    public sealed class SiblingBranch : ExternalObjectOwnershipTests.Initializer
+    public class SiblingValue : ExternalObjectOwnershipTests.Initializer;
+
+    public sealed class SiblingBranch : SiblingValue
     {
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
         public ExternalObjectOwnershipTests.Initializer Child { get; set; } = null!;
@@ -1567,15 +1584,17 @@ public class StaticPropertyHandlerCleanupTests
         internal int PostAssignmentReads;
         internal int Reads;
         internal SiblingBranch Assigned = null!;
+        internal SiblingValue? Replacement;
         [ClassDataSource<SiblingBranch>]
-        public SiblingBranch? Value
+        public SiblingValue? Value
         {
             get
             {
-                if (Assigned != null) PostAssignmentReads++;
-                return Retain ? Assigned : null;
+                if (Assigned == null) return null;
+                PostAssignmentReads++;
+                return Retain ? Replacement ?? Assigned : null;
             }
-            set => Assigned = value!;
+            set => Assigned = (SiblingBranch)value!;
         }
 
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
@@ -1595,6 +1614,7 @@ public class StaticPropertyHandlerCleanupTests
             "child" => Assigned.Child,
             "leaf" => Assigned.Middle.Injected,
             "ordinary" => Assigned.Middle,
+            "replacement" => Replacement,
             _ => null
         };
         public void Dispose()

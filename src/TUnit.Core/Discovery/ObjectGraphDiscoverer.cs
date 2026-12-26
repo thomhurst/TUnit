@@ -194,7 +194,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
         internal Dictionary<object, HashSet<object>>? RecoveredInjections;
-        internal Dictionary<object, List<(object Assigned, Lazy<object?> Read)>>? PendingAssignments;
+        internal Dictionary<object, List<(Type PropertyType, Lazy<object?> Read)>>? PendingAssignments;
         private StaticPropertyGraph? _assignmentEdges;
         internal bool OwnershipOnly { get; private init; }
         internal ObjectTracker.ScopeSnapshotHold? Hold;
@@ -271,12 +271,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         // A scope can expose just the injected grandchild, without exposing its parent.
         // Follow recorded edges, including ordinary discovery properties, without reading getters.
-        internal bool CouldExposeAlias(object assigned, HashSet<object> visible, HashSet<object> injected)
+        internal bool CouldExposeAlias(Type propertyType, HashSet<object> visible, HashSet<object> injected)
         {
-            if (visible.Contains(assigned) && !injected.Contains(assigned)) return true;
-            var seen = new HashSet<object>(ReferenceComparer) { assigned };
+            if (visible.Count == 0) return false;
+            var seen = new HashSet<object>(ReferenceComparer);
             var pending = new Stack<object>();
-            pending.Push(assigned);
+            if (CheckCandidates(propertyType)) return true;
             while (pending.Count > 0)
             {
                 var item = pending.Pop();
@@ -287,10 +287,29 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     foreach (var child in recovered)
                         if (Visit(child, true)) return true;
                 if (PendingAssignments?.TryGetValue(item, out var checks) == true)
-                    foreach (var (child, _) in checks)
-                        if (Visit(child, true)) return true;
+                    foreach (var (type, _) in checks)
+                        if (CheckCandidates(type)) return true;
             }
             return false;
+
+            // A setter can keep a different implementation of the declared type.
+            // Only identities in the scope or with recorded descendants can affect ownership.
+            bool CheckCandidates(Type type)
+            {
+                foreach (var value in visible)
+                    if (!injected.Contains(value) && type.IsInstanceOfType(value)) return true;
+
+                EnqueueMatches(Children.Keys);
+                if (RecoveredInjections != null) EnqueueMatches(RecoveredInjections.Keys);
+                if (PendingAssignments != null) EnqueueMatches(PendingAssignments.Keys);
+                return false;
+
+                void EnqueueMatches(IEnumerable<object> parents)
+                {
+                    foreach (var parent in parents)
+                        if (type.IsInstanceOfType(parent) && seen.Add(parent)) pending.Push(parent);
+                }
+            }
 
             bool Visit(object child, bool isInjected)
             {
@@ -683,7 +702,11 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             var queue = new Queue<(object Item, int Depth)>();
             var visible = Walk(collectInjected: true);
             if (captured.PendingAssignments != null)
+            {
+                // Explicit roots remain scope-owned even if an injected getter returns one.
+                visible.ExceptWith(roots);
                 Walk(collectInjected: true, visible);
+            }
             return Walk(collectInjected: false);
 
             HashSet<object> Walk(bool collectInjected, HashSet<object>? aliases = null)
@@ -696,9 +719,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     if (depth > MaxRecursionDepth) continue;
                     if (aliases != null && captured.PendingAssignments!.TryGetValue(item, out var pending))
                     {
-                        foreach (var (assigned, read) in pending)
+                        foreach (var (propertyType, read) in pending)
                         {
-                            if (!captured.CouldExposeAlias(assigned, aliases, injected)) continue;
+                            if (!captured.CouldExposeAlias(propertyType, aliases, injected)) continue;
                             try
                             {
                                 if (read.Value is not { } retained) continue;

@@ -79,9 +79,9 @@ internal sealed class StaticPropertyHandler
                                 edges.Add((item, kind));
                             }
                         }
-                        Dictionary<object, Dictionary<string, (object Assigned, Func<object, object?> Getter)>>? unread = null;
+                        Dictionary<object, Dictionary<string, (Type PropertyType, Func<object, object?> Getter)>>? unread = null;
                         _context.Events.StaticPropertyResolved = (target, item) => Record(target, item, InjectionEdge.Resolved);
-                        _context.Events.StaticPropertyAssigned = (target, item, name, getter) =>
+                        _context.Events.StaticPropertyAssigned = (target, item, name, propertyType, getter) =>
                         {
                             Record(target, item, InjectionEdge.Assigned);
                             if (getter == null || item == null) return;
@@ -89,7 +89,7 @@ internal sealed class StaticPropertyHandler
                             {
                                 unread ??= new(ReferenceEqualityComparer<object>.Instance);
                                 if (!unread.TryGetValue(target, out var pending)) unread.Add(target, pending = []);
-                                pending[name] = (item, getter);
+                                pending[name] = (propertyType, getter);
                             }
                         };
                         _context.Events.StaticPropertyReading = (target, property) =>
@@ -110,8 +110,8 @@ internal sealed class StaticPropertyHandler
                                 // walk may need to distinguish a retained alias from a discarded value.
                                 graph.PendingAssignments ??= new(ReferenceEqualityComparer<object>.Instance);
                                 var checks = graph.PendingAssignments[target] = new(pending.Count);
-                                foreach (var (assigned, getter) in pending.Values)
-                                    checks.Add((assigned, new Lazy<object?>(() => getter(target))));
+                                foreach (var (propertyType, getter) in pending.Values)
+                                    checks.Add((propertyType, new Lazy<object?>(() => getter(target))));
                             }
                         };
                         _context.Events.StaticDiscovery = async (target, token) =>
