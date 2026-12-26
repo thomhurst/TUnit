@@ -82,8 +82,8 @@ internal static class PropertyInjectionPlanBuilder
 
             foreach (var property in properties)
             {
-                // Skip if we've already processed a property with this name (overridden in derived class)
-                if (!processedProperties.Add(property.Name))
+                // Only an annotated declaration can replace an inherited injection.
+                if (processedProperties.Contains(property.Name))
                 {
                     continue;
                 }
@@ -93,6 +93,7 @@ internal static class PropertyInjectionPlanBuilder
                 {
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {
+                        processedProperties.Add(property.Name);
                         propertyDataSourcePairs.Add((property, dataSourceAttr));
                         break; // Only one data source per property
                     }

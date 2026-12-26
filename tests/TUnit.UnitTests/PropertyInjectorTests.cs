@@ -7,6 +7,31 @@ namespace TUnit.UnitTests;
 public class PropertyInjectorTests
 {
     [Test]
+    public async Task Unannotated_Hider_Does_Not_Suppress_Injection_Into_The_Base_Property()
+    {
+        var fixture = new ClosedHider();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+
+        await Assert.That(((InjectedBase)fixture).Child).IsNotNull();
+        await Assert.That(fixture.Child).IsNull();
+    }
+
+    public class InjectedBase
+    {
+        [ClassDataSource<Dependency>]
+        public Dependency? Child { get; set; }
+    }
+
+    public class WritableHider<T> : InjectedBase
+    {
+        public new object? Child { get; set; }
+    }
+
+    public sealed class ClosedHider : WritableHider<int>;
+    public sealed class Dependency;
+
+    [Test]
     public async Task ResolveAndCacheProperties_CachesInjectedProperties()
     {
         var context = CreateContext<ReusedDiscoveryInstanceTestClass>();
