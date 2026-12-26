@@ -2883,6 +2883,10 @@ namespace .Interfaces
         . InitializeTestInstance(.TestContext context, <.> action, .CancellationToken cancellationToken);
         . SetTestInstanceProperties(.TestContext context, <.> action, .CancellationToken cancellationToken);
     }
+    public interface ITestInstancePropertyExecutor : .
+    {
+        .<object?> GetTestInstanceProperty(.TestContext context, <object?> action, .CancellationToken cancellationToken);
+    }
     public interface ITestIsolation
     {
         int UniqueId { get; }
