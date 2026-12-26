@@ -65,7 +65,7 @@ internal sealed class StaticPropertyHandler
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
                         var assigned = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
-                        var retained = new List<(object Value, bool Injected)>();
+                        var retained = new List<object>();
                         _context.Events.StaticPropertyAssigned = (target, item) =>
                         {
                             if (ReferenceEquals(target, value) && item != null)
@@ -75,7 +75,7 @@ internal sealed class StaticPropertyHandler
                         {
                             // Nested injection also reads prepopulated properties whose setters were skipped.
                             if (ReferenceEquals(target, value) && item != null)
-                                retained.Add((item, true));
+                                retained.Add(item);
                         };
                         try
                         {
@@ -114,20 +114,23 @@ internal sealed class StaticPropertyHandler
                         {
                             if (graph.Failure == null)
                                 new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
-                            else
-                            {
-                                // Setter arguments need leases. Only the values observed through
-                                // injected getters establish exclusions from scope ownership.
-                                graph.Children[value] = retained;
-                                graph.Levels[0] = new(ReferenceEqualityComparer<object>.Instance) { value };
-                                graph.Levels[1] = assigned;
-                            }
                         }
                         catch (Exception ex)
                         {
                             // Lease children discovered before a getter failed so session cleanup
                             // can release them without reading the fixture again.
                             graph.RecordFailure(ex);
+                        }
+                        if (graph.Failure != null)
+                        {
+                            // A scope failure or cancellation can interrupt discovery before
+                            // the fixture's injected properties are recorded. Only assignments
+                            // require extra leases. Prepopulated values still exclude aliases.
+                            graph.RecoveredInjections = (value, retained);
+                            if (!graph.Children.ContainsKey(value)) graph.Children.Add(value, []);
+                            graph.Levels[0] = new(ReferenceEqualityComparer<object>.Instance) { value };
+                            if (graph.Levels.TryGetValue(1, out var children)) children.UnionWith(assigned);
+                            else graph.Levels[1] = assigned;
                         }
                         // Only the fixture walk determines initialization. Earlier service
                         // identities still participate in ownership, without extra leases.

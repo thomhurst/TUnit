@@ -564,20 +564,27 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    public async Task Failed_Scope_Scan_Respects_A_Prepopulated_Injected_Alias()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Static_Discovery_Respects_A_Prepopulated_Injected_Alias(bool cancelDuringScopeScan)
     {
+        using var cancellation = new CancellationTokenSource();
         var child = new ExternalObjectOwnershipTests.Initializer();
-        var fixture = new InjectedSubtreeFixture { AlreadySet = child, UseScopedChild = true };
+        object fixture = cancelDuringScopeScan
+            ? new ExternalObjectOwnershipTests.InjectedHolder { Injected = child }
+            : new InjectedSubtreeFixture { AlreadySet = child, UseScopedChild = true };
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(InjectedSubtreeFixture), PropertyName = "Prepopulated",
-            PropertyType = typeof(InjectedSubtreeFixture),
+            DeclaringType = fixture.GetType(), PropertyName = "Prepopulated" + cancelDuringScopeScan,
+            PropertyType = fixture.GetType(),
             InitializerAsync = () =>
             {
                 var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
                 var owner = scopes.Register(new OwnershipScope());
                 scopes.RegisterObject(owner, fixture);
-                scopes.RegisterObject(owner, new SharedPathNode(child, new InvalidMetadataChild()));
+                scopes.RegisterObject(owner, cancelDuringScopeScan
+                    ? new HiddenService { Child = child, OnRead = cancellation.Cancel }
+                    : new SharedPathNode(child, new InvalidMetadataChild()));
                 return Task.FromResult<object?>(fixture);
             }
         };
@@ -586,8 +593,11 @@ public class StaticPropertyHandlerCleanupTests
         tracker.TrackStaticLeaseObject(child);
         try
         {
-            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
-            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token)).Throws<InvalidOperationException>();
+            if (cancelDuringScopeScan)
+                await Assert.That(failure?.GetBaseException()).IsTypeOf<OperationCanceledException>();
+            else
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
         }
         finally
         {
@@ -599,18 +609,20 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task Failed_Scope_Scan_Does_Not_Transfer_Ownership_Of_A_Discarded_Assignment(bool scoped, bool alreadyRegistered)
+    [Arguments(false, false, false)]
+    [Arguments(true, false, false)]
+    [Arguments(true, true, false)]
+    [Arguments(false, false, true)]
+    public async Task Failed_Static_Discovery_Respects_Ownership_Of_A_Discarded_Assignment(bool scoped, bool alreadyRegistered, bool cancelDuringScopeScan)
     {
+        using var cancellation = new CancellationTokenSource();
         var fixture = new DiscardingFixture();
         var service = new HiddenService();
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
         ExternalObjectOwnershipTests.Initializer? assigned = null;
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(DiscardingFixture), PropertyName = "Discarded" + scoped + alreadyRegistered,
+            DeclaringType = typeof(DiscardingFixture), PropertyName = "Discarded" + scoped + alreadyRegistered + cancelDuringScopeScan,
             PropertyType = typeof(DiscardingFixture),
             InitializerAsync = () =>
             {
@@ -624,7 +636,8 @@ public class StaticPropertyHandlerCleanupTests
                     if (alreadyRegistered) scopes.CaptureOwnership();
                     scopes.RegisterObject(owner, fixture);
                     if (scoped) tracker.TrackStaticLeaseObject(item);
-                    service.Other = new InvalidMetadataChild();
+                    if (cancelDuringScopeScan) service.OnRead = cancellation.Cancel;
+                    else service.Other = new InvalidMetadataChild();
                 };
                 return Task.FromResult<object?>(fixture);
             }
@@ -632,8 +645,11 @@ public class StaticPropertyHandlerCleanupTests
         var handler = CreateInitializingHandler(CreateSession(), tracker);
         try
         {
-            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
-            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token)).Throws<InvalidOperationException>();
+            if (cancelDuringScopeScan)
+                await Assert.That(failure?.GetBaseException()).IsTypeOf<OperationCanceledException>();
+            else
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
         }
         finally
         {

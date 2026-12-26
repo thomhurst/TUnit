@@ -193,6 +193,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // or a thrown exception leaves no edge in Children but still counts as a read.
         internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
+        internal (object Root, List<object> Values)? RecoveredInjections;
         internal bool OwnershipOnly { get; private init; }
         internal bool ReachedDepthLimit;
         internal ExceptionDispatchInfo? Failure { get; private set; }
@@ -576,8 +577,19 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 while (queue.Count != 0)
                 {
                     var (item, depth) = queue.Dequeue();
+                    if (depth > MaxRecursionDepth) continue;
+                    // A failed fixture walk can miss injected aliases. They exclude identities
+                    // from ownership without causing new getter reads during recovery.
+                    if (collectInjected && captured.RecoveredInjections is { } recovered && ReferenceEquals(item, recovered.Root))
+                    {
+                        foreach (var value in recovered.Values)
+                        {
+                            injected.Add(value);
+                            if (reached.Add(value)) queue.Enqueue((value, depth + 1));
+                        }
+                    }
                     // A missing entry can reflect a failed getter. Never retry it during cleanup.
-                    if (depth > MaxRecursionDepth || !captured.Children.TryGetValue(item, out var edges)) continue;
+                    if (!captured.Children.TryGetValue(item, out var edges)) continue;
                     foreach (var (child, isInjected) in edges)
                     {
                         if (collectInjected)
