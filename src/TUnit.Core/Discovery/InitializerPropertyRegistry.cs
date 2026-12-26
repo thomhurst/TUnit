@@ -17,7 +17,8 @@ public static class InitializerPropertyRegistry
     /// Registers explicit getter delegates. This overload also accepts older generated code
     /// without exclusion metadata. A matching CLR property on an unregistered subtype
     /// cannot replace or suppress the supplied delegate. This overload treats all
-    /// supplied delegates as explicit, regardless of <see cref="InitializerPropertyInfo.IsFallback"/>.
+    /// supplied delegates as explicit, regardless of <see cref="InitializerPropertyInfo.IsFallback"/>
+    /// or <see cref="InitializerPropertyInfo.DeclaringType"/>.
     /// Returns a dummy value for use as a static field initializer.
     /// </summary>
     public static int Register(Type type, InitializerPropertyInfo[] properties)
@@ -64,6 +65,13 @@ public static class InitializerPropertyRegistry
 /// </summary>
 public sealed class InitializerPropertyInfo
 {
+    /// <summary>
+    /// The type declaring a generated getter. Static discovery uses this identity
+    /// to avoid reading the same property again after injection traversal.
+    /// Leave null for a delegate that does not represent a CLR property.
+    /// </summary>
+    public Type? DeclaringType { get; init; }
+
     /// <summary>
     /// The name of the property.
     /// </summary>

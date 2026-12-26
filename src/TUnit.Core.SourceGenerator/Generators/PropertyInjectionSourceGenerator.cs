@@ -376,6 +376,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 {
                     PropertyName = property.Name,
                     ReceiverType = receiver,
+                    DeclaringType = isTarget || (compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) && CanReferenceType(compilation, current)) ? current.GloballyQualified() : null,
                     IsFallback = !isTarget,
                     PropertyTypeFullyQualified = propertyTypeName
                 });
@@ -664,6 +665,19 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                         if (attr.AttributeClass != null &&
                             attr.AttributeClass.AllInterfaces.Contains(dataSourceInterface, SymbolEqualityComparer.Default))
                         {
+                            // A public hider does not make the actual base accessors callable.
+                            // Init-only assignments use the backing field instead of the setter.
+                            var compilation = compilationContext.Compilation;
+                            var readable = property;
+                            while (readable.GetMethod == null && readable.OverriddenProperty is { } overridden)
+                                readable = overridden;
+                            if (!SymbolEqualityComparer.Default.Equals(currentType, concreteType) &&
+                                (property.IsObsoleteError() || readable.GetMethod is not { } getter || getter.IsObsoleteError() ||
+                                 !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
+                                 (!property.SetMethod.IsInitOnly && (property.SetMethod.IsObsoleteError() ||
+                                  !compilation.IsSymbolAccessibleWithin(property.SetMethod, compilation.Assembly)))))
+                                break;
+
                             // Pass currentType as the containing type override for closed generic types
                             dataSourceProperties.Add(ExtractPropertyModel(property, attr, currentType));
                             break;
@@ -1072,6 +1086,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
+            if (prop.DeclaringType != null)
+                sb.AppendLine($"            DeclaringType = typeof({prop.DeclaringType}),");
             if (prop.IsFallback)
                 sb.AppendLine("            IsFallback = true,");
             sb.AppendLine($"            GetValue = static obj => (({prop.ReceiverType ?? model.TypeFullyQualified})obj).{IdentifierHelper.Escape(prop.PropertyName)}");
@@ -1148,7 +1164,9 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         foreach (var prop in model.DataSourceProperties)
         {
-            GeneratePropertyMetadata(sb, prop, model.ConcreteTypeFullyQualified, model.SafeTypeName);
+            // The closed type can hide the injected property. Bind both accessors
+            // to the same declaration identified by the metadata.
+            GeneratePropertyMetadata(sb, prop, prop.ContainingTypeFullyQualified, model.SafeTypeName);
         }
 
         sb.AppendLine("    }");

@@ -2123,6 +2123,7 @@ namespace .Discovery
     public sealed class InitializerPropertyInfo
     {
         public InitializerPropertyInfo() { }
+        public ? DeclaringType { get; init; }
         public required <object, object?> GetValue { get; init; }
         public bool IsFallback { get; init; }
         public required string PropertyName { get; init; }

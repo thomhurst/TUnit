@@ -192,6 +192,25 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal ExceptionDispatchInfo? Failure { get; private set; }
 
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
+
+        // Only a completed injection pass reaches the initializer pass. Match the
+        // declaration too, since a hidden base property can have the same signature.
+        internal static bool WasInjected(Type type, Type? declaringType, string name, Type propertyType)
+        {
+            if (declaringType == null) return false;
+            var plan = PropertyInjectionCache.GetOrCreatePlan(type);
+            foreach (var metadata in plan.SourceGeneratedProperties)
+            {
+                if (metadata.ContainingType == declaringType && metadata.PropertyName == name && metadata.PropertyType == propertyType)
+                    return metadata.GetOrCreateGetter() != null;
+            }
+            foreach (var (property, _) in plan.ReflectionProperties)
+            {
+                if (property.DeclaringType == declaringType && property.Name == name && property.PropertyType == propertyType)
+                    return true;
+            }
+            return false;
+        }
     }
 
     internal SortedList<int, HashSet<object>> DiscoverStaticPropertyTrackableObjects(object root, CancellationToken cancellationToken, StaticPropertyGraph? destination = null)
@@ -237,14 +256,16 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                 try
                 {
-                    TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true);
-                    injected = false;
-                    TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken, graph: destination);
+                    // Finish the injection pass for later aliases, but never retry
+                    // a failed injected getter through the initializer plan.
+                    if (TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true, graph: destination))
+                    {
+                        injected = false;
+                        TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken, graph: destination);
+                    }
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {
-                    // An injectable getter may also be an initializer. Do not retry a
-                    // failed getter through the initializer plan for this object.
                     destination.RecordFailure(ex);
                 }
             }
@@ -569,20 +590,21 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// Eliminates duplicate code between DiscoverNestedObjects and DiscoverNestedObjectsForTracking.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Property discovery handles both AOT and reflection modes")]
-    private static void TraverseInjectableProperties(
+    private static bool TraverseInjectableProperties(
         object obj,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
         bool useSourceRegistrarCheck,
-        bool retainPartialGraphOnError = false)
+        bool retainPartialGraphOnError = false,
+        StaticPropertyGraph? graph = null)
     {
         var plan = PropertyInjectionCache.GetOrCreatePlan(obj.GetType());
 
         if (!plan.HasProperties && !useSourceRegistrarCheck)
         {
-            return;
+            return true;
         }
 
         // Both modes should use source-gen ONLY if we actually have source-generated properties.
@@ -592,12 +614,13 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         if (useSourceGen)
         {
-            TraverseSourceGeneratedProperties(obj, plan.SourceGeneratedProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
+            return TraverseSourceGeneratedProperties(obj, plan.SourceGeneratedProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
         }
         else if (plan.ReflectionProperties.Length > 0)
         {
-            TraverseReflectionProperties(obj, plan.ReflectionProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
+            return TraverseReflectionProperties(obj, plan.ReflectionProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
         }
+        return true;
     }
 
     /// <summary>
@@ -605,15 +628,17 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// Extracted for reduced complexity in TraverseInjectableProperties.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Property discovery handles both AOT and reflection modes")]
-    private static void TraverseSourceGeneratedProperties(
+    private static bool TraverseSourceGeneratedProperties(
         object obj,
         PropertyInjectionMetadata[] sourceGeneratedProperties,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError)
+        bool retainPartialGraphOnError,
+        StaticPropertyGraph? graph)
     {
+        var complete = true;
         foreach (var metadata in sourceGeneratedProperties)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -635,26 +660,31 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     recurse(value, currentDepth + 1);
                 }
             }
-            catch when (retainPartialGraphOnError && !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when ((graph != null || retainPartialGraphOnError) && !cancellationToken.IsCancellationRequested)
             {
-                // Failed-row cleanup must still discover independent sibling properties.
+                // Later injected aliases can still establish ownership.
+                graph?.RecordFailure(ex);
+                complete = false;
             }
         }
+        return complete;
     }
 
     /// <summary>
     /// Traverses reflection-based properties and discovers nested objects.
     /// Extracted for reduced complexity in TraverseInjectableProperties.
     /// </summary>
-    private static void TraverseReflectionProperties(
+    private static bool TraverseReflectionProperties(
         object obj,
         (PropertyInfo Property, IDataSourceAttribute DataSource)[] reflectionProperties,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError)
+        bool retainPartialGraphOnError,
+        StaticPropertyGraph? graph)
     {
+        var complete = true;
         foreach (var prop in reflectionProperties)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -666,11 +696,14 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     recurse(value, currentDepth + 1);
                 }
             }
-            catch when (retainPartialGraphOnError && !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when ((graph != null || retainPartialGraphOnError) && !cancellationToken.IsCancellationRequested)
             {
-                // Failed-row cleanup must still discover independent sibling properties.
+                // Later injected aliases can still establish ownership.
+                graph?.RecordFailure(ex);
+                complete = false;
             }
         }
+        return complete;
     }
 
     /// <summary>
@@ -853,6 +886,16 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 }
 
                 if (!seen.Add(candidate.PropertyName)) return;
+                // A two-argument registration supplies an explicit delegate even
+                // when it copied the declaring type from generated metadata.
+                if (!generated && candidate.DeclaringType != null)
+                {
+                    candidate = new InitializerPropertyInfo
+                    {
+                        PropertyName = candidate.PropertyName, PropertyType = candidate.PropertyType,
+                        GetValue = candidate.GetValue, IsFallback = candidate.IsFallback
+                    };
+                }
                 if (generated && deferGenerated)
                     genericCandidates!.Add(candidate);
                 else
@@ -862,6 +905,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             static InitializerPropertyInfo CreateReplacement(PropertyInfo property, bool isFallback)
                 => new()
                 {
+                    DeclaringType = property.DeclaringType,
                     PropertyName = property.Name,
                     PropertyType = property.PropertyType,
                     IsFallback = isFallback,
@@ -927,6 +971,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             try
             {
+                if (graph != null && StaticPropertyGraph.WasInjected(type, propInfo.DeclaringType, propInfo.PropertyName, propInfo.PropertyType))
+                    continue;
                 var value = propInfo.GetValue(obj);
                 if (value == null)
                 {
@@ -990,6 +1036,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             try
             {
+                if (graph != null && StaticPropertyGraph.WasInjected(type, property.DeclaringType, property.Name, property.PropertyType))
+                    continue;
                 var value = property.GetValue(obj);
                 if (value == null)
                 {

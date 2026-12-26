@@ -147,9 +147,23 @@ public class StaticPropertyHandlerCleanupTests
     {
         var fixture = new ThrowingInjectedGetter();
         var discoverer = new ObjectGraphDiscoverer();
-        var failure = await Assert.That(() => discoverer.DiscoverStaticPropertyTrackableObjects(fixture, default)).Throws<Exception>();
+        var root = new InjectedAliasRoot(fixture);
+        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        var failure = await Assert.That(() => discoverer.DiscoverStaticPropertyTrackableObjects(root, default, graph)).Throws<Exception>();
         await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Injected getter failed");
         await Assert.That(fixture.Reads).IsEqualTo(1);
+        var scopes = new DataRowScopeCollection();
+        var owner = scopes.Register(new OwnershipScope());
+        scopes.RegisterObject(owner, root);
+        owner.CaptureOwnershipFor(root, [], retainPartialGraphOnError: true, captured: graph);
+        await Assert.That(owner.Owns(root.First)).IsFalse();
+        GC.KeepAlive(scopes);
+    }
+
+    public class InjectedAliasRoot(ThrowingInjectedGetter fixture)
+    {
+        public ExternalObjectOwnershipTests.Initializer First => fixture.Later;
+        public ThrowingInjectedGetter Second => fixture;
     }
 
     public class ThrowingInjectedGetter : IAsyncInitializer
@@ -165,8 +179,85 @@ public class StaticPropertyHandlerCleanupTests
             }
             set { }
         }
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Later { get; set; } = new();
         public Task InitializeAsync() => Task.CompletedTask;
     }
+
+    [Test]
+    public async Task Static_Discovery_Reads_The_Same_Injected_Initializer_Once()
+    {
+        var fixture = new InheritedInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(graph[1].Count).IsEqualTo(1);
+    }
+
+    public class InjectedGetterBase
+    {
+        public int Reads;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Child
+        {
+            get
+            {
+                Reads++;
+                return new();
+            }
+            set { }
+        }
+    }
+
+    public class InheritedInjectedGetter : InjectedGetterBase, IAsyncInitializer
+    {
+        public IAsyncInitializer? Own => null;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task Static_Discovery_Keeps_Distinct_Getters_With_The_Same_Signature()
+    {
+        var fixture = new HiddenInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(graph[1].Contains(fixture.Child)).IsTrue();
+
+        var selected = new ExternalObjectOwnershipTests.Initializer();
+        InitializerPropertyRegistry.Register(typeof(ExplicitStaticGetter),
+        [
+            new InitializerPropertyInfo
+            {
+                DeclaringType = typeof(InjectedGetterBase), PropertyName = nameof(InjectedGetterBase.Child),
+                PropertyType = typeof(ExternalObjectOwnershipTests.Initializer), GetValue = _ => selected
+            }
+        ]);
+        graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(new ExplicitStaticGetter(), default);
+        await Assert.That(graph[1].Contains(selected)).IsTrue();
+    }
+
+    public class HiddenInjectedGetter : InjectedGetterBase, IAsyncInitializer
+    {
+        public new ExternalObjectOwnershipTests.Initializer Child { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ExplicitStaticGetter : InjectedGetterBase;
+
+    [Test]
+    public async Task Static_Discovery_Does_Not_Lose_An_Injected_Base_Getter_Hidden_By_A_Generic()
+    {
+        var fixture = new ClosedInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(graph[1].Count).IsEqualTo(1);
+    }
+
+    public class GenericInjectedGetter<T> : InjectedGetterBase, IAsyncInitializer
+    {
+        public new object? Child { get; set; }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ClosedInjectedGetter : GenericInjectedGetter<int>;
 
     [Test]
     [Arguments(false)]

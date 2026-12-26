@@ -332,6 +332,45 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task ClosedGenericInjectionDoesNotBindInaccessibleHiddenBaseAccessors()
+    {
+        var source = """
+            using TUnit.Core;
+            public class Dependency { }
+            public class Root<T>
+            {
+                public virtual Dependency Inherited { get; set; }
+            }
+            public class Base<T> : Root<T>
+            {
+                [ClassDataSource<Dependency>] public override Dependency Inherited { set => base.Inherited = value; }
+                [ClassDataSource<Dependency>] public Dependency Protected { get; protected set; }
+                [ClassDataSource<Dependency>] public Dependency WriteOnly { set { } }
+                [ClassDataSource<Dependency>] public Dependency Old { [System.Obsolete("old", true)] get; set; }
+                [ClassDataSource<Dependency>] public Dependency Visible { get; set; }
+            }
+            public class Derived<T> : Base<T>
+            {
+                public new Dependency Protected { get; set; }
+                public new Dependency WriteOnly { get; set; }
+                public new Dependency Old { get; set; }
+                public new object Visible { get; set; }
+            }
+            public class Fixture
+            {
+                [ClassDataSource<Derived<int>>] public Derived<int> Value { get; set; }
+            }
+            """;
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(GetSource(driver)).Contains("typedInstance.Visible =");
+        await Assert.That(GetSource(driver)).Contains("typedInstance.Inherited =");
+    }
+
+    [Test]
     public async Task InternalDuplicateDoesNotHidePublicInitializerFromAnotherReference()
     {
         var library = CreateCompilation().WithAssemblyName("Dependencies").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
