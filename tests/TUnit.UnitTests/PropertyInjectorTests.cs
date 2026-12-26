@@ -32,6 +32,176 @@ public class PropertyInjectorTests
     public sealed class Dependency;
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Reflection_Plan_Still_Assigns_A_Write_Only_Property(bool inherited)
+    {
+        var fixture = inherited ? new WriteOnlyDerived { Number = 0 } : new WriteOnlyFixture { Number = 0 };
+        var context = inherited ? CreateContext<WriteOnlyDerived>() : CreateContext<WriteOnlyFixture>();
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session"));
+        var service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+        try
+        {
+            await service.RegisterTestAsync(context);
+            context.TestDetails.ClassInstance = fixture;
+            await service.PrepareTestAsync(context);
+            await service.InitializeTestObjectsAsync(context, default);
+            await Assert.That(fixture.Assigned).IsEqualTo(42);
+        }
+        finally
+        {
+            await service.CleanupTestAsync(context);
+        }
+    }
+
+    private sealed class WriteOnlyDerived : WriteOnlyFixture;
+
+    [Test]
+    public async Task Nested_Write_Only_Injection_Requires_A_Readable_Resource_For_Tracking()
+    {
+        var context = CreateContext<StaticPropertyHandlerCleanupTests.WriteOnlyParent>();
+        ObjectLifecycleService? service = null;
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), "session"));
+        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+        try
+        {
+            var failure = await Assert.That(() => service.RegisterTestAsync(context)).ThrowsException();
+            await Assert.That(failure.ToString()).Contains("requires a getter");
+        }
+        finally
+        {
+            await service.CleanupTestAsync(context);
+        }
+    }
+
+    [Test]
+    public async Task A_Nearer_Property_Hides_An_Independently_Registered_Write_Only_Setter()
+    {
+        await Assert.That(await AssignedAsync(new VisibleSetter())).IsEqualTo(42);
+        await Assert.That(await AssignedAsync(new ReadOnlyHider())).IsEqualTo(42);
+        await Assert.That(await AssignedAsync(new HiddenSetter())).IsEqualTo(0);
+
+        static async Task<int> AssignedAsync<T>(T fixture) where T : SetterBase
+        {
+            var context = CreateContext<T>();
+            var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session"));
+            var service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+            try
+            {
+                await service.RegisterTestAsync(context);
+                context.TestDetails.ClassInstance = fixture;
+                await service.PrepareTestAsync(context);
+                return fixture.Assigned;
+            }
+            finally
+            {
+                await service.CleanupTestAsync(context);
+            }
+        }
+    }
+
+    public class SetterBase
+    {
+        internal int Assigned;
+        [SetterSource]
+        public int Number { set => Assigned = value; }
+    }
+
+    public sealed class SetterSourceAttribute : UntypedDataSourceGeneratorAttribute
+    {
+        protected override IEnumerable<Func<object?[]?>> GenerateDataSources(DataGeneratorMetadata metadata)
+        {
+            var property = (PropertyMetadata)metadata.MembersToGenerate.Single();
+            yield return () => [property.Getter(new SetterBase()) ?? 42];
+        }
+    }
+
+    public sealed class VisibleSetter : SetterBase;
+    public sealed class ReadOnlyHider : SetterBase
+    {
+        public new int Number => Assigned;
+    }
+
+    public sealed class HiddenSetter : SetterBase
+    {
+        public new int Number { get; set; }
+    }
+
+    private class WriteOnlyFixture
+    {
+        internal int Assigned;
+        [Arguments(42)]
+        public required int Number { set => Assigned = value; }
+    }
+
+    [Test]
+    public async Task Setter_Override_Resolves_The_Data_Source_On_Its_Declaring_Type()
+    {
+        var context = CreateContext<MethodOverride>();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.ResolveAndCachePropertiesAsync(typeof(MethodOverride), context.StateBag.Items,
+            context.Metadata.TestDetails.MethodMetadata, context.InternalEvents, context);
+
+        await Assert.That(context.TestDetails.TestClassInjectedPropertyArguments.Values.Single()).IsTypeOf<Dependency>();
+    }
+
+    public class MethodBase
+    {
+        public virtual Dependency? Value { get; set; }
+    }
+
+    public sealed class MethodOverride : MethodBase
+    {
+        [MethodDataSource(nameof(Rows))]
+        public override Dependency? Value { set => base.Value = value; }
+        public static Dependency Rows() => new();
+    }
+
+    [Test]
+    public async Task Nullable_Tuple_Method_Sources_Preserve_The_Whole_Row()
+    {
+        var fixture = new MethodTupleFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Single).IsEqualTo(MethodTupleFixture.SingleRow());
+        await Assert.That(fixture.Long).IsEqualTo(MethodTupleFixture.LongRow());
+    }
+
+    public sealed class MethodTupleFixture
+    {
+        [MethodDataSource(typeof(MethodTupleFixture), nameof(SingleRow))]
+        public ValueTuple<int>? Single { get; set; }
+        public static ValueTuple<int> SingleRow() => ValueTuple.Create(42);
+
+        [MethodDataSource(typeof(MethodTupleFixture), nameof(LongRow))]
+        public (int, int, int, int, int, int, int, int)? Long { get; set; }
+        public static (int, int, int, int, int, int, int, int) LongRow() => (1, 2, 3, 4, 5, 6, 7, 8);
+    }
+
+    [Test]
+    public async Task Nullable_Tuple_Keeps_Both_Arguments()
+    {
+        var fixture = new TupleFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Pair).IsEqualTo((1, 2));
+    }
+
+    public sealed class TupleFixture
+    {
+        [PairSource]
+        public (int, int)? Pair { get; set; }
+    }
+
+    public sealed class PairSourceAttribute : UntypedDataSourceGeneratorAttribute
+    {
+        protected override IEnumerable<Func<object?[]?>> GenerateDataSources(DataGeneratorMetadata metadata)
+        {
+            yield return () => [1, 2];
+        }
+    }
+
+    [Test]
     public async Task Closed_Generic_Injection_Sets_The_Annotated_Base_Through_Its_Protected_Setter()
     {
         var fixture = new ForwardingHider<int>();
@@ -40,6 +210,7 @@ public class PropertyInjectorTests
 
         await Assert.That(((ProtectedBase<int>)fixture).Child).IsNotNull();
         await Assert.That(fixture.Initial).IsNotNull();
+        await Assert.That(fixture.ObsoleteInit).IsNotNull();
         await Assert.That(fixture.Hidden).IsNotNull();
         await Assert.That(fixture.Forwarded).IsNotNull();
         await Assert.That(fixture.Number).IsEqualTo(42);
@@ -101,6 +272,59 @@ public class PropertyInjectorTests
         public Task InitializeAsync() => Task.CompletedTask;
     }
 
+    [Test]
+    public async Task Hidden_Write_Only_And_Obsolete_Properties_Do_Not_Construct_Data_Sources()
+    {
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        var fixture = new HiddenSourceDerived();
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Number).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Obsolete_Getter_Does_Not_Construct_A_Source_On_The_Declaring_Type()
+    {
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        var fixture = new RemovedWithSibling();
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Number).IsEqualTo(42);
+        await injector.InjectPropertiesAsync(new RemovedOnly(), new(), null, new());
+    }
+
+    public sealed class RemovedWithSibling
+    {
+        [Arguments(42)]
+        public int Number { get; set; }
+        [HiddenSource]
+        public int Removed { [Obsolete("removed", true)] get; set; }
+    }
+
+    public sealed class RemovedOnly
+    {
+        [HiddenSource]
+        public int Removed { [Obsolete("removed", true)] get; set; }
+    }
+
+    public class HiddenSourceBase
+    {
+        [HiddenSource]
+        public int Number { set => throw new InvalidOperationException("Hidden property was assigned"); }
+        [HiddenSource]
+        public int Removed { [Obsolete("removed", true)] get; set; }
+    }
+
+    public sealed class HiddenSourceDerived : HiddenSourceBase
+    {
+        public new int Number { get; set; }
+        public new int Removed { get; set; }
+    }
+
+    public sealed class HiddenSourceAttribute : UntypedDataSourceGeneratorAttribute
+    {
+        public HiddenSourceAttribute() => throw new InvalidOperationException("Hidden property source was constructed");
+        protected override IEnumerable<Func<object?[]?>> GenerateDataSources(DataGeneratorMetadata metadata) => [];
+    }
+
     public class AccessorRoot<T>
     {
         public virtual ExternalObjectOwnershipTests.Initializer? Inherited { get; set; }
@@ -126,6 +350,7 @@ public class PropertyInjectorTests
 
     public class ProtectedRoot<T>
     {
+        public object? Child { get; set; }
         protected virtual Dependency? Forwarded { get; set; }
     }
 
@@ -135,13 +360,16 @@ public class PropertyInjectorTests
         protected override Dependency? Forwarded { set => base.Forwarded = value; }
 
         [ClassDataSource<Dependency>]
-        public Dependency? Child { get; protected set; }
+        public new Dependency? Child { get; protected set; }
 
         [Arguments(42)]
         public int? Number { get; protected set; }
 
         [ClassDataSource<Dependency>]
         public Dependency? Initial { protected get; init; }
+
+        [ClassDataSource<Dependency>]
+        public Dependency? ObsoleteInit { get; [Obsolete("obsolete init", true)] init; }
 
         [ClassDataSource<Dependency>]
         protected Dependency? Hidden { get; set; }

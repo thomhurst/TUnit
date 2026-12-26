@@ -25,6 +25,7 @@ internal sealed class PropertyInitializationContext
     /// Property info and data source for reflection mode.
     /// </summary>
     public PropertyInfo? PropertyInfo { get; init; }
+    public PropertyInfo? ReadableProperty { get; init; }
 
     /// <summary>
     /// Data source attribute for the property.
@@ -122,8 +123,7 @@ internal sealed class PropertyInitializationContext
     /// </summary>
     public static PropertyInitializationContext ForReflection(
         object instance,
-        PropertyInfo property,
-        IDataSourceAttribute dataSource,
+        ReflectedInjection injection,
         Action<object, object?> propertySetter,
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
@@ -135,10 +135,11 @@ internal sealed class PropertyInitializationContext
         return new PropertyInitializationContext
         {
             Instance = instance,
-            PropertyInfo = property,
-            DataSource = dataSource,
-            PropertyName = property.Name,
-            PropertyType = property.PropertyType,
+            PropertyInfo = injection.Property,
+            ReadableProperty = injection.Readable,
+            DataSource = injection.DataSource,
+            PropertyName = injection.Property.Name,
+            PropertyType = injection.Property.PropertyType,
             PropertySetter = propertySetter,
             ObjectBag = objectBag,
             MethodMetadata = methodMetadata,
@@ -179,8 +180,7 @@ internal sealed class PropertyInitializationContext
     /// Creates a context for reflection caching during registration (uses placeholder instance).
     /// </summary>
     public static PropertyInitializationContext ForReflectionCaching(
-        PropertyInfo property,
-        IDataSourceAttribute dataSource,
+        ReflectedInjection injection,
         Action<object, object?> propertySetter,
         ConcurrentDictionary<string, object?> objectBag,
         MethodMetadata? methodMetadata,
@@ -190,10 +190,11 @@ internal sealed class PropertyInitializationContext
         return new PropertyInitializationContext
         {
             Instance = PlaceholderInstance.Instance,
-            PropertyInfo = property,
-            DataSource = dataSource,
-            PropertyName = property.Name,
-            PropertyType = property.PropertyType,
+            PropertyInfo = injection.Property,
+            ReadableProperty = injection.Readable,
+            DataSource = injection.DataSource,
+            PropertyName = injection.Property.Name,
+            PropertyType = injection.Property.PropertyType,
             PropertySetter = propertySetter,
             ObjectBag = objectBag,
             MethodMetadata = methodMetadata,

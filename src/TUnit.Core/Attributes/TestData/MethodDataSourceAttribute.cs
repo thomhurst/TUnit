@@ -345,7 +345,7 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         {
             // Property injection consumes a value, not the invoker's flattened argument boxes.
             if (dataGeneratorMetadata.MembersToGenerate is [PropertyMetadata property]
-                && TupleHelper.IsTupleType(property.Type))
+                && TupleHelper.IsTupleType(Nullable.GetUnderlyingType(property.Type) ?? property.Type))
             {
                 item = DataSourceHelpers.InvokeIfFunc(item);
                 if (DataSourceHelpers.IsTuple(item))

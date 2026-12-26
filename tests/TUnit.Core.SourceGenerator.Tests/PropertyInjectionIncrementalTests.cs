@@ -466,6 +466,7 @@ public class PropertyInjectionIncrementalTests
                 public new Dependency Old { get; set; }
                 public new object Visible { get; set; }
             }
+            public class Leaf : Derived<int> { }
             public class Fixture
             {
                 [ClassDataSource<Derived<int>>] public Derived<int> Value { get; set; }

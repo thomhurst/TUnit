@@ -172,7 +172,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             return null;
 
         // Extract all data as primitives
-        var propertyModel = ExtractPropertyModel(propertySymbol, dataSourceAttribute);
+        var propertyModel = ExtractPropertyModel(semanticModel.Compilation, containingType, propertySymbol, dataSourceAttribute);
+        if (propertyModel == null) return null;
 
         return new PropertyWithClass(
             ClassFullyQualifiedName: containingType.GloballyQualified(),
@@ -180,8 +181,39 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             Property: propertyModel);
     }
 
-    private static PropertyDataSourceModel ExtractPropertyModel(IPropertySymbol property, AttributeData attribute, INamedTypeSymbol? containingTypeOverride = null, string? reflectedGetterOwner = null)
+    private static PropertyDataSourceModel? ExtractPropertyModel(Compilation compilation, INamedTypeSymbol target, IPropertySymbol property, AttributeData attribute)
     {
+        var containingType = property.ContainingType;
+        var readable = property;
+        while (readable.GetMethod == null && readable.OverriddenProperty is { } overridden)
+            readable = overridden;
+
+        var getter = readable.GetMethod;
+        var setter = property.SetMethod!;
+        if (getter == null)
+        {
+            // Only a nearer writable property hides an inherited write-only declaration.
+            for (var owner = target; owner != null && !SymbolEqualityComparer.Default.Equals(owner, containingType); owner = owner.BaseType)
+                if (owner.GetMembers(property.Name).OfType<IPropertySymbol>().Any(p => p.SetMethod != null)) return null;
+        }
+        if (property.IsObsoleteError() || getter?.IsObsoleteError() == true || (!setter.IsInitOnly && setter.IsObsoleteError()))
+            return null;
+
+        // Check the actual accessors even when generating the closed base's own model.
+        // Init-only assignments use the backing field instead of the setter.
+        string? reflectedGetterOwner = null;
+        if ((getter != null && !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly)) ||
+            (!setter.IsInitOnly && !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly)))
+        {
+            if (!compilation.IsSymbolAccessibleWithin(containingType, compilation.Assembly) ||
+                !CanReferenceType(compilation, containingType) || !compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly))
+                return null;
+            var depth = 0;
+            for (var owner = target; owner != null && !SymbolEqualityComparer.Default.Equals(owner, readable.ContainingType); owner = owner.BaseType)
+                depth++;
+            reflectedGetterOwner = DeclaringTypeExpression(compilation, target, readable.ContainingType, depth);
+        }
+
         var propertyType = property.Type;
         var isNullableValueType = propertyType is INamedTypeSymbol
         {
@@ -210,9 +242,6 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 FormattedValue = FormatTypedConstant(na.Value)
             })
             .ToArray();
-
-        // Use the override if provided (for closed generic types), otherwise use the declaring type
-        var containingType = containingTypeOverride ?? property.ContainingType;
 
         // For generic types, extract the open generic type definition and type parameters
         string? openGenericType = null;
@@ -244,6 +273,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             IsContainingTypeGeneric = containingType.IsGenericType,
             IsContainingTypeValueType = containingType.IsValueType,
             ReflectedGetterOwner = reflectedGetterOwner,
+            IsWriteOnly = getter == null,
             IsStatic = property.IsStatic,
             PropertyTypeAsTypeParameter = propertyTypeAsTypeParameter,
             IsValueType = propertyType.IsValueType,
@@ -676,35 +706,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                         if (attr.AttributeClass != null &&
                             attr.AttributeClass.AllInterfaces.Contains(dataSourceInterface, SymbolEqualityComparer.Default))
                         {
-                            // A public hider does not make the actual base accessors callable.
-                            // Init-only assignments use the backing field instead of the setter.
-                            var compilation = compilationContext.Compilation;
-                            var readable = property;
-                            while (readable.GetMethod == null && readable.OverriddenProperty is { } overridden)
-                                readable = overridden;
-                            string? reflectedGetterOwner = null;
-                            if (!SymbolEqualityComparer.Default.Equals(currentType, concreteType))
-                            {
-                                if (property.IsObsoleteError() || readable.GetMethod is not { } getter || getter.IsObsoleteError() ||
-                                    (!property.SetMethod.IsInitOnly && property.SetMethod.IsObsoleteError()))
-                                    break;
-
-                                if (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
-                                    (!property.SetMethod.IsInitOnly && !compilation.IsSymbolAccessibleWithin(property.SetMethod, compilation.Assembly)))
-                                {
-                                    if (!compilation.IsSymbolAccessibleWithin(currentType, compilation.Assembly) ||
-                                        !CanReferenceType(compilation, currentType) || !compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly))
-                                        break;
-                                    // A setter-only override still reads through the virtual base slot.
-                                    var depth = 0;
-                                    for (var owner = concreteType; owner != null && !SymbolEqualityComparer.Default.Equals(owner, readable.ContainingType); owner = owner.BaseType)
-                                        depth++;
-                                    reflectedGetterOwner = DeclaringTypeExpression(compilation, concreteType, readable.ContainingType, depth);
-                                }
-                            }
-
-                            // Pass currentType as the containing type override for closed generic types
-                            dataSourceProperties.Add(ExtractPropertyModel(property, attr, currentType, reflectedGetterOwner));
+                            if (ExtractPropertyModel(compilationContext.Compilation, concreteType, property, attr) is { } model)
+                                dataSourceProperties.Add(model);
                             break;
                         }
                     }
@@ -1010,8 +1013,11 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         if (prop.ReflectedGetterOwner != null)
         {
             // The annotated setter and the readable declaration can be on different types.
-            var getter = DeclaredProperty(prop.ReflectedGetterOwner, prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
-            sb.AppendLine($"            GetProperty = {getter}!.GetValue,");
+            if (!prop.IsWriteOnly)
+            {
+                var getter = DeclaredProperty(prop.ReflectedGetterOwner, prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
+                sb.AppendLine($"            GetProperty = {getter}!.GetValue,");
+            }
             if (!prop.IsInitOnly)
             {
                 var setter = DeclaredProperty($"typeof({prop.ContainingTypeFullyQualified})", prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
@@ -1021,11 +1027,11 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 return;
             }
         }
-        else if (prop.IsStatic)
+        else if (!prop.IsWriteOnly && prop.IsStatic)
         {
             sb.AppendLine($"            GetProperty = static _ => {prop.ContainingTypeFullyQualified}.{prop.PropertyName},");
         }
-        else
+        else if (!prop.IsWriteOnly)
         {
             sb.AppendLine($"            GetProperty = static instance => (({classTypeName})instance).{prop.PropertyName},");
         }

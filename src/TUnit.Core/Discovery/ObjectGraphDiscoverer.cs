@@ -406,9 +406,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 if (metadata.PropertyName == name && metadata.PropertyType == propertyType && SameGetter(metadata.ContainingType, declaringType, name, propertyType))
                     return metadata.GetOrCreateGetter() != null;
             }
-            foreach (var (property, _) in plan.ReflectionProperties)
+            foreach (var (_, property, _) in plan.ReflectionProperties)
             {
-                if (property.Name == name && property.PropertyType == propertyType && SameGetter(property.DeclaringType, declaringType, name, propertyType))
+                if (property != null && property.Name == name && property.PropertyType == propertyType && SameGetter(property.DeclaringType, declaringType, name, propertyType))
                     return true;
             }
             return false;
@@ -1003,7 +1003,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// </summary>
     private static bool TraverseReflectionProperties(
         object obj,
-        (PropertyInfo Property, IDataSourceAttribute DataSource)[] reflectionProperties,
+        ReflectedInjection[] reflectionProperties,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
@@ -1017,8 +1017,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (graph != null && !graph.TryRead(obj, prop.Property)) continue;
-                var value = prop.Property.GetValue(obj);
+                if (prop.Readable == null || graph != null && !graph.TryRead(obj, prop.Property)) continue;
+                var value = prop.Readable.GetValue(obj);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);
@@ -1322,7 +1322,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             try
             {
-                if (graph != null && StaticPropertyGraph.WasInjected(type, propInfo.DeclaringType, propInfo.PropertyName, propInfo.PropertyType))
+                if (StaticPropertyGraph.WasInjected(type, propInfo.DeclaringType, propInfo.PropertyName, propInfo.PropertyType))
                     continue;
                 if (graph != null && !graph.TryRead(obj, propInfo)) continue;
                 var value = propInfo.GetValue(obj);
@@ -1388,7 +1388,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             try
             {
-                if (graph != null && StaticPropertyGraph.WasInjected(type, property.DeclaringType, property.Name, property.PropertyType))
+                if (StaticPropertyGraph.WasInjected(type, property.DeclaringType, property.Name, property.PropertyType))
                     continue;
                 if (graph != null && !graph.TryRead(obj, property)) continue;
                 var value = property.GetValue(obj);

@@ -280,7 +280,7 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         }
         else if (plan.ReflectionProperties.Length > 0)
         {
-            foreach (var (property, _) in plan.ReflectionProperties)
+            foreach (var (property, _, _) in plan.ReflectionProperties)
             {
                 var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(property);
 

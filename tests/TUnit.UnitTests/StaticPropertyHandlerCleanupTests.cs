@@ -1051,6 +1051,46 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(((ReleasingChild)fixture.Branch.Ordinary).DisposeCount).IsEqualTo(1);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Static_Write_Only_Injection_Requires_A_Getter_Before_Acquiring_The_Resource(bool nested)
+    {
+        object root = nested ? new WriteOnlyParent() : new WriteOnlyFixture();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = root.GetType(), PropertyName = "WriteOnly",
+                PropertyType = root.GetType(), InitializerAsync = () => Task.FromResult<object?>(root)
+            })).Throws<InvalidOperationException>();
+            await Assert.That(failure.ToString()).Contains("WriteOnlyFixture.Resource' requires a getter");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public sealed class WriteOnlyParent
+    {
+        [ClassDataSource<WriteOnlyFixture>]
+        public WriteOnlyFixture? Branch { get => null; set { } }
+    }
+
+    public sealed class WriteOnlyFixture
+    {
+        [ClassDataSource<WriteOnlyResource>]
+        public WriteOnlyResource Resource { set => throw new InvalidOperationException("Unexpected assignment"); }
+    }
+
+    public sealed class WriteOnlyResource : IDisposable
+    {
+        public WriteOnlyResource() => throw new InvalidOperationException("Unexpected acquisition");
+        public void Dispose() { }
+    }
+
     public sealed class ReleasingDiscoveryFixture
     {
         [ClassDataSource<ReleasingDiscoveryBranch>]
@@ -1768,6 +1808,15 @@ public class StaticPropertyHandlerCleanupTests
             get => base.Child;
             set => base.Child = value;
         }
+    }
+
+    [Test]
+    public async Task Ordinary_Discovery_Reads_The_Same_Injected_Initializer_Once()
+    {
+        var fixture = new InheritedInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverNestedObjectGraph(fixture);
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(graph.GetObjectsAtDepth(1).Count()).IsEqualTo(1);
     }
 
     [Test]

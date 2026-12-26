@@ -112,6 +112,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
 
     /// <summary>The readable declaration when generated code cannot call both accessors directly.</summary>
     public string? ReflectedGetterOwner { get; init; }
+    public bool IsWriteOnly { get; init; }
 
     /// <summary>
     /// Whether the property is static
@@ -167,6 +168,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             && IsContainingTypeGeneric == other.IsContainingTypeGeneric
             && IsContainingTypeValueType == other.IsContainingTypeValueType
             && ReflectedGetterOwner == other.ReflectedGetterOwner
+            && IsWriteOnly == other.IsWriteOnly
             && IsStatic == other.IsStatic
             && PropertyTypeAsTypeParameter == other.PropertyTypeAsTypeParameter
             && IsValueType == other.IsValueType
@@ -193,6 +195,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             hash = (hash * 397) ^ IsContainingTypeGeneric.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeValueType.GetHashCode();
             hash = (hash * 397) ^ (ReflectedGetterOwner?.GetHashCode() ?? 0);
+            hash = (hash * 397) ^ IsWriteOnly.GetHashCode();
             hash = (hash * 397) ^ IsStatic.GetHashCode();
             hash = (hash * 397) ^ (PropertyTypeAsTypeParameter?.GetHashCode() ?? 0);
             hash = (hash * 397) ^ IsValueType.GetHashCode();
