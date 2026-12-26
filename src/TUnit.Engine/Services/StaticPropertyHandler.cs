@@ -114,6 +114,9 @@ internal sealed class StaticPropertyHandler
                                 graph = new();
                             }
                         }
+                        // Keep other consumers from retiring a scoped child during fixture getters.
+                        // Dispose explicitly after publication, with await using for exceptional exits.
+                        await using var hold = scopeSnapshot == null ? null : _tracker.ProtectScopeSnapshot(scopeSnapshot);
                         try
                         {
                             if (graph.Failure == null)
@@ -160,6 +163,11 @@ internal sealed class StaticPropertyHandler
                         {
                             foreach (var owner in scopes.GetOwners())
                                 owner.CaptureStaticOwnership(graph);
+                        }
+                        if (hold != null)
+                        {
+                            try { await hold.DisposeAsync().ConfigureAwait(false); }
+                            catch (Exception ex) { graph.RecordFailure(ex); }
                         }
                         graph.Failure?.Throw();
                         _initialization = InitializeGraphAsync(value, initializationLevels, cancellationToken);

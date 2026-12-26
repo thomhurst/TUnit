@@ -478,6 +478,96 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(service.Child.DisposeCount).IsEqualTo(1);
     }
 
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Releasing_A_Scope_Child_During_Fixture_Discovery_Does_Not_Dispose_It(bool late, bool fail)
+    {
+        var service = new HiddenService();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        if (!late) tracker.TrackStaticLeaseObject(service.Child);
+        Task? release = null;
+        var fixture = new ReleasingFixture(() =>
+        {
+            if (late) tracker.TrackStaticLeaseObject(service.Child);
+            release = tracker.ReleaseStaticLeaseObjectAsync(service.Child).AsTask();
+            if (fail) throw new InvalidOperationException("Fixture getter failed");
+        });
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(ReleasingFixture), PropertyName = "Release" + late + fail,
+            PropertyType = typeof(ReleasingFixture),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(service), service);
+                return Task.FromResult<object?>(fixture);
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            if (fail)
+            {
+                var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Fixture getter failed");
+            }
+            else await InitializeWithoutAmbientTestAsync(handler, metadata);
+            await release!;
+            await Assert.That(service.Child.DisposeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(service.Child.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Overlapping_Snapshots_Defer_Only_An_Actual_Last_Release(bool reverse)
+    {
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        var parent = new LeaseFixture();
+        var untouched = new ExternalObjectOwnershipTests.Initializer();
+        var snapshot = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        snapshot.Children[new object()] = [(parent.Child, false), (parent.Child, true), (parent, true), (untouched, false)];
+        var callbacks = "";
+        await using var first = tracker.ProtectScopeSnapshot(snapshot)!;
+        tracker.TrackStaticLeaseObject(parent);
+        tracker.TrackStaticLeaseObject(parent.Child);
+        await tracker.ReleaseStaticLeaseObjectAsync(parent, () => { callbacks += "P"; return default; });
+        await tracker.ReleaseStaticLeaseObjectAsync(parent.Child, () => { callbacks += "C"; return default; });
+        await using var second = tracker.ProtectScopeSnapshot(snapshot)!;
+
+        await (reverse ? second : first).DisposeAsync();
+        await Assert.That(parent.DisposeCount).IsEqualTo(0);
+        await Assert.That(parent.Child.DisposeCount).IsEqualTo(0);
+        await Assert.That(callbacks).IsEqualTo("");
+        await (reverse ? first : second).DisposeAsync();
+
+        await Assert.That(parent.DisposeCount).IsEqualTo(1);
+        await Assert.That(parent.DisposedWithLiveChild).IsTrue();
+        await Assert.That(parent.Child.DisposeCount).IsEqualTo(1);
+        await Assert.That(callbacks).IsEqualTo("PC");
+        await Assert.That(untouched.DisposeCount).IsEqualTo(0);
+    }
+
+    private sealed class ReleasingFixture(Action release)
+    {
+        public IAsyncInitializer? Child
+        {
+            get
+            {
+                release();
+                return null;
+            }
+        }
+    }
+
     private sealed class NonDisposableRoot : IAsyncInitializer
     {
         public IAsyncInitializer Child { get; } = new InvalidMetadataChild();

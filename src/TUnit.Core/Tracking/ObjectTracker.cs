@@ -370,7 +370,64 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
     private sealed class StaticLease
     {
         public int Count;
+        public int OwnershipScans;
+        public long DeferredReleaseOrder;
         public List<Func<ValueTask>>? OnReleased;
+    }
+
+    private static int s_activeOwnershipScans;
+    private static long s_lastDeferredRelease;
+
+    internal IAsyncDisposable? ProtectScopeSnapshot(Discovery.ObjectGraphDiscoverer.StaticPropertyGraph snapshot)
+    {
+        HashSet<object>? candidates = null;
+        foreach (var edges in snapshot.Children.Values)
+        foreach (var (value, _) in edges)
+            if (value is IDisposable or IAsyncDisposable)
+                (candidates ??= new(Helpers.ReferenceEqualityComparer<object>.Instance)).Add(value);
+
+        if (candidates == null) return null;
+        lock (s_sharedInstanceLock)
+        {
+            s_activeOwnershipScans++;
+            foreach (var item in candidates)
+                s_staticLeaseObjects.GetValue(item, static _ => new()).OwnershipScans++;
+        }
+        return new ScopeSnapshotHold(this, candidates);
+    }
+
+    private sealed class ScopeSnapshotHold(ObjectTracker tracker, HashSet<object> candidates) : IAsyncDisposable
+    {
+        private bool _released;
+
+        public async ValueTask DisposeAsync()
+        {
+            List<(long Order, object Item)>? deferred = null;
+            lock (s_sharedInstanceLock)
+            {
+                if (_released) return;
+                _released = true;
+                s_activeOwnershipScans--;
+                foreach (var item in candidates)
+                {
+                    if (!s_staticLeaseObjects.TryGetValue(item, out var lease)) continue;
+                    if (--lease.OwnershipScans != 0 || lease.DeferredReleaseOrder == 0) continue;
+                    (deferred ??= []).Add((lease.DeferredReleaseOrder, item));
+                    lease.DeferredReleaseOrder = 0;
+                }
+            }
+
+            if (deferred == null) return;
+            // A parent may have been released first even when its child was discovered first.
+            deferred.Sort(static (a, b) => a.Order.CompareTo(b.Order));
+            List<Exception>? errors = null;
+            foreach (var (_, item) in deferred)
+            {
+                try { await tracker.ReleaseStaticLeaseObjectAsync(item).ConfigureAwait(false); }
+                catch (Exception ex) { (errors ??= []).Add(ex); }
+            }
+            if (errors != null) throw new AggregateException(errors);
+        }
     }
 
     internal void TrackStaticLeaseObject(object obj)
@@ -547,6 +604,16 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
             }
             if (s_trackedObjects.TryGetValue(obj, out var counter))
             {
+                // Until the fixture has revealed its injected aliases we cannot publish
+                // ownership. Transfer only an actual last reference to the pending scan.
+                // An object nobody tracked must never acquire a disposal obligation here.
+                if (s_activeOwnershipScans != 0 && counter.CurrentCount == 1
+                    && s_staticLeaseObjects.TryGetValue(obj, out var lease) && lease.OwnershipScans != 0 && lease.DeferredReleaseOrder == 0)
+                {
+                    lease.DeferredReleaseOrder = ++s_lastDeferredRelease;
+                    lease.Count++;
+                    return;
+                }
                 int count;
                 try { count = counter.Decrement(); }
                 catch { s_trackedObjects.TryRemove(obj, out _); throw; }
