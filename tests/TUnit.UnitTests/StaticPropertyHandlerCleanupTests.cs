@@ -145,6 +145,8 @@ public class StaticPropertyHandlerCleanupTests
     [Test]
     [Arguments("fixture")]
     [Arguments("cancel")]
+    [Arguments("visit")]
+    [Arguments("setter")]
     [Arguments("scope")]
     public async Task Static_Discovery_Does_Not_Dispose_The_Child_Of_A_Hidden_Injected_Service_Twice(string failurePoint)
     {
@@ -159,7 +161,7 @@ public class StaticPropertyHandlerCleanupTests
         try
         {
             var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token)).Throws<InvalidOperationException>();
-            if (failurePoint == "cancel")
+            if (failurePoint is "cancel" or "visit" or "setter")
                 await Assert.That(failure?.GetBaseException()).IsTypeOf<OperationCanceledException>();
             else
                 await Assert.That(failure?.GetBaseException().Message).IsEqualTo(failurePoint == "fixture" ? "Inherited getter failed" : "Failed to inspect hidden service");
@@ -170,7 +172,7 @@ public class StaticPropertyHandlerCleanupTests
         }
         await Assert.That(root.ScopeDisposals).IsEqualTo(1);
         await Assert.That(root.Child.DisposeCount).IsEqualTo(1);
-        await Assert.That(root.Reads).IsEqualTo(1);
+        await Assert.That(root.Reads).IsEqualTo(failurePoint is "visit" or "setter" ? 0 : 1);
     }
 
     public class HiddenServiceBase
@@ -194,26 +196,44 @@ public class StaticPropertyHandlerCleanupTests
     public class HiddenServiceRoot : HiddenServiceBase, IAsyncInitializer
     {
         public int ScopeDisposals;
+        private HiddenService? _resolved;
         public ExternalObjectOwnershipTests.Initializer Child { get; private set; } = null!;
+        public IAsyncInitializer? CancelledVisit
+        {
+            get
+            {
+                if (FailurePoint != "visit") return null;
+                Cancellation.Cancel();
+                return _resolved;
+            }
+        }
         [HiddenServiceSource]
         public HiddenService? Service
         {
             get => null;
             set
             {
-                Child = value!.Child;
-                value.Disposed = () => ScopeDisposals++;
-                value.Other = new InvalidMetadataChild();
+                _resolved = value!;
+                Child = _resolved.Child = new();
+                _resolved.Disposed = () => ScopeDisposals++;
+                _resolved.Other = new InvalidMetadataChild();
+                if (FailurePoint == "setter")
+                {
+                    _resolved.Parent = this;
+                    Cancellation.Cancel();
+                }
             }
         }
         public Task InitializeAsync() => Task.CompletedTask;
     }
 
-    public sealed class HiddenService : IDisposable
+    public sealed class HiddenService : IDisposable, IAsyncInitializer
     {
         public Action? Disposed;
-        public ExternalObjectOwnershipTests.Initializer Child { get; } = new();
+        public ExternalObjectOwnershipTests.Initializer Child { get; set; } = new();
+        public IAsyncInitializer? Parent { get; set; }
         public IAsyncInitializer? Other { get; set; }
+        public Task InitializeAsync() => Task.CompletedTask;
         public void Dispose()
         {
             Child.Dispose();

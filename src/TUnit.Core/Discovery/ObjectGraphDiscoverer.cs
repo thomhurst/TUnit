@@ -247,9 +247,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             if (!CheckRecursionDepth(obj, depth)) return;
             if (cancellationToken.IsCancellationRequested)
             {
-                // Do not resume this cancelled visit during scope cleanup. An object
-                // beyond the depth limit can still be inspected as a scope root.
-                if (!children.ContainsKey(obj)) children.Add(obj, []);
+                // Block a back-reference to the cancelled fixture. An unvisited
+                // nested service still needs its own ownership check.
+                if (depth == 1 && !children.ContainsKey(obj)) children.Add(obj, []);
                 cancellationToken.ThrowIfCancellationRequested();
             }
             if (!MayHaveNestedObjects(obj.GetType())) return;
