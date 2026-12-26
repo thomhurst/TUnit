@@ -915,7 +915,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                             // A public property is inherited even when its private getter is not.
                             // The declaring-type lookup still includes that accessor.
                             var replacement = signature.Replacement;
-                            if (replacement?.GetMethod is { IsPrivate: true } && replacement.DeclaringType != t)
+                            if (replacement is { CanRead: false } || (replacement?.GetMethod is { IsPrivate: true } && replacement.DeclaringType != t))
                                 replacement = null;
                             replacements[key] = (owner, replacement);
                         }
@@ -988,16 +988,14 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             bool PreferGenericCopy(InitializerPropertyInfo property, Type owner)
             {
                 if (genericCandidates == null) return false;
-                // A reference assembly can omit an internal base signature. For different
-                // signatures only the first visible copy would win during replay.
-                var foundVisibleCopy = false;
+                // A reference assembly can omit a nearer internal declaration even when the
+                // signature is identical. Compare only the first copy that could win replay.
                 foreach (var copy in genericCandidates)
                 {
                     if (!copy.IsFallback || copy.PropertyName != property.PropertyName) continue;
-                    if (copy.PropertyType == property.PropertyType) return true;
-                    if (foundVisibleCopy || (TryGetReplacement(copy, out var getter) && getter == null)) continue;
-                    if ((getter?.DeclaringType ?? copy.DeclaringType)?.IsSubclassOf(owner) == true) return true;
-                    foundVisibleCopy = true;
+                    if (TryGetReplacement(copy, out var getter) && getter == null) continue;
+                    var declaringType = getter?.DeclaringType ?? copy.DeclaringType;
+                    return declaringType?.IsSubclassOf(owner) ?? (copy.PropertyType == property.PropertyType);
                 }
                 return false;
             }

@@ -357,7 +357,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (!seen.Add((member.Name, propertyTypeName)))
                     continue;
 
-                if (unreadable != null && !KeepGetterCandidate(compilation, unreadable, property, propertyTypeName, hidden))
+                if (unreadable != null && !KeepGetterCandidate(compilation, typeSymbol, unreadable, property, propertyTypeName, hidden))
                     continue;
 
                 // Concrete generics already register inherited-only getters. Ordinary types
@@ -399,7 +399,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         };
     }
 
-    private static bool KeepGetterCandidate(Compilation compilation, List<IPropertySymbol> unreadable, IPropertySymbol property,
+    private static bool KeepGetterCandidate(Compilation compilation, INamedTypeSymbol target, List<IPropertySymbol> unreadable, IPropertySymbol property,
         string propertyTypeName, List<(string Name, string Type, bool DeclaredOnly, string? ReplacementOwner)> hidden)
     {
         // The list is derived-first. A private hider takes precedence on this type only.
@@ -419,6 +419,14 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     return false;
                 replacementOwner = blocker.ContainingType.GloballyQualified();
             }
+            else if (!SymbolEqualityComparer.Default.Equals(blocker.ContainingType, target) &&
+                     compilation.IsSymbolAccessibleWithin(blocker.ContainingType, compilation.Assembly) &&
+                     CanReferenceType(compilation, blocker.ContainingType))
+            {
+                // An inherited setter can itself be hidden by a nearer internal getter
+                // missing from the reference assembly. Preserve the setter's actual owner.
+                replacementOwner = blocker.ContainingType.GloballyQualified();
+            }
 
             var declaredOnly = blocker.DeclaredAccessibility == Accessibility.Private;
             hidden.Add((property.Name, propertyTypeName, declaredOnly, replacementOwner));
@@ -426,7 +434,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             {
                 // Retain a readable replacement's position ahead of older, differently typed
                 // getters. The merge substitutes the replacement before invoking any delegate.
-                return replacementOwner != null;
+                return blocker.GetMethod != null;
             }
         }
 
@@ -1106,7 +1114,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("    {");
             foreach (var p in hidden)
             {
-                // Look up only the exact readable declaration. A trimmed setter must never
+                // Look up only the exact declaration. A trimmed setter must never
                 // cause a lookup on the leaf to resolve to an unrelated ancestor getter.
                 var replacement = p.ReplacementOwner == null ? "null" :
                     $"typeof({p.ReplacementOwner}).GetProperty(\"{p.Name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +

@@ -498,7 +498,7 @@ public class PropertyInjectionIncrementalTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
 
         await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
-        await Assert.That(GetSource(driver)).Contains("(\"Child\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, null)");
+        await Assert.That(GetSource(driver)).Contains("(\"Child\", typeof(global::TUnit.Core.Interfaces.IAsyncInitializer), false, typeof(global::Middle).GetProperty(\"Child\", global::System.Reflection.BindingFlags.DeclaredOnly");
     }
 
     [Test]

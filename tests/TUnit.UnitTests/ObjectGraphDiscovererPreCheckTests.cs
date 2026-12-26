@@ -282,6 +282,23 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task ClosedGenericDoesNotPromoteOlderCopyWithMatchingSignature()
+    {
+        InitializerPropertyRegistry.Register(typeof(EqualRoot),
+        [
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), DeclaringType = typeof(EqualRoot), GetValue = obj => ((EqualRoot)obj).Child }
+        ], []);
+        var same = new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), DeclaringType = typeof(VirtualGetterBase), IsFallback = true, GetValue = obj => ((VirtualGetterBase)obj).Child };
+        var other = new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IInitializerMarker), DeclaringType = typeof(OlderCandidate), IsFallback = true, GetValue = obj => ((OlderCandidate)obj).Child };
+        var setter = typeof(EarlierSetter).GetProperty("Child", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        InitializerPropertyRegistry.Register(typeof(EqualConsumer<int>), [same], []);
+        InitializerPropertyRegistry.Register(typeof(EqualConsumer<byte>), [other, same], [("Child", typeof(IAsyncInitializer), false, setter)]);
+
+        await AssertParity(new EqualConsumer<int>(), expectedMayHaveNested: true, expectedNested: []);
+        await AssertParity(new EqualConsumer<byte>(), expectedMayHaveNested: true, expectedNested: []);
+    }
+
+    [Test]
     public async Task CopiedGetterHonorsExclusionFromImplementationAssembly()
     {
         // The reference assembly omits LibraryBase's internal setter. The consumer sees
@@ -859,6 +876,24 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     private sealed class RestoringConsumer<T> : RestoringMiddle;
+
+    private class OlderCandidate : VirtualGetterBase
+    {
+        public new IInitializerMarker Child { get; } = new MarkerInitializer();
+    }
+
+    private class EarlierSetter : OlderCandidate
+    {
+        protected new IAsyncInitializer Child { set { } }
+    }
+
+    private class EqualRoot : EarlierSetter, IAsyncInitializer
+    {
+        internal new IAsyncInitializer? Child => null;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class EqualConsumer<T> : EqualRoot;
 
     private class LibraryBase : VirtualGetterBase, IAsyncInitializer
     {
