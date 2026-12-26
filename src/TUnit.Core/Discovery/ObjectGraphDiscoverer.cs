@@ -561,6 +561,38 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         foreach (var value in injectedRoots)
             if (value is not null) injected.Add(value);
 
+        if (captured != null)
+        {
+            // Search captured edges by shortest distance from any root. A long alias can
+            // otherwise mark a parent visited at the cutoff and hide its reachable children.
+            var queue = new Queue<(object Item, int Depth)>();
+            Walk(collectInjected: true);
+            return Walk(collectInjected: false);
+
+            HashSet<object> Walk(bool collectInjected)
+            {
+                var reached = new HashSet<object>(roots, ReferenceComparer);
+                foreach (var root in reached) queue.Enqueue((root, 1));
+                while (queue.Count != 0)
+                {
+                    var (item, depth) = queue.Dequeue();
+                    // A missing entry can reflect a failed getter. Never retry it during cleanup.
+                    if (depth > MaxRecursionDepth || !captured.Children.TryGetValue(item, out var edges)) continue;
+                    foreach (var (child, isInjected) in edges)
+                    {
+                        if (collectInjected)
+                        {
+                            if (isInjected) injected.Add(child);
+                        }
+                        else if (injected.Contains(child)) continue;
+
+                        if (reached.Add(child)) queue.Enqueue((child, depth + 1));
+                    }
+                }
+                return reached;
+            }
+        }
+
         var visited = new HashSet<object>(ReferenceComparer);
         bool Visit(object value, int _) => visited.Add(value);
         bool AddInjected(object value, int _)
@@ -571,15 +603,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         void FindInjected(object value, int depth)
         {
             if (!CheckRecursionDepth(value, depth)) return;
-            if (captured != null && captured.Children.TryGetValue(value, out var children))
-            {
-                foreach (var (child, isInjected) in children)
-                    if (isInjected ? AddInjected(child, depth) : Visit(child, depth)) FindInjected(child, depth + 1);
-                return;
-            }
-            // Metadata discovery may itself have failed. A partial snapshot must
-            // never rebuild a missing plan and mask the original exception.
-            if (captured != null && retainPartialGraphOnError) return;
             if (!MayHaveNestedObjects(value.GetType())) return;
             TraverseInjectableProperties(value, AddInjected, FindInjected, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
             TraverseInitializerProperties(value, Visit, FindInjected, depth, default, retainPartialGraphOnError);
@@ -592,13 +615,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         void FindOwned(object value, int depth)
         {
             if (!CheckRecursionDepth(value, depth)) return;
-            if (captured != null && captured.Children.TryGetValue(value, out var children))
-            {
-                foreach (var (child, isInjected) in children)
-                    if (!isInjected && AddOwned(child, depth)) FindOwned(child, depth + 1);
-                return;
-            }
-            if (captured != null && retainPartialGraphOnError) return;
             if (!MayHaveNestedObjects(value.GetType())) return;
             TraverseInitializerProperties(value, AddOwned, FindOwned, depth, default, retainPartialGraphOnError);
         }

@@ -9,6 +9,83 @@ namespace TUnit.UnitTests;
 public class StaticPropertyHandlerCleanupTests
 {
     [Test]
+    [Arguments(48, false)]
+    [Arguments(48, true)]
+    [Arguments(49, false)]
+    [Arguments(49, true)]
+    public async Task Static_Scope_Disposes_Shared_Child_Once_Regardless_Of_Path_Order(int links, bool shortFirst)
+    {
+        var service = new ChangingOwnedService();
+        var parent = new SharedPathNode(service.Child);
+        IAsyncInitializer path = parent;
+        for (var i = 0; i < links; i++) path = new SharedPathNode(path);
+        var root = shortFirst ? new SharedPathNode(parent, path) : new SharedPathNode(path, parent);
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(SharedPathNode), PropertyName = "SharedChild" + links + shortFirst,
+            PropertyType = typeof(SharedPathNode),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(service), root);
+                return Task.FromResult<object?>(new SharedPathNode(service.Child));
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, metadata);
+            await handler.DisposeStaticPropertiesAsync([], []);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+
+        await Assert.That(service.DisposeCount).IsEqualTo(1);
+        await Assert.That(service.Child.InitializeCount).IsEqualTo(1);
+        await Assert.That(service.Child.DisposeCount).IsEqualTo(1);
+    }
+
+    public sealed class SharedPathNode(IAsyncInitializer first, IAsyncInitializer? alias = null) : IAsyncInitializer
+    {
+        public IAsyncInitializer First => first;
+        public IAsyncInitializer? Alias => alias;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Captured_Scope_Excludes_Injected_Alias_When_Another_Root_Reaches_The_Depth_Limit(bool injectorFirst)
+    {
+        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        var injector = new object();
+        var alias = new object();
+        var child = new object();
+        graph.Children[injector] = [(alias, true)];
+        graph.Children[alias] = [(child, false)];
+
+        // The injector is also a root. Reaching it first at the cutoff must not hide its injected edge.
+        var path = injector;
+        for (var i = 0; i < 49; i++)
+        {
+            var parent = new object();
+            graph.Children[parent] = [(path, false)];
+            path = parent;
+        }
+        var root = new object();
+        graph.Children[root] = [(path, false), (alias, false)];
+        object[] roots = injectorFirst ? [injector, root] : [root, injector];
+
+        var owned = ObjectGraphDiscoverer.DiscoverOwnedObjects(roots, [], retainPartialGraphOnError: true, captured: graph);
+
+        await Assert.That(owned.Contains(injector)).IsTrue();
+        await Assert.That(owned.Contains(alias)).IsFalse();
+        await Assert.That(owned.Contains(child)).IsFalse();
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Static_Lease_Releases_The_Inherited_Child_It_Initialized(bool failParent)
