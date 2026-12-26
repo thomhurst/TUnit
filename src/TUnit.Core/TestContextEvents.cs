@@ -22,6 +22,9 @@ public class TestContextEvents : ITestEvents
 
     private object? _scopeLock;
 
+    // Used only during a static fixture's injection. Do not copy to other contexts.
+    internal Action<object, object?>? StaticPropertyAssigned { get; set; }
+
     internal void AddDataRowScopes(DataRowScopeCollection scopes)
     {
         lock (LazyInitializer.EnsureInitialized(ref _scopeLock)!)

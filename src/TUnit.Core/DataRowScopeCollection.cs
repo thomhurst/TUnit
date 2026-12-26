@@ -170,13 +170,13 @@ internal sealed class DataRowScopeCollection
             CaptureOwnership(roots, injectedRoots);
         }
 
-        internal void CaptureStaticOwnership(ObjectGraphDiscoverer.StaticPropertyGraph captured)
+        internal void CaptureStaticOwnership(ObjectGraphDiscoverer.StaticPropertyGraph captured, bool publish = true)
         {
             if (!OwnsCreatedObjects) return;
             object[] roots;
             lock (_ownershipLock) roots = _roots.ToArray();
             foreach (var root in roots) captured.CaptureHiddenRoot(root);
-            CaptureOwnership(roots, [], retainPartialGraphOnError: true, captured);
+            if (publish) CaptureOwnership(roots, [], retainPartialGraphOnError: true, captured);
         }
 
         // A foreign row consumes only this graph; other roots may already be disposed.

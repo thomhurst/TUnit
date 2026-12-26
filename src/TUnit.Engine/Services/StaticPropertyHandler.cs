@@ -65,14 +65,50 @@ internal sealed class StaticPropertyHandler
                     {
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
-                        await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
-                            methodMetadata: null, _context.Events).ConfigureAwait(false);
+                        var assigned = new List<(object Value, bool Injected)>();
+                        _context.Events.StaticPropertyAssigned = (target, item) =>
+                        {
+                            if (ReferenceEquals(target, value) && item != null)
+                                lock (assigned) assigned.Add((item, true));
+                        };
+                        try
+                        {
+                            await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
+                                methodMetadata: null, _context.Events).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            _context.Events.StaticPropertyAssigned = null;
+                        }
                         // A getter can return a fresh object on every read. Lease and initialize
                         // the same instances, keeping parent-first release order.
                         var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+                        if (_context.EventsIfCreated?.DataRowScopes is { } localScopes)
+                        {
+                            // A fixture getter can replace a service's child while returning
+                            // the original. Snapshot the scope before the first fixture read.
+                            // A back-reference can claim the root but must not walk it yet.
+                            if (cancellationToken.IsCancellationRequested)
+                                graph.RecordFailure(new OperationCanceledException(cancellationToken));
+                            graph.Children.Add(value, []);
+                            // Publishing early would claim descendants of injected aliases
+                            // that are only visible once the fixture has been traversed.
+                            foreach (var owner in localScopes.GetOwners())
+                                owner.CaptureStaticOwnership(graph, publish: false);
+                            graph.Children.Remove(value);
+                        }
                         try
                         {
-                            new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
+                            if (graph.Failure == null)
+                                new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
+                            else
+                            {
+                                // Only the assignments are known. Even a child of an injected
+                                // object can be an alias hidden by the failed scope getter.
+                                graph.Children[value] = assigned;
+                                graph.Levels[0] = new(ReferenceEqualityComparer<object>.Instance) { value };
+                                graph.Levels[1] = new(assigned.Select(pair => pair.Value), ReferenceEqualityComparer<object>.Instance);
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -96,8 +132,8 @@ internal sealed class StaticPropertyHandler
                                 _trackedObjects.Add(obj);
                             }
                         }
-                        // A factory or setter can expose only a child of a scoped service.
-                        // On failure even the root lease can need a disposal owner.
+                        // Complete back-references and injected exclusions from the same
+                        // snapshot. On failure even the root can need a disposal owner.
                         if (_context.EventsIfCreated?.DataRowScopes is { } scopes
                             && (graph.Failure == null || _trackedObjects.Exists(static item => item is IDisposable or IAsyncDisposable)))
                         {

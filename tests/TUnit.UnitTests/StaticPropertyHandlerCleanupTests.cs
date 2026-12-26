@@ -102,7 +102,7 @@ public class StaticPropertyHandlerCleanupTests
         var owner = scopes.Register(new OwnershipScope());
         if (externallyOwned) scopes.RegisterObject(owner, fixture);
         object root = externallyOwned ? new ServiceContainer(fixture) : fixture;
-        var service = new HiddenService { Other = new InvalidMetadataChild() };
+        var service = new HiddenService();
         fixture.Shared = service.Child;
         var metadata = new StaticPropertyMetadata
         {
@@ -144,31 +144,186 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    public async Task Failed_Static_Discovery_Skips_Factory_Getters_When_No_Lease_Is_Disposable()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Static_Scope_Claims_Child_Before_Fixture_Getter_Can_Replace_It(bool throws)
     {
-        var unrelated = new FailingStaticInitializer();
+        var service = new ReplacingService(throws);
+        var fixture = new ReplacingFixture(service);
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(NonDisposableRoot), PropertyName = "NonDisposable",
+            DeclaringType = typeof(ReplacingFixture), PropertyName = "Replacing" + throws,
+            PropertyType = typeof(ReplacingFixture),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(service), service);
+                return Task.FromResult<object?>(fixture);
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            if (throws)
+            {
+                var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Service getter failed");
+            }
+            else
+            {
+                await InitializeWithoutAmbientTestAsync(handler, metadata);
+                await handler.DisposeStaticPropertiesAsync([], []);
+            }
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(service.Original.DisposeCount).IsEqualTo(1);
+        await Assert.That(service.Original.InitializeCount).IsEqualTo(throws ? 0 : 1);
+        await Assert.That(service.Reads).IsEqualTo(1);
+        await Assert.That(fixture.Reads).IsEqualTo(throws ? 0 : 1);
+    }
+
+    private sealed class ReplacingService(bool throws) : IAsyncInitializer, IDisposable
+    {
+        internal readonly NestedLeaseFixture Original = new();
+        internal NestedLeaseFixture? Replacement;
+        internal int Reads;
+        public IAsyncInitializer Current
+        {
+            get
+            {
+                Reads++;
+                if (throws) throw new InvalidOperationException("Service getter failed");
+                return Replacement ?? Original;
+            }
+        }
+        public Task InitializeAsync() => Task.CompletedTask;
+        public void Dispose() { Original.Dispose(); Replacement?.Dispose(); }
+    }
+
+    private sealed class ReplacingFixture(ReplacingService service)
+    {
+        internal int Reads;
+        public IAsyncInitializer Child
+        {
+            get
+            {
+                Reads++;
+                service.Replacement = new();
+                return service.Original;
+            }
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Static_Scope_Back_Reference_Respects_The_Fixtures_Injected_Subtree(bool failScope)
+    {
+        var service = new ReplacingService(failScope);
+        var fixture = new InjectedSubtreeFixture { AlreadySet = service.Original, UseScopedChild = failScope };
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(InjectedSubtreeFixture), PropertyName = "InjectedSubtree" + failScope,
+            PropertyType = typeof(InjectedSubtreeFixture),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(new OwnershipScope()), new BackReferenceService(fixture));
+                scopes.RegisterObject(scopes.Register(service), service);
+                return Task.FromResult<object?>(fixture);
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            if (failScope)
+            {
+                var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Service getter failed");
+            }
+            else
+            {
+                await InitializeWithoutAmbientTestAsync(handler, metadata);
+                await handler.DisposeStaticPropertiesAsync([], []);
+            }
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(fixture.Injected.DisposeCount).IsEqualTo(1);
+        if (!failScope) await Assert.That(((ExternalObjectOwnershipTests.Initializer)fixture.Injected.Child).DisposeCount).IsEqualTo(1);
+        await Assert.That(service.Original.DisposeCount).IsEqualTo(1);
+    }
+
+    public class InjectedSubtreeFixture : IAsyncInitializer
+    {
+        internal bool UseScopedChild;
+        private InjectedBranch _injected = null!;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public IAsyncInitializer AlreadySet { get; set; } = null!;
+        [ClassDataSource<InjectedBranch>]
+        public InjectedBranch Injected
+        {
+            get => _injected;
+            set
+            {
+                _injected = value;
+                value.Child = UseScopedChild ? AlreadySet : new ExternalObjectOwnershipTests.Initializer();
+            }
+        }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class InjectedBranch : ExternalObjectOwnershipTests.Initializer
+    {
+        public IAsyncInitializer Child { get; set; } = null!;
+    }
+
+    private sealed class BackReferenceService(InjectedSubtreeFixture fixture) : IAsyncInitializer
+    {
+        public IAsyncInitializer Parent => fixture;
+        public IAsyncInitializer Alias => fixture.Injected;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Scope_Discovery_Precedes_Fixture_Metadata_Failure(bool cancelAfterFailure)
+    {
+        var unrelated = new FailingStaticInitializer();
+        using var cancellation = new CancellationTokenSource();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(NonDisposableRoot), PropertyName = "NonDisposable" + cancelAfterFailure,
             PropertyType = typeof(NonDisposableRoot),
             InitializerAsync = () =>
             {
                 var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
                 scopes.RegisterObject(scopes.Register(new OwnershipScope()), unrelated);
+                if (cancelAfterFailure)
+                {
+                    var service = new HiddenService { OnRead = cancellation.Cancel };
+                    scopes.RegisterObject(scopes.Register(service), service);
+                }
                 return Task.FromResult<object?>(new NonDisposableRoot());
             }
         };
         var handler = CreateInitializingHandler(CreateSession());
         try
         {
-            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
-            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Inherited getter failed");
         }
         finally
         {
             await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
         }
-        await Assert.That(unrelated.Reads).IsEqualTo(0);
+        await Assert.That(unrelated.Reads).IsEqualTo(1);
     }
 
     private sealed class NonDisposableRoot : IAsyncInitializer
@@ -209,7 +364,7 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(root.ScopeDisposals).IsEqualTo(1);
         await Assert.That(root.DisposeCount).IsEqualTo(1);
         await Assert.That(root.Child.DisposeCount).IsEqualTo(1);
-        await Assert.That(root.Reads).IsEqualTo(failurePoint is "visit" or "setter" or "service" ? 0 : 1);
+        await Assert.That(root.Reads).IsEqualTo(failurePoint is "fixture" or "cancel" ? 1 : 0);
         if (failurePoint == "service") await Assert.That(root.ServiceReads).IsEqualTo(1);
     }
 
@@ -258,7 +413,7 @@ public class StaticPropertyHandlerCleanupTests
                 _resolved = value!;
                 Child = _resolved.Child = new();
                 _resolved.Disposed = () => ScopeDisposals++;
-                _resolved.Other = new InvalidMetadataChild();
+                if (FailurePoint == "scope") _resolved.Other = new InvalidMetadataChild();
                 if (FailurePoint == "service")
                     _resolved.OnRead = () => { ServiceReads++; Cancellation.Cancel(); };
                 if (FailurePoint == "setter")

@@ -300,6 +300,7 @@ internal sealed class PropertyInjector
 
         // Set the property value
         metadata.SetProperty(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -360,6 +361,7 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
         propertySetter(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
     }
 
     private static bool IsPropertyAlreadyPopulated(PropertyInfo? property, object instance)
