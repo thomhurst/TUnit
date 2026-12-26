@@ -204,6 +204,28 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task ExclusionOnlyAndReadableInitializerRegistrationsHaveDistinctHints()
+    {
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core.Interfaces;
+            public class Parent : IAsyncInitializer
+            {
+                public IAsyncInitializer Child => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            namespace A_B { public class C : Parent { public new IAsyncInitializer Child { set { } } } }
+            namespace A { public class B_C : Parent { public IAsyncInitializer Own => null; } }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        await Assert.That(driver.GetRunResult().Results.Single().Exception).IsNull();
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        await Assert.That(generated).Contains("Register(typeof(global::A_B.C)");
+        await Assert.That(generated).Contains("Register(typeof(global::A.B_C)");
+    }
+
+    [Test]
     public async Task FieldCollisionsDoNotEmitUnsafeOrAliasOnlyReceivers()
     {
         var library = CreateCompilation().WithAssemblyName("External").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
@@ -225,6 +247,14 @@ public class PropertyInjectionIncrementalTests
                     public IAsyncInitializer Own => null;
                     public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
                 }
+                public class Generic<T> : external::Library.Parent, IAsyncInitializer
+                {
+                    public new IAsyncInitializer Child;
+                    public Generic() => Child = base.Child;
+                    public IAsyncInitializer Own => null;
+                    public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+                }
+                public class Leaf : Generic<int> { }
                 public class PrivateSetter : external::Library.Parent, IAsyncInitializer
                 {
                     private new string Child { set { } }
@@ -253,6 +283,8 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(generated).Contains("((global::PrivateSetter)obj).Child");
         await Assert.That(generated).DoesNotContain("((global::Aliased)obj).Child");
         await Assert.That(generated).DoesNotContain("((global::UnsafeLeaf)obj).Child");
+        await Assert.That(generated).Contains("typeof(global::Aliased).BaseType!.GetProperty(\"Child\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(generated).Contains("typeof(global::Generic<int>).BaseType!.GetProperty(\"Child\", global::System.Reflection.BindingFlags.DeclaredOnly");
     }
 
     [Test]

@@ -369,7 +369,12 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (requiresBaseCast)
                 {
                     if (!compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) || !CanReferenceType(compilation, current))
+                    {
+                        // A field can block member lookup when the base requires an extern
+                        // alias. Resolve the exact declaring property via the base chain.
+                        hidden.Add((property.Name, propertyTypeName, false, DeclaringTypeExpression(compilation, typeSymbol, current, depth)));
                         continue;
+                    }
                     receiver = current.GloballyQualified();
                 }
 
@@ -1068,8 +1073,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
     private static void GenerateInitializerPropertySource(SourceProductionContext context, AsyncInitializerModel model)
     {
-        var fileName = $"{model.SafeTypeName}_InitializerProperties.g.cs";
         var stableHash = FileNameHelper.GetStableHashCode(model.TypeFullyQualified).ToString("x8", CultureInfo.InvariantCulture);
+        var fileName = $"{model.SafeTypeName}_{stableHash}_InitializerProperties.g.cs";
 
         var sb = new StringBuilder();
         WriteGeneratedFileHeader(sb);
