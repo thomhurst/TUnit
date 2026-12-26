@@ -42,6 +42,7 @@ public class PropertyInjectorTests
         await Assert.That(fixture.Initial).IsNotNull();
         await Assert.That(fixture.Hidden).IsNotNull();
         await Assert.That(fixture.Forwarded).IsNotNull();
+        await Assert.That(fixture.Number).IsEqualTo(42);
         await Assert.That(fixture.Other).IsNotNull();
         await Assert.That(fixture.HiderCalled).IsFalse();
     }
@@ -135,6 +136,9 @@ public class PropertyInjectorTests
 
         [ClassDataSource<Dependency>]
         public Dependency? Child { get; protected set; }
+
+        [Arguments(42)]
+        public int? Number { get; protected set; }
 
         [ClassDataSource<Dependency>]
         public Dependency? Initial { protected get; init; }

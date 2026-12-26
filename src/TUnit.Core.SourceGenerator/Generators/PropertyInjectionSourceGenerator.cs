@@ -1400,9 +1400,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             }
         }
 
-        if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } namedType)
+        // Nullable<T> is a distinct CLR type. Exact accessor lookup must retain it.
+        if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T })
         {
-            return namedType.TypeArguments[0].GloballyQualified();
+            return typeSymbol.GloballyQualified();
         }
 
         var displayString = typeSymbol.GloballyQualified();
