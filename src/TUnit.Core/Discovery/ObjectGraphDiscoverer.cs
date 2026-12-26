@@ -875,7 +875,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         {
             List<InitializerPropertyInfo>? merged = null;
             List<InitializerPropertyInfo>? genericCandidates = null;
-            HashSet<(string Name, Type Type)>? genericSignatures = null;
             List<InitializerPropertyInfo>? fallbacks = null;
             HashSet<string>? seen = null;
             Dictionary<(string Name, Type Type), (Type Owner, PropertyInfo? Getter)>? replacements = null;
@@ -930,14 +929,11 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     foreach (var p in registered)
                     {
                         if (p.IsFallback && hidden != null && currentType.IsGenericType)
-                        {
-                            (genericSignatures ??= new()).Add((p.PropertyName, p.PropertyType));
                             (genericCandidates ??= new()).Add(p);
-                        }
                         else if (p.IsFallback && hidden != null)
                             (fallbacks ??= new()).Add(p);
                         else
-                            AddIfVisible(p, generated: hidden != null, deferGenerated: genericSignatures?.Contains((p.PropertyName, p.PropertyType)) == true);
+                            AddIfVisible(p, generated: hidden != null, registeredOwner: currentType);
                     }
                 }
 
@@ -974,8 +970,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             if (genericCandidates != null)
             {
                 // Closed generics already selected inherited getters before generated bases.
-                // Only defer a base signature the generic plan actually included. An older
-                // alternative must not displace a registration skipped by an obsolete hider.
                 seen.Clear();
                 foreach (var selected in merged)
                     seen.Add(selected.PropertyName);
@@ -991,17 +985,43 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             return merged.ToArray();
 
-            void AddIfVisible(InitializerPropertyInfo candidate, bool generated, bool deferGenerated = false)
+            bool PreferGenericCopy(InitializerPropertyInfo property, Type owner)
+            {
+                if (genericCandidates == null) return false;
+                // A reference assembly can omit an internal base signature. For different
+                // signatures only the first visible copy would win during replay.
+                var foundVisibleCopy = false;
+                foreach (var copy in genericCandidates)
+                {
+                    if (!copy.IsFallback || copy.PropertyName != property.PropertyName) continue;
+                    if (copy.PropertyType == property.PropertyType) return true;
+                    if (foundVisibleCopy || (TryGetReplacement(copy, out var getter) && getter == null)) continue;
+                    if ((getter?.DeclaringType ?? copy.DeclaringType)?.IsSubclassOf(owner) == true) return true;
+                    foundVisibleCopy = true;
+                }
+                return false;
+            }
+
+            bool TryGetReplacement(InitializerPropertyInfo candidate, out PropertyInfo? getter)
+            {
+                getter = null;
+                if (replacements == null || !replacements.TryGetValue((candidate.PropertyName, candidate.PropertyType), out var replacement)
+                    || (candidate.DeclaringType != null && !candidate.DeclaringType.IsAssignableFrom(replacement.Owner)))
+                    return false;
+                getter = replacement.Getter;
+                return true;
+            }
+
+            void AddIfVisible(InitializerPropertyInfo candidate, bool generated, Type? registeredOwner = null)
             {
                 // Only generated registrations identify CLR-bound getters. A two-argument
                 // registration can select a different object even if the property is hidden.
                 // A deferred copy can restore a public getter above an older hider.
-                if (generated && replacements != null && replacements.TryGetValue((candidate.PropertyName, candidate.PropertyType), out var replacement)
-                    && (candidate.DeclaringType == null || candidate.DeclaringType.IsAssignableFrom(replacement.Owner)))
+                if (generated && TryGetReplacement(candidate, out var getter))
                 {
-                    if (replacement.Getter == null)
+                    if (getter == null)
                         return;
-                    candidate = CreateReplacement(replacement.Getter, candidate.IsFallback);
+                    candidate = CreateReplacement(getter, candidate.IsFallback);
                 }
 
                 if (!seen.Add(candidate.PropertyName)) return;
@@ -1015,7 +1035,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                         GetValue = candidate.GetValue, IsFallback = candidate.IsFallback
                     };
                 }
-                if (generated && deferGenerated)
+                if (generated && registeredOwner != null && PreferGenericCopy(candidate, candidate.DeclaringType ?? registeredOwner))
                     genericCandidates!.Add(candidate);
                 else
                     merged.Add(candidate);

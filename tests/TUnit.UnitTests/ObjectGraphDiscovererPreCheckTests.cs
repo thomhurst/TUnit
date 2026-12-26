@@ -252,6 +252,36 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task ClosedGenericKeepsNearerGetterWhenReferenceOmitsRootSignature()
+    {
+        // The root's own generator sees the internal getter. The consumer sees the public getters on either side.
+        InitializerPropertyRegistry.Register(typeof(InternalRoot),
+        [
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), DeclaringType = typeof(InternalRoot), GetValue = obj => ((InternalRoot)obj).Child }
+        ], []);
+        InitializerPropertyInfo[] copies =
+        [
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(MarkerInitializer), DeclaringType = typeof(PublicMiddle), IsFallback = true, GetValue = obj => ((PublicMiddle)obj).Child },
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IInitializerMarker), DeclaringType = typeof(Oldest), IsFallback = true, GetValue = obj => ((Oldest)obj).Child }
+        ];
+        InitializerPropertyRegistry.Register(typeof(ClosedConsumer<int>), copies, []);
+        InitializerPropertyRegistry.Register(typeof(BlockedConsumer<int>), copies, []);
+        var fixture = new ClosedConsumer<int>();
+        await AssertParity(fixture, expectedMayHaveNested: true, expectedNested: [fixture.Child]);
+
+        // If a second omitted declaration hides the middle getter, keep the registered root over the oldest copy.
+        await AssertParity(new BlockedConsumer<int>(), expectedMayHaveNested: true, expectedNested: []);
+
+        // The outer plan omitted the obsolete signature. Its older copy would win any deferred replay.
+        InitializerPropertyRegistry.Register(typeof(OuterConsumer<int>), [copies[1]], []);
+        await AssertParity(new OuterConsumer<int>(), expectedMayHaveNested: true, expectedNested: []);
+
+        InitializerPropertyRegistry.Register(typeof(RestoringConsumer<int>), copies, []);
+        var restored = new RestoringConsumer<int>();
+        await AssertParity(restored, expectedMayHaveNested: true, expectedNested: [restored.Child]);
+    }
+
+    [Test]
     public async Task CopiedGetterHonorsExclusionFromImplementationAssembly()
     {
         // The reference assembly omits LibraryBase's internal setter. The consumer sees
@@ -789,6 +819,46 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     public sealed class ClosedLeaf : ClosedContainer<int>;
+
+    private class Oldest
+    {
+        public IInitializerMarker Child { get; } = new MarkerInitializer();
+    }
+
+    private class InternalRoot : Oldest, IAsyncInitializer
+    {
+        internal new IAsyncInitializer? Child => null;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private class PublicMiddle : InternalRoot
+    {
+        public new MarkerInitializer Child { get; } = new();
+    }
+
+    private class ClosedConsumer<T> : PublicMiddle;
+
+    private class ObsoleteConsumer : ClosedConsumer<int>
+    {
+        [Obsolete("Do not emit this getter.", true)]
+        public new MarkerInitializer Child => base.Child;
+    }
+
+    private sealed class OuterConsumer<T> : ObsoleteConsumer;
+
+    private class HiddenMiddle : PublicMiddle
+    {
+        internal new MarkerInitializer Child { set { } }
+    }
+
+    private sealed class BlockedConsumer<T> : HiddenMiddle;
+
+    private class RestoringMiddle : PublicMiddle
+    {
+        internal new IAsyncInitializer Child { get; } = new MarkerInitializer();
+    }
+
+    private sealed class RestoringConsumer<T> : RestoringMiddle;
 
     private class LibraryBase : VirtualGetterBase, IAsyncInitializer
     {
