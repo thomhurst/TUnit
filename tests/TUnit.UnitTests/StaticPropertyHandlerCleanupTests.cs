@@ -479,11 +479,12 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task Releasing_A_Scope_Child_During_Fixture_Discovery_Does_Not_Dispose_It(bool late, bool fail)
+    [Arguments(false, false, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, false, false)]
+    [Arguments(true, true, false)]
+    [Arguments(false, false, true)]
+    public async Task Releasing_A_Scope_Child_During_Fixture_Discovery_Does_Not_Dispose_It(bool late, bool fail, bool failRelease)
     {
         var service = new HiddenService();
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
@@ -492,12 +493,13 @@ public class StaticPropertyHandlerCleanupTests
         var fixture = new ReleasingFixture(() =>
         {
             if (late) tracker.TrackStaticLeaseObject(service.Child);
-            release = tracker.ReleaseStaticLeaseObjectAsync(service.Child).AsTask();
+            release = tracker.ReleaseStaticLeaseObjectAsync(service.Child,
+                failRelease ? () => throw new InvalidOperationException("Other registration failed") : null).AsTask();
             if (fail) throw new InvalidOperationException("Fixture getter failed");
         });
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(ReleasingFixture), PropertyName = "Release" + late + fail,
+            DeclaringType = typeof(ReleasingFixture), PropertyName = "Release" + late + fail + failRelease,
             PropertyType = typeof(ReleasingFixture),
             InitializerAsync = () =>
             {
@@ -515,7 +517,12 @@ public class StaticPropertyHandlerCleanupTests
                 await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Fixture getter failed");
             }
             else await InitializeWithoutAmbientTestAsync(handler, metadata);
-            await release!;
+            if (failRelease)
+            {
+                var failure = await Assert.That(() => release!).Throws<AggregateException>();
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Other registration failed");
+            }
+            else await release!;
             await Assert.That(service.Child.DisposeCount).IsEqualTo(0);
         }
         finally
@@ -526,34 +533,68 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Overlapping_Snapshots_Defer_Only_An_Actual_Last_Release(bool reverse)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task Overlapping_Snapshots_Defer_Only_An_Actual_Last_Release(bool reverse, bool parentOnly)
     {
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
         var parent = new LeaseFixture();
         var untouched = new ExternalObjectOwnershipTests.Initializer();
         var snapshot = new ObjectGraphDiscoverer.StaticPropertyGraph();
-        snapshot.Children[new object()] = [(parent.Child, false), (parent.Child, true), (parent, true), (untouched, false)];
+        snapshot.Children[new object()] = parentOnly
+            ? [(parent, true), (untouched, false)]
+            : [(parent.Child, false), (parent.Child, true), (parent, true), (untouched, false)];
         var callbacks = "";
-        await using var first = tracker.ProtectScopeSnapshot(snapshot)!;
+        using var first = tracker.ProtectScopeSnapshot(snapshot)!;
         tracker.TrackStaticLeaseObject(parent);
         tracker.TrackStaticLeaseObject(parent.Child);
-        await tracker.ReleaseStaticLeaseObjectAsync(parent, () => { callbacks += "P"; return default; });
-        await tracker.ReleaseStaticLeaseObjectAsync(parent.Child, () => { callbacks += "C"; return default; });
-        await using var second = tracker.ProtectScopeSnapshot(snapshot)!;
+        async Task ReleaseInOrderAsync()
+        {
+            await tracker.ReleaseStaticLeaseObjectAsync(parent, () => { callbacks += "P"; return default; });
+            await tracker.ReleaseStaticLeaseObjectAsync(parent.Child, () => { callbacks += "C"; return default; });
+        }
+        var release = ReleaseInOrderAsync();
+        using var second = tracker.ProtectScopeSnapshot(snapshot)!;
 
-        await (reverse ? second : first).DisposeAsync();
+        (reverse ? second : first).Dispose();
+        await Assert.That(release.IsCompleted).IsFalse();
         await Assert.That(parent.DisposeCount).IsEqualTo(0);
         await Assert.That(parent.Child.DisposeCount).IsEqualTo(0);
         await Assert.That(callbacks).IsEqualTo("");
-        await (reverse ? first : second).DisposeAsync();
+        (reverse ? first : second).Dispose();
+        await release.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Assert.That(parent.DisposeCount).IsEqualTo(1);
         await Assert.That(parent.DisposedWithLiveChild).IsTrue();
         await Assert.That(parent.Child.DisposeCount).IsEqualTo(1);
         await Assert.That(callbacks).IsEqualTo("PC");
         await Assert.That(untouched.DisposeCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Waiting_Release_Uses_Ownership_After_Injection_Exclusions()
+    {
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        var parent = new LeaseFixture();
+        var scopes = new DataRowScopeCollection();
+        scopes.RegisterObject(scopes.Register(parent), parent);
+        scopes.CaptureOwnership();
+        await Assert.That(ExternalObjectOwnership.IsOwned(parent.Child)).IsTrue();
+
+        var snapshot = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        snapshot.Children[parent] = [(parent.Child, false)];
+        using var hold = tracker.ProtectScopeSnapshot(snapshot)!;
+        tracker.TrackStaticLeaseObject(parent.Child);
+        var release = tracker.ReleaseStaticLeaseObjectAsync(parent.Child).AsTask();
+        await Assert.That(release.IsCompleted).IsFalse();
+        scopes.CaptureOwnership([parent.Child]);
+        hold.Dispose();
+        await release.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(parent.Child.DisposeCount).IsEqualTo(1);
+        GC.KeepAlive(scopes);
     }
 
     private sealed class ReleasingFixture(Action release)
