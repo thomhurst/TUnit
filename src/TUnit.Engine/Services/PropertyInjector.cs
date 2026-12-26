@@ -210,6 +210,7 @@ internal sealed class PropertyInjector
         }
         catch (Exception ex)
         {
+            events.StaticInjectionFailed?.Invoke(instance);
             throw new InvalidOperationException(
                 $"Failed to inject properties for type '{instance.GetType().Name}': {ex.Message}", ex);
         }

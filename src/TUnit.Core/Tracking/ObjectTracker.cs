@@ -377,37 +377,31 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
 
     private static int s_activeOwnershipScans;
 
-    internal IDisposable? ProtectScopeSnapshot(Discovery.ObjectGraphDiscoverer.StaticPropertyGraph snapshot)
+    internal sealed class ScopeSnapshotHold : IDisposable
     {
-        HashSet<object>? candidates = null;
-        foreach (var edges in snapshot.Children.Values)
-        foreach (var (value, _) in edges)
-            if (value is IDisposable or IAsyncDisposable)
-                (candidates ??= new(Helpers.ReferenceEqualityComparer<object>.Instance)).Add(value);
-
-        if (candidates == null) return null;
-        lock (s_sharedInstanceLock)
-        {
-            s_activeOwnershipScans++;
-            foreach (var item in candidates)
-                s_staticLeaseObjects.GetValue(item, static _ => new()).OwnershipScans++;
-        }
-        return new ScopeSnapshotHold(candidates);
-    }
-
-    private sealed class ScopeSnapshotHold(HashSet<object> candidates) : IDisposable
-    {
+        private readonly HashSet<object> _candidates = new(Helpers.ReferenceEqualityComparer<object>.Instance);
         private bool _released;
+
+        // A later getter can release a dependency from a previously visited scope.
+        internal void Protect(object value)
+        {
+            if (value is not IDisposable and not IAsyncDisposable || !_candidates.Add(value)) return;
+            lock (s_sharedInstanceLock)
+            {
+                if (_candidates.Count == 1) s_activeOwnershipScans++;
+                s_staticLeaseObjects.GetValue(value, static _ => new()).OwnershipScans++;
+            }
+        }
 
         public void Dispose()
         {
             List<TaskCompletionSource<bool>>? waiting = null;
             lock (s_sharedInstanceLock)
             {
-                if (_released) return;
+                if (_released || _candidates.Count == 0) return;
                 _released = true;
                 s_activeOwnershipScans--;
-                foreach (var item in candidates)
+                foreach (var item in _candidates)
                 {
                     if (!s_staticLeaseObjects.TryGetValue(item, out var lease)) continue;
                     if (--lease.OwnershipScans != 0 || lease.OwnershipPublished == null) continue;

@@ -25,6 +25,8 @@ public class TestContextEvents : ITestEvents
     // Used only during a static fixture's injection. Do not copy to other contexts.
     internal Action<object, object?>? StaticPropertyAssigned { get; set; }
     internal Action<object, object?>? StaticPropertyRead { get; set; }
+    internal Action<object>? StaticInjectionFailed { get; set; }
+    internal Func<object, CancellationToken, Task>? StaticDiscovery { get; set; }
 
     internal void AddDataRowScopes(DataRowScopeCollection scopes)
     {

@@ -625,23 +625,19 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         // Step 1: Inject properties
         await PropertyInjector.InjectPropertiesAsync(obj, objectBag, methodMetadata, events, cancellationToken);
 
+        // Static fixtures need the exact discovery identities for ownership and cleanup.
+        if (events.StaticDiscovery is { } discover && obj is not IDataSourceAttribute)
+        {
+            await discover(obj, cancellationToken);
+            return;
+        }
+
         // Step 2: Initialize nested objects depth-first (discovery-only)
-        await InitializeNestedObjectsForDiscoveryAsync(obj, cancellationToken);
+        await InitializeNestedObjectsAsync(obj, ObjectInitializer.InitializeForDiscoveryAsync, cancellationToken);
 
         // Step 3: Call IAsyncDiscoveryInitializer only (not regular IAsyncInitializer)
         // Regular IAsyncInitializer objects are deferred to execution phase via InitializeTestObjectsAsync
         await ObjectInitializer.InitializeForDiscoveryAsync(obj, cancellationToken);
-    }
-
-    /// <summary>
-    /// Initializes nested objects during discovery phase - only IAsyncDiscoveryInitializer objects.
-    /// </summary>
-    private Task InitializeNestedObjectsForDiscoveryAsync(object rootObject, CancellationToken cancellationToken)
-    {
-        return InitializeNestedObjectsAsync(
-            rootObject,
-            ObjectInitializer.InitializeForDiscoveryAsync,
-            cancellationToken);
     }
 
     /// <summary>

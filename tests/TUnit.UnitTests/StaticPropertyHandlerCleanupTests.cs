@@ -251,21 +251,24 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(false, true)]
-    public async Task Static_Scope_Claims_Child_Before_Fixture_Getter_Can_Replace_It(bool throws, bool returnService)
+    [Arguments(false, false, false)]
+    [Arguments(true, false, false)]
+    [Arguments(false, true, false)]
+    [Arguments(false, true, true)]
+    public async Task Static_Scope_Claims_Child_Before_Fixture_Getter_Can_Replace_It(bool throws, bool returnService, bool scopedFixture)
     {
         var service = new ReplacingService(throws);
         var fixture = new ReplacingFixture(service, returnService);
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(ReplacingFixture), PropertyName = "Replacing" + throws + returnService,
+            DeclaringType = typeof(ReplacingFixture), PropertyName = "Replacing" + throws + returnService + scopedFixture,
             PropertyType = typeof(ReplacingFixture),
             InitializerAsync = () =>
             {
                 var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
-                scopes.RegisterObject(scopes.Register(service), service);
+                var owner = scopes.Register(service);
+                scopes.RegisterObject(owner, service);
+                if (scopedFixture) scopes.RegisterObject(owner, fixture);
                 return Task.FromResult<object?>(fixture);
             }
         };
@@ -370,6 +373,225 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(fixture.Injected.DisposeCount).IsEqualTo(1);
         if (!failScope) await Assert.That(((ExternalObjectOwnershipTests.Initializer)fixture.Injected.Child).DisposeCount).IsEqualTo(1);
         await Assert.That(service.Original.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Static_Scope_Considers_All_Roots_Before_Claiming_An_Injected_Subtree(bool injectorFirst)
+    {
+        var injector = new InjectedSubtreeFixture { Injected = new() };
+        var fixture = new SharedPathNode(injector.Injected);
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(SharedPathNode), PropertyName = "InjectedRoot" + injectorFirst,
+            PropertyType = typeof(SharedPathNode),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                var owner = scopes.Register(new OwnershipScope());
+                scopes.RegisterObject(owner, injectorFirst ? injector : fixture);
+                scopes.RegisterObject(owner, injectorFirst ? fixture : injector);
+                return Task.FromResult<object?>(fixture);
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, metadata);
+            await handler.DisposeStaticPropertiesAsync([], []);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+
+        await Assert.That(injector.Injected.DisposeCount).IsEqualTo(1);
+        await Assert.That(((ExternalObjectOwnershipTests.Initializer)injector.Injected.Child).DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false, false, false)]
+    [Arguments(true, false, false)]
+    [Arguments(false, true, false)]
+    [Arguments(true, true, false)]
+    [Arguments(true, false, true)]
+    public async Task Discovery_Initialized_Children_Of_Static_Injections_Are_Released(bool failSetter, bool scoped, bool foreign)
+    {
+        DiscoveryFixture fixture = scoped ? new ScopedDiscoveryFixture() : new ClassDiscoveryFixture();
+        fixture.FailSetter = failSetter;
+        if (foreign) fixture.Foreign = new();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = fixture.GetType(), PropertyName = "Discovery" + failSetter + scoped + foreign,
+            PropertyType = fixture.GetType(),
+            InitializerAsync = () => Task.FromResult<object?>(fixture)
+        };
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            if (failSetter)
+            {
+                var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Setter failure");
+            }
+            else
+            {
+                await InitializeWithoutAmbientTestAsync(handler, metadata);
+                await handler.DisposeStaticPropertiesAsync([], []);
+            }
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+
+        if (fixture.Foreign != null)
+        {
+            await Assert.That(((DiscoveryChild)fixture.Assigned.Stable).DisposeCount).IsEqualTo(0);
+            await fixture.Foreign.CompleteAsync();
+        }
+        var initialized = fixture.Assigned.Created.Where(child => child.InitializeCount > 0).ToArray();
+        await Assert.That(initialized.Length).IsGreaterThan(0);
+        foreach (var child in initialized)
+            await Assert.That(child.DisposeCount).IsEqualTo(1);
+        var stable = (DiscoveryChild)fixture.Assigned.Stable;
+        await Assert.That(stable.InitializeCount).IsEqualTo(1);
+        await Assert.That(stable.DisposeCount).IsEqualTo(1);
+        foreach (var child in initialized)
+            await Assert.That(child.DisposedWithLiveLeaf).IsTrue();
+        await Assert.That(fixture.Assigned.DisposeCount).IsEqualTo(1);
+    }
+
+    private static StaticPropertyHandler CreateDiscoveryHandler()
+    {
+        var session = CreateSession();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        ObjectLifecycleService? service = null;
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), session.Id));
+        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), tracker);
+        return new StaticPropertyHandler(null!, tracker, null!, injector, session);
+    }
+
+    [Test]
+    public async Task Failed_Discovery_Read_Is_Not_Retried_During_Ownership_Recovery()
+    {
+        var handler = CreateDiscoveryHandler();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(DiscoveryFailureFixture), PropertyName = "DiscoveryFailure",
+            PropertyType = typeof(DiscoveryFailureFixture),
+            InitializerAsync = () => Task.FromResult<object?>(new DiscoveryFailureFixture())
+        };
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            var error = failure!.GetBaseException();
+            await Assert.That(error.Message).IsEqualTo("Discovery getter failed");
+            await Assert.That((int)error.Data["Reads"]!).IsEqualTo(1);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
+    public sealed class DiscoveryFailureFixture
+    {
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Existing { get; set; } = new();
+        [DiscoveryFailureSource]
+        public HiddenService Service { get; set; } = null!;
+    }
+
+    public sealed class DiscoveryFailureSourceAttribute : DependencyInjectionDataSourceAttribute<HiddenService>
+    {
+        public override HiddenService CreateScope(DataGeneratorMetadata metadata)
+        {
+            var error = new InvalidOperationException("Discovery getter failed");
+            var reads = 0;
+            return new HiddenService { OnRead = () => { error.Data["Reads"] = ++reads; throw error; } };
+        }
+        public override object Create(HiddenService scope, Type type) => scope;
+    }
+
+    public abstract class DiscoveryFixture
+    {
+        internal bool FailSetter;
+        internal DataRowScopeCollection? Foreign;
+        internal DiscoveryBranch Assigned = null!;
+        protected void Assign(DiscoveryBranch value)
+        {
+            Assigned = value;
+            if (Foreign != null) Foreign.RegisterObject(Foreign.Register(new DiscoveryScope { Service = value }), value);
+            if (FailSetter) throw new InvalidOperationException("Setter failure");
+        }
+    }
+
+    public sealed class ClassDiscoveryFixture : DiscoveryFixture
+    {
+        [ClassDataSource<DiscoveryBranch>]
+        public DiscoveryBranch Value { get => Assigned; set => Assign(value); }
+    }
+
+    public sealed class ScopedDiscoveryFixture : DiscoveryFixture
+    {
+        [DiscoverySource]
+        public DiscoveryBranch Value { get => Assigned; set => Assign(value); }
+    }
+
+    public sealed class DiscoverySourceAttribute : DependencyInjectionDataSourceAttribute<DiscoveryScope>
+    {
+        public override DiscoveryScope CreateScope(DataGeneratorMetadata metadata) => new();
+        public override object Create(DiscoveryScope scope, Type type) => scope.Service;
+    }
+
+    public sealed class DiscoveryScope : IDisposable
+    {
+        internal DiscoveryBranch Service { get; init; } = new();
+        public void Dispose()
+        {
+            Service.Dispose();
+            foreach (var child in Service.Created) child.Dispose();
+            ((DiscoveryChild)Service.Stable).Dispose();
+        }
+    }
+
+    public class DiscoveryBase
+    {
+        internal readonly List<DiscoveryChild> Created = [];
+        public IAsyncInitializer Stable { get; } = new DiscoveryChild();
+        public IAsyncInitializer Child
+        {
+            get
+            {
+                var child = new DiscoveryChild { Leaf = Stable };
+                Created.Add(child);
+                return child;
+            }
+        }
+    }
+
+    public sealed class DiscoveryBranch : DiscoveryBase, IAsyncDiscoveryInitializer, IDisposable
+    {
+        public IAsyncInitializer? Optional => null;
+        internal int DisposeCount;
+        public Task InitializeAsync() => Task.CompletedTask;
+        public void Dispose() => DisposeCount++;
+    }
+
+    internal sealed class DiscoveryChild : IAsyncDiscoveryInitializer, IDisposable
+    {
+        public IAsyncInitializer? Leaf { get; set; }
+        public bool DisposedWithLiveLeaf;
+        public int InitializeCount;
+        public int DisposeCount;
+        public Task InitializeAsync() { InitializeCount++; return Task.CompletedTask; }
+        public void Dispose()
+        {
+            DisposedWithLiveLeaf = Leaf is not DiscoveryChild leaf || leaf.DisposeCount == 0;
+            DisposeCount++;
+        }
     }
 
     public class InjectedSubtreeFixture : IAsyncInitializer
@@ -479,6 +701,86 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    [Arguments("before")]
+    [Arguments("getter")]
+    [Arguments("other scope")]
+    public async Task Interrupted_Scoped_Fixture_Protects_Its_Unread_Child(string failurePoint)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var reads = 0;
+        var service = new HiddenService { OnRead = () => { reads++; if (failurePoint == "getter") cancellation.Cancel(); } };
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(HiddenService), PropertyName = "ScopedRoot" + failurePoint,
+            PropertyType = typeof(HiddenService),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(service), service);
+                if (failurePoint == "before") cancellation.Cancel();
+                if (failurePoint == "other scope")
+                    scopes.RegisterObject(scopes.Register(new OwnershipScope()), new NonDisposableRoot());
+                return Task.FromResult<object?>(service);
+            }
+        };
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        tracker.TrackStaticLeaseObject(service.Child);
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var token = failurePoint == "other scope" ? CancellationToken.None : cancellation.Token;
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata, token)).Throws<InvalidOperationException>();
+            if (failurePoint == "other scope")
+                await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+            else
+                await Assert.That(failure?.GetBaseException()).IsTypeOf<OperationCanceledException>();
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            await tracker.ReleaseStaticLeaseObjectAsync(service.Child);
+        }
+        await Assert.That(service.Child.DisposeCount).IsEqualTo(1);
+        await Assert.That(reads).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Earlier_Scope_Protects_Its_Child_During_The_Next_Scope_Getter(bool returnFirst)
+    {
+        var first = new HiddenService();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        tracker.TrackStaticLeaseObject(first.Child);
+        Task? release = null;
+        var second = new HiddenService { OnRead = () => release ??= tracker.ReleaseStaticLeaseObjectAsync(first.Child).AsTask() };
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(HiddenService), PropertyName = "EarlierScope" + returnFirst,
+            PropertyType = typeof(object),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(first), first);
+                scopes.RegisterObject(scopes.Register(second), second);
+                return Task.FromResult<object?>(returnFirst ? first : new object());
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, metadata);
+            await release!.WaitAsync(TimeSpan.FromSeconds(10));
+            await Assert.That(first.Child.DisposeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(first.Child.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments(false, false, false)]
     [Arguments(false, true, false)]
     [Arguments(true, false, false)]
@@ -542,12 +844,20 @@ public class StaticPropertyHandlerCleanupTests
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
         var parent = new LeaseFixture();
         var untouched = new ExternalObjectOwnershipTests.Initializer();
-        var snapshot = new ObjectGraphDiscoverer.StaticPropertyGraph();
-        snapshot.Children[new object()] = parentOnly
-            ? [(parent, true), (untouched, false)]
-            : [(parent.Child, false), (parent.Child, true), (parent, true), (untouched, false)];
+        ObjectTracker.ScopeSnapshotHold Protect()
+        {
+            var hold = new ObjectTracker.ScopeSnapshotHold();
+            if (!parentOnly)
+            {
+                hold.Protect(parent.Child);
+                hold.Protect(parent.Child);
+            }
+            hold.Protect(parent);
+            hold.Protect(untouched);
+            return hold;
+        }
         var callbacks = "";
-        using var first = tracker.ProtectScopeSnapshot(snapshot)!;
+        using var first = Protect();
         tracker.TrackStaticLeaseObject(parent);
         tracker.TrackStaticLeaseObject(parent.Child);
         async Task ReleaseInOrderAsync()
@@ -556,7 +866,7 @@ public class StaticPropertyHandlerCleanupTests
             await tracker.ReleaseStaticLeaseObjectAsync(parent.Child, () => { callbacks += "C"; return default; });
         }
         var release = ReleaseInOrderAsync();
-        using var second = tracker.ProtectScopeSnapshot(snapshot)!;
+        using var second = Protect();
 
         (reverse ? second : first).Dispose();
         await Assert.That(release.IsCompleted).IsFalse();
@@ -583,9 +893,8 @@ public class StaticPropertyHandlerCleanupTests
         scopes.CaptureOwnership();
         await Assert.That(ExternalObjectOwnership.IsOwned(parent.Child)).IsTrue();
 
-        var snapshot = new ObjectGraphDiscoverer.StaticPropertyGraph();
-        snapshot.Children[parent] = [(parent.Child, false)];
-        using var hold = tracker.ProtectScopeSnapshot(snapshot)!;
+        using var hold = new ObjectTracker.ScopeSnapshotHold();
+        hold.Protect(parent.Child);
         tracker.TrackStaticLeaseObject(parent.Child);
         var release = tracker.ReleaseStaticLeaseObjectAsync(parent.Child).AsTask();
         await Assert.That(release.IsCompleted).IsFalse();
@@ -776,6 +1085,7 @@ public class StaticPropertyHandlerCleanupTests
 
         await Assert.That(fixture.Assigned!.DisposeCount).IsEqualTo(1);
         await Assert.That(fixture.Existing.DisposeCount).IsEqualTo(1);
+        if (scoped) await Assert.That(fixture.FailedReads).IsEqualTo(1);
     }
 
     [Test]
@@ -790,12 +1100,78 @@ public class StaticPropertyHandlerCleanupTests
         {
             [existing] = [(child, false)],
             [parent] = [(existing, true)],
-            [root] = [(parent, false), (parent, true)],
+            [root] = [(child, false), (parent, false), (parent, true)],
             [new object()] = [(new object(), false)]
         });
 
         await Assert.That(graph.Levels[1].SetEquals([parent, child])).IsTrue();
         await Assert.That(order.Single(x => x.Value.Contains(parent)).Key).IsLessThan(order.Single(x => x.Value.Contains(child)).Key);
+
+        var leases = new List<object> { root, child, parent };
+        graph.OrderDiscoveryLeases(root, leases);
+        await Assert.That(leases.IndexOf(parent)).IsLessThan(leases.IndexOf(child));
+    }
+
+    [Test]
+    public async Task Merging_Concurrent_Discovery_Captures_Does_Not_Modify_Either_Input()
+    {
+        var shared = new object();
+        var first = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        var second = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        first.Children[shared] = [(new object(), false)];
+        second.Children[shared] = [(new object(), true)];
+        var combined = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        combined.IncludeScopeOwnership(first);
+        combined.IncludeScopeOwnership(second);
+
+        await Assert.That(combined.Children[shared].Count).IsEqualTo(2);
+        await Assert.That(first.Children[shared].Count).IsEqualTo(1);
+        await Assert.That(second.Children[shared].Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Scope_Recovery_Does_Not_Repeat_A_First_Failing_Nested_Getter()
+    {
+        var fixture = new FirstReadFailure();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(FirstReadParent), PropertyName = "FirstRead",
+            PropertyType = typeof(FirstReadParent),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                scopes.RegisterObject(scopes.Register(new OwnershipScope()), fixture);
+                return Task.FromResult<object?>(new FirstReadParent { Child = fixture });
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("First read failed");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(fixture.FailedReads).IsEqualTo(1);
+    }
+
+    public sealed class FirstReadParent
+    {
+        [ClassDataSource<FirstReadFailure>]
+        public required FirstReadFailure Child { get; set; }
+    }
+
+    public sealed class FirstReadFailure
+    {
+        internal int FailedReads;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer Value
+        {
+            get { FailedReads++; throw new InvalidOperationException("First read failed"); }
+            set { }
+        }
     }
 
     public sealed class NestedInjectionFixture
@@ -808,10 +1184,16 @@ public class StaticPropertyHandlerCleanupTests
     {
         internal HiddenService? Service;
         internal ExternalObjectOwnershipTests.Initializer? Assigned;
+        internal int FailedReads;
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
         public ExternalObjectOwnershipTests.Initializer? Value
         {
-            get => Assigned == null ? null : throw new InvalidOperationException("Post-assignment read failed");
+            get
+            {
+                if (Assigned == null) return null;
+                FailedReads++;
+                throw new InvalidOperationException("Post-assignment read failed");
+            }
             set
             {
                 Assigned = value;

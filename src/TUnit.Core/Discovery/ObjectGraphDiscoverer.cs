@@ -194,7 +194,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
         internal Dictionary<object, HashSet<object>>? RecoveredInjections;
+        private StaticPropertyGraph? _assignmentEdges;
         internal bool OwnershipOnly { get; private init; }
+        internal ObjectTracker.ScopeSnapshotHold? Hold;
         internal bool ReachedDepthLimit;
         internal ExceptionDispatchInfo? Failure { get; private set; }
 
@@ -208,9 +210,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             foreach (var pair in before.Children)
             {
                 if (Children.TryGetValue(pair.Key, out var current)) current.AddRange(pair.Value);
-                else Children.Add(pair.Key, pair.Value);
+                // Another injection can merge a shared parent while the first capture
+                // is still computing its own initialization order.
+                else Children.Add(pair.Key, new(pair.Value));
             }
             ReachedDepthLimit |= before.ReachedDepthLimit;
+            DeferredInitializers.UnionWith(before.DeferredInitializers);
         }
 
         internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, bool Read)>> injections)
@@ -223,7 +228,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             // getter reads connected to this fixture, including prepopulated parents.
             var leased = new HashSet<object>(ReferenceComparer);
             foreach (var level in Levels.Values) leased.UnionWith(level);
-            var order = new StaticPropertyGraph();
+            _assignmentEdges = new StaticPropertyGraph();
             var reached = new HashSet<object>(ReferenceComparer) { root };
             var pending = new Queue<object>();
             pending.Enqueue(root);
@@ -231,7 +236,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 var target = pending.Dequeue();
                 if (!injections.TryGetValue(target, out var edges)) continue;
-                order.Children[target] = new(edges);
+                _assignmentEdges.Children[target] = new(edges);
                 foreach (var (item, read) in edges)
                 {
                     if (reached.Add(item)) pending.Enqueue(item);
@@ -251,6 +256,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             // Rank parents before children even through unleased intermediates.
             // Keep these ordering edges out of live ownership discovery.
+            var order = new StaticPropertyGraph();
+            order.IncludeScopeOwnership(_assignmentEdges);
             order.IncludeScopeOwnership(this);
             order.Levels[0] = Levels[0];
             reached.UnionWith(leased);
@@ -260,6 +267,22 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         internal SortedList<int, HashSet<object>> GetInitializationLevels(object root)
             => ReachedDepthLimit ? OrderByDependencies(root) : Levels;
+
+        internal void OrderDiscoveryLeases(object root, List<object> leases)
+        {
+            // A discovery-only parent and a later fixture parent can share a child.
+            // Include unleased intermediates in the ordering, without initializing them.
+            var combined = new StaticPropertyGraph();
+            if (_assignmentEdges != null) combined.IncludeScopeOwnership(_assignmentEdges);
+            combined.IncludeScopeOwnership(this);
+            combined.Levels[0] = new(ReferenceComparer) { root };
+            combined.Levels[1] = new(combined.Children.Keys, ReferenceComparer);
+            combined.Levels[1].UnionWith(leases);
+            var ranks = new Dictionary<object, int>(ReferenceComparer);
+            foreach (var level in combined.OrderByDependencies(root))
+                foreach (var item in level.Value) ranks[item] = level.Key;
+            leases.Sort((left, right) => ranks[left].CompareTo(ranks[right]));
+        }
 
         private SortedList<int, HashSet<object>> OrderByDependencies(object root)
         {
@@ -312,7 +335,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             // Only the captured reads are shared, never leases or initialization.
             var ownership = new StaticPropertyGraph
             {
-                Children = Children, Pending = Pending, DeferredInitializers = DeferredInitializers, OwnershipOnly = true
+                Children = Children, Pending = Pending, DeferredInitializers = DeferredInitializers, OwnershipOnly = true, Hold = Hold
             };
             try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, CancellationToken.None, ownership); }
             catch (Exception ex) { RecordFailure(ex); }
@@ -401,6 +424,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 var injected = true;
                 bool Remember(object value, int level)
                 {
+                    if (destination.OwnershipOnly) destination.Hold?.Protect(value);
                     values.Add((value, injected));
                     return Add(value, level);
                 }
