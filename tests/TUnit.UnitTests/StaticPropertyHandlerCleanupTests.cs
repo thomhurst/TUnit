@@ -211,7 +211,11 @@ public class StaticPropertyHandlerCleanupTests
         }
         await Assert.That(service.Original.DisposeCount).IsEqualTo(1);
         await Assert.That(service.Original.InitializeCount).IsEqualTo(throws || returnService ? 0 : 1);
-        if (returnService) await Assert.That(service.Replacement!.InitializeCount).IsEqualTo(1);
+        if (!throws)
+        {
+            await Assert.That(service.Replacement!.InitializeCount).IsEqualTo(returnService ? 1 : 0);
+            await Assert.That(service.Replacement.DisposeCount).IsEqualTo(1);
+        }
         await Assert.That(service.Reads).IsEqualTo(returnService ? 2 : 1);
         await Assert.That(fixture.Reads).IsEqualTo(throws ? 0 : 1);
     }
