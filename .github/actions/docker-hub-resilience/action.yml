@@ -1,0 +1,51 @@
+name: "Docker Hub pull resilience"
+description: >-
+  Serves Docker Hub pulls through a pull-through mirror and pre-pulls the
+  pinned images with retries, so a shared runner exhausting the anonymous
+  Docker Hub limit (429 from auth.docker.io) does not fail test jobs that
+  start containers. Fork pull requests cannot read secrets, so this does not
+  rely on a Docker login. See #8122.
+
+inputs:
+  images:
+    description: >-
+      Space-separated images to pre-pull with retries before the tests run.
+      Only tags that are pinned in the repo or that the container clients
+      resolve deterministically belong here; everything else relies on the
+      daemon mirror configured below.
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Prefer a Docker Hub pull-through mirror
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # The daemon consults the mirror first and falls back to Docker Hub for
+        # anything the mirror does not cache, so no image can disappear because
+        # of this. If the mirror is unreachable the pull behaves as before.
+        sudo tee /etc/docker/daemon.json > /dev/null <<'JSON'
+        { "registry-mirrors": ["https://mirror.gcr.io"] }
+        JSON
+        sudo systemctl restart docker
+
+    - name: Pre-pull pinned images with retries
+      if: runner.os == 'Linux' && inputs.images != ''
+      shell: bash
+      env:
+        IMAGES: ${{ inputs.images }}
+      run: |
+        for image in $IMAGES; do
+          pulled=false
+          for attempt in 1 2 3 4 5; do
+            if docker pull "$image"; then pulled=true; break; fi
+            sleep $((attempt * 15))
+          done
+          if [ "$pulled" = false ]; then
+            # Not fatal: the tests pull it themselves and report whatever the
+            # registry says. But the job says clearly that the pre-pull lost.
+            echo "::warning::Could not pre-pull $image after 5 attempts; the tests will pull it on demand."
+          fi
+        done
