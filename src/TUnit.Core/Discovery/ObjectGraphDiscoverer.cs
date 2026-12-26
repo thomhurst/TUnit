@@ -200,6 +200,63 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
         internal bool TryRead(object instance, object property) => !Pending.TryGetValue(instance, out var seen) || seen.Add(property);
 
+        internal void IncludeScopeOwnership(StaticPropertyGraph before)
+        {
+            // A fixture getter can replace a service dependency. The scope still
+            // owns the original identity as well as the one visible to the fixture.
+            foreach (var pair in before.Children)
+            {
+                if (Children.TryGetValue(pair.Key, out var current)) current.AddRange(pair.Value);
+                else Children.Add(pair.Key, pair.Value);
+            }
+            ReachedDepthLimit |= before.ReachedDepthLimit;
+        }
+
+        internal SortedList<int, HashSet<object>> GetInitializationLevels(object root)
+        {
+            if (!ReachedDepthLimit) return Levels;
+
+            // A deep alias can hit the cutoff before its child, even though a
+            // shorter path captured both. Order only leased nodes by their known
+            // edges, without extending discovery or changing any lease depths.
+            var remaining = new HashSet<object>(ReferenceComparer);
+            foreach (var level in Levels.Values) remaining.UnionWith(level);
+            remaining.Remove(root);
+            var leafLevel = remaining.Count;
+            var ordered = new SortedList<int, HashSet<object>> { [0] = Levels[0] };
+            var ranks = new Dictionary<object, int>(ReferenceComparer);
+            var stack = new Stack<(object Item, bool Expanded)>();
+            foreach (var level in Levels.Values)
+            foreach (var node in level)
+            {
+                if (!remaining.Contains(node)) continue;
+                stack.Push((node, false));
+                while (stack.Count > 0)
+                {
+                    var (item, expanded) = stack.Pop();
+                    Children.TryGetValue(item, out var edges);
+                    if (!expanded)
+                    {
+                        if (!remaining.Remove(item)) continue;
+                        stack.Push((item, true));
+                        if (edges != null)
+                            foreach (var edge in edges)
+                                if (remaining.Contains(edge.Value)) stack.Push((edge.Value, false));
+                        continue;
+                    }
+
+                    // A back-edge to an unfinished ancestor has no rank.
+                    var rank = leafLevel;
+                    if (edges != null)
+                        foreach (var edge in edges)
+                            if (ranks.TryGetValue(edge.Value, out var child)) rank = Math.Min(rank, child - 1);
+                    ranks.Add(item, rank);
+                    TryAddToHashSet(ordered, rank, item);
+                }
+            }
+            return ordered;
+        }
+
         internal void CaptureHiddenRoot(object root)
         {
             if (Children.ContainsKey(root) && Pending.Count == 0 && DeferredInitializers.Count == 0 && !ReachedDepthLimit) return;

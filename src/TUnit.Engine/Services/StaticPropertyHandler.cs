@@ -83,6 +83,7 @@ internal sealed class StaticPropertyHandler
                         // A getter can return a fresh object on every read. Lease and initialize
                         // the same instances, keeping parent-first release order.
                         var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+                        ObjectGraphDiscoverer.StaticPropertyGraph? scopeSnapshot = null;
                         if (_context.EventsIfCreated?.DataRowScopes is { } localScopes)
                         {
                             // A fixture getter can replace a service's child while returning
@@ -96,6 +97,11 @@ internal sealed class StaticPropertyHandler
                             foreach (var owner in localScopes.GetOwners())
                                 owner.CaptureStaticOwnership(graph, publish: false);
                             graph.Children.Remove(value);
+                            if (graph.Failure == null && graph.Children.Count != 0)
+                            {
+                                scopeSnapshot = graph;
+                                graph = new();
+                            }
                         }
                         try
                         {
@@ -116,8 +122,10 @@ internal sealed class StaticPropertyHandler
                             // can release them without reading the fixture again.
                             graph.RecordFailure(ex);
                         }
-                        // A scope must claim the captured instances, including after a getter
-                        // failed. Replaying a getter could transfer ownership of another object.
+                        // Only the fixture walk determines initialization. Earlier service
+                        // identities still participate in ownership, without extra leases.
+                        var initializationLevels = graph.GetInitializationLevels(value);
+                        if (scopeSnapshot != null) graph.IncludeScopeOwnership(scopeSnapshot);
                         foreach (var level in graph.Levels)
                         {
                             foreach (var obj in level.Value)
@@ -141,7 +149,7 @@ internal sealed class StaticPropertyHandler
                                 owner.CaptureStaticOwnership(graph);
                         }
                         graph.Failure?.Throw();
-                        _initialization = InitializeGraphAsync(value, graph.Levels, cancellationToken);
+                        _initialization = InitializeGraphAsync(value, initializationLevels, cancellationToken);
                         await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
                         _initialization = null;
                         StaticPropertyRegistry.StoreInitializedValue(property.DeclaringType, property.PropertyName, value);

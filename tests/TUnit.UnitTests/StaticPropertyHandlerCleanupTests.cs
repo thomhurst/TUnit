@@ -47,6 +47,35 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(shared.DisposeCount).IsEqualTo(1);
     }
 
+    [Test]
+    [Arguments(48)]
+    [Arguments(49)]
+    public async Task Static_Alias_At_Depth_Limit_Still_Initializes_Child_First(int links)
+    {
+        var child = new NestedLeaseFixture();
+        var parent = new StaticParent(child);
+        IAsyncInitializer path = parent;
+        for (var i = 0; i < links; i++) path = new ServiceLink(path);
+        var root = new ServiceLink(parent) { Alias = path };
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(ServiceLink), PropertyName = "DeepAlias" + links,
+            PropertyType = typeof(ServiceLink), InitializerAsync = () => Task.FromResult<object?>(root)
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, metadata);
+        }
+        finally
+        {
+            await handler.DisposeStaticPropertiesAsync([], []);
+        }
+        await Assert.That(parent.InitializedAfterChild).IsTrue();
+        await Assert.That(child.InitializeCount).IsEqualTo(1);
+        await Assert.That(child.DisposeCount).IsEqualTo(1);
+    }
+
     public class PlainStaticBase
     {
         internal int Reads;
@@ -144,15 +173,16 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Static_Scope_Claims_Child_Before_Fixture_Getter_Can_Replace_It(bool throws)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task Static_Scope_Claims_Child_Before_Fixture_Getter_Can_Replace_It(bool throws, bool returnService)
     {
         var service = new ReplacingService(throws);
-        var fixture = new ReplacingFixture(service);
+        var fixture = new ReplacingFixture(service, returnService);
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(ReplacingFixture), PropertyName = "Replacing" + throws,
+            DeclaringType = typeof(ReplacingFixture), PropertyName = "Replacing" + throws + returnService,
             PropertyType = typeof(ReplacingFixture),
             InitializerAsync = () =>
             {
@@ -180,8 +210,9 @@ public class StaticPropertyHandlerCleanupTests
             await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
         }
         await Assert.That(service.Original.DisposeCount).IsEqualTo(1);
-        await Assert.That(service.Original.InitializeCount).IsEqualTo(throws ? 0 : 1);
-        await Assert.That(service.Reads).IsEqualTo(1);
+        await Assert.That(service.Original.InitializeCount).IsEqualTo(throws || returnService ? 0 : 1);
+        if (returnService) await Assert.That(service.Replacement!.InitializeCount).IsEqualTo(1);
+        await Assert.That(service.Reads).IsEqualTo(returnService ? 2 : 1);
         await Assert.That(fixture.Reads).IsEqualTo(throws ? 0 : 1);
     }
 
@@ -203,7 +234,7 @@ public class StaticPropertyHandlerCleanupTests
         public void Dispose() { Original.Dispose(); Replacement?.Dispose(); }
     }
 
-    private sealed class ReplacingFixture(ReplacingService service)
+    private sealed class ReplacingFixture(ReplacingService service, bool returnService)
     {
         internal int Reads;
         public IAsyncInitializer Child
@@ -212,7 +243,7 @@ public class StaticPropertyHandlerCleanupTests
             {
                 Reads++;
                 service.Replacement = new();
-                return service.Original;
+                return returnService ? service : service.Original;
             }
         }
     }
