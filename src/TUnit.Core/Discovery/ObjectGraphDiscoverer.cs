@@ -192,6 +192,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // Only interrupted nested visits retain their attempted getters. A null result
         // or a thrown exception leaves no edge in Children but still counts as a read.
         internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
+        internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
+        internal bool OwnershipOnly { get; private init; }
+        internal bool ReachedDepthLimit;
         internal ExceptionDispatchInfo? Failure { get; private set; }
 
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
@@ -199,32 +202,48 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         internal void CaptureHiddenRoot(object root)
         {
-            if (Children.ContainsKey(root) && Pending.Count == 0) return;
+            if (Children.ContainsKey(root) && Pending.Count == 0 && DeferredInitializers.Count == 0 && !ReachedDepthLimit) return;
             // Ownership is part of cleanup. Cancellation stops fixture discovery,
             // but cannot transfer an injected service's children to the tracker.
             // Only the captured reads are shared, never leases or initialization.
-            var ownership = new StaticPropertyGraph { Children = Children, Pending = Pending };
+            var ownership = new StaticPropertyGraph
+            {
+                Children = Children, Pending = Pending, DeferredInitializers = DeferredInitializers, OwnershipOnly = true
+            };
             try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, CancellationToken.None, ownership); }
             catch (Exception ex) { RecordFailure(ex); }
+            ReachedDepthLimit |= ownership.ReachedDepthLimit;
         }
 
-        // Only a completed injection pass reaches the initializer pass. Match the
-        // declaration too, since a hidden base property can have the same signature.
+        // Match the declaration too, since a hidden base property can have the same signature.
         internal static bool WasInjected(Type type, Type? declaringType, string name, Type propertyType)
         {
             if (declaringType == null) return false;
             var plan = PropertyInjectionCache.GetOrCreatePlan(type);
             foreach (var metadata in plan.SourceGeneratedProperties)
             {
-                if (metadata.ContainingType == declaringType && metadata.PropertyName == name && metadata.PropertyType == propertyType)
+                if (metadata.PropertyName == name && metadata.PropertyType == propertyType && SameGetter(metadata.ContainingType, declaringType, name, propertyType))
                     return metadata.GetOrCreateGetter() != null;
             }
             foreach (var (property, _) in plan.ReflectionProperties)
             {
-                if (property.DeclaringType == declaringType && property.Name == name && property.PropertyType == propertyType)
+                if (property.Name == name && property.PropertyType == propertyType && SameGetter(property.DeclaringType, declaringType, name, propertyType))
                     return true;
             }
             return false;
+        }
+
+        private static bool SameGetter(Type? injected, Type declared, string name, Type propertyType)
+        {
+            if (injected == declared) return true;
+            // A base injection can dispatch to the override seen by the initializer
+            // plan. A new property with the same signature has a different slot.
+            if (injected == null || Getter(injected) is not { IsVirtual: true } first) return false;
+            return Getter(declared) is { IsVirtual: true } second && first.GetBaseDefinition() == second.GetBaseDefinition();
+
+            [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained declarations can establish that two generated getters share a virtual slot.")]
+            MethodInfo? Getter(Type owner) => owner.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+                binder: null, propertyType, Type.EmptyTypes, modifiers: null)?.GetMethod;
         }
     }
 
@@ -248,7 +267,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         void Visit(object obj, int depth)
         {
-            if (!CheckRecursionDepth(obj, depth)) return;
+            if (!CheckRecursionDepth(obj, depth))
+            {
+                // An owner starts at its service, which can still be within its own limit.
+                destination.ReachedDepthLimit = true;
+                return;
+            }
             if (cancellationToken.IsCancellationRequested)
             {
                 // Block a back-reference to the cancelled fixture. An unvisited
@@ -264,7 +288,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 foreach (var (child, _) in cached)
                     if (Add(child, depth)) Visit(child, depth + 1);
             }
-            if (cached == null || destination.Pending.ContainsKey(obj))
+            var resumeInitializers = destination.OwnershipOnly && destination.DeferredInitializers.Remove(obj);
+            if (cached == null || destination.Pending.ContainsKey(obj) || resumeInitializers)
             {
                 var values = cached ?? new List<(object Value, bool Injected)>();
                 if (cached == null) children.Add(obj, values);
@@ -278,13 +303,16 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                 try
                 {
-                    // Finish the injection pass for later aliases, but never retry
-                    // a failed injected getter through the initializer plan.
-                    if (TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true, graph: destination))
+                    // A failed injection pass still records every injected alias. Leave
+                    // the other getters for ownership recovery, without adding leases.
+                    if (resumeInitializers || TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true, graph: destination)
+                        || destination.OwnershipOnly)
                     {
                         injected = false;
                         TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken, graph: destination);
                     }
+                    else
+                        destination.DeferredInitializers.Add(obj);
                 }
                 catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                 {

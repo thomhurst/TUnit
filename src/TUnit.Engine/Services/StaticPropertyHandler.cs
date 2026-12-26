@@ -88,7 +88,7 @@ internal sealed class StaticPropertyHandler
                             {
                                 foreach (var owner in ExternalObjectOwnership.FindOwners(obj))
                                 {
-                                    if (cancellationToken.IsCancellationRequested) graph.CaptureHiddenRoot(obj);
+                                    graph.CaptureHiddenRoot(obj);
                                     owner.CaptureOwnershipFor(obj, [], retainPartialGraphOnError: true, captured: graph);
                                 }
                                 if (ReferenceEquals(obj, value)) continue;

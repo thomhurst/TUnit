@@ -331,9 +331,41 @@ public class StaticPropertyHandlerCleanupTests
         GC.KeepAlive(scopes);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Injected_Getter_Retains_Unread_Service_Child_For_Ownership_Only(bool useOverride)
+    {
+        var fixture = useOverride ? new OverriddenInjectedGetter() : new ThrowingInjectedGetter();
+        var scopes = new DataRowScopeCollection();
+        var owner = scopes.Register(new OwnershipScope());
+        scopes.RegisterObject(owner, fixture);
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(InjectedAliasRoot), PropertyName = "InjectedFailure" + useOverride,
+            PropertyType = typeof(InjectedAliasRoot), InitializerAsync = () => Task.FromResult<object?>(new InjectedAliasRoot(fixture))
+        };
+        var handler = CreateInitializingHandler(CreateSession());
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Injected getter failed");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(fixture.Reads).IsEqualTo(1);
+        await Assert.That(fixture.Owned.DisposeCount).IsEqualTo(0);
+        await Assert.That(owner.Owns(fixture.Owned)).IsTrue();
+        await Assert.That(fixture.Later.DisposeCount).IsEqualTo(1);
+        GC.KeepAlive(scopes);
+    }
+
     public class InjectedAliasRoot(ThrowingInjectedGetter fixture)
     {
         public ExternalObjectOwnershipTests.Initializer First => fixture.Later;
+        public ExternalObjectOwnershipTests.Initializer Shared => fixture.Owned;
         public ThrowingInjectedGetter Second => fixture;
     }
 
@@ -341,7 +373,7 @@ public class StaticPropertyHandlerCleanupTests
     {
         public int Reads;
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
-        public ExternalObjectOwnershipTests.Initializer Child
+        public virtual ExternalObjectOwnershipTests.Initializer Child
         {
             get
             {
@@ -352,7 +384,17 @@ public class StaticPropertyHandlerCleanupTests
         }
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
         public ExternalObjectOwnershipTests.Initializer Later { get; set; } = new();
+        public ExternalObjectOwnershipTests.Initializer Owned { get; } = new();
         public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class OverriddenInjectedGetter : ThrowingInjectedGetter
+    {
+        public override ExternalObjectOwnershipTests.Initializer Child
+        {
+            get => base.Child;
+            set => base.Child = value;
+        }
     }
 
     [Test]
@@ -559,25 +601,37 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Static_Lease_Refreshes_Existing_Ownership(bool nested)
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(49)]
+    [Arguments(50)]
+    public async Task Static_Lease_Refreshes_Existing_Ownership(int depth)
     {
         var service = new ChangingOwnedService();
+        // At depth 49 the owner has a cached edge to a service at the limit.
+        // At depth 50 the owned service itself has no cached edges.
+        IAsyncInitializer owned = depth == 49 ? new ServiceLink(new ChangingOwnedService { Child = service.Child }) : service;
         var scopes = new DataRowScopeCollection();
         var owner = scopes.Register(new OwnershipScope());
-        scopes.RegisterObject(owner, service);
+        scopes.RegisterObject(owner, owned);
         scopes.CaptureOwnership();
         var secondScopes = new DataRowScopeCollection();
         var secondOwner = secondScopes.Register(new OwnershipScope());
-        secondScopes.RegisterObject(secondOwner, service);
+        secondScopes.RegisterObject(secondOwner, owned);
         secondScopes.CaptureOwnership();
         var previous = service.Child;
         service.Child = new NestedLeaseFixture();
-        object root = nested ? new SharedServiceFixture { Service = service } : service;
+        if (owned is ServiceLink wrapper) wrapper.Service = service;
+        object root = depth == 1 ? new SharedServiceFixture { Service = service } : service;
+        if (depth > 1)
+        {
+            var link = owned;
+            for (var i = 1; i < depth; i++) link = new ServiceLink(link);
+            root = new ServiceLink(link) { Alias = service.Child };
+        }
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(ChangingOwnedService), PropertyName = "SharedChangingService" + nested,
+            DeclaringType = typeof(ChangingOwnedService), PropertyName = "SharedChangingService" + depth,
             PropertyType = root.GetType(), InitializerAsync = () => Task.FromResult<object?>(root)
         };
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
@@ -610,6 +664,13 @@ public class StaticPropertyHandlerCleanupTests
         public int DisposeCount;
         public Task InitializeAsync() => Task.CompletedTask;
         public void Dispose() { DisposeCount++; Child.Dispose(); }
+    }
+
+    private sealed class ServiceLink(IAsyncInitializer service) : IAsyncInitializer
+    {
+        public IAsyncInitializer Service { get; set; } = service;
+        public IAsyncInitializer? Alias { get; init; }
+        public Task InitializeAsync() => Task.CompletedTask;
     }
 
     private sealed class SharedServiceFixture
