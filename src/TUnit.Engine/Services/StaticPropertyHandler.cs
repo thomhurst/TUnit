@@ -8,6 +8,7 @@ using TUnit.Core.StaticProperties;
 using TUnit.Core.Tracking;
 using TUnit.Engine.Logging;
 using TUnit.Engine.Services.TestExecution;
+using InjectionEdge = TUnit.Core.Discovery.ObjectGraphDiscoverer.StaticPropertyGraph.InjectionEdge;
 
 namespace TUnit.Engine.Services;
 
@@ -68,29 +69,60 @@ internal sealed class StaticPropertyHandler
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
                         var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
-                        var injections = new Dictionary<object, List<(object Value, bool Read)>>(ReferenceEqualityComparer<object>.Instance);
-                        void Record(object target, object? item, bool read)
+                        var injections = new Dictionary<object, List<(object Value, InjectionEdge Kind)>>(ReferenceEqualityComparer<object>.Instance);
+                        void Record(object target, object? item, InjectionEdge kind)
                         {
                             if (item == null) return;
                             lock (injections)
                             {
                                 if (!injections.TryGetValue(target, out var edges)) injections.Add(target, edges = []);
-                                edges.Add((item, read));
+                                edges.Add((item, kind));
                             }
                         }
-                        _context.Events.StaticPropertyAssigned = (target, item) => Record(target, item, read: false);
-                        _context.Events.StaticPropertyRead = (target, item) => Record(target, item, read: true);
+                        Dictionary<object, Dictionary<string, Func<object, object?>>>? unread = null;
+                        _context.Events.StaticPropertyResolved = (target, item) => Record(target, item, InjectionEdge.Resolved);
+                        _context.Events.StaticPropertyAssigned = (target, item, name, getter) =>
+                        {
+                            Record(target, item, InjectionEdge.Assigned);
+                            if (getter == null) return;
+                            lock (injections)
+                            {
+                                unread ??= new(ReferenceEqualityComparer<object>.Instance);
+                                if (!unread.TryGetValue(target, out var pending)) unread.Add(target, pending = []);
+                                pending[name] = getter;
+                            }
+                        };
+                        _context.Events.StaticPropertyReading = (target, property) =>
+                        {
+                            lock (injections)
+                                if (unread != null && unread.TryGetValue(target, out var pending)) pending.Remove(property);
+                        };
+                        _context.Events.StaticPropertyRead = (target, item) => Record(target, item, InjectionEdge.Read);
                         _context.Events.StaticInjectionFailed = target =>
                         {
                             // Even the first getter can throw before producing an edge.
-                            lock (injections) graph.DeferredInitializers.Add(target);
+                            Dictionary<string, Func<object, object?>>? pending;
+                            lock (injections)
+                            {
+                                if (!graph.DeferredInitializers.Add(target) || unread == null || !unread.TryGetValue(target, out pending)) return;
+                                unread.Remove(target);
+                            }
+                            // A sibling can fail after a successful setter but before recursion.
+                            // Only its unread getter can distinguish a retained value from a discard.
+                            foreach (var getter in pending.Values)
+                            {
+                                try { Record(target, getter(target), InjectionEdge.Read); }
+                                catch { /* Preserve the original injection failure. */ }
+                            }
                         };
                         _context.Events.StaticDiscovery = async (target, token) =>
                         {
                             if (target is not IAsyncDiscoveryInitializer && !ObjectGraphDiscoverer.MayHaveNestedObjects(target.GetType())) return;
                             // Discovery runs before assignment. Keep the actual edges for scope
                             // ownership even if a later getter returns a different child.
-                            var captured = new ObjectGraphDiscoverer.StaticPropertyGraph();
+                            using var scan = new ObjectTracker.ScopeSnapshotHold();
+                            scan.Protect(target);
+                            var captured = new ObjectGraphDiscoverer.StaticPropertyGraph { Hold = scan };
                             try
                             {
                                 new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(target, token, captured);
@@ -98,31 +130,37 @@ internal sealed class StaticPropertyHandler
                             finally
                             {
                                 // A failed read must not be retried during ownership recovery.
-                                lock (injections) (discoveryGraph ??= new()).IncludeScopeOwnership(captured);
-                            }
-                            await InitializeGraphAsync(target, captured.GetInitializationLevels(target), token, child =>
-                            {
                                 lock (injections)
                                 {
-                                    discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance);
-                                    if (ReferenceEquals(child, value) || !discoveryLeases.Add(child)) return;
-                                    _tracker.TrackStaticLeaseObject(child);
+                                    (discoveryGraph ??= new()).IncludeScopeOwnership(captured);
+                                    // Keep discovery initializers and existing tracker references alive.
+                                    // Observing an ordinary untracked child does not transfer ownership.
+                                    foreach (var child in scan.Candidates)
+                                    {
+                                        if (ReferenceEquals(child, value) || discoveryLeases?.Contains(child) == true) continue;
+                                        if (_tracker.TrackStaticLeaseObject(child, onlyIfTracked: child is not IAsyncDiscoveryInitializer))
+                                            (discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance)).Add(child);
+                                    }
                                 }
-                            }).ConfigureAwait(false);
+                            }
+                            scan.Dispose();
+                            await InitializeGraphAsync(target, captured.GetInitializationLevels(target), token, discovery: true).ConfigureAwait(false);
                         };
                         try
                         {
                             await handler._propertyInjector.Value.InjectPropertiesAsync(value, handler._sessionObjectBag,
                                 methodMetadata: null, _context.Events).ConfigureAwait(false);
                         }
-                        catch (Exception ex) when (injections.ContainsKey(value) || discoveryLeases != null)
+                        catch (Exception ex) when (injections.ContainsKey(value) || discoveryGraph != null || _context.EventsIfCreated?.DataRowScopes != null)
                         {
                             // A later failure must not bypass cleanup of successful assignments.
                             graph.RecordFailure(ex);
                         }
                         finally
                         {
+                            _context.Events.StaticPropertyResolved = null;
                             _context.Events.StaticPropertyAssigned = null;
+                            _context.Events.StaticPropertyReading = null;
                             _context.Events.StaticPropertyRead = null;
                             _context.Events.StaticInjectionFailed = null;
                             _context.Events.StaticDiscovery = null;
@@ -131,7 +169,8 @@ internal sealed class StaticPropertyHandler
                         // the same instances, keeping parent-first release order.
                         ObjectGraphDiscoverer.StaticPropertyGraph? scopeSnapshot = null;
                         var localScopes = _context.EventsIfCreated?.DataRowScopes;
-                        using var hold = localScopes == null ? null : new ObjectTracker.ScopeSnapshotHold();
+                        // A service can also belong to a scope from another session.
+                        using var hold = new ObjectTracker.ScopeSnapshotHold();
                         graph.Hold = hold;
                         if (graph.Failure == null && localScopes != null)
                         {
@@ -182,7 +221,7 @@ internal sealed class StaticPropertyHandler
                         }
                         // A failed or discarded assignment can leave the service outside the
                         // fixture walk. Its existing owners still need the discovery identities.
-                        if (discoveryLeases != null && discoveryGraph != null)
+                        if (discoveryGraph != null)
                         {
                             foreach (var service in discoveryGraph.Children.Keys)
                                 foreach (var owner in ExternalObjectOwnership.FindOwners(service))
@@ -219,7 +258,7 @@ internal sealed class StaticPropertyHandler
                         }
                         // A getter must not synchronously wait for a protected child's final release.
                         // Signal before awaiting initialization, with using for exceptional exits.
-                        hold?.Dispose();
+                        hold.Dispose();
                         graph.Failure?.Throw();
                         _initialization = InitializeGraphAsync(value, initializationLevels, cancellationToken);
                         await _initialization.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -398,7 +437,7 @@ internal sealed class StaticPropertyHandler
     /// This ensures that containers/resources are fully initialized before the parent
     /// object (like a WebApplicationFactory) tries to use them.
     /// </summary>
-    private static async Task InitializeGraphAsync(object root, SortedList<int, HashSet<object>> graph, CancellationToken cancellationToken, Action<object>? retainDiscovery = null)
+    private static async Task InitializeGraphAsync(object root, SortedList<int, HashSet<object>> graph, CancellationToken cancellationToken, bool discovery = false)
     {
         // The lease records aliases at each depth. Initialize each object once at its
         // deepest occurrence, leaving the root until last.
@@ -427,12 +466,8 @@ internal sealed class StaticPropertyHandler
 
         async Task InitializeLeasedObjectAsync(object obj)
         {
-            if (retainDiscovery != null)
-            {
-                if (obj is IAsyncDiscoveryInitializer and (IDisposable or IAsyncDisposable))
-                    retainDiscovery(obj);
+            if (discovery)
                 await ObjectInitializer.InitializeForDiscoveryAsync(obj, cancellationToken).ConfigureAwait(false);
-            }
             else if (TestContext.Current is { } context)
                 await ObjectInitializer.InitializeOwnedFixtureAsync(obj, context, cancellationToken).ConfigureAwait(false);
             else

@@ -27,9 +27,6 @@ internal sealed class PropertyInjector
     // Object pool for visited dictionaries to reduce allocations
     private static readonly ConcurrentBag<ConcurrentDictionary<object, byte>> _visitedObjectsPool = new();
 
-    // Cache for PropertyInfo lookups by (ContainingType, PropertyName) to avoid repeated reflection
-    private static readonly ConcurrentDictionary<(Type, string), PropertyInfo?> _propertyInfoCache = new();
-
     public PropertyInjector(Lazy<IInitializationCallback> initializationCallback, string testSessionId)
     {
         _initializationCallback = initializationCallback;
@@ -265,9 +262,10 @@ internal sealed class PropertyInjector
         ConcurrentDictionary<object, byte> visitedObjects,
         CancellationToken cancellationToken)
     {
-        var property = GetCachedPropertyInfo(metadata.ContainingType, metadata.PropertyName);
-        if (IsPropertyAlreadyPopulated(property, instance, events))
+        var getter = metadata.GetOrCreateGetter();
+        if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is { } existing)
         {
+            events.StaticPropertyRead?.Invoke(instance, existing);
             return;
         }
 
@@ -301,7 +299,7 @@ internal sealed class PropertyInjector
 
         // Set the property value
         metadata.SetProperty(instance, resolvedValue);
-        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue, metadata.PropertyName, getter);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -362,7 +360,7 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
         propertySetter(instance, resolvedValue);
-        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue, property.Name, property.CanRead ? property.GetValue : null);
     }
 
     private static bool IsPropertyAlreadyPopulated(PropertyInfo? property, object instance, TestContextEvents events)
@@ -410,13 +408,14 @@ internal sealed class PropertyInjector
             for (var i = 0; i < plan.SourceGeneratedProperties.Length; i++)
             {
                 var metadata = plan.SourceGeneratedProperties[i];
-                var property = GetCachedPropertyInfo(metadata.ContainingType, metadata.PropertyName);
-                if (property == null || !property.CanRead)
+                var getter = metadata.GetOrCreateGetter();
+                if (getter == null)
                 {
                     continue;
                 }
 
-                var value = property.GetValue(instance);
+                events.StaticPropertyReading?.Invoke(instance, metadata.PropertyName);
+                var value = getter(instance);
                 events.StaticPropertyRead?.Invoke(instance, value);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
@@ -426,6 +425,7 @@ internal sealed class PropertyInjector
             for (var i = 0; i < plan.ReflectionProperties.Length; i++)
             {
                 var (property, _) = plan.ReflectionProperties[i];
+                events.StaticPropertyReading?.Invoke(instance, property.Name);
                 var value = property.GetValue(instance);
                 events.StaticPropertyRead?.Invoke(instance, value);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
@@ -573,6 +573,7 @@ internal sealed class PropertyInjector
 #if NET
                 TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
 #endif
+                context.Events.StaticPropertyResolved?.Invoke(context.Instance, value);
                 // EnsureInitializedAsync handles property injection and initialization.
                 // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
                 // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.
@@ -673,15 +674,6 @@ internal sealed class PropertyInjector
             context.TestContext?.Metadata.TestDetails.ClassInstance,
             context.Events,
             context.ObjectBag);
-    }
-
-    /// <summary>
-    /// Gets a cached PropertyInfo for the given type and property name, avoiding repeated reflection calls.
-    /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2080", Justification = "Source-gen properties have their types preserved at compile time")]
-    private static PropertyInfo? GetCachedPropertyInfo(Type containingType, string propertyName)
-    {
-        return _propertyInfoCache.GetOrAdd((containingType, propertyName), key => key.Item1.GetProperty(key.Item2));
     }
 
     /// <summary>

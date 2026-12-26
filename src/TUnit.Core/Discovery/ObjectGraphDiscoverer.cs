@@ -218,14 +218,16 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             DeferredInitializers.UnionWith(before.DeferredInitializers);
         }
 
-        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, bool Read)>> injections)
+        internal enum InjectionEdge { Resolved, Assigned, Read }
+
+        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, InjectionEdge Kind)>> injections)
         {
             if (!Children.ContainsKey(root)) Children.Add(root, []);
             Levels[0] = new(ReferenceComparer) { root };
             if (!injections.ContainsKey(root)) return GetInitializationLevels(root);
 
-            // Data sources can share these callbacks. Follow only the assignments and
-            // getter reads connected to this fixture, including prepopulated parents.
+            // A resolved parent can fail before its setter runs. Follow that edge to its
+            // assignments without claiming ownership of it or unrelated data sources.
             var leased = new HashSet<object>(ReferenceComparer);
             foreach (var level in Levels.Values) leased.UnionWith(level);
             _assignmentEdges = new StaticPropertyGraph();
@@ -236,20 +238,21 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 var target = pending.Dequeue();
                 if (!injections.TryGetValue(target, out var edges)) continue;
-                _assignmentEdges.Children[target] = new(edges);
-                foreach (var (item, read) in edges)
+                var children = _assignmentEdges.Children[target] = new(edges.Count);
+                foreach (var (item, kind) in edges)
                 {
+                    children.Add((item, kind == InjectionEdge.Read));
                     if (reached.Add(item)) pending.Enqueue(item);
                     // Only assignments need extra leases. Only getter reads establish
                     // exclusions, since a setter may have discarded its argument.
-                    if (read)
+                    if (kind == InjectionEdge.Read)
                     {
                         RecoveredInjections ??= new(ReferenceComparer);
                         if (!RecoveredInjections.TryGetValue(target, out var values))
                             RecoveredInjections.Add(target, values = new(ReferenceComparer));
                         values.Add(item);
                     }
-                    else if (leased.Add(item))
+                    else if (kind == InjectionEdge.Assigned && leased.Add(item))
                         TryAddToHashSet(Levels, 1, item);
                 }
             }
@@ -369,8 +372,16 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             return Getter(declared) is { IsVirtual: true } second && first.GetBaseDefinition() == second.GetBaseDefinition();
 
             [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained declarations can establish that two generated getters share a virtual slot.")]
-            MethodInfo? Getter(Type owner) => owner.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
-                binder: null, propertyType, Type.EmptyTypes, modifiers: null)?.GetMethod;
+            MethodInfo? Getter(Type owner)
+            {
+                var property = owner.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+                    binder: null, propertyType, Type.EmptyTypes, modifiers: null);
+                // A setter-only override still reads the getter from its base slot.
+                if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
+                    property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != owner)
+                    return Getter(origin);
+                return property?.GetMethod;
+            }
         }
     }
 
@@ -424,7 +435,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 var injected = true;
                 bool Remember(object value, int level)
                 {
-                    if (destination.OwnershipOnly) destination.Hold?.Protect(value);
+                    // The live fixture walk can expose a different child from the scope snapshot.
+                    destination.Hold?.Protect(value);
                     values.Add((value, injected));
                     return Add(value, level);
                 }

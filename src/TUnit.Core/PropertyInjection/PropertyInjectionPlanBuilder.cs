@@ -93,8 +93,21 @@ internal static class PropertyInjectionPlanBuilder
                 {
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {
+                        // A setter override can inherit its getter. A write-only hider cannot.
+                        var readable = property;
+                        if (!property.CanRead)
+                        {
+                            var setter = property.SetMethod!.GetBaseDefinition();
+                            if (setter.DeclaringType == currentType) break;
+                            readable = setter.DeclaringType?.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic |
+                                BindingFlags.Instance | BindingFlags.DeclaredOnly, null, property.PropertyType, Type.EmptyTypes, null);
+                            if (readable?.CanRead != true) break;
+                        }
+                        if (currentType != type && (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+                            readable.GetMethod?.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+                            property.SetMethod?.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true)) break;
                         processedProperties.Add(property.Name);
-                        propertyDataSourcePairs.Add((property, dataSourceAttr));
+                        propertyDataSourcePairs.Add((readable, dataSourceAttr));
                         break; // Only one data source per property
                     }
                 }

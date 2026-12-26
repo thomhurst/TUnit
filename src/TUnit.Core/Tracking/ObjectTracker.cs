@@ -382,6 +382,8 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
         private readonly HashSet<object> _candidates = new(Helpers.ReferenceEqualityComparer<object>.Instance);
         private bool _released;
 
+        internal IEnumerable<object> Candidates => _candidates;
+
         // A later getter can release a dependency from a previously visited scope.
         internal void Protect(object value)
         {
@@ -415,13 +417,15 @@ internal class ObjectTracker(TrackableObjectGraphProvider trackableObjectGraphPr
         }
     }
 
-    internal void TrackStaticLeaseObject(object obj)
+    internal bool TrackStaticLeaseObject(object obj, bool onlyIfTracked = false)
     {
         lock (s_sharedInstanceLock)
         {
+            if (onlyIfTracked && (!s_trackedObjects.TryGetValue(obj, out var counter) || counter.CurrentCount == 0)) return false;
             s_staticLeaseObjects.GetValue(obj, static _ => new()).Count++;
             // The final static-property owner releases this lease, which may outlive this session.
             TrackObject(obj, sessionReference: false);
+            return true;
         }
     }
 

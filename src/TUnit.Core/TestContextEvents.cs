@@ -23,7 +23,9 @@ public class TestContextEvents : ITestEvents
     private object? _scopeLock;
 
     // Used only during a static fixture's injection. Do not copy to other contexts.
-    internal Action<object, object?>? StaticPropertyAssigned { get; set; }
+    internal Action<object, object>? StaticPropertyResolved { get; set; }
+    internal Action<object, object?, string, Func<object, object?>?>? StaticPropertyAssigned { get; set; }
+    internal Action<object, string>? StaticPropertyReading { get; set; }
     internal Action<object, object?>? StaticPropertyRead { get; set; }
     internal Action<object>? StaticInjectionFailed { get; set; }
     internal Func<object, CancellationToken, Task>? StaticDiscovery { get; set; }
