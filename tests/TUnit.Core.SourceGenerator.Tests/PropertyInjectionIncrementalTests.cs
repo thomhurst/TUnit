@@ -288,6 +288,40 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task UnnameableGetterPrecedesAnOlderGetterWithTheSameName()
+    {
+        const string source = """
+            using TUnit.Core.Interfaces;
+            public class Dependency : IAsyncInitializer
+            {
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Oldest { public IAsyncInitializer Child => null; }
+            public class Middle<T> : Oldest { public new Dependency Child { get; } = new(); }
+            public unsafe class Generic<T> : Middle<int*[]>, IAsyncInitializer
+            {
+                public new Dependency Child;
+                public Generic() => Child = base.Child;
+                public IAsyncInitializer Own => null;
+                public System.Threading.Tasks.Task InitializeAsync() => System.Threading.Tasks.Task.CompletedTask;
+            }
+            public class Leaf : Generic<int> { }
+            """;
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees()
+            .WithOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true))
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        var nearer = generated.IndexOf("DeclaringType = typeof(global::Generic<int>).BaseType!,", StringComparison.Ordinal);
+        var older = generated.IndexOf("DeclaringType = typeof(global::Oldest),", StringComparison.Ordinal);
+        await Assert.That(nearer).IsGreaterThanOrEqualTo(0);
+        await Assert.That(older).IsGreaterThan(nearer);
+    }
+
+    [Test]
     public async Task AliasOnlyBaseRetainsDeclarationIdentityOnClosedGeneric()
     {
         var library = CreateCompilation().WithAssemblyName("External").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
@@ -406,7 +440,7 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
-    public async Task ClosedGenericInjectionDoesNotBindInaccessibleHiddenBaseAccessors()
+    public async Task ClosedGenericInjectionBindsTheActualBaseAccessors()
     {
         var source = """
             using TUnit.Core;
@@ -419,6 +453,7 @@ public class PropertyInjectionIncrementalTests
             {
                 [ClassDataSource<Dependency>] public override Dependency Inherited { set => base.Inherited = value; }
                 [ClassDataSource<Dependency>] public Dependency Protected { get; protected set; }
+                [ClassDataSource<Dependency>] public Dependency ProtectedRead { protected get; set; }
                 [ClassDataSource<Dependency>] public Dependency WriteOnly { set { } }
                 [ClassDataSource<Dependency>] public Dependency Old { [System.Obsolete("old", true)] get; set; }
                 [ClassDataSource<Dependency>] public Dependency Visible { get; set; }
@@ -426,6 +461,7 @@ public class PropertyInjectionIncrementalTests
             public class Derived<T> : Base<T>
             {
                 public new Dependency Protected { get; set; }
+                public new Dependency ProtectedRead { get; set; }
                 public new Dependency WriteOnly { get; set; }
                 public new Dependency Old { get; set; }
                 public new object Visible { get; set; }
@@ -445,7 +481,9 @@ public class PropertyInjectionIncrementalTests
         await Assert.That(generated).Contains("var typedInstance = (global::Base<int>)instance;");
         await Assert.That(generated).Contains("typedInstance.Visible =");
         await Assert.That(generated).Contains("typedInstance.Inherited =");
-        await Assert.That(generated).DoesNotContain("Protected");
+        await Assert.That(generated).Contains("typeof(global::Base<int>).GetProperty(\"Protected\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(generated).Contains("typeof(global::Base<int>).GetProperty(\"ProtectedRead\", global::System.Reflection.BindingFlags.DeclaredOnly");
+        await Assert.That(generated).DoesNotContain("typedInstance.Protected");
         await Assert.That(generated).DoesNotContain("WriteOnly");
         await Assert.That(generated).DoesNotContain("Old");
     }

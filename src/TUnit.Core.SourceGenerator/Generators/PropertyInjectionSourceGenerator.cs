@@ -180,7 +180,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             Property: propertyModel);
     }
 
-    private static PropertyDataSourceModel ExtractPropertyModel(IPropertySymbol property, AttributeData attribute, INamedTypeSymbol? containingTypeOverride = null)
+    private static PropertyDataSourceModel ExtractPropertyModel(IPropertySymbol property, AttributeData attribute, INamedTypeSymbol? containingTypeOverride = null, string? reflectedGetterOwner = null)
     {
         var propertyType = property.Type;
         var isNullableValueType = propertyType is INamedTypeSymbol
@@ -243,6 +243,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             IsInitOnly = property.SetMethod?.IsInitOnly == true,
             IsContainingTypeGeneric = containingType.IsGenericType,
             IsContainingTypeValueType = containingType.IsValueType,
+            ReflectedGetterOwner = reflectedGetterOwner,
             IsStatic = property.IsStatic,
             PropertyTypeAsTypeParameter = propertyTypeAsTypeParameter,
             IsValueType = propertyType.IsValueType,
@@ -365,24 +366,23 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (!isConcreteGeneric && !isTarget && initializerProperties.Count == 0)
                     continue;
 
-                string? receiver = null;
-                if (requiresBaseCast)
+                var owner = DeclaringTypeExpression(compilation, typeSymbol, current, depth);
+                string getterExpression;
+                if (requiresBaseCast && (!compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) || !CanReferenceType(compilation, current)))
                 {
-                    if (!compilation.IsSymbolAccessibleWithin(current, compilation.Assembly) || !CanReferenceType(compilation, current))
-                    {
-                        // A field can block member lookup when the base requires an extern
-                        // alias. Resolve the exact declaring property via the base chain.
-                        hidden.Add((property.Name, propertyTypeName, false, DeclaringTypeExpression(compilation, typeSymbol, current, depth)));
-                        continue;
-                    }
-                    receiver = current.GloballyQualified();
+                    // The replacement supplies the cached getter. Keep its original position
+                    // ahead of older declarations with the same name but a different type.
+                    hidden.Add((property.Name, propertyTypeName, false, owner));
+                    getterExpression = DeclaredProperty(owner, property.Name, propertyTypeName) + "?.GetValue(obj)";
                 }
+                else
+                    getterExpression = $"(({(requiresBaseCast ? current : typeSymbol).GloballyQualified()})obj).{IdentifierHelper.Escape(property.Name)}";
 
                 initializerProperties.Add(new InitializerPropertyModel
                 {
                     PropertyName = property.Name,
-                    ReceiverType = receiver,
-                    DeclaringTypeExpression = DeclaringTypeExpression(compilation, typeSymbol, current, depth),
+                    GetterExpression = getterExpression,
+                    DeclaringTypeExpression = owner,
                     IsFallback = !isTarget,
                     PropertyTypeFullyQualified = propertyTypeName
                 });
@@ -682,15 +682,29 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                             var readable = property;
                             while (readable.GetMethod == null && readable.OverriddenProperty is { } overridden)
                                 readable = overridden;
-                            if (!SymbolEqualityComparer.Default.Equals(currentType, concreteType) &&
-                                (property.IsObsoleteError() || readable.GetMethod is not { } getter || getter.IsObsoleteError() ||
-                                 !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
-                                 (!property.SetMethod.IsInitOnly && (property.SetMethod.IsObsoleteError() ||
-                                  !compilation.IsSymbolAccessibleWithin(property.SetMethod, compilation.Assembly)))))
-                                break;
+                            string? reflectedGetterOwner = null;
+                            if (!SymbolEqualityComparer.Default.Equals(currentType, concreteType))
+                            {
+                                if (property.IsObsoleteError() || readable.GetMethod is not { } getter || getter.IsObsoleteError() ||
+                                    (!property.SetMethod.IsInitOnly && property.SetMethod.IsObsoleteError()))
+                                    break;
+
+                                if (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) ||
+                                    (!property.SetMethod.IsInitOnly && !compilation.IsSymbolAccessibleWithin(property.SetMethod, compilation.Assembly)))
+                                {
+                                    if (!compilation.IsSymbolAccessibleWithin(currentType, compilation.Assembly) ||
+                                        !CanReferenceType(compilation, currentType) || !compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly))
+                                        break;
+                                    // A setter-only override still reads through the virtual base slot.
+                                    var depth = 0;
+                                    for (var owner = concreteType; owner != null && !SymbolEqualityComparer.Default.Equals(owner, readable.ContainingType); owner = owner.BaseType)
+                                        depth++;
+                                    reflectedGetterOwner = DeclaringTypeExpression(compilation, concreteType, readable.ContainingType, depth);
+                                }
+                            }
 
                             // Pass currentType as the containing type override for closed generic types
-                            dataSourceProperties.Add(ExtractPropertyModel(property, attr, currentType));
+                            dataSourceProperties.Add(ExtractPropertyModel(property, attr, currentType, reflectedGetterOwner));
                             break;
                         }
                     }
@@ -957,6 +971,11 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         context.AddSource(fileName, sb.ToString());
     }
 
+    private static string DeclaredProperty(string owner, string name, string type, bool isStatic = false)
+        => $"{owner}.GetProperty(\"{name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
+           $"global::System.Reflection.BindingFlags.{(isStatic ? "Static" : "Instance")} | global::System.Reflection.BindingFlags.Public | " +
+           $"global::System.Reflection.BindingFlags.NonPublic, null, typeof({type}), global::System.Type.EmptyTypes, null)";
+
     private static void GeneratePropertyMetadata(StringBuilder sb, PropertyDataSourceModel prop, string classTypeName, string safeClassName)
     {
         var ctorArgsStr = string.Join(", ", prop.ConstructorArgs);
@@ -988,10 +1007,21 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("                return dataSource;");
         sb.AppendLine("            },");
 
-        // GetProperty delegate — direct strongly-typed read so the engine hot path
-        // doesn't fall back to Type.GetProperty reflection. Static instance-typed cast
-        // mirrors SetProperty and stays AOT-friendly.
-        if (prop.IsStatic)
+        if (prop.ReflectedGetterOwner != null)
+        {
+            // The annotated setter and the readable declaration can be on different types.
+            var getter = DeclaredProperty(prop.ReflectedGetterOwner, prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
+            sb.AppendLine($"            GetProperty = {getter}!.GetValue,");
+            if (!prop.IsInitOnly)
+            {
+                var setter = DeclaredProperty($"typeof({prop.ContainingTypeFullyQualified})", prop.PropertyName, prop.PropertyTypeForTypeof, prop.IsStatic);
+                sb.AppendLine($"            SetProperty = {setter}!.SetValue");
+                sb.AppendLine("        };");
+                sb.AppendLine();
+                return;
+            }
+        }
+        else if (prop.IsStatic)
         {
             sb.AppendLine($"            GetProperty = static _ => {prop.ContainingTypeFullyQualified}.{prop.PropertyName},");
         }
@@ -1100,7 +1130,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine($"            DeclaringType = {prop.DeclaringTypeExpression},");
             if (prop.IsFallback)
                 sb.AppendLine("            IsFallback = true,");
-            sb.AppendLine($"            GetValue = static obj => (({prop.ReceiverType ?? model.TypeFullyQualified})obj).{IdentifierHelper.Escape(prop.PropertyName)}");
+            sb.AppendLine($"            GetValue = static obj => {prop.GetterExpression}");
             sb.AppendLine("        },");
         }
 
@@ -1115,10 +1145,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             {
                 // Look up only the exact declaration. A trimmed setter must never
                 // cause a lookup on the leaf to resolve to an unrelated ancestor getter.
-                var replacement = p.ReplacementOwner == null ? "null" :
-                    $"{p.ReplacementOwner}.GetProperty(\"{p.Name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +
-                    "global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | " +
-                    $"global::System.Reflection.BindingFlags.NonPublic, null, typeof({p.Type}), global::System.Type.EmptyTypes, null)";
+                var replacement = p.ReplacementOwner == null ? "null" : DeclaredProperty(p.ReplacementOwner, p.Name, p.Type);
                 sb.AppendLine($"        (\"{p.Name}\", typeof({p.Type}), {(p.DeclaredOnly ? "true" : "false")}, {replacement}),");
             }
             sb.AppendLine("    });");
