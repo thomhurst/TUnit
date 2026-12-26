@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using TUnit.Core.Interfaces;
+using TUnit.Core.Interfaces.SourceGenerator;
 using TUnit.Engine.Services;
 
 namespace TUnit.UnitTests;
@@ -55,6 +56,38 @@ public class PropertyInjectorTests
     }
 
     private sealed class WriteOnlyDerived : WriteOnlyFixture;
+
+    [Test]
+    public async Task Hand_Written_Source_Can_Supply_A_Setter_Without_An_Annotated_Getter()
+    {
+        PropertySourceRegistry.Register(typeof(ManualFixture), new ManualSource());
+        var fixture = new ManualFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        // Reflection ignores the registry. There is deliberately no attribute on Number.
+        await Assert.That(fixture.Assigned).IsEqualTo(SourceRegistrar.IsEnabled ? 42 : 0);
+    }
+
+    private sealed class ManualFixture
+    {
+        internal int Assigned;
+        public int Number { set => Assigned = value; }
+    }
+
+    private sealed class ManualSource : IPropertySource
+    {
+        public Type Type => typeof(ManualFixture);
+        public bool ShouldInitialize => true;
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata() =>
+        [
+            new()
+            {
+                ContainingType = Type, PropertyName = nameof(ManualFixture.Number), PropertyType = typeof(int),
+                CreateDataSource = () => new ArgumentsAttribute(42),
+                SetProperty = (obj, value) => ((ManualFixture)obj).Number = (int)value!
+            }
+        ];
+    }
 
     [Test]
     public async Task Nested_Write_Only_Injection_Requires_A_Readable_Resource_For_Tracking()
@@ -132,6 +165,33 @@ public class PropertyInjectorTests
         internal int Assigned;
         [Arguments(42)]
         public required int Number { set => Assigned = value; }
+    }
+
+    [Test]
+    public async Task Setter_Override_Uses_The_Nearest_Getter_For_Obsolete_Checks()
+    {
+        var context = CreateContext<SetterLeaf>();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.ResolveAndCachePropertiesAsync(typeof(SetterLeaf), context.StateBag.Items,
+            context.Metadata.TestDetails.MethodMetadata, context.InternalEvents, context);
+
+        await Assert.That(context.TestDetails.TestClassInjectedPropertyArguments.Values.SingleOrDefault()).IsEqualTo(42);
+    }
+
+    public class ObsoleteRoot
+    {
+        public virtual int Number { [Obsolete("old", true)] get; set; }
+    }
+
+    public class ReadableMiddle : ObsoleteRoot
+    {
+        public override int Number { get; set; }
+    }
+
+    public sealed class SetterLeaf : ReadableMiddle
+    {
+        [Arguments(42)]
+        public override int Number { set => base.Number = value; }
     }
 
     [Test]

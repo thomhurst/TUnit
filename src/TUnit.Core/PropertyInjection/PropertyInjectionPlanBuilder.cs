@@ -113,9 +113,19 @@ internal static class PropertyInjectionPlanBuilder
                 var readable = property.CanRead ? property : null;
                 if (readable == null && property.SetMethod!.GetBaseDefinition().DeclaringType is { } origin && origin != currentType)
                 {
-                    readable = origin.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic |
-                        BindingFlags.Instance | BindingFlags.DeclaredOnly, null, property.PropertyType, Type.EmptyTypes, null);
-                    if (readable?.CanRead != true) readable = null;
+                    // The slot identifies the override chain, but the nearest getter
+                    // determines accessibility and obsolescence.
+                    for (var owner = currentType.BaseType; owner != null; owner = owner.BaseType)
+                    {
+                        var candidate = owner.GetProperty(property.Name, BindingFlags.Public | BindingFlags.NonPublic |
+                            BindingFlags.Instance | BindingFlags.DeclaredOnly, null, property.PropertyType, Type.EmptyTypes, null);
+                        if (candidate?.GetMethod?.GetBaseDefinition().DeclaringType == origin)
+                        {
+                            readable = candidate;
+                            break;
+                        }
+                        if (owner == origin) break;
+                    }
                 }
                 if (readable == null && hidden) continue;
                 if (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||

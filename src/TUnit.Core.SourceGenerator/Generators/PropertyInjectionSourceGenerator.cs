@@ -181,6 +181,15 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             Property: propertyModel);
     }
 
+    // C# diagnoses calls through a valid override when its original virtual
+    // accessor is obsolete with error. Bind the actual declaration instead.
+    private static bool OverridesObsoleteAccessor(IMethodSymbol accessor)
+    {
+        for (var current = accessor.OverriddenMethod; current != null; current = current.OverriddenMethod)
+            if (current.IsObsoleteError() || current.AssociatedSymbol?.IsObsoleteError() == true) return true;
+        return false;
+    }
+
     private static PropertyDataSourceModel? ExtractPropertyModel(Compilation compilation, INamedTypeSymbol target, IPropertySymbol property, AttributeData attribute)
     {
         var containingType = property.ContainingType;
@@ -202,8 +211,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // Check the actual accessors even when generating the closed base's own model.
         // Init-only assignments use the backing field instead of the setter.
         string? reflectedGetterOwner = null;
-        if ((getter != null && !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly)) ||
-            (!setter.IsInitOnly && !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly)))
+        if ((getter != null && (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) || OverridesObsoleteAccessor(getter))) ||
+            (!setter.IsInitOnly && (!compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly) || OverridesObsoleteAccessor(setter))))
         {
             if (!compilation.IsSymbolAccessibleWithin(containingType, compilation.Assembly) ||
                 !CanReferenceType(compilation, containingType) || !compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly))
@@ -405,6 +414,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     hidden.Add((property.Name, propertyTypeName, false, owner));
                     getterExpression = DeclaredProperty(owner, property.Name, propertyTypeName) + "?.GetValue(obj)";
                 }
+                else if (OverridesObsoleteAccessor(getter))
+                    getterExpression = DeclaredProperty(owner, property.Name, propertyTypeName) + "?.GetValue(obj)";
                 else
                     getterExpression = $"(({(requiresBaseCast ? current : typeSymbol).GloballyQualified()})obj).{IdentifierHelper.Escape(property.Name)}";
 

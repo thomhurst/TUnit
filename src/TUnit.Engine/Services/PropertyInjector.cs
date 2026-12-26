@@ -263,8 +263,11 @@ internal sealed class PropertyInjector
         CancellationToken cancellationToken)
     {
         var getter = metadata.GetOrCreateGetter();
-        if (getter == null) throw MissingGetter(instance, metadata.PropertyName);
-        if (!metadata.PropertyType.IsValueType && getter(instance) is { } existing)
+        // A hand-written source can supply a setter for an unannotated property.
+        // Preserve that contract without acquiring unreadable attribute-owned dependencies.
+        if (getter == null && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName, metadata.PropertyType)
+            .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
+        if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is { } existing)
         {
             events.StaticPropertyRead?.Invoke(instance, existing);
             return;
