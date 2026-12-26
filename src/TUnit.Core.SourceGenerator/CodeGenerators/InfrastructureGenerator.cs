@@ -178,6 +178,8 @@ public class InfrastructureGenerator : IIncrementalGenerator
     private static AssemblyInfoModel ExtractAssemblyInfo(Compilation compilation, out string[]? selectedMetadataNames)
     {
         var assembliesToLoad = new List<string>();
+        var assembliesToInitialize = new List<string>();
+        var anchorlessRoots = new List<AssemblyHookRootModel>();
         var metadataNames = new List<string>();
         var shadowedBySource = false;
 
@@ -224,6 +226,23 @@ public class InfrastructureGenerator : IIncrementalGenerator
                     assembliesToLoad.Add(publicType);
                     metadataNames.Add(metadataName!);
                 }
+                else
+                {
+                    // No accessible type to anchor a typeof() on (all types internal, generic or
+                    // ambiguous), so the assembly cannot be loaded through a type reference. Its
+                    // generated registrations must still run before the engine collects the global
+                    // hooks (#7968), so it is initialized by name in the generated module initializer.
+                    assembliesToInitialize.Add(assembly.Name);
+
+                    // A by-name Assembly.Load keeps nothing under trimming/AOT — trimming annotations
+                    // describe types, not assemblies — so each hook member is declared to the trimmer
+                    // as an assembly-level [DynamicDependency] instead. Rooting the hook keeps its
+                    // assembly (and with it the module initializer that registers the remaining hooks).
+                    foreach (var root in FindHookRoots(assembly))
+                    {
+                        anchorlessRoots.Add(root);
+                    }
+                }
             }
         }
 
@@ -232,8 +251,136 @@ public class InfrastructureGenerator : IIncrementalGenerator
         return new AssemblyInfoModel
         {
             AssemblyName = compilation.Assembly.Name,
-            TypesToReference = new EquatableArray<string>([.. assembliesToLoad])
+            TypesToReference = new EquatableArray<string>([.. assembliesToLoad]),
+            AssembliesToInitialize = new EquatableArray<string>([.. assembliesToInitialize]),
+            AnchorlessRoots = new EquatableArray<AssemblyHookRootModel>([.. anchorlessRoots])
         };
+    }
+
+    /// <summary>
+    /// Finds the hook members of an anchor-less assembly to declare as linker roots. Every method
+    /// carrying a TUnit hook attribute is rooted through the string-based
+    /// <see cref="DynamicDependencyAttribute"/> overload, which needs no accessible symbol in the
+    /// consumer; members without a documentation-comment ID (dynamic or unspeakable signatures)
+    /// are skipped and fall back to the trace-logged by-name load.
+    /// </summary>
+    private static IEnumerable<AssemblyHookRootModel> FindHookRoots(IAssemblySymbol assembly)
+    {
+        var stack = new Stack<INamespaceOrTypeSymbol>();
+        stack.Push(assembly.GlobalNamespace);
+
+        // GetMembers() on a namespace symbol returns its types only; child namespaces and nested
+        // types are pushed as they are encountered, so every declared type is visited once.
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+
+            foreach (var nested in current.GetTypeMembers())
+            {
+                stack.Push(nested);
+            }
+
+            if (current is INamespaceSymbol namespaceSymbol)
+            {
+                foreach (var childNamespace in namespaceSymbol.GetNamespaceMembers())
+                {
+                    stack.Push(childNamespace);
+                }
+
+                continue;
+            }
+
+            if (current is not INamedTypeSymbol namedType)
+            {
+                continue;
+            }
+
+            foreach (var method in namedType.GetMembers().OfType<IMethodSymbol>())
+            {
+                if (method.MethodKind != MethodKind.Ordinary)
+                {
+                    continue;
+                }
+
+                var hasHookAttribute = method.GetAttributes().Any(attribute =>
+                    attribute.AttributeClass is { } attributeClass
+                    && attributeClass.DeclaredAccessibility == Accessibility.Public
+                    && IsTUnitHookAttribute(attributeClass));
+
+                if (!hasHookAttribute)
+                {
+                    continue;
+                }
+
+                var signature = GetHookRootSignature(method);
+                var typeName = GetHookRootTypeName(method.ContainingType);
+
+                if (signature is null || typeName is null)
+                {
+                    continue;
+                }
+
+                yield return new AssemblyHookRootModel
+                {
+                    AssemblyName = assembly.Name ?? string.Empty,
+                    TypeName = typeName,
+                    MemberSignature = signature,
+                };
+            }
+        }
+    }
+
+    private static bool IsTUnitHookAttribute(INamedTypeSymbol attributeClass)
+    {
+        if (attributeClass.ContainingNamespace is not { IsGlobalNamespace: false } containingNamespace)
+        {
+            return false;
+        }
+
+        var displayString = containingNamespace.ToDisplayString();
+        return displayString.StartsWith("TUnit.Core", StringComparison.Ordinal)
+            && attributeClass.Name is "BeforeAttribute" or "AfterAttribute" or "BeforeEveryAttribute" or "AfterEveryAttribute";
+    }
+
+    /// <summary>
+    /// Returns the member's documentation-comment signature without its declaring type — the format
+    /// DynamicDependencyAttribute's memberSignature expects — with the parameter list that doc IDs
+    /// omit for parameterless methods, or null when the compiler cannot produce one.
+    /// </summary>
+    private static string? GetHookRootSignature(IMethodSymbol method)
+    {
+        var methodId = method.OriginalDefinition.GetDocumentationCommentId();
+        var typeId = method.ContainingType.OriginalDefinition.GetDocumentationCommentId();
+
+        if (methodId is null || typeId is null
+            || !methodId.StartsWith("M:", StringComparison.Ordinal)
+            || !typeId.StartsWith("T:", StringComparison.Ordinal)
+            || methodId.Length <= typeId.Length + 1
+            || !methodId.StartsWith("M:" + typeId.Substring(2) + ".", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var signature = methodId.Substring(typeId.Length + 1);
+        return signature.EndsWith(")", StringComparison.Ordinal) ? signature : signature + "()";
+    }
+
+    /// <summary>
+    /// Returns the containing type's documentation-comment ID without its "T:" prefix — the form
+    /// DynamicDependencyAttribute's typeName resolves against, with backtick arity for generic
+    /// containers ("Ns.Hooks`1", not "Ns.Hooks&lt;T&gt;") and dots for nested ones ("Ns.Outer.Inner")
+    /// — or null when the compiler cannot produce an ID.
+    /// </summary>
+    private static string? GetHookRootTypeName(INamedTypeSymbol containingType)
+    {
+        var typeId = containingType.OriginalDefinition.GetDocumentationCommentId();
+
+        if (typeId is null || !typeId.StartsWith("T:", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return typeId.Substring(2);
     }
 
     private static IAssemblySymbol? FindTUnitCoreAssembly(Compilation compilation)
@@ -341,13 +488,14 @@ public class InfrastructureGenerator : IIncrementalGenerator
     private static bool IsTUnitFrameworkAssembly(IAssemblySymbol assembly)
     {
         var name = assembly.Name;
+        // TUnit.Playwright and TUnit.AspNetCore are excluded from this list: they are framework
+        // shaped but carry user code, whose global hooks must be registered before the engine
+        // collects them (#7968).
         return name == "TUnit" ||
                name == "TUnit.Core" ||
                name == "TUnit.Engine" ||
                name == "TUnit.Assertions" ||
                name == "TUnit.Assertions.FSharp" ||
-               name == "TUnit.Playwright" ||
-               name == "TUnit.AspNetCore" ||
                name.StartsWith("TUnit.Assertions.", StringComparison.Ordinal);
     }
 
@@ -579,6 +727,45 @@ public class InfrastructureGenerator : IIncrementalGenerator
 
                 sourceBuilder.AppendLine();
 
+                // Assemblies without an accessible type to anchor a typeof() on (all types
+                // internal, generic or ambiguous) are loaded by name and their module initializers
+                // are run explicitly, so the hooks they register are available when the engine
+                // collects the global hooks (#7968).
+                for (var i = 0; i < model.AssembliesToInitialize.Length; i++)
+                {
+                    var assemblyName = model.AssembliesToInitialize[i];
+                    sourceBuilder.AppendLine("try");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine("try");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine($"global::TUnit.Core.GlobalContext.Current.GlobalLogger.LogTrace(\"[ModuleInitializer:{model.AssemblyName}] Initializing assembly by name: {assemblyName.Replace("\"", "\\\"")}\");");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                    sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
+                    // Best-effort by-name load: a link-time trimmer has no way to keep a whole assembly
+                    // that no accessible symbol anchors, so a trimmed deployment may lose it; the catch
+                    // below surfaces the failure as a trace diagnostic instead of a silent skip (#7968).
+                    sourceBuilder.AppendLine($"LoadAndInitialize(\"{assemblyName.Replace("\"", "\\\"")}\");");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                    sourceBuilder.AppendLine("catch (global::System.Exception ex)");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine("try");
+                    sourceBuilder.AppendLine("{");
+                    sourceBuilder.Indent();
+                    sourceBuilder.AppendLine($"global::TUnit.Core.GlobalContext.Current.GlobalLogger.LogTrace(\"[ModuleInitializer:{model.AssemblyName}] Failed to initialize {assemblyName.Replace("\"", "\\\"")}: \" + ex.Message);");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                    sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
+                    sourceBuilder.Unindent();
+                    sourceBuilder.AppendLine("}");
+                }
+
+                sourceBuilder.AppendLine();
+
                 // Trigger consolidated registration .cctors.
                 // Test sources, hooks, property injection sources, AOT converters, static property
                 // initializers and dynamic test sources each contribute static field initializers to
@@ -599,6 +786,28 @@ public class InfrastructureGenerator : IIncrementalGenerator
                 sourceBuilder.Unindent();
                 sourceBuilder.AppendLine("}");
                 sourceBuilder.AppendLine("catch { /* TUnit.Core not available - skip logging */ }");
+            }
+
+            // Emit the by-name loader only when an anchor-less assembly needs it, so .NET Framework and
+            // .NET Standard consumers without one don't pull the helper (and its reflection APIs) in.
+            if (model.AssembliesToInitialize.Length > 0)
+            {
+                sourceBuilder.AppendLine();
+                sourceBuilder.AppendLine("// Loads an anchor-less assembly and runs its [ModuleInitializer]. A bare by-name Assembly.Load");
+                sourceBuilder.AppendLine("// keeps nothing under trimming — annotations describe types, not assemblies — so each hook");
+                sourceBuilder.AppendLine("// member is declared to the trimmer as a [DynamicDependency] on this loader, which the module");
+                sourceBuilder.AppendLine("// initializer reaches and which therefore stays in trimmed and Native AOT builds (#7968).");
+                foreach (var root in model.AnchorlessRoots)
+                {
+                    sourceBuilder.AppendLine(
+                        $"[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"{root.MemberSignature.Replace("\"", "\\\"")}\", \"{root.TypeName.Replace("\"", "\\\"")}\", \"{root.AssemblyName.Replace("\"", "\\\"")}\")]");
+                }
+                using (sourceBuilder.BeginBlock("private static void LoadAndInitialize(string assemblyName)"))
+                {
+                    sourceBuilder.AppendLine("var assembly = global::System.Reflection.Assembly.Load(assemblyName);");
+                    sourceBuilder.AppendLine("// RunModuleConstructor runs the assembly's [ModuleInitializer], which performs the generated registrations");
+                    sourceBuilder.AppendLine("global::System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(assembly.ManifestModule.ModuleHandle);");
+                }
             }
         }
 
