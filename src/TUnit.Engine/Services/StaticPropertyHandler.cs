@@ -64,11 +64,18 @@ internal sealed class StaticPropertyHandler
                     {
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
-                        var assigned = new List<(object Value, bool Injected)>();
+                        var assigned = new HashSet<object>(ReferenceEqualityComparer<object>.Instance);
+                        var retained = new List<(object Value, bool Injected)>();
                         _context.Events.StaticPropertyAssigned = (target, item) =>
                         {
                             if (ReferenceEquals(target, value) && item != null)
-                                lock (assigned) assigned.Add((item, true));
+                                lock (assigned) assigned.Add(item);
+                        };
+                        _context.Events.StaticPropertyRead = (target, item) =>
+                        {
+                            // Nested injection reads the root after all its setters finish.
+                            if (ReferenceEquals(target, value) && item != null && assigned.Contains(item))
+                                retained.Add((item, true));
                         };
                         try
                         {
@@ -78,6 +85,7 @@ internal sealed class StaticPropertyHandler
                         finally
                         {
                             _context.Events.StaticPropertyAssigned = null;
+                            _context.Events.StaticPropertyRead = null;
                         }
                         // A getter can return a fresh object on every read. Lease and initialize
                         // the same instances, keeping parent-first release order.
@@ -108,11 +116,11 @@ internal sealed class StaticPropertyHandler
                                 new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(value, cancellationToken, graph);
                             else
                             {
-                                // Only the assignments are known. Even a child of an injected
-                                // object can be an alias hidden by the failed scope getter.
-                                graph.Children[value] = assigned;
+                                // Lease every assignment, but a discarded setter argument must
+                                // not revoke scope ownership of the same object.
+                                graph.Children[value] = retained;
                                 graph.Levels[0] = new(ReferenceEqualityComparer<object>.Instance) { value };
-                                graph.Levels[1] = new(assigned.Select(pair => pair.Value), ReferenceEqualityComparer<object>.Instance);
+                                graph.Levels[1] = assigned;
                             }
                         }
                         catch (Exception ex)

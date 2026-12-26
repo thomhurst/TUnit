@@ -412,7 +412,9 @@ internal sealed class PropertyInjector
                     continue;
                 }
 
-                await RecurseIntoPropertyValueAsync(property.GetValue(instance), objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                var value = property.GetValue(instance);
+                events.StaticPropertyRead?.Invoke(instance, value);
+                await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
         else if (plan.ReflectionProperties.Length > 0)
@@ -420,7 +422,9 @@ internal sealed class PropertyInjector
             for (var i = 0; i < plan.ReflectionProperties.Length; i++)
             {
                 var (property, _) = plan.ReflectionProperties[i];
-                await RecurseIntoPropertyValueAsync(property.GetValue(instance), objectBag, methodMetadata, events, visitedObjects, cancellationToken);
+                var value = property.GetValue(instance);
+                events.StaticPropertyRead?.Invoke(instance, value);
+                await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
     }

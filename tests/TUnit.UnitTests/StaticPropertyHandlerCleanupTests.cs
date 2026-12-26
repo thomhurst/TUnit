@@ -564,6 +564,64 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Failed_Scope_Scan_Does_Not_Transfer_Ownership_Of_A_Discarded_Assignment(bool scoped, bool alreadyRegistered)
+    {
+        var fixture = new DiscardingFixture();
+        var service = new HiddenService();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        ExternalObjectOwnershipTests.Initializer? assigned = null;
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(DiscardingFixture), PropertyName = "Discarded" + scoped + alreadyRegistered,
+            PropertyType = typeof(DiscardingFixture),
+            InitializerAsync = () =>
+            {
+                var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                var owner = scopes.Register(service);
+                scopes.RegisterObject(owner, service);
+                fixture.OnAssignment = item =>
+                {
+                    assigned = item;
+                    if (scoped) service.Child = item;
+                    if (alreadyRegistered) scopes.CaptureOwnership();
+                    scopes.RegisterObject(owner, fixture);
+                    if (scoped) tracker.TrackStaticLeaseObject(item);
+                    service.Other = new InvalidMetadataChild();
+                };
+                return Task.FromResult<object?>(fixture);
+            }
+        };
+        var handler = CreateInitializingHandler(CreateSession(), tracker);
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Failed to inspect hidden service");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+            if (scoped && assigned != null) await tracker.ReleaseStaticLeaseObjectAsync(assigned);
+        }
+
+        await Assert.That(assigned!.DisposeCount).IsEqualTo(1);
+        await Assert.That(service.Child.DisposeCount).IsEqualTo(1);
+    }
+
+    public sealed class DiscardingFixture
+    {
+        internal Action<ExternalObjectOwnershipTests.Initializer> OnAssignment = null!;
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer? Value
+        {
+            get => null;
+            set => OnAssignment(value!);
+        }
+    }
+
+    [Test]
     public async Task Live_Ownership_Reports_The_Nested_Failure_Before_Reading_Later_Getters()
     {
         var root = new LiveFailureRoot();
