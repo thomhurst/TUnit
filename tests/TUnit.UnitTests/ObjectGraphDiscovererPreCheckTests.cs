@@ -283,6 +283,25 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task NearerImplementationMemberWinsOverCopiedProtectedGetter()
+    {
+        // The reference assembly exposes the protected getter but omits both internal declarations.
+        var inherited = typeof(ProtectedGetterMiddle).GetProperty("Child", BindingFlags.Instance | BindingFlags.NonPublic);
+        InitializerPropertyInfo[] copies =
+        [
+            new InitializerPropertyInfo { PropertyName = "Child", PropertyType = typeof(IAsyncInitializer), DeclaringType = typeof(VirtualGetterBase), IsFallback = true, GetValue = obj => ((VirtualGetterBase)obj).Child }
+        ];
+        foreach (var type in new[] { typeof(SetterConsumer), typeof(ReaderConsumer), typeof(RegisteredSetterConsumer) })
+            InitializerPropertyRegistry.Register(type, copies, [("Child", typeof(IAsyncInitializer), false, inherited)]);
+        InitializerPropertyRegistry.Register(typeof(RegisteredSetter), [], [("Child", typeof(IAsyncInitializer), false, null)]);
+
+        await AssertParity(new SetterConsumer(), expectedMayHaveNested: false, expectedNested: []);
+        await AssertParity(new RegisteredSetterConsumer(), expectedMayHaveNested: false, expectedNested: []);
+        var reader = new ReaderConsumer();
+        await AssertParity(reader, expectedMayHaveNested: true, expectedNested: [reader.Child]);
+    }
+
+    [Test]
     public async Task CopiedGetterDoesNotDisplaceExplicitBaseSelection()
     {
         InitializerPropertyRegistry.Register(typeof(CopiedGetterBase),
@@ -797,6 +816,36 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     private sealed class TrailingLeaf : TrailingMiddle, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private class InternalSetter : ProtectedGetterMiddle
+    {
+        internal new IAsyncInitializer Child { set { } }
+    }
+
+    private class InternalReader : ProtectedGetterMiddle
+    {
+        internal new IAsyncInitializer Child { get; } = new MarkerInitializer();
+    }
+
+    private sealed class SetterConsumer : InternalSetter, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private sealed class ReaderConsumer : InternalReader, IAsyncInitializer
+    {
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private class RegisteredSetter : ProtectedGetterMiddle
+    {
+        internal new IAsyncInitializer Child { set { } }
+    }
+
+    private sealed class RegisteredSetterConsumer : RegisteredSetter, IAsyncInitializer
     {
         public Task InitializeAsync() => Task.CompletedTask;
     }

@@ -908,14 +908,17 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                         var key = (signature.Name, signature.PropertyType);
                         replacements ??= new();
-                        if (!replacements.ContainsKey(key))
+                        // A consumer can copy a protected getter from a reference assembly
+                        // that omits a nearer internal declaration in the implementation.
+                        var owner = signature.Replacement?.DeclaringType ?? currentType;
+                        if (!replacements.TryGetValue(key, out var previous) || owner.IsSubclassOf(previous.Owner))
                         {
                             // A public property is inherited even when its private getter is not.
                             // The declaring-type lookup still includes that accessor.
                             var replacement = signature.Replacement;
                             if (replacement?.GetMethod is { IsPrivate: true } && replacement.DeclaringType != t)
                                 replacement = null;
-                            replacements.Add(key, (signature.Replacement?.DeclaringType ?? currentType, replacement));
+                            replacements[key] = (owner, replacement);
                         }
                     }
                 }
@@ -1060,8 +1063,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             // an unregistered type does not add a dependency to a generated plan.
             var key = (property.Name, property.PropertyType);
             replacements ??= new();
-            if (!replacements.ContainsKey(key))
-                replacements.Add(key, (owner, property.CanRead ? property : null));
+            if (!replacements.TryGetValue(key, out var previous) || owner.IsSubclassOf(previous.Owner))
+                replacements[key] = (owner, property.CanRead ? property : null);
         }
     }
 
