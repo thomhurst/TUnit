@@ -8,6 +8,58 @@ namespace TUnit.UnitTests;
 public class PropertyInjectorTests
 {
     [Test]
+    public async Task Concrete_Base_Can_Use_A_Provider_Declared_Only_On_The_Derived_Fixture()
+    {
+        var property = typeof(HasProvider).GetProperty(nameof(HasProvider.Value))!;
+        var source = new MethodDataSourceAttribute(nameof(HidesProvider.OnlyOnDerived));
+        var metadata = DataGeneratorMetadataCreator.CreateForPropertyInjection(property, typeof(HasProvider), null, source, "session", testClassInstance: new HidesProvider());
+        var values = new List<object?>();
+        await foreach (var row in source.GetDataRowsAsync(metadata))
+            values.Add((await row())![0]);
+        await Assert.That(values).IsEquivalentTo(new object?[] { 43 });
+    }
+
+    [Test]
+    public async Task Inherited_Property_Keeps_The_Derived_Provider_When_Only_The_Provider_Is_Hidden()
+    {
+        var fixture = new HidesProvider();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo(42);
+    }
+
+    [Test]
+    public async Task Property_Override_Keeps_The_Derived_Provider()
+    {
+        var fixture = new OverridesValue();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo(42);
+    }
+
+    public class HasProvider
+    {
+        [MethodDataSource(nameof(Rows))]
+        public virtual int Value { get; set; }
+        public static int Rows() => 1;
+    }
+
+    public sealed class OverridesValue : HasProvider
+    {
+        public override int Value { get; set; }
+        public new static int Rows() => 42;
+    }
+
+    public sealed class HidesProvider : HasProvider
+    {
+        // The metadata name matches the inherited property, but this is a different signature.
+        [System.Runtime.CompilerServices.IndexerName(nameof(Value))]
+        public int this[int index] { get => index; set { } }
+        public new static int Rows() => 42;
+        public static int OnlyOnDerived() => 43;
+    }
+
+    [Test]
     public async Task Unannotated_Hider_Does_Not_Suppress_Injection_Into_The_Base_Property()
     {
         var fixture = new ClosedHider();
@@ -39,6 +91,11 @@ public class PropertyInjectorTests
     {
         var fixture = inherited ? new WriteOnlyDerived { Number = 0 } : new WriteOnlyFixture { Number = 0 };
         var context = inherited ? CreateContext<WriteOnlyDerived>() : CreateContext<WriteOnlyFixture>();
+        await AssertWriteOnlyInjection(fixture, context);
+    }
+
+    private static async Task AssertWriteOnlyInjection(WriteOnlyFixture fixture, TestContext context)
+    {
         var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session"));
         var service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
         try
@@ -68,7 +125,31 @@ public class PropertyInjectorTests
         await Assert.That(fixture.Assigned).IsEqualTo(SourceRegistrar.IsEnabled ? 42 : 0);
     }
 
-    private sealed class ManualFixture
+    [Test]
+    public async Task Indexers_Do_Not_Hide_Inherited_Write_Only_Injections()
+    {
+        PropertySourceRegistry.Register(typeof(ManualFixture), new ManualSource());
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        var manual = new IndexedManualFixture();
+        await injector.InjectPropertiesAsync(manual, new(), null, new());
+        await Assert.That(manual.Assigned).IsEqualTo(SourceRegistrar.IsEnabled ? 42 : 0);
+
+        await AssertWriteOnlyInjection(new IndexedWriteOnlyFixture { Number = 0 }, CreateContext<IndexedWriteOnlyFixture>());
+    }
+
+    private sealed class IndexedManualFixture : ManualFixture
+    {
+        [System.Runtime.CompilerServices.IndexerName(nameof(Number))]
+        public int this[int index] { set => throw new InvalidOperationException(); }
+    }
+
+    private sealed class IndexedWriteOnlyFixture : WriteOnlyFixture
+    {
+        [System.Runtime.CompilerServices.IndexerName(nameof(Number))]
+        public int this[int index] { set => throw new InvalidOperationException(); }
+    }
+
+    private class ManualFixture
     {
         internal int Assigned;
         public int Number { set => Assigned = value; }

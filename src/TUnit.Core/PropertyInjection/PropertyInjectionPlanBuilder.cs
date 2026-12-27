@@ -113,7 +113,7 @@ internal static class PropertyInjectionPlanBuilder
 
         [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained derived declarations can hide a write-only setter from an independently registered base.")]
         static bool DeclaresProperty(Type owner, string name)
-            => owner.GetProperties(DeclaredProperties).Any(property => property.CanWrite && property.Name == name);
+            => owner.GetProperties(DeclaredProperties).Any(property => property.CanWrite && property.Name == name && property.GetIndexParameters().Length == 0);
     }
 
     /// <summary>
@@ -135,7 +135,7 @@ internal static class PropertyInjectionPlanBuilder
             foreach (var property in properties)
             {
                 // Only an annotated declaration can replace an inherited injection.
-                if (!property.CanWrite || processedProperties.Contains(property.Name))
+                if (!property.CanWrite || processedProperties.Contains(property.Name) || property.GetIndexParameters().Length != 0)
                 {
                     continue;
                 }

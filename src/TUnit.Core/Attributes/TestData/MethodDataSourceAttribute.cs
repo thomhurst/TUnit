@@ -209,16 +209,10 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
             ?? (item1 as PropertyMetadata)?.ClassMetadata.Type
             ?? TestClassTypeHelper.GetTestClassType(dataGeneratorMetadata);
 
-        // A new member cannot hide the provider on a concrete property declaration.
-        // Abstract bases can rely on a provider supplied by the derived class (#7551).
-        var usePropertyDeclaration = item1 is PropertyMetadata && targetType is { IsAbstract: false }
-            && targetType.IsInstanceOfType(dataGeneratorMetadata.TestClassInstance);
-
-        // If we have a test class instance and no explicit class or concrete property declaration,
+        // If we have a test class instance and no explicit class,
         // use the instance's actual type (which will be the constructed generic type)
         // Skip PlaceholderInstance as it's used during discovery when the actual instance isn't created yet
         if (ClassProvidingDataSource == null
-            && !usePropertyDeclaration
             && dataGeneratorMetadata.TestClassInstance != null
             && dataGeneratorMetadata.TestClassInstance is not PlaceholderInstance)
         {
@@ -245,11 +239,18 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
 
         MemberInfo? provider;
         if (ClassProvidingDataSource == null && item1 is PropertyMetadata property
-            && property.ClassMetadata.Type is { IsAbstract: true, ContainsGenericParameters: false } declaration
-            && declaration != targetType)
+            && property.ClassMetadata.Type is { ContainsGenericParameters: false } declaration
+            && declaration != targetType && (declaration.IsAbstract || declaration.IsAssignableFrom(targetType)))
         {
-            // FlattenHierarchy omits private providers on the annotated abstract base.
-            provider = ResolveInheritedProvider(targetType) ?? ResolveInheritedProvider(declaration);
+            // Inherited properties use the fixture's provider, including abstract bases (#7551).
+            // Only a new setter slot hides a concrete injection. An override keeps the original slot.
+            // FlattenHierarchy also omits private providers on the declaring type.
+            var hidden = !declaration.IsAbstract && targetType.GetMember(property.Name, MemberTypes.Property, BindingFlags)
+                .Any(member => member is PropertyInfo { SetMethod: { } setter } candidate && candidate.GetIndexParameters().Length == 0
+                    && setter.GetBaseDefinition().DeclaringType!.IsSubclassOf(declaration));
+            provider = hidden
+                ? ResolveInheritedProvider(declaration) ?? ResolveInheritedProvider(targetType)
+                : ResolveInheritedProvider(targetType) ?? ResolveInheritedProvider(declaration);
         }
         else
         {

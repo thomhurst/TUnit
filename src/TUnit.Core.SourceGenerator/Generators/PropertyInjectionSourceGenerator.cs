@@ -203,7 +203,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         {
             // Only a nearer writable property hides an inherited write-only declaration.
             for (var owner = target; owner != null && !SymbolEqualityComparer.Default.Equals(owner, containingType); owner = owner.BaseType)
-                if (owner.GetMembers(property.Name).OfType<IPropertySymbol>().Any(p => p.SetMethod != null)) return null;
+                if (owner.GetMembers(property.Name).OfType<IPropertySymbol>().Any(p => !p.IsIndexer && p.SetMethod != null)) return null;
         }
         if (property.GetMethod == null && readable.IsObsoleteError()) return null;
         // A virtual init must dispatch to the override. Its getter can read a
@@ -724,7 +724,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
             foreach (var member in currentType.GetMembers())
             {
-                if (member is not IPropertySymbol property)
+                if (member is not IPropertySymbol { IsIndexer: false } property)
                     continue;
 
                 // Check for IDataSourceAttribute on property
