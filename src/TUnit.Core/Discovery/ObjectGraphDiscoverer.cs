@@ -556,7 +556,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// </summary>
     private static void TraverseReflectionProperties(
         object obj,
-        (PropertyInfo Property, IDataSourceAttribute DataSource)[] reflectionProperties,
+        ReflectedInjection[] reflectionProperties,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
@@ -568,7 +568,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var value = prop.Property.GetValue(obj);
+                if (prop.Getter == null) continue;
+                var value = prop.Getter(obj);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);

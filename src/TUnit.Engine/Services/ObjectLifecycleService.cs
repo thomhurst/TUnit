@@ -280,8 +280,9 @@ internal sealed class ObjectLifecycleService : IObjectRegistry, IInitializationC
         }
         else if (plan.ReflectionProperties.Length > 0)
         {
-            foreach (var (property, _) in plan.ReflectionProperties)
+            foreach (var injection in plan.ReflectionProperties)
             {
+                var property = injection.Property;
                 var cacheKey = PropertyCacheKeyGenerator.GetCacheKey(property);
 
                 if (cachedProperties.TryGetValue(cacheKey, out var cachedValue) && cachedValue != null)

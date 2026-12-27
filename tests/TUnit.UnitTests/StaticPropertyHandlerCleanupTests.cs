@@ -737,6 +737,16 @@ public class StaticPropertyHandlerCleanupTests
         }
     }
 
+    private static StaticPropertyHandler CreateDiscoveryHandler()
+    {
+        var session = CreateSession();
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        ObjectLifecycleService? service = null;
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), session.Id));
+        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), tracker);
+        return new StaticPropertyHandler(null!, tracker, null!, injector, new ObjectGraphDiscoveryService(), session);
+    }
+
     private sealed class PassthroughInitializationCallback : IInitializationCallback
     {
         public ValueTask<T> EnsureInitializedAsync<T>(T obj,

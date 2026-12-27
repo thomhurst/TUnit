@@ -7,6 +7,20 @@ namespace TUnit.UnitTests;
 public class PropertyInjectorTests
 {
     [Test]
+    public async Task Failed_Assignment_Only_Exposes_The_Attempted_Value_To_Ownership_Recovery()
+    {
+        var fixture = new object();
+        var child = new object();
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        var recover = Core.PropertyInjection.PropertyAssignment.ForOwnership(slot.Get, child);
+
+        await Assert.That(() => slot.Set(fixture, child)).Throws<InvalidOperationException>();
+        await Assert.That(slot.Get(fixture)).IsNull();
+        await Assert.That(ReferenceEquals(recover(fixture), child)).IsTrue();
+        await Assert.That(Core.PropertyInjection.PropertyAssignment.ForOwnership(_ => null, child)(fixture)).IsNull();
+    }
+
+    [Test]
     public async Task ResolveAndCacheProperties_CachesInjectedProperties()
     {
         var context = CreateContext<ReusedDiscoveryInstanceTestClass>();
