@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using TUnit.Core.Data;
+using TUnit.Core.Enums;
 using TUnit.Core.Interfaces;
 
 namespace TUnit.Core;
@@ -42,6 +43,13 @@ internal class ClassDataSources
 
     public T Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)] T>(SharedType sharedType, Type testClassType, string key, DataGeneratorMetadata dataGeneratorMetadata)
     {
+        // Creating Nullable<T> directly would leave the property unset. Use the same
+        // constructor and sharing key as the non-generic property source.
+        if (dataGeneratorMetadata.Type == DataGeneratorType.Property && Nullable.GetUnderlyingType(typeof(T)) is { } underlying)
+        {
+            return (T) Get(sharedType, underlying, testClassType, key, dataGeneratorMetadata)!;
+        }
+
         return sharedType switch
         {
             SharedType.None => Create<T>(),

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using TUnit.Core.Enums;
 using TUnit.Core.Interfaces;
 using TUnit.Core.Interfaces.SourceGenerator;
 using TUnit.Engine.Services;
@@ -533,6 +534,23 @@ public class PropertyInjectorTests
         await injector.InjectPropertiesAsync(fixture, new(), null, new());
         await Assert.That(fixture.Child?.Number).IsEqualTo(42);
         await Assert.That(fixture.Explicit?.Number).IsEqualTo(42);
+        await Assert.That(fixture.ExplicitValue?.Number).IsEqualTo(42);
+        await Assert.That(fixture.GenericValue?.Number).IsEqualTo(42);
+        await Assert.That(fixture.GenericNullable?.Number).IsEqualTo(42);
+    }
+
+    [Test]
+    [Arguments(DataGeneratorType.ClassParameters)]
+    [Arguments(DataGeneratorType.TestParameters)]
+    public async Task Generic_Nullable_Class_Source_Preserves_Null_For_Parameters(DataGeneratorType target)
+    {
+        var method = CreateContext<NullableChildFixture>().Metadata.TestDetails.MethodMetadata;
+        var metadata = DataGeneratorMetadataCreator.CreateForReflectionDiscovery(method, target);
+        var source = new ClassDataSourceAttribute<ChildValue?>();
+        await using var rows = source.GetTypedDataRowsAsync(metadata).GetAsyncEnumerator();
+
+        await Assert.That(await rows.MoveNextAsync()).IsTrue();
+        await Assert.That(await rows.Current()).IsNull();
     }
 
     public sealed class NullableChildFixture
@@ -542,6 +560,15 @@ public class PropertyInjectorTests
 
         [ClassDataSource(typeof(ChildValue?))]
         public ChildValue? Explicit { get; set; }
+
+        [ClassDataSource(typeof(ChildValue))]
+        public ChildValue? ExplicitValue { get; set; }
+
+        [ClassDataSource<ChildValue>]
+        public ChildValue? GenericValue { get; set; }
+
+        [ClassDataSource<ChildValue?>]
+        public ChildValue? GenericNullable { get; set; }
     }
 
     public readonly struct ChildValue
