@@ -491,6 +491,69 @@ public class StaticPropertyHandlerCleanupTests
         }
     }
 
+    [Test]
+    public async Task Rejected_Discovery_Client_Is_Not_Returned_To_The_Next_Static_Fixture()
+    {
+        var fixture = new StatefulConsumer { Reject = true };
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(StatefulConsumer), PropertyName = "Consumer",
+            PropertyType = typeof(StatefulConsumer), InitializerAsync = () => Task.FromResult<object?>(fixture)
+        };
+        var first = CreateDiscoveryHandler();
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(first, metadata)).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Rejected client");
+        }
+        finally
+        {
+            await first.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        var rejected = fixture.Seen;
+        await Assert.That(rejected.DisposeCount).IsEqualTo(1);
+
+        fixture = new StatefulConsumer();
+        var second = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(second, metadata);
+            await Assert.That(ReferenceEquals(fixture.Seen, rejected)).IsFalse();
+            await Assert.That(fixture.Seen.DisposeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            await second.DisposeStaticPropertiesAsync([], []);
+        }
+        await Assert.That(fixture.Seen.DisposeCount).IsEqualTo(1);
+        await Assert.That(rejected.DisposeCount).IsEqualTo(1);
+    }
+
+    internal sealed class StatefulConsumer
+    {
+        internal bool Reject;
+        internal DiscoveryChild Seen = null!;
+        [StatefulSource]
+        public DiscoveryChild? Client
+        {
+            get => Reject ? null : Seen;
+            set
+            {
+                Seen = value!;
+                if (Reject) throw new InvalidOperationException("Rejected client");
+            }
+        }
+    }
+
+    internal sealed class StatefulSourceAttribute : DataSourceGeneratorAttribute<DiscoveryChild>
+    {
+        private DiscoveryChild? _client;
+        protected override IEnumerable<Func<DiscoveryChild>> GenerateDataSources(DataGeneratorMetadata dataGeneratorMetadata)
+        {
+            yield return () => _client ??= new DiscoveryChild();
+        }
+    }
+
     public sealed class SourceConsumer
     {
         [SourceWithClient]

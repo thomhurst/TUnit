@@ -176,7 +176,7 @@ internal static class PropertyInjectionPlanBuilder
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {
                         processedProperties.Add(property.Name);
-                        propertyDataSourcePairs.Add(new(property, readable, dataSourceAttr));
+                        propertyDataSourcePairs.Add(new(property, readable, CreateFactory(property, dataSourceAttr)));
                         break; // Only one data source per property
                     }
                 }
@@ -190,6 +190,11 @@ internal static class PropertyInjectionPlanBuilder
             ReflectionProperties = propertyDataSourcePairs.ToArray(),
             HasProperties = propertyDataSourcePairs.Count > 0
         };
+
+        // Use the attribute constructed during planning once. A source may keep a
+        // disposable client even in a private field, so never reuse it across resolutions.
+        static Func<IDataSourceAttribute> CreateFactory(PropertyInfo property, IDataSourceAttribute? first)
+            => () => Interlocked.Exchange(ref first, null) ?? (IDataSourceAttribute)property.GetCustomAttributes(typeof(IDataSourceAttribute), inherit: true)[0];
     }
 
     /// <summary>
@@ -226,15 +231,7 @@ internal static class PropertyInjectionPlanBuilder
 
 // The annotated declaration owns the data source, setter and cache key. Only reads
 // can use a different declaration when an override provides just the setter.
-internal readonly record struct ReflectedInjection(PropertyInfo Property, PropertyInfo? Readable, IDataSourceAttribute Template)
-{
-    // The plan is process-wide. Injecting into its cached attribute would let the
-    // next session read dependencies that the previous session already disposed.
-    internal IDataSourceAttribute CreateDataSource()
-        => PropertyInjectionCache.HasInjectableProperties(Template.GetType())
-            ? (IDataSourceAttribute)Property.GetCustomAttributes(Template.GetType(), inherit: true)[0]
-            : Template;
-}
+internal readonly record struct ReflectedInjection(PropertyInfo Property, PropertyInfo? Readable, Func<IDataSourceAttribute> CreateDataSource);
 
 /// <summary>
 /// Represents a plan for injecting properties into an object.
