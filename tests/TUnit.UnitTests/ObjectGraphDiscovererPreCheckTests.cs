@@ -187,6 +187,20 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task Override_Of_Obsolete_Getter_Preserves_Cancellation()
+    {
+        var discoverer = new ObjectGraphDiscoverer();
+        await Assert.That(() => discoverer.DiscoverNestedObjectGraph(new CancellationOverride()))
+            .Throws<OperationCanceledException>().WithMessage("Cancelled by the override");
+        if (InitializerPropertyRegistry.GetProperties(typeof(CancellationOverride)) is { } registered)
+        {
+            var getter = registered.Single(p => p.PropertyName == nameof(CancellationOverride.Child));
+            await Assert.That(() => getter.GetValue(new CancellationOverride()))
+                .Throws<OperationCanceledException>().WithMessage("Cancelled by the override");
+        }
+    }
+
+    [Test]
     public async Task ReadableOverrideRestoresExcludedSignature()
     {
         var leaf = new ReadableAgain();
@@ -761,6 +775,17 @@ public class ObjectGraphDiscovererPreCheckTests
     public class PrivateAccessorLeaf : PrivateAccessorOwner
     {
         public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    public class RemovedAccessor
+    {
+        public virtual IAsyncInitializer Child { [Obsolete("removed", true)] get; set; } = null!;
+    }
+
+    public sealed class CancellationOverride : RemovedAccessor, IAsyncInitializer
+    {
+        public override IAsyncInitializer Child => throw new OperationCanceledException("Cancelled by the override");
+        public Task InitializeAsync() => Task.CompletedTask;
     }
 
     private class CancellationParent : VirtualGetterBase, IAsyncInitializer

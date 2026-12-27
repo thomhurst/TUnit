@@ -133,8 +133,10 @@ internal static class PropertyInjectionPlanBuilder
                     (property.SetMethod?.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true &&
                      !property.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit"))) continue;
 
-                // Check for data source attributes, including inherited attributes
-                foreach (var attr in property.GetCustomAttributes(inherit: true))
+                // Looking past a hider for an inherited data source must not
+                // construct unrelated attributes on the hidden declaration.
+                var attributes = hidden ? property.GetCustomAttributes(typeof(IDataSourceAttribute), inherit: true) : property.GetCustomAttributes(inherit: true);
+                foreach (var attr in attributes)
                 {
                     if (attr is IDataSourceAttribute dataSourceAttr)
                     {

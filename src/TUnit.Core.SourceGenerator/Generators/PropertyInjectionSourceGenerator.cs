@@ -412,10 +412,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     // The replacement supplies the cached getter. Keep its original position
                     // ahead of older declarations with the same name but a different type.
                     hidden.Add((property.Name, propertyTypeName, false, owner));
-                    getterExpression = DeclaredProperty(owner, property.Name, propertyTypeName) + "?.GetValue(obj)";
+                    getterExpression = ReflectedInitializerGetter(owner, property.Name, propertyTypeName);
                 }
                 else if (OverridesObsoleteAccessor(getter))
-                    getterExpression = DeclaredProperty(owner, property.Name, propertyTypeName) + "?.GetValue(obj)";
+                    getterExpression = ReflectedInitializerGetter(owner, property.Name, propertyTypeName);
                 else
                     getterExpression = $"(({(requiresBaseCast ? current : typeSymbol).GloballyQualified()})obj).{IdentifierHelper.Escape(property.Name)}";
 
@@ -984,6 +984,13 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         context.AddSource(fileName, sb.ToString());
     }
+
+    // The delegate is also available directly from InitializerPropertyRegistry.
+    // Match a direct property read even when the engine never wraps this delegate.
+    private static string ReflectedInitializerGetter(string owner, string name, string type)
+        => "{ try { return " + DeclaredProperty(owner, name, type) + "?.GetValue(obj); } " +
+           "catch (global::System.Reflection.TargetInvocationException ex) when (ex.InnerException != null) " +
+           "{ global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw(); throw; } }";
 
     private static string DeclaredProperty(string owner, string name, string type, bool isStatic = false)
         => $"{owner}.GetProperty(\"{name}\", global::System.Reflection.BindingFlags.DeclaredOnly | " +

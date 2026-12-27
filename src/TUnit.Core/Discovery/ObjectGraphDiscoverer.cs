@@ -1285,11 +1285,11 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     PropertyName = property.Name,
                     PropertyType = property.PropertyType,
                     IsFallback = isFallback,
-                    GetValue = obj => ReadReplacement(property, obj)
+                    GetValue = obj => ReadReflectedGetter(property, obj)
                 };
         });
 
-    private static object? ReadReplacement(PropertyInfo property, object instance)
+    private static object? ReadReflectedGetter(PropertyInfo property, object instance)
     {
         try
         {
@@ -1416,7 +1416,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 if (StaticPropertyGraph.WasInjected(type, property.DeclaringType, property.Name, property.PropertyType))
                     continue;
                 if (graph != null && !graph.TryRead(obj, property)) continue;
-                var value = property.GetValue(obj);
+                var value = ReadReflectedGetter(property, obj);
                 if (value == null)
                 {
                     continue;

@@ -301,6 +301,8 @@ When using nested property injection, the `Shared` parameter controls object lif
 4. **Order Independence**: Don't rely on initialization order between sibling properties
 5. **Error Handling**: Initialization failures will fail the test with clear error messages
 6. **Keep getters nonblocking**. While discovering a static fixture, TUnit can delay another session's final release of a shared dependency until it knows which scope owns it. A getter that waits for that release can deadlock. If a sibling fails during injection, TUnit may still read a property to check whether its setter retained a shared value. Keep getters independent of sibling setup and put asynchronous coordination in `IAsyncInitializer.InitializeAsync` after discovery.
+7. **Return a stable dependency**. Give injected properties on static and nested fixtures a getter. Keep the same instance across reads so discovery, initialization and cleanup can refer to it.
+8. **Store disposable structs unchanged**. For a static fixture, TUnit can track both a value acquired during discovery and a different value returned by the getter. A replacement must own its resources independently. Changing even a tag while keeping the same disposable handle can cause two disposals. Keep the tag on the fixture or use a reference type for the resource.
 
 ### Advanced Scenarios
 

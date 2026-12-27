@@ -371,12 +371,20 @@ public class PropertyInjectorTests
         public int Number { set => throw new InvalidOperationException("Hidden property was assigned"); }
         [HiddenSource]
         public int Removed { [Obsolete("removed", true)] get; set; }
+        [Unrelated]
+        public int Ordinary { get; set; }
     }
 
     public sealed class HiddenSourceDerived : HiddenSourceBase
     {
         public new int Number { get; set; }
         public new int Removed { get; set; }
+        public new int Ordinary { get; set; }
+    }
+
+    public sealed class UnrelatedAttribute : Attribute
+    {
+        public UnrelatedAttribute() => throw new InvalidOperationException("Unrelated attribute was constructed");
     }
 
     public sealed class HiddenSourceAttribute : UntypedDataSourceGeneratorAttribute
