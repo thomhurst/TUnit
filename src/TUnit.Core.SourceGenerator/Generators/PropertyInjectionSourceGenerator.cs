@@ -623,6 +623,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         if (!hasDataSourceProperties && !hasInitializerProperties)
             return null;
 
+        // Both registrations emit typeof on the closed type, which may require an extern alias.
+        if (!CanReferenceType(compilationContext.Compilation, concreteType))
+            return null;
+
         return new ConcreteGenericTypeModel
         {
             ConcreteTypeFullyQualified = concreteType.GloballyQualified(),

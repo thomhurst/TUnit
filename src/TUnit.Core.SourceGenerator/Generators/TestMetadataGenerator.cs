@@ -5303,7 +5303,12 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                         if (!type.GetMembers(name).Any(m => m is IFieldSymbol || m is IMethodSymbol or IPropertySymbol && m.DeclaredAccessibility != Accessibility.Public))
                             continue;
 
-                        var dependency = $"[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"{name}\", typeof({type.GloballyQualified()}))]";
+                        // An intermediate base can require an extern alias. DynamicDependency accepts
+                        // its documentation ID without the T: prefix, including nested generic types.
+                        var target = !SymbolEqualityComparer.Default.Equals(type, fixture) && type.OriginalDefinition.GetDocumentationCommentId() is { } typeId
+                            ? $"{SymbolDisplay.FormatLiteral(typeId.Substring(2), quote: true)}, {SymbolDisplay.FormatLiteral(type.ContainingAssembly.Name, quote: true)}"
+                            : $"typeof({type.GloballyQualified()})";
+                        var dependency = $"[global::System.Diagnostics.CodeAnalysis.DynamicDependency({SymbolDisplay.FormatLiteral(name, quote: true)}, {target})]";
                         if ((preserved ??= new()).Add(dependency))
                             writer.AppendLine(dependency);
                     }

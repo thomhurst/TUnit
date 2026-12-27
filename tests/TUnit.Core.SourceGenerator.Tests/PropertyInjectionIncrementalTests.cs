@@ -58,6 +58,43 @@ public class PropertyInjectionIncrementalTests
     }
 
     [Test]
+    public async Task InheritedPropertyProvidersCompileWithAliasOnlyBaseClasses()
+    {
+        var library = CreateCompilation().WithAssemblyName("AliasLibrary").RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            using TUnit.Core;
+            namespace Library.@event;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                public static int Rows => 1;
+            }
+            public class Middle : Base { protected new static int Rows => 2; }
+            public class Outer<T>
+            {
+                public class Middle<U> : Base { protected new static int Rows => 3; }
+            }
+            """));
+        using var image = new MemoryStream();
+        var result = library.Emit(image);
+        await Assert.That(result.Success).IsTrue().Because(string.Join("\n", result.Diagnostics));
+
+        var reference = MetadataReference.CreateFromImage(image.ToArray()).WithAliases(["lib"]);
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddReferences(reference).AddSyntaxTrees(CSharpSyntaxTree.ParseText("""
+            extern alias lib;
+            using TUnit.Core;
+            public class Derived : lib::Library.@event.Middle { [Test] public void Verify() { } }
+            public class Nested : lib::Library.@event.Outer<string>.Middle<int> { [Test] public void Verify() { } }
+            """));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Library.event.Middle\", \"AliasLibrary\")");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Library.event.Outer`1.Middle`1\", \"AliasLibrary\")");
+    }
+
+    [Test]
     public async Task ClosedGenericWithPublicForwardersCompilesWhenOnlyTheAttributeClosesTheType()
     {
         const string source = """
