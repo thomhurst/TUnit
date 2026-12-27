@@ -12,6 +12,7 @@ internal sealed class DataRowScopeCollection
     private readonly object _lock = new();
     private readonly List<ScopeOwner> _owners = [];
     private readonly Dictionary<object, List<ScopeOwner>> _objects = new(Helpers.ReferenceEqualityComparer<object>.Instance);
+    private HashSet<ScopeOwner>? _deferredPropertyCleanup;
 
     internal ScopeOwner Register(object? scope)
     {
@@ -24,7 +25,7 @@ internal sealed class DataRowScopeCollection
     // A failed or replaced injection can leave a parent reachable only for cleanup.
     // Release its reference before any dependency scope, whether an alias releases
     // that scope during normal tracking or completion drains the remaining scopes.
-    internal void RegisterPropertyCleanup(IAsyncDisposable? cleanup, object instance, HashSet<object> children)
+    internal void RegisterPropertyCleanup(IAsyncDisposable? cleanup, object instance, HashSet<object> children, bool isReceiver = false)
     {
         var owner = cleanup == null ? null : new ScopeOwner(cleanup) { CleanupTarget = instance };
         lock (_lock)
@@ -32,8 +33,8 @@ internal sealed class DataRowScopeCollection
             // Reuse a DI parent's existing row scopes. Never acquire a second disposal
             // reference or bring a foreign row's scope into this cleanup.
             _objects.TryGetValue(instance, out var existing);
-            if (owner == null && existing == null) return;
-            ScopeOwner[] parents = owner == null ? existing!.Where(scope => scope.ReleasesDirectly(instance)).ToArray() : [owner];
+            if (owner == null && existing == null && (!isReceiver || instance is not IDisposable and not IAsyncDisposable)) return;
+            ScopeOwner[] parents = owner == null ? existing?.Where(scope => scope.ReleasesDirectly(instance)).ToArray() ?? [] : [owner];
             var dependencies = new HashSet<ScopeOwner>();
             if (owner != null) AddOwners(instance);
             foreach (var child in children) AddOwners(child);
@@ -41,6 +42,13 @@ internal sealed class DataRowScopeCollection
             if (owner != null) _owners.Add(owner);
             dependencies.ExceptWith(parents);
             MoveBeforeDependencies(_owners);
+            if (isReceiver)
+            {
+                // The tracker or an existing scope owns the receiver. Keep its assigned
+                // graph alive until ordered completion without taking another reference.
+                if (dependencies.Count != 0) (_deferredPropertyCleanup ??= []).UnionWith(dependencies);
+                return;
+            }
             foreach (var registered in _objects.Values) MoveBeforeDependencies(registered);
             if (existing == null) _objects.Add(instance, [owner!]);
 
@@ -108,10 +116,12 @@ internal sealed class DataRowScopeCollection
     {
         // Snapshot the source before locking the destination to avoid lock-order inversions.
         ScopeOwner[] owners;
+        ScopeOwner[]? deferred;
         KeyValuePair<object, ScopeOwner[]>[] objects;
         lock (scopes._lock)
         {
             owners = scopes._owners.ToArray();
+            deferred = scopes._deferredPropertyCleanup?.ToArray();
             objects = scopes._objects.Select(pair =>
                 new KeyValuePair<object, ScopeOwner[]>(pair.Key, pair.Value.ToArray())).ToArray();
         }
@@ -120,6 +130,7 @@ internal sealed class DataRowScopeCollection
         lock (_lock)
         {
             _owners.AddRange(owners);
+            if (deferred != null) (_deferredPropertyCleanup ??= []).UnionWith(deferred);
             foreach (var pair in objects)
             {
                 if (!_objects.TryGetValue(pair.Key, out var registered))
@@ -134,7 +145,11 @@ internal sealed class DataRowScopeCollection
     {
         ScopeOwner[] owners;
         lock (_lock)
-            owners = _objects.TryGetValue(instance, out var registered) ? registered.ToArray() : [];
+        {
+            if (!_objects.TryGetValue(instance, out var registered) || _deferredPropertyCleanup != null && registered.Exists(_deferredPropertyCleanup.Contains))
+                return new ValueTask<List<Exception>?>(exceptions);
+            owners = registered.ToArray();
+        }
         // A failed assignment can put a parent on a dependency's release list.
         // If either scope has other roots, releasing an alias would close them
         // early. Let direct releases or ordered row completion drain this chain.

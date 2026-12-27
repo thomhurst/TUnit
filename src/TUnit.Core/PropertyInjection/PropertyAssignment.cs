@@ -84,6 +84,15 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
             else if (item is IDisposable or IAsyncDisposable)
                 events.GetOrCreateDataRowScopes().RegisterPropertyCleanup(ObjectTracker.RetainForRowCleanup(item), item, dependencies);
         }
+
+        // A setter may have stored the value before throwing. Its receiver can be
+        // untracked later than an argument alias of any dependency in this graph.
+        if (events.DataRowScopes is { } scopes)
+        {
+            var affected = graph[graph.Count - 1].Dependencies;
+            affected.Add(value);
+            scopes.RegisterPropertyCleanup(null, instance, affected, isReceiver: true);
+        }
     }
 
     // A scope owning the parent must not claim an injected child via an alias.

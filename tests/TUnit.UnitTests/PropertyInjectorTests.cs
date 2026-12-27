@@ -1327,6 +1327,68 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Rejected_Or_Displaced_Value_Outlives_Its_Receiver(bool scopedReceiver, bool displaced)
+    {
+        var host = new ReceiverHost();
+        var child = new GraphChild { Injected = new(), Service = new() };
+        var unrelated = new GraphDependency();
+        var context = CreateContext<PropertyInjectorTests>();
+        var scopes = context.InternalEvents.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(unrelated), unrelated);
+        scopes.RegisterObject(scopes.Register(child.Service), child.Service);
+        if (scopedReceiver) scopes.RegisterObject(scopes.Register(host.Receiver), host.Receiver);
+        // A nested receiver is untracked after the argument alias. An unreachable
+        // scoped receiver instead relies on the ordering of row completion.
+        context.TestDetails.TestMethodArguments = scopedReceiver ? [child.Injected, unrelated] : [child.Injected, unrelated, host];
+        var slot = new Core.PropertyInjection.PropertyAssignment((instance, value) =>
+        {
+            ((CleanupReceiver)instance).Stored ??= (GraphChild?)value;
+            if (!displaced) throw new InvalidOperationException();
+        });
+        if (displaced)
+        {
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, host.Receiver, child, context.InternalEvents);
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, host.Receiver, null, context.InternalEvents);
+        }
+        else
+        {
+            await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, host.Receiver, child, context.InternalEvents)).Throws<InvalidOperationException>();
+        }
+
+        context.InternalEvents.DataRowScopes = scopes.Clone();
+        var tracker = new Core.Tracking.ObjectTracker(new(), GlobalContext.Current.Disposer);
+        tracker.TrackObjects(context);
+        await tracker.UntrackObjects(context);
+        var unrelatedReleases = unrelated.DisposeCount;
+        await context.InternalEvents.DataRowScopes.CompleteAsync();
+        await scopes.CompleteAsync();
+        await Assert.That(unrelatedReleases).IsEqualTo(1);
+        await Assert.That((host.Receiver.DisposeCount, host.Receiver.ChildWasAlive)).IsEqualTo((1, true));
+        await child.AssertDisposedAsync();
+    }
+
+    public sealed class ReceiverHost
+    {
+        [ClassDataSource<CleanupReceiver>] public CleanupReceiver Receiver { get; set; } = new();
+    }
+
+    public sealed class CleanupReceiver : IDisposable
+    {
+        public GraphChild? Stored;
+        public int DisposeCount;
+        public bool ChildWasAlive;
+        public void Dispose()
+        {
+            DisposeCount++;
+            ChildWasAlive = Stored?.DisposeCount == 0;
+        }
+    }
+
+    [Test]
     public async Task Aliased_Arguments_Release_Both_Assignments_And_Their_Dependencies()
     {
         var fixture = new RetiredGraphFixture();
