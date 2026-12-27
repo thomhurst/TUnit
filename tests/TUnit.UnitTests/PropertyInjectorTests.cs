@@ -412,6 +412,7 @@ public class PropertyInjectorTests
             await service.PrepareTestAsync(context);
             await service.InitializeTestObjectsAsync(context, default);
             await Assert.That(fixture.Assigned).IsNotNull();
+            await AssertMetadataGetter(fixture);
             var discoverer = new Core.Discovery.ObjectGraphDiscoverer();
             discoverer.DiscoverStaticPropertyTrackableObjects(fixture, default);
             var restored = new RestoredOverride { Child = new() };
@@ -421,6 +422,26 @@ public class PropertyInjectorTests
         {
             await service.CleanupTestAsync(context);
         }
+    }
+
+    [Test]
+    public async Task Property_Metadata_Reads_The_Recorded_Nested_Assignment()
+    {
+        var fixture = new RemovedGetter();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await AssertMetadataGetter(fixture);
+    }
+
+    private static async Task AssertMetadataGetter(RemovedGetter fixture)
+    {
+        var child = (RecordedDependency)fixture.Assigned!;
+        await Assert.That(ReferenceEquals(child.Property.Getter(fixture), child)).IsTrue();
+    }
+
+    private sealed class RecordedDependency(PropertyMetadata property) : ExternalObjectOwnershipTests.Initializer
+    {
+        public PropertyMetadata Property => property;
     }
 
     public class VirtualSource
@@ -435,7 +456,7 @@ public class PropertyInjectorTests
         {
             var property = (PropertyMetadata)metadata.MembersToGenerate.Single();
             var parent = metadata.TestInformation?.Class.Type == typeof(RemovedGetter) ? new RemovedGetter() : new VirtualSource();
-            yield return () => [property.Getter(parent) ?? new ExternalObjectOwnershipTests.Initializer()];
+            yield return () => [property.Getter(parent) ?? new RecordedDependency(property)];
         }
     }
 
@@ -915,6 +936,104 @@ public class PropertyInjectorTests
 
         [ClassDataSource<RestoredGetter<int>>]
         public RestoredGetter<int>? Restored { get; set; }
+    }
+
+    [Test]
+    public async Task Concurrent_Assignments_Keep_The_Final_Stored_Value()
+    {
+        var fixture = new object();
+        object? stored = null;
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, value) =>
+        {
+            stored = value;
+            Thread.Yield();
+            if (!ReferenceEquals(stored, value)) throw new InvalidOperationException("Setters overlapped");
+        });
+
+        Parallel.For(0, 1000, i => slot.Set(fixture, i));
+        await Assert.That(ReferenceEquals(slot.Get(fixture), stored)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Assignment_Leaves_The_Dependency_Alive_For_Another_Owner(bool external)
+    {
+        var owner = new DataRowScopeCollection();
+        var fixture = new ThrowingOverride
+        {
+            OnAssign = child =>
+            {
+                if (external) owner.RegisterObject(owner.Register(child), child);
+                else owner.Register(Core.Tracking.ObjectTracker.RetainForRowCleanup(child));
+            }
+        };
+        var events = new TestContextEvents();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        try
+        {
+            await Assert.That(() => injector.InjectPropertiesAsync(fixture, new(), null, events)).Throws<InvalidOperationException>();
+            await Assert.That(Core.Tracking.ObjectTracker.IsShared(fixture.Peek()!)).IsEqualTo(!external);
+            if (events.DataRowScopes is { } scopes) await scopes.CompleteAsync();
+            await Assert.That(fixture.Peek()!.DisposeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            await owner.CompleteAsync();
+        }
+        await Assert.That(fixture.Peek()!.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Retired_Getter_Assignment_Releases_The_Argument_Dependency(bool scopedParent)
+    {
+        var fixture = new ThrowingOverride { ExposeAlias = scopedParent };
+        var context = CreateContext<object>();
+        context.TestDetails.TestMethodArguments = [fixture];
+        if (scopedParent)
+        {
+            var scopes = context.InternalEvents.GetOrCreateDataRowScopes();
+            scopes.RegisterObject(scopes.Register(fixture), fixture);
+        }
+        ObjectLifecycleService? service = null;
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), "session"));
+        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+        var previous = TestContext.Current;
+        try
+        {
+            var failure = await Assert.That(() => new TestArgumentRegistrationService(service).RegisterTestArgumentsAsync(context).AsTask()).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Setter failed");
+            await Assert.That(fixture.Peek()!.DisposeCount).IsEqualTo(0);
+            await Assert.That(fixture.Peek()!.InitializeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            TestContext.Current = previous;
+            await service.CleanupTestAsync(context);
+            if (context.InternalEvents.DataRowScopes is { } scopes) await scopes.CompleteAsync();
+        }
+        await Assert.That(fixture.Peek()!.DisposeCount).IsEqualTo(1);
+    }
+
+    public sealed class ThrowingOverride : ObsoleteGetterInjectionTests.BaseFixture, IDisposable
+    {
+        public bool ExposeAlias;
+        public Action<ObsoleteGetterInjectionTests.Dependency>? OnAssign;
+        public IAsyncInitializer? Alias => ExposeAlias ? Stored : null;
+        public override ObsoleteGetterInjectionTests.Dependency? Child
+        {
+            [Obsolete("Retired", true)] get => throw new InvalidOperationException("Retired getter was invoked");
+            set
+            {
+                Stored = value;
+                OnAssign?.Invoke(value!);
+                throw new InvalidOperationException("Setter failed");
+            }
+        }
+
+        public void Dispose() { }
     }
 
     [Test]

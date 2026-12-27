@@ -240,7 +240,7 @@ internal static class DataGeneratorMetadataCreator
         object? testClassInstance = null,
         TestContextEvents? events = null,
         ConcurrentDictionary<string, object?>? objectBag = null)
-        => CreateForPropertyInjection(property, containingType, methodMetadata, dataSource, testSessionId, testContext, testClassInstance, events, objectBag, property);
+        => CreateForPropertyInjection(property, containingType, methodMetadata, dataSource, testSessionId, testContext, testClassInstance, events, objectBag, property.CanRead ? property.GetValue : null);
 
     [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access",
         Justification = "This method is only used in reflection mode. In AOT/source-gen mode, property injection uses compile-time generated PropertyMetadata.")]
@@ -257,7 +257,7 @@ internal static class DataGeneratorMetadataCreator
         object? testClassInstance,
         TestContextEvents? events,
         ConcurrentDictionary<string, object?>? objectBag,
-        PropertyInfo? readableProperty)
+        Func<object, object?>? getter)
     {
         var propertyMetadata = new PropertyMetadata
         {
@@ -266,7 +266,7 @@ internal static class DataGeneratorMetadataCreator
             ClassMetadata = GetClassMetadataForType(containingType),
             Type = property.PropertyType,
             ReflectionInfo = property,
-            Getter = parent => readableProperty is { CanRead: true } readable ? readable.GetValue(parent) : null,
+            Getter = parent => getter?.Invoke(parent!),
             ContainingTypeMetadata = GetClassMetadataForType(containingType)
         };
 

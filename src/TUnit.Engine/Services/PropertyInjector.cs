@@ -300,7 +300,7 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(metadata.PropertyType, resolvedValue);
 
         // Set the property value
-        metadata.SetProperty(instance, resolvedValue);
+        PropertyAssignment.Assign(metadata.SetProperty, instance, resolvedValue, events);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -361,7 +361,7 @@ internal sealed class PropertyInjector
         // doesn't know the data source type (e.g., custom data sources).
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
-        propertySetter(instance, resolvedValue);
+        PropertyAssignment.Assign(propertySetter, instance, resolvedValue, events);
     }
 
     // Test-class registration caches its values separately. Static and nested
@@ -621,7 +621,7 @@ internal sealed class PropertyInjector
                 context.Instance,
                 context.Events,
                 context.ObjectBag,
-                context.ReadableProperty);
+                context.PropertyGetter);
         }
 
         throw new InvalidOperationException("Cannot create data generator metadata: no property information available");

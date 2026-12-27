@@ -378,6 +378,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         void FindInjected(object value, int depth)
         {
             if (!CheckRecursionDepth(value, depth) || !MayHaveNestedObjects(value.GetType())) return;
+            PropertyAssignment.IncludeFailedAssignments(value, injected);
             TraverseInjectableProperties(value, AddInjected, FindInjected, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
             TraverseInitializerProperties(value, Visit, FindInjected, depth, default, retainPartialGraphOnError);
         }

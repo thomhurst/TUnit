@@ -25,7 +25,7 @@ internal sealed class PropertyInitializationContext
     /// Property info and data source for reflection mode.
     /// </summary>
     public PropertyInfo? PropertyInfo { get; init; }
-    public PropertyInfo? ReadableProperty { get; init; }
+    public Func<object, object?>? PropertyGetter { get; init; }
 
     /// <summary>
     /// Data source attribute for the property.
@@ -136,7 +136,7 @@ internal sealed class PropertyInitializationContext
         {
             Instance = instance,
             PropertyInfo = injection.Property,
-            ReadableProperty = injection.Readable,
+            PropertyGetter = injection.Getter,
             DataSource = injection.CreateDataSource(),
             PropertyName = injection.Property.Name,
             PropertyType = injection.Property.PropertyType,
@@ -191,7 +191,7 @@ internal sealed class PropertyInitializationContext
         {
             Instance = PlaceholderInstance.Instance,
             PropertyInfo = injection.Property,
-            ReadableProperty = injection.Readable,
+            PropertyGetter = injection.Getter,
             DataSource = injection.CreateDataSource(),
             PropertyName = injection.Property.Name,
             PropertyType = injection.Property.PropertyType,
