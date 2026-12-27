@@ -949,6 +949,53 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Static_Value_Tracks_The_Actual_Resource_Inside_An_Equal_Wrapper(bool replace)
+    {
+        var fixture = new WrapperFixture(replace);
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "Wrapper" + replace,
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            });
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(ReferenceEquals(fixture.Input.Inner.Counter, fixture.Resource.Inner.Counter)).IsEqualTo(!replace);
+        await Assert.That(fixture.Input.Inner.Counter.DisposeCount).IsEqualTo(1);
+        await Assert.That(fixture.Resource.Inner.Counter.DisposeCount).IsEqualTo(1);
+    }
+
+    public sealed class WrapperFixture(bool replace)
+    {
+        internal WrappedValue Input;
+        [MethodDataSource(nameof(Create))]
+        public WrappedValue Resource
+        {
+            get;
+            set
+            {
+                Input = value;
+                field = replace ? Create() : value;
+            }
+        }
+        public static WrappedValue Create() => new(new(new()));
+    }
+
+    public readonly struct WrappedValue(DiscoveryValue inner) : IAsyncDiscoveryInitializer, IDisposable
+    {
+        internal readonly DiscoveryValue Inner = inner;
+        public Task InitializeAsync() => Inner.InitializeAsync();
+        public void Dispose() => Inner.Dispose();
+    }
+
+    [Test]
     public async Task Repeated_Static_Discovery_Uses_One_Box_Per_Unchanged_Value()
     {
         var fixture = new ValueBranchFixture();

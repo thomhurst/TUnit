@@ -5,6 +5,7 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using TUnit.Core.Extensions;
 using TUnit.Core.Interfaces;
@@ -215,6 +216,43 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             private readonly record struct Entry(object Snapshot, object Value);
             private ConcurrentDictionary<object, ConcurrentDictionary<object, Entry[]>>? _parents;
 
+            // Mono can delegate nested comparisons to user Equals overrides. Probe that
+            // behavior once and keep the runtime's content comparison where available.
+            private static readonly bool UsesFieldEquality = RuntimeHelpers.Equals(ValueTuple.Create<object>(1), ValueTuple.Create<object>(1));
+
+            [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Only the Mono fallback inspects live instance fields. Native AOT compares the boxed contents directly.")]
+            private static bool SameValue(object? left, object? right)
+            {
+                if (!UsesFieldEquality) return RuntimeHelpers.Equals(left, right);
+                if (ReferenceEquals(left, right)) return true;
+                if (left == null || right == null || left.GetType() != right.GetType()) return false;
+                var type = left.GetType();
+                if (type.IsPrimitive || type.IsEnum) return RuntimeHelpers.Equals(left, right);
+                // Keep the runtime comparison for data reflection cannot fully describe.
+                var fields = type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var compareLayout = fields.Length == 0;
+#if NET8_0_OR_GREATER
+                compareLayout |= type.IsDefined(typeof(InlineArrayAttribute), false);
+#endif
+                foreach (var field in fields)
+                {
+#if NET8_0_OR_GREATER
+                    // Mono aborts when either GetValue or runtime equality reads a function pointer.
+                    if (field.FieldType.IsFunctionPointer)
+                        throw new NotSupportedException($"Cannot compare static fixture values containing function pointer '{type.Name}.{field.Name}' on Mono.");
+#endif
+                    if (field.FieldType.IsPointer || field.IsDefined(typeof(FixedBufferAttribute), false))
+                    {
+                        compareLayout = true;
+                        continue;
+                    }
+                    var a = field.GetValue(left);
+                    var b = field.GetValue(right);
+                    if (field.FieldType.IsValueType ? !SameValue(a, b) : !ReferenceEquals(a, b)) return false;
+                }
+                return !compareLayout || RuntimeHelpers.Equals(left, right);
+            }
+
             internal object Remember(object target, object slot, object value)
             {
                 var parents = LazyInitializer.EnsureInitialized(ref _parents, static () => new(ReferenceComparer))!;
@@ -223,10 +261,10 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 {
                     var previous = slots.GetOrAdd(slot, Array.Empty<Entry>());
                     foreach (var box in previous)
-                        if (ReferenceEquals(box.Value, value) || System.Runtime.CompilerServices.RuntimeHelpers.Equals(box.Snapshot, value)) return box.Value;
+                        if (ReferenceEquals(box.Value, value) || SameValue(box.Snapshot, value)) return box.Value;
                     // InitializeAsync can mutate the leased box while the property
                     // continues to return its original, unchanged value.
-                    var snapshot = System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(value);
+                    var snapshot = RuntimeHelpers.GetObjectValue(value);
                     if (slots.TryUpdate(slot, [.. previous, new Entry(snapshot!, value)], previous)) return value;
                 }
             }
