@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using TUnit.Core.Discovery;
 using TUnit.Core.Tracking;
 
 namespace TUnit.Core.PropertyInjection;
@@ -7,16 +8,29 @@ namespace TUnit.Core.PropertyInjection;
 // setter. Each affected slot tracks its assignments without rooting the fixtures.
 internal sealed class PropertyAssignment(Action<object, object?> setter)
 {
-    private readonly ConditionalWeakTable<object, StrongBox<object?>> _values = new();
+    private sealed class Slot
+    {
+        internal object? Value;
+        internal WeakReference<TestContextEvents>? Row;
+    }
+
+    private readonly ConditionalWeakTable<object, Slot> _values = new();
     private static readonly ConditionalWeakTable<object, List<WeakReference<object>>> FailedAssignments = new();
 
-    internal void Set(object instance, object? value)
+    internal void Set(object instance, object? value) => Set(instance, value, null);
+
+    private object? Set(object instance, object? value, TestContextEvents? events)
     {
         var box = _values.GetValue(instance, static _ => new());
         lock (box)
         {
             setter(instance, value);
+            // Aliased arguments can resolve two transients before either setter
+            // runs. Only recover a previous assignment made by this same row.
+            var previous = events != null && box.Row?.TryGetTarget(out var row) == true && ReferenceEquals(row, events) ? box.Value : null;
+            box.Row = events == null ? null : new(events);
             Volatile.Write(ref box.Value, value);
+            return ReferenceEquals(previous, value) ? null : previous;
         }
     }
 
@@ -24,29 +38,54 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
 
     internal static void Assign(Action<object, object?> setter, object instance, object? value, TestContextEvents events)
     {
-        try
+        if (setter.Target is not PropertyAssignment slot)
         {
             setter(instance, value);
+            return;
         }
-        catch when (setter.Target is PropertyAssignment && value is IDisposable or IAsyncDisposable)
+
+        object? previous;
+        try
         {
-            RetainFailedAssignment(instance, value, events);
+            previous = slot.Set(instance, value, events);
+        }
+        catch when (value != null)
+        {
+            RetainForCleanup(instance, value, events);
             throw;
         }
+        if (previous != null) RetainForCleanup(instance, previous, events);
     }
 
-    private static void RetainFailedAssignment(object instance, object value, TestContextEvents events)
+    private static void RetainForCleanup(object instance, object value, TestContextEvents events)
     {
-        // The retired getter cannot expose this dependency to normal tracking.
-        // The row (or static session) still releases its reference on failure.
-        if (!ObjectTracker.IsExternallyOwned(value))
-            events.GetOrCreateDataRowScopes().Register(ObjectTracker.RetainForRowCleanup(value));
-
         var failed = FailedAssignments.GetValue(instance, static _ => new());
         lock (failed)
         {
             failed.RemoveAll(reference => !reference.TryGetTarget(out var existing) || ReferenceEquals(existing, value));
             failed.Add(new(value));
+        }
+
+        // The retired getter no longer exposes this graph to normal tracking.
+        // Keep the original setup error even if a nested getter also fails.
+        var graph = new ObjectGraphDiscoverer().DiscoverTrackableObjectGraph(value, default, retainPartialGraphOnError: true);
+        var seen = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
+        var retained = new List<(int Level, object Value)>();
+        for (var i = 0; i < graph.Count; i++)
+        foreach (var item in graph.Values[i])
+        {
+            if (!seen.Add(item)) continue;
+            foreach (var owner in ExternalObjectOwnership.FindOwners(item))
+                owner.CaptureOwnershipFor(item, [], retainPartialGraphOnError: true);
+            if (item is IDisposable or IAsyncDisposable && !ObjectTracker.IsExternallyOwned(item))
+                retained.Add((i, item));
+        }
+
+        // Register leaves first so each parent can release before its dependencies.
+        for (var i = retained.Count - 1; i >= 0; i--)
+        {
+            var (level, item) = retained[i];
+            events.GetOrCreateDataRowScopes().RegisterPropertyCleanup(ObjectTracker.RetainForRowCleanup(item), item, graph, level);
         }
     }
 

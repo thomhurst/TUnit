@@ -21,6 +21,31 @@ internal sealed class DataRowScopeCollection
         return owner;
     }
 
+    // A failed or replaced injection can leave a parent reachable only for cleanup.
+    // Release its reference before any dependency scope, whether an alias releases
+    // that scope during normal tracking or completion drains the remaining scopes.
+    internal void RegisterPropertyCleanup(IAsyncDisposable cleanup, object instance, SortedList<int, HashSet<object>> graph, int level)
+    {
+        var owner = new ScopeOwner(cleanup);
+        lock (_lock)
+        {
+            var dependencies = new HashSet<ScopeOwner>();
+            if (_objects.TryGetValue(instance, out var existing)) dependencies.UnionWith(existing);
+            for (var i = level + 1; i < graph.Count; i++)
+            foreach (var child in graph.Values[i])
+                if (_objects.TryGetValue(child, out var owners)) dependencies.UnionWith(owners);
+
+            var index = _owners.FindIndex(dependencies.Contains);
+            _owners.Insert(index < 0 ? _owners.Count : index, owner);
+            foreach (var registered in _objects.Values)
+            {
+                var before = registered.FindIndex(dependencies.Contains);
+                if (before >= 0) registered.Insert(before, owner);
+            }
+            if (existing == null) _objects.Add(instance, [owner]);
+        }
+    }
+
     // A scope resolving several objects is released at the first object's graph depth;
     // subsequent releases share the same once-only owner.
     internal void RegisterObject(ScopeOwner owner, object? instance)

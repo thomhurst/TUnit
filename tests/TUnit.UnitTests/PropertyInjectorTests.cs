@@ -990,7 +990,7 @@ public class PropertyInjectorTests
     public async Task Failed_Retired_Getter_Assignment_Releases_The_Argument_Dependency(bool scopedParent)
     {
         var fixture = new ThrowingOverride { ExposeAlias = scopedParent };
-        var context = CreateContext<object>();
+        var context = CreateContext<PropertyInjectorTests>();
         context.TestDetails.TestMethodArguments = [fixture];
         if (scopedParent)
         {
@@ -1034,6 +1034,140 @@ public class PropertyInjectorTests
         }
 
         public void Dispose() { }
+    }
+
+    [Test]
+    public async Task Replaying_A_Setter_Does_Not_Take_Ownership_From_Another_Row()
+    {
+        var fixture = new object();
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => { });
+        var first = new GraphDependency();
+        var second = new GraphDependency();
+        var row = new TestContextEvents();
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, first, new());
+        Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, second, row);
+        if (row.DataRowScopes is { } scopes) await scopes.CompleteAsync();
+        await Assert.That(first.DisposeCount).IsEqualTo(0);
+        await Assert.That(ReferenceEquals(slot.Get(fixture), second)).IsTrue();
+    }
+
+    [Test]
+    public async Task Releasing_A_Service_Alias_First_Releases_The_Failed_Assignment()
+    {
+        var child = new GraphChild { Injected = new(), Service = new() };
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(child.Service), child.Service);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), child, events)).Throws<InvalidOperationException>();
+        await scopes.ReleaseAsync(child.Service);
+        await scopes.CompleteAsync();
+        await child.AssertDisposedAsync();
+    }
+
+    [Test]
+    public async Task Aliased_Arguments_Release_Both_Assignments_And_Their_Dependencies()
+    {
+        var fixture = new RetiredGraphFixture();
+        var context = CreateContext<PropertyInjectorTests>();
+        context.TestDetails.TestMethodArguments = [fixture, fixture];
+        ObjectLifecycleService? service = null;
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), "session"));
+        service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+        var previous = TestContext.Current;
+        try
+        {
+            await new TestArgumentRegistrationService(service).RegisterTestArgumentsAsync(context);
+            await Assert.That(fixture.Assigned.Count).IsEqualTo(2);
+            await Assert.That(fixture.Assigned[0].DisposeCount).IsEqualTo(0);
+            await Assert.That(fixture.Assigned[1].DisposeCount).IsEqualTo(0);
+        }
+        finally
+        {
+            TestContext.Current = previous;
+            await service.CleanupTestAsync(context);
+            if (context.InternalEvents.DataRowScopes is { } scopes) await scopes.CompleteAsync();
+        }
+        foreach (var child in fixture.Assigned) await child.AssertDisposedAsync();
+    }
+
+    public class GraphFixture
+    {
+        [ClassDataSource<GraphChild>]
+        public virtual GraphChild? Child { get; set; }
+    }
+
+    public sealed class RetiredGraphFixture : GraphFixture
+    {
+        private readonly TaskCompletionSource _both = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _resolving;
+        public readonly List<GraphChild> Assigned = [];
+        public bool Throw;
+
+        internal Task WaitForBothAsync()
+        {
+            if (Interlocked.Increment(ref _resolving) == 2) _both.TrySetResult();
+            return _both.Task.WaitAsync(TimeSpan.FromMinutes(2));
+        }
+
+        public override GraphChild? Child
+        {
+            [Obsolete("Retired", true)] get => throw new InvalidOperationException("Retired getter was invoked");
+            set
+            {
+                Assigned.Add(value!);
+                value!.ThrowOnRead = Throw;
+                if (Throw) throw new InvalidOperationException("Setter failed");
+            }
+        }
+    }
+
+    public sealed class GraphChild : IAsyncDiscoveryInitializer, IDisposable
+    {
+        [ClassDataSource<GraphDependency>]
+        public GraphDependency Injected { get; set; } = null!;
+
+        [ScopedDependency]
+        public GraphDependency Service { get; set; } = null!;
+
+        public int DisposeCount;
+        private bool _disposedWithDependencies;
+        public bool ThrowOnRead;
+        public int ReadFailures;
+        public IAsyncInitializer? Other
+        {
+            get
+            {
+                if (!ThrowOnRead) return null;
+                ReadFailures++;
+                throw new InvalidOperationException("Cleanup traversal failed");
+            }
+        }
+
+        // Make both registrations resolve their own value before either reaches the setter.
+        public Task InitializeAsync() => TestContext.Current?.TestDetails.TestMethodArguments is [RetiredGraphFixture fixture, _]
+            ? fixture.WaitForBothAsync() : Task.CompletedTask;
+
+        public void Dispose()
+        {
+            DisposeCount++;
+            _disposedWithDependencies = Injected.DisposeCount == 0 && Service.DisposeCount == 0;
+        }
+
+        internal async Task AssertDisposedAsync()
+            => await Assert.That((DisposeCount, Injected.DisposeCount, Service.DisposeCount, _disposedWithDependencies)).IsEqualTo((1, 1, 1, true));
+    }
+
+    public sealed class GraphDependency : IDisposable
+    {
+        public int DisposeCount;
+        public void Dispose() => DisposeCount++;
+    }
+
+    public sealed class ScopedDependencyAttribute : DependencyInjectionDataSourceAttribute<GraphDependency>
+    {
+        public override GraphDependency CreateScope(DataGeneratorMetadata metadata) => new();
+        public override object Create(GraphDependency scope, Type type) => scope;
     }
 
     [Test]

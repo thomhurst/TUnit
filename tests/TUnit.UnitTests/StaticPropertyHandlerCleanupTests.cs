@@ -173,6 +173,28 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Failed_Retired_Getter_Assignment_Releases_The_Child_Before_Its_Dependencies()
+    {
+        var fixture = new PropertyInjectorTests.RetiredGraphFixture { Throw = true };
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "ThrowingGraph", PropertyType = fixture.GetType(),
+                InitializerAsync = () => Task.FromResult<object?>(fixture)
+            })).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Setter failed");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await fixture.Assigned.Single().AssertDisposedAsync();
+        await Assert.That(fixture.Assigned.Single().ReadFailures).IsGreaterThan(0);
+    }
+
+    [Test]
     public async Task Static_Fixture_Uses_The_Private_Provider_On_The_Declaring_Type()
     {
         var fixture = new InheritedProvider();
