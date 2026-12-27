@@ -171,25 +171,21 @@ public class PropertyInjectorTests
     public async Task Legacy_Setter_Override_Keeps_The_Inherited_Initializer()
     {
         var fixture = new SetterOverride();
+        // Use the generated initializer for the base slot. Only the injection
+        // metadata is legacy, with the derived type and no getter delegate.
         PropertySourceRegistry.Register(typeof(SetterOverride), new InitializerSource(typeof(SetterOverride)));
-        InitializerPropertyRegistry.Register(typeof(SetterOverride),
-        [
-            new()
-            {
-                DeclaringType = typeof(VirtualInitializer), PropertyName = nameof(VirtualInitializer.Child), PropertyType = typeof(IAsyncInitializer),
-                GetValue = obj => ((VirtualInitializer)obj).Child
-            }
-        ]);
 
         var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
         await Assert.That(fixture.Reads).IsEqualTo(1);
         await Assert.That(ReferenceEquals(graph[1].Single(), fixture.Stored)).IsTrue();
     }
 
-    private class VirtualInitializer
+    internal class VirtualInitializer : IAsyncInitializer
     {
+        public Task InitializeAsync() => Task.CompletedTask;
         internal int Reads;
         internal IAsyncInitializer Stored = new ExternalObjectOwnershipTests.Initializer();
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
         public virtual IAsyncInitializer Child
         {
             get { Reads++; return Stored; }
