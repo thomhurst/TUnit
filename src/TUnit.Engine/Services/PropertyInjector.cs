@@ -265,7 +265,7 @@ internal sealed class PropertyInjector
         var getter = metadata.GetOrCreateGetter();
         // A hand-written source can supply a setter for an unannotated property.
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
-        if (getter == null && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName)
+        if (getter == null && !IsScalar(metadata.PropertyType) && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
         if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is { } existing)
         {
@@ -341,8 +341,8 @@ internal sealed class PropertyInjector
         CancellationToken cancellationToken)
     {
         var property = injection.Property;
-        if (injection.Getter == null) throw MissingGetter(instance, property.Name);
-        if (!property.PropertyType.IsValueType && injection.Getter(instance) is { } existing)
+        if (injection.Getter == null && !IsScalar(property.PropertyType)) throw MissingGetter(instance, property.Name);
+        if (!property.PropertyType.IsValueType && injection.Getter?.Invoke(instance) is { } existing)
         {
             events.StaticPropertyRead?.Invoke(instance, existing);
             return;
@@ -369,6 +369,13 @@ internal sealed class PropertyInjector
         events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Getter);
         propertySetter(instance, resolvedValue);
         events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
+    }
+
+    // A write-only setter can consume a scalar without hiding a dependency from cleanup.
+    private static bool IsScalar(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type.IsEnum || TUnit.Core.Discovery.ObjectGraphDiscoverer.IsSimpleValue(type);
     }
 
     // Test-class registration caches its values separately. Static and nested

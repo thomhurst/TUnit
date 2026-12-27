@@ -23,6 +23,30 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Write_Only_Scalars_Are_Assigned_Without_A_Tracking_Getter()
+    {
+        var fixture = new ScalarDestination();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+
+        await Assert.That(fixture.ReceivedNumber).IsEqualTo(42);
+        await Assert.That(fixture.ReceivedText).IsEqualTo("ready");
+        await Assert.That(fixture.ReceivedOptional).IsEqualTo(17);
+    }
+
+    // Exercise the reflection injector without generating a getter for a set-only member.
+    private sealed class ScalarDestination
+    {
+        internal int ReceivedNumber;
+        internal string? ReceivedText;
+        internal int? ReceivedOptional;
+
+        [Arguments(42)] public int Number { set => ReceivedNumber = value; }
+        [Arguments("ready")] public string Text { set => ReceivedText = value; }
+        [Arguments(17)] public int? Optional { set => ReceivedOptional = value; }
+    }
+
+    [Test]
     public async Task ResolveAndCacheProperties_CachesInjectedProperties()
     {
         var context = CreateContext<ReusedDiscoveryInstanceTestClass>();
