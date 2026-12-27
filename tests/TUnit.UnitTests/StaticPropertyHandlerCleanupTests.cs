@@ -212,15 +212,24 @@ public class StaticPropertyHandlerCleanupTests
         var fixture = new HidingGenericGetter<int>();
         var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
         await injector.InjectPropertiesAsync(fixture, new(), null, new());
-        var graph = new ObjectGraphDiscoverer().DiscoverNestedObjectGraph(fixture);
-
+        var injected = ((StoringGetterBase)fixture).Child;
+        await Assert.That(injected).IsNotNull();
         await Assert.That(fixture.Child).IsNull();
-        await Assert.That(graph.GetObjectsAtDepth(1).Count()).IsEqualTo(1);
+
+        var graph = new ObjectGraphDiscoverer().DiscoverNestedObjectGraph(fixture);
+        await Assert.That(graph.GetObjectsAtDepth(1).Single()).IsSameReferenceAs(injected);
     }
 
-    public class HidingGenericGetter<T> : InjectedGetterBase
+    public class StoringGetterBase
     {
-        public new object? Child { get; set; }
+        [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
+        public ExternalObjectOwnershipTests.Initializer? Child { get; set; }
+    }
+
+    public class HidingGenericGetter<T> : StoringGetterBase
+    {
+        // A writable field hides the name in generated code without introducing another injectable property.
+        public new object? Child;
     }
 
     public class GenericGetterConsumer
