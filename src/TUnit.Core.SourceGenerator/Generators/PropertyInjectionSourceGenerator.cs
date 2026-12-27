@@ -234,8 +234,9 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         }
 
         // Format constructor arguments
+        Func<ITypeSymbol, string>? aliasName = alias == null ? null : type => TypeName(type, target, alias);
         var ctorArgs = attribute.ConstructorArguments
-            .Select(FormatTypedConstant)
+            .Select(arg => FormatTypedConstant(arg, aliasName))
             .ToArray();
 
         // Format named arguments
@@ -243,7 +244,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             .Select(na => new NamedArgModel
             {
                 Name = na.Key,
-                FormattedValue = FormatTypedConstant(na.Value)
+                FormattedValue = FormatTypedConstant(na.Value, aliasName)
             })
             .ToArray();
 
@@ -265,8 +266,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         return new PropertyDataSourceModel
         {
             PropertyName = property.Name,
-            PropertyTypeFullyQualified = alias == null ? GetNonNullableTypeName(propertyType) : TypeName(propertyType, target, alias),
-            PropertyTypeForTypeof = alias == null ? GetNonNullableTypeString(propertyType) : TypeName(propertyType, target, alias),
+            PropertyTypeFullyQualified = aliasName?.Invoke(propertyType) ?? GetNonNullableTypeName(propertyType),
+            PropertyTypeForTypeof = aliasName?.Invoke(propertyType) ?? GetNonNullableTypeString(propertyType),
             ContainingTypeFullyQualified = TypeName(containingType, target, alias),
             ContainingTypeClrName = GetClrTypeName(containingType),
             ContainingTypeOpenGeneric = openGenericType,
@@ -1352,7 +1353,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         return $"({prop.PropertyTypeFullyQualified})value";
     }
 
-    private static string FormatTypedConstant(TypedConstant constant)
+    private static string FormatTypedConstant(TypedConstant constant, Func<ITypeSymbol, string>? aliasName)
     {
         return constant.Kind switch
         {
@@ -1360,9 +1361,9 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             TypedConstantKind.Primitive when constant.Value is bool b => b ? "true" : "false",
             TypedConstantKind.Primitive when constant.Value is char c => $"'{EscapeChar(c)}'",
             TypedConstantKind.Primitive => constant.Value.ToInvariantString() ?? "null",
-            TypedConstantKind.Enum => FormatEnumConstant(constant),
-            TypedConstantKind.Type => FormatTypeConstant(constant),
-            TypedConstantKind.Array => FormatArrayConstant(constant),
+            TypedConstantKind.Enum => FormatEnumConstant(constant, aliasName),
+            TypedConstantKind.Type => FormatTypeConstant(constant, aliasName),
+            TypedConstantKind.Array => FormatArrayConstant(constant, aliasName),
             _ => constant.Value.ToInvariantString() ?? "null"
         };
     }
@@ -1390,34 +1391,34 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         };
     }
 
-    private static string FormatArrayConstant(TypedConstant constant)
+    private static string FormatArrayConstant(TypedConstant constant, Func<ITypeSymbol, string>? aliasName)
     {
         if (constant.Type is IArrayTypeSymbol arrayType)
         {
-            var elementTypeName = GetNonNullableTypeString(arrayType.ElementType);
-            var elements = string.Join(", ", constant.Values.Select(FormatTypedConstant));
+            var elementTypeName = aliasName?.Invoke(arrayType.ElementType) ?? GetNonNullableTypeString(arrayType.ElementType);
+            var elements = string.Join(", ", constant.Values.Select(value => FormatTypedConstant(value, aliasName)));
             return $"new {elementTypeName}[] {{ {elements} }}";
         }
 
-        var fallbackElements = string.Join(", ", constant.Values.Select(FormatTypedConstant));
+        var fallbackElements = string.Join(", ", constant.Values.Select(value => FormatTypedConstant(value, aliasName)));
         return $"new object[] {{ {fallbackElements} }}";
     }
 
-    private static string FormatEnumConstant(TypedConstant constant)
+    private static string FormatEnumConstant(TypedConstant constant, Func<ITypeSymbol, string>? aliasName)
     {
         if (constant is { Type: not null, Value: not null })
         {
-            var enumTypeName = constant.Type.ToDisplayString(GlobalTypeNameFormat);
+            var enumTypeName = aliasName?.Invoke(constant.Type) ?? constant.Type.ToDisplayString(GlobalTypeNameFormat);
             return $"({enumTypeName}){constant.Value.ToInvariantString()}";
         }
         return constant.Value.ToInvariantString() ?? "null";
     }
 
-    private static string FormatTypeConstant(TypedConstant constant)
+    private static string FormatTypeConstant(TypedConstant constant, Func<ITypeSymbol, string>? aliasName)
     {
         if (constant.Value is ITypeSymbol typeSymbol)
         {
-            var displayString = GetNonNullableTypeString(typeSymbol);
+            var displayString = aliasName?.Invoke(typeSymbol) ?? GetNonNullableTypeString(typeSymbol);
             return $"typeof({displayString})";
         }
         return $"typeof({constant.Value.ToInvariantString()})";

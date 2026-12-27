@@ -69,7 +69,13 @@ public class PropertyInjectionIncrementalTests
                 public static int Rows => 1;
             }
             public class Middle : Base { protected new static int Rows => 2; }
-            public class GenericBase<T> { [Arguments(42)] public T Value { get; set; } }
+            public enum Choice { First, Second }
+            public class GenericBase<T>
+            {
+                [Arguments(42)] public T Value { get; set; }
+                [Arguments(typeof(Middle))] public System.Type Marker { get; set; }
+                [Arguments(Choice.Second)] public Choice Kind { get; set; }
+            }
             public class Outer<T>
             {
                 public class Middle<U> : Base { protected new static int Rows => 3; }
@@ -112,11 +118,13 @@ public class PropertyInjectionIncrementalTests
             {
                 var source = PropertySourceRegistry.GetSource(type);
                 await Assert.That(source).IsNotNull();
-                var property = source!.GetPropertyMetadata().Single();
-                property.SetProperty(instance, ((ArgumentsAttribute)property.CreateDataSource()).Values.Single());
+                foreach (var property in source!.GetPropertyMetadata())
+                    property.SetProperty(instance, ((ArgumentsAttribute)property.CreateDataSource()).Values.Single());
             }
             await Assert.That(fixture.GetProperty("Other")!.GetValue(instance)).IsEqualTo(1);
             await Assert.That(fixture.GetProperty("Value")!.GetValue(instance)).IsEqualTo(42);
+            await Assert.That(fixture.GetProperty("Marker")!.GetValue(instance)).IsEqualTo(providers.GetType("Library.event.Middle"));
+            await Assert.That(fixture.GetProperty("Kind")!.GetValue(instance)!.ToString()).IsEqualTo("Second");
         }
         finally
         {
