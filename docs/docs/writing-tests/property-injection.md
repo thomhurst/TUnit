@@ -19,9 +19,9 @@ For dependency injection with service providers, inherit from `DependencyInjecti
 
 For instance properties with nullable value types, `Create(scope, type)` receives the declared property type in both modes. For example, an `int?` property requests `typeof(int?)`. If your container registers only the underlying value type, resolve `Nullable.GetUnderlyingType(type) ?? type` in your custom source. Pass `type` through unchanged if the container has distinct registrations for both types.
 
-The AOT system generates strongly-typed property setters at compile time, eliminating reflection overhead and ensuring Native AOT compatibility.
+The generator emits direct property access where possible. Virtual `init` setters use reflection so injection reaches the override even when it has its own backing field.
 
-When a fixture type has no generated registration, TUnit needs reflection metadata to recognize overrides of inherited initializer getters. Trimming a private fixture's property metadata can cause an inherited delegate to call an override marked `[Obsolete("Retired", true)]`. Preserve the fixture's public properties, for example with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MyFixture))]` on a reachable factory method.
+When a fixture type has no generated registration, TUnit needs reflection metadata to recognize overrides of inherited getters and setters. Trimming that metadata can cause an inherited delegate to call an override marked `[Obsolete("Retired", true)]`, even on a public fixture. Preserve the fixture's public properties, for example with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MyFixture))]` on a reachable factory method.
 
 ## Async Property Initialization
 

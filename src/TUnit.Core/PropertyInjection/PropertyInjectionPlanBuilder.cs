@@ -103,8 +103,7 @@ internal static class PropertyInjectionPlanBuilder
 
     private static bool IsObsoleteError(this MemberInfo member) => member.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true;
 
-    private static bool IsExcludedSetter(MethodInfo setter) => setter.IsObsoleteError() &&
-        !setter.ReturnParameter.GetRequiredCustomModifiers().Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit");
+    private static bool IsExcludedSetter(MethodInfo setter) => setter.IsObsoleteError() && !PropertySetterFactory.IsNonVirtualInit(setter);
 
     private static bool IsHiddenWriteOnly(Type type, PropertyInjectionMetadata metadata)
     {

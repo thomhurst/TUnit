@@ -206,13 +206,16 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                 if (owner.GetMembers(property.Name).OfType<IPropertySymbol>().Any(p => p.SetMethod != null)) return null;
         }
         if (property.GetMethod == null && readable.IsObsoleteError()) return null;
-        if (property.IsObsoleteError() || getter?.IsObsoleteError() == true || (!setter.IsInitOnly && setter.IsObsoleteError()))
+        // A virtual init must dispatch to the override. Its getter can read a
+        // different backing field from the one on the annotated declaration.
+        var virtualInit = setter.IsInitOnly && (setter.IsVirtual || setter.IsAbstract || setter.IsOverride);
+        var useBackingField = setter.IsInitOnly && !virtualInit;
+        if (property.IsObsoleteError() || getter?.IsObsoleteError() == true || (!useBackingField && setter.IsObsoleteError()))
             return null;
 
         // Check the actual accessors even when generating the closed base's own model.
-        // Init-only assignments use the backing field instead of the setter.
         string? reflectedGetterOwner = null;
-        if ((getter != null && (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) || OverridesObsoleteAccessor(getter))) ||
+        if (virtualInit || (getter != null && (!compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly) || OverridesObsoleteAccessor(getter))) ||
             (!setter.IsInitOnly && (!compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly) || OverridesObsoleteAccessor(setter))))
         {
             if (!compilation.IsSymbolAccessibleWithin(containingType, compilation.Assembly) ||
@@ -279,7 +282,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             GenericTypeParameters = typeParameters,
             GenericTypeArguments = typeArguments,
             GenericTypeConstraints = typeConstraints,
-            IsInitOnly = property.SetMethod?.IsInitOnly == true,
+            IsInitOnly = useBackingField,
             IsContainingTypeGeneric = containingType.IsGenericType,
             IsContainingTypeValueType = containingType.IsValueType,
             ReflectedGetterOwner = reflectedGetterOwner,

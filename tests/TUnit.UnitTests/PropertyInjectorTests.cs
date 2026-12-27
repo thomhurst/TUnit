@@ -414,6 +414,88 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Inherited_Source_Sets_The_Overriding_Init_Property()
+    {
+        var fixture = new InitOverride();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo(42);
+    }
+
+    [Test]
+    public async Task Inherited_Source_Skips_A_Retired_Init_Override()
+    {
+        var fixture = new RetiredInitOverride();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Implicit_Interface_Implementation_Keeps_The_Nonvirtual_Init_Backing_Field()
+    {
+        var fixture = new InitImplementation();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo(42);
+    }
+
+    [Test]
+    public async Task Hidden_Retired_Init_Uses_The_Annotated_Base_Field()
+    {
+        var hidden = new InitHider();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(hidden, new(), null, new());
+        await Assert.That(((InitImplementation)hidden).Value).IsEqualTo(42);
+        await Assert.That(hidden.Value).IsEqualTo(0);
+    }
+
+    public interface IInitValue
+    {
+        int Value { get; init; }
+    }
+
+    public class InitImplementation : IInitValue
+    {
+        [Arguments(42)]
+        public int Value
+        {
+            get;
+            [Obsolete("Retired", true)]
+            init
+            {
+                field = value;
+                throw new InvalidOperationException("Retired init called");
+            }
+        }
+    }
+
+    public sealed class InitHider : InitImplementation
+    {
+        public new int Value { get; set; }
+    }
+
+    public class InitBase
+    {
+        [Arguments(42)]
+        public virtual int Value { get; init; }
+    }
+
+    public sealed class InitOverride : InitBase
+    {
+        public override int Value { get; init; }
+    }
+
+    public sealed class RetiredInitOverride : InitBase
+    {
+        public sealed override int Value
+        {
+            get => base.Value;
+            [Obsolete("Retired", true)] init => throw new InvalidOperationException("Retired init called");
+        }
+    }
+
+    [Test]
     public async Task Closed_Generic_Injection_Sets_The_Annotated_Base_Through_Its_Protected_Setter()
     {
         var fixture = new ForwardingHider<int>();
