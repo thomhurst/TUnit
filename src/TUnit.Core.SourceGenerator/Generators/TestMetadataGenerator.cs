@@ -581,6 +581,7 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
             }
 
             // CreateInstance for this concrete type
+            PreserveInheritedPropertyProviders(writer, constructedType);
             writer.AppendLine($"private static {concreteClassName} __CreateInstance_{groupIndex.ToString(CultureInfo.InvariantCulture)}(global::System.Type[] typeArgs, object?[] args)");
             writer.AppendLine("{");
             writer.Indent();
@@ -5266,15 +5267,49 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
 
     /// <summary>
-    /// Pre-generates UnsafeAccessor declarations for init-only properties.
+    /// Pre-generates init-only field accessors and trimming dependencies for the instance factory.
     /// Returns empty string if none needed.
     /// </summary>
     private static string PreGenerateReflectionFieldAccessors(INamedTypeSymbol typeSymbol)
     {
         var writer = new CodeWriter(includeHeader: false);
         GenerateReflectionFieldAccessors(writer, typeSymbol);
+        PreserveInheritedPropertyProviders(writer, typeSymbol);
         var result = writer.ToString();
         return string.IsNullOrWhiteSpace(result) ? "" : result;
+    }
+
+    private static void PreserveInheritedPropertyProviders(CodeWriter writer, INamedTypeSymbol fixture)
+    {
+        // Injection metadata names the declaring property, but a name-only source can bind to a
+        // provider on the concrete fixture. TestEntry already preserves public methods and properties.
+        HashSet<string>? preserved = null;
+        for (var owner = fixture.BaseType; owner is { SpecialType: SpecialType.None }; owner = owner.BaseType)
+        {
+            foreach (var member in owner.GetMembers())
+            {
+                if (member is not IPropertySymbol { IsStatic: false, IsIndexer: false, SetMethod: not null } property)
+                    continue;
+
+                foreach (var attribute in property.GetAttributes())
+                {
+                    if (attribute.AttributeClass is not { IsGenericType: false } ||
+                        !DataSourceAttributeHelper.CanReadMethodSourceArguments(attribute) ||
+                        attribute.ConstructorArguments is not [{ Kind: TypedConstantKind.Primitive, Value: string name }])
+                        continue;
+
+                    for (var type = fixture; type != null && !SymbolEqualityComparer.Default.Equals(type, owner); type = type.BaseType)
+                    {
+                        if (!type.GetMembers(name).Any(m => m is IFieldSymbol || m is IMethodSymbol or IPropertySymbol && m.DeclaredAccessibility != Accessibility.Public))
+                            continue;
+
+                        var dependency = $"[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"{name}\", typeof({type.GloballyQualified()}))]";
+                        if ((preserved ??= new()).Add(dependency))
+                            writer.AppendLine(dependency);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>

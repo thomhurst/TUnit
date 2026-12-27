@@ -17,6 +17,47 @@ public class PropertyInjectionIncrementalTests
         """;
 
     [Test]
+    public async Task InheritedPropertySourcesKeepHiddenFixtureProvidersUnderTrimming()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Base
+            {
+                [MethodDataSource(nameof(Rows))] public int Value { get; set; }
+                [Arguments(9)] public int Constant { get; set; }
+                [InstanceMethodDataSource(nameof(Field))] public int Number { get; set; }
+                [MethodDataSource(typeof(Base), nameof(Explicit))] public int Other { get; set; }
+                public static int Rows => 1;
+                public int Field = 6;
+                public static int Explicit => 2;
+            }
+            public class Derived : Base
+            {
+                private new static int Rows => 3;
+                private new int Field = 7;
+                private new static int Explicit => 4;
+                [Test] public void Verify() { }
+            }
+            [GenerateGenericTest(typeof(int))]
+            public class Fixture<T> : Base
+            {
+                private new static int Rows() => 5;
+                [Test] public void Verify() { }
+            }
+            """;
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        var generated = GetSource(driver);
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Derived))");
+        await Assert.That(generated).Contains("DynamicDependency(\"Field\", typeof(global::Derived))");
+        await Assert.That(generated).Contains("DynamicDependency(\"Rows\", typeof(global::Fixture<int>))");
+        await Assert.That(generated).DoesNotContain("DynamicDependency(\"Explicit\"");
+    }
+
+    [Test]
     public async Task ClosedGenericWithPublicForwardersCompilesWhenOnlyTheAttributeClosesTheType()
     {
         const string source = """
