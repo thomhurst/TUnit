@@ -2042,10 +2042,10 @@
     "@iconify/types" "^2.0.0"
     import-meta-resolve "^4.2.0"
 
-"@isaacs/nonrecursive-glob-match@^1.1.11":
-  version "1.1.11"
-  resolved "https://registry.yarnpkg.com/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.11.tgz#98ba7612e91c0ec9abb1384616ee2e8db5849543"
-  integrity sha512-sOusAQgGncjOTVw+B4F9fZOiyW4Azu+iMCg7zGOSCCUE6G3NgYL7FITkl2vb1sKbSTbZq+7vbd9OYqcGi4ls2g==
+"@isaacs/nonrecursive-glob-match@^1.1.13":
+  version "1.1.13"
+  resolved "https://registry.yarnpkg.com/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.13.tgz#ad11b1bca9c5c8b7d7e452258bf4be15a8f50f43"
+  integrity sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ==
 
 "@jest/schemas@^29.6.3":
   version "29.6.3"
@@ -7488,12 +7488,12 @@ minimalistic-assert@^1.0.0:
   resolved "https://registry.yarnpkg.com/minimalistic-assert/-/minimalistic-assert-1.0.1.tgz#2e194de044626d4a10e7f7fbc00ce73e83e4d5c7"
   integrity sha512-UtJcAD4yEaGtjPezWuO9wC4nwUnVH/8/Im3yEHQP4b67cXlD/Qr9hdITCU1xDbSEXg2XKNaP8jsReV7vQd00/A==
 
-minimatch@11.0.23, minimatch@3.1.5:
-  version "11.0.23"
-  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.23.tgz#3bb06c1fdfa9314d39e85d6a004c039286c94339"
-  integrity sha512-WHiydKyU5ZyO/Oyu3Cvgzx/P6Gxh8B7Gef9f+AprkOKVyFkCFuxPxvf1zCG1RUiQ1XkKINqazRCtpQSWgAm4Hw==
+minimatch@11.0.28, minimatch@3.1.5:
+  version "11.0.28"
+  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.28.tgz#397c2aa5f717d6be0d8b19a5e2b774178ee67845"
+  integrity sha512-jtXG/cRrI1RoEbBqbbMYLA/+rXk52vFbsbo5wW4+YnBnUwhQHbVT0/mPgdfwTlKq2m2MGRrWKELY/UomAaL0VQ==
   dependencies:
-    "@isaacs/nonrecursive-glob-match" "^1.1.11"
+    "@isaacs/nonrecursive-glob-match" "^1.1.13"
     brace-expansion "^5.1.6"
 
 minimist@^1.2.0:
@@ -7572,10 +7572,10 @@ node-emoji@^2.1.0:
     emojilib "^2.4.0"
     skin-tone "^2.0.0"
 
-node-forge@1.4.5:
-  version "1.4.5"
-  resolved "https://registry.yarnpkg.com/node-forge/-/node-forge-1.4.5.tgz#eb38b8b5966aed9d9f37a27096b53418029060be"
-  integrity sha512-z5BfO63F15VDXH2JaidFCClCyILPNIKoy1IewBTLXecAmQGNsSGbepQR+jOpam3QXvs94vj1VP6j6i4QtOojmA==
+node-forge@1.4.6:
+  version "1.4.6"
+  resolved "https://registry.yarnpkg.com/node-forge/-/node-forge-1.4.6.tgz#592be0470b1edc124c1a06c81d6473c03fd51754"
+  integrity sha512-TfSckJ2cQVc0278DYavJwgd0CZPs7RJQa+2C4djhAgfkw7WFUnSN6XxappCOylq55VBJKKI+7sHM5IdolkXjDg==
 
 node-releases@^2.0.53:
   version "2.0.53"

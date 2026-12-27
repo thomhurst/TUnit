@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-25T02:19:46.868Z",
+  "timestamp": "2026-12-27T02:20:40.935Z",
   "category": "Setup",
   "description": "Mock behavior configuration (returns, matchers)",
   "environment": {
@@ -10,108 +10,108 @@
   "results": [
     {
       "Method": "TUnit.Mocks",
-      "Mean": "225.5 ns",
-      "Error": "1.70 ns",
-      "StdDev": "1.42 ns",
+      "Mean": "245.4 ns",
+      "Error": "4.85 ns",
+      "StdDev": "4.76 ns",
       "Gen0": "0.0753",
-      "Gen1": "0.0002",
+      "Gen1": "-",
       "Allocated": "1264 B"
     },
     {
       "Method": "Imposter",
-      "Mean": "280.2 ns",
-      "Error": "5.06 ns",
-      "StdDev": "4.73 ns",
+      "Mean": "308.3 ns",
+      "Error": "5.00 ns",
+      "StdDev": "4.68 ns",
       "Gen0": "0.0811",
       "Gen1": "-",
       "Allocated": "1360 B"
     },
     {
       "Method": "Mockolate",
-      "Mean": "134.9 ns",
-      "Error": "1.88 ns",
-      "StdDev": "1.67 ns",
+      "Mean": "163.7 ns",
+      "Error": "1.73 ns",
+      "StdDev": "1.62 ns",
       "Gen0": "0.0362",
       "Gen1": "-",
       "Allocated": "608 B"
     },
     {
       "Method": "Moq",
-      "Mean": "120,728.3 ns",
-      "Error": "2,362.23 ns",
-      "StdDev": "2,527.56 ns",
-      "Gen0": "1.7090",
-      "Gen1": "1.5869",
-      "Allocated": "29377 B"
+      "Mean": "256,108.8 ns",
+      "Error": "1,920.70 ns",
+      "StdDev": "1,603.87 ns",
+      "Gen0": "1.4648",
+      "Gen1": "0.9766",
+      "Allocated": "29209 B"
     },
     {
       "Method": "NSubstitute",
-      "Mean": "4,931.9 ns",
-      "Error": "94.71 ns",
-      "StdDev": "101.34 ns",
-      "Gen0": "0.5493",
-      "Gen1": "-",
-      "Allocated": "9240 B"
+      "Mean": "6,117.7 ns",
+      "Error": "34.14 ns",
+      "StdDev": "31.94 ns",
+      "Gen0": "0.5417",
+      "Gen1": "0.0076",
+      "Allocated": "9184 B"
     },
     {
       "Method": "FakeItEasy",
-      "Mean": "5,708.9 ns",
-      "Error": "41.60 ns",
-      "StdDev": "36.88 ns",
+      "Mean": "7,521.3 ns",
+      "Error": "34.07 ns",
+      "StdDev": "31.87 ns",
       "Gen0": "0.6180",
       "Gen1": "0.0153",
       "Allocated": "10386 B"
     },
     {
       "Method": "'TUnit.Mocks (Multiple)'",
-      "Mean": "376.4 ns",
-      "Error": "5.30 ns",
-      "StdDev": "4.70 ns",
+      "Mean": "441.8 ns",
+      "Error": "6.68 ns",
+      "StdDev": "5.93 ns",
       "Gen0": "0.1211",
       "Gen1": "0.0005",
       "Allocated": "2032 B"
     },
     {
       "Method": "'Imposter (Multiple)'",
-      "Mean": "480.6 ns",
-      "Error": "4.89 ns",
-      "StdDev": "4.34 ns",
+      "Mean": "565.9 ns",
+      "Error": "10.53 ns",
+      "StdDev": "9.85 ns",
       "Gen0": "0.1507",
       "Gen1": "0.0010",
       "Allocated": "2536 B"
     },
     {
       "Method": "'Mockolate (Multiple)'",
-      "Mean": "235.9 ns",
-      "Error": "3.72 ns",
-      "StdDev": "3.29 ns",
+      "Mean": "279.8 ns",
+      "Error": "3.44 ns",
+      "StdDev": "3.05 ns",
       "Gen0": "0.0615",
       "Gen1": "-",
       "Allocated": "1032 B"
     },
     {
       "Method": "'Moq (Multiple)'",
-      "Mean": "34,113.4 ns",
-      "Error": "517.04 ns",
-      "StdDev": "458.35 ns",
-      "Gen0": "0.9155",
-      "Gen1": "0.8545",
-      "Allocated": "16273 B"
+      "Mean": "71,032.3 ns",
+      "Error": "587.93 ns",
+      "StdDev": "490.95 ns",
+      "Gen0": "0.8545",
+      "Gen1": "0.7324",
+      "Allocated": "16271 B"
     },
     {
       "Method": "'NSubstitute (Multiple)'",
-      "Mean": "9,356.4 ns",
-      "Error": "133.98 ns",
-      "StdDev": "125.33 ns",
+      "Mean": "12,050.3 ns",
+      "Error": "61.18 ns",
+      "StdDev": "51.09 ns",
       "Gen0": "1.2207",
       "Gen1": "0.0458",
       "Allocated": "20652 B"
     },
     {
       "Method": "'FakeItEasy (Multiple)'",
-      "Mean": "5,491.5 ns",
-      "Error": "106.65 ns",
-      "StdDev": "94.54 ns",
+      "Mean": "7,335.0 ns",
+      "Error": "102.37 ns",
+      "StdDev": "95.76 ns",
       "Gen0": "0.6943",
       "Gen1": "0.0153",
       "Allocated": "11637 B"

@@ -63,7 +63,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         new HashSet<Type>
         {
             typeof(string),
-            typeof(Type).GetType(), // Shared typeof(T) tokens, excluding custom Type subclasses.
             typeof(decimal),
             typeof(DateTime),
             typeof(DateTimeOffset),
@@ -186,380 +185,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // No nested traversal: reading the roots' properties is what failed.
         => TrackObjectsCore(testContext, discoverNested: false, CancellationToken.None);
 
-    internal sealed class StaticPropertyGraph
-    {
-        internal readonly SortedList<int, HashSet<object>> Levels = new();
-        internal Dictionary<object, List<(object Value, bool Injected)>> Children { get; private init; } = new(ReferenceComparer);
-        // Only interrupted nested visits retain their attempted getters. A null result
-        // or a thrown exception leaves no edge in Children but still counts as a read.
-        internal Dictionary<object, HashSet<object>> Pending { get; private init; } = new(ReferenceComparer);
-        internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
-        internal Dictionary<object, HashSet<object>>? RecoveredInjections;
-        internal Dictionary<object, List<(Type PropertyType, Lazy<object?> Read)>>? PendingAssignments;
-        internal PropertyBoxes? Boxes;
-        private StaticPropertyGraph? _assignmentEdges;
-        internal bool OwnershipOnly { get; private init; }
-        internal ObjectTracker.ScopeSnapshotHold? Hold;
-        internal bool ReachedDepthLimit;
-        internal ExceptionDispatchInfo? Failure { get; private set; }
-
-        internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
-        internal bool TryRead(object instance, object property) => !Pending.TryGetValue(instance, out var seen) || seen.Add(property);
-
-        // Discovery and fixture capture box the same struct independently. Reuse
-        // unchanged values within one parent and slot, including setter replacements.
-        // The injection plan selects one setter per name. Ordinary getters use their
-        // own declarations so a hidden getter cannot alias an injected property.
-        internal sealed class PropertyBoxes
-        {
-            private readonly record struct Entry(object Snapshot, object Value);
-            private ConcurrentDictionary<object, ConcurrentDictionary<object, Entry[]>>? _parents;
-
-            internal object Remember(object target, object slot, object value)
-            {
-                var parents = LazyInitializer.EnsureInitialized(ref _parents, static () => new(ReferenceComparer))!;
-                var slots = parents.GetOrAdd(target, static _ => new());
-                while (true)
-                {
-                    var previous = slots.GetOrAdd(slot, Array.Empty<Entry>());
-                    foreach (var box in previous)
-                        if (ReferenceEquals(box.Value, value) || System.Runtime.CompilerServices.RuntimeHelpers.Equals(box.Snapshot, value)) return box.Value;
-                    // InitializeAsync can mutate the leased box while the property
-                    // continues to return its original, unchanged value.
-                    var snapshot = System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(value);
-                    if (slots.TryUpdate(slot, [.. previous, new Entry(snapshot!, value)], previous)) return value;
-                }
-            }
-        }
-
-        internal void IncludeScopeOwnership(StaticPropertyGraph before)
-        {
-            // A fixture getter can replace a service dependency. The scope still
-            // owns the original identity as well as the one visible to the fixture.
-            foreach (var pair in before.Children)
-            {
-                if (Children.TryGetValue(pair.Key, out var current)) current.AddRange(pair.Value);
-                // Another injection can merge a shared parent while the first capture
-                // is still computing its own initialization order.
-                else Children.Add(pair.Key, new(pair.Value));
-            }
-            ReachedDepthLimit |= before.ReachedDepthLimit;
-            DeferredInitializers.UnionWith(before.DeferredInitializers);
-        }
-
-        internal enum InjectionEdge { Resolved, Assigned, Read }
-
-        internal SortedList<int, HashSet<object>> RecoverAssignments(object root, Dictionary<object, List<(object Value, InjectionEdge Kind)>> injections)
-        {
-            if (!Children.ContainsKey(root)) Children.Add(root, []);
-            Levels[0] = new(ReferenceComparer) { root };
-            if (!injections.ContainsKey(root)) return GetInitializationLevels(root);
-
-            // A resolved parent can fail before its setter runs. Follow that edge to its
-            // assignments without claiming ownership of it or unrelated data sources.
-            var leased = new HashSet<object>(ReferenceComparer);
-            foreach (var level in Levels.Values) leased.UnionWith(level);
-            _assignmentEdges = new StaticPropertyGraph();
-            var reached = new HashSet<object>(ReferenceComparer) { root };
-            var pending = new Queue<object>();
-            pending.Enqueue(root);
-            while (pending.Count != 0)
-            {
-                var target = pending.Dequeue();
-                if (!injections.TryGetValue(target, out var edges)) continue;
-                var children = _assignmentEdges.Children[target] = new(edges.Count);
-                foreach (var (item, kind) in edges)
-                {
-                    children.Add((item, kind == InjectionEdge.Read));
-                    if (reached.Add(item)) pending.Enqueue(item);
-                    // Only assignments need extra leases. Only getter reads establish
-                    // exclusions, since a setter may have discarded its argument.
-                    if (kind == InjectionEdge.Read)
-                    {
-                        RecoveredInjections ??= new(ReferenceComparer);
-                        if (!RecoveredInjections.TryGetValue(target, out var values))
-                            RecoveredInjections.Add(target, values = new(ReferenceComparer));
-                        values.Add(item);
-                    }
-                    else if (kind == InjectionEdge.Assigned && leased.Add(item))
-                        TryAddToHashSet(Levels, 1, item);
-                }
-            }
-
-            // Rank parents before children even through unleased intermediates.
-            // Keep these ordering edges out of live ownership discovery.
-            var order = new StaticPropertyGraph();
-            order.IncludeScopeOwnership(_assignmentEdges);
-            order.IncludeScopeOwnership(this);
-            order.Levels[0] = Levels[0];
-            reached.UnionWith(leased);
-            order.Levels[1] = reached;
-            return order.OrderByDependencies(root);
-        }
-
-        // A scope can expose just the injected grandchild, without exposing its parent.
-        // Follow recorded edges, including ordinary discovery properties, without reading getters.
-        internal bool CouldExposeAlias(Type propertyType, HashSet<object> visible, HashSet<object> injected)
-        {
-            if (visible.Count == 0) return false;
-            var seen = new HashSet<object>(ReferenceComparer);
-            var pending = new Stack<object>();
-            if (CheckCandidates(propertyType)) return true;
-            while (pending.Count > 0)
-            {
-                var item = pending.Pop();
-                if (Children.TryGetValue(item, out var edges))
-                    foreach (var (child, isInjected) in edges)
-                        if (Visit(child, isInjected)) return true;
-                if (RecoveredInjections?.TryGetValue(item, out var recovered) == true)
-                    foreach (var child in recovered)
-                        if (Visit(child, true)) return true;
-                if (PendingAssignments?.TryGetValue(item, out var checks) == true)
-                    foreach (var (type, _) in checks)
-                        if (CheckCandidates(type)) return true;
-            }
-            return false;
-
-            // A setter can keep a different implementation of the declared type.
-            // Only identities in the scope or with recorded descendants can affect ownership.
-            bool CheckCandidates(Type type)
-            {
-                foreach (var value in visible)
-                    if (!injected.Contains(value) && type.IsInstanceOfType(value)) return true;
-
-                EnqueueMatches(Children.Keys);
-                if (RecoveredInjections != null) EnqueueMatches(RecoveredInjections.Keys);
-                if (PendingAssignments != null) EnqueueMatches(PendingAssignments.Keys);
-                return false;
-
-                void EnqueueMatches(IEnumerable<object> parents)
-                {
-                    foreach (var parent in parents)
-                        if (type.IsInstanceOfType(parent) && seen.Add(parent)) pending.Push(parent);
-                }
-            }
-
-            bool Visit(object child, bool isInjected)
-            {
-                if (isInjected && visible.Contains(child) && !injected.Contains(child)) return true;
-                if (seen.Add(child)) pending.Push(child);
-                return false;
-            }
-        }
-
-        internal SortedList<int, HashSet<object>> GetInitializationLevels(object root)
-            => ReachedDepthLimit ? OrderByDependencies(root) : Levels;
-
-        internal StaticPropertyGraph OrderDiscoveryLeases(object root, List<object> leases)
-        {
-            // A discovery-only parent and a later fixture parent can share a child.
-            // Include unleased intermediates in the ordering, without initializing them.
-            var combined = new StaticPropertyGraph();
-            if (_assignmentEdges != null) combined.IncludeScopeOwnership(_assignmentEdges);
-            combined.IncludeScopeOwnership(this);
-            combined.Levels[0] = new(ReferenceComparer) { root };
-            combined.Levels[1] = new(combined.Children.Keys, ReferenceComparer);
-            combined.Levels[1].UnionWith(leases);
-            var ranks = new Dictionary<object, int>(ReferenceComparer);
-            foreach (var level in combined.OrderByDependencies(root))
-                foreach (var item in level.Value) ranks[item] = level.Key;
-            leases.Sort((left, right) => ranks[left].CompareTo(ranks[right]));
-            return combined;
-        }
-
-        internal HashSet<object> GetDependencies(object root)
-        {
-            var seen = new HashSet<object>(ReferenceComparer) { root };
-            var pending = new Stack<object>();
-            pending.Push(root);
-            while (pending.Count != 0)
-            {
-                if (!Children.TryGetValue(pending.Pop(), out var children)) continue;
-                foreach (var (child, _) in children)
-                    if (!IsSimpleValue(child.GetType()) && seen.Add(child)) pending.Push(child);
-            }
-            return seen;
-        }
-
-        private SortedList<int, HashSet<object>> OrderByDependencies(object root)
-        {
-            // A deep alias can hit the cutoff before its child, even though a
-            // shorter path captured both. Order only leased nodes by their known
-            // edges, without extending discovery or changing any lease depths.
-            var remaining = new HashSet<object>(ReferenceComparer);
-            foreach (var level in Levels.Values) remaining.UnionWith(level);
-            remaining.Remove(root);
-            var leafLevel = remaining.Count;
-            var ordered = new SortedList<int, HashSet<object>> { [0] = Levels[0] };
-            var ranks = new Dictionary<object, int>(ReferenceComparer);
-            var stack = new Stack<(object Item, bool Expanded)>();
-            foreach (var level in Levels.Values)
-            foreach (var node in level)
-            {
-                if (!remaining.Contains(node)) continue;
-                stack.Push((node, false));
-                while (stack.Count > 0)
-                {
-                    var (item, expanded) = stack.Pop();
-                    Children.TryGetValue(item, out var edges);
-                    if (!expanded)
-                    {
-                        if (!remaining.Remove(item)) continue;
-                        stack.Push((item, true));
-                        if (edges != null)
-                            foreach (var edge in edges)
-                                if (remaining.Contains(edge.Value)) stack.Push((edge.Value, false));
-                        continue;
-                    }
-
-                    // A back-edge to an unfinished ancestor has no rank.
-                    var rank = leafLevel;
-                    if (edges != null)
-                        foreach (var edge in edges)
-                            if (ranks.TryGetValue(edge.Value, out var child)) rank = Math.Min(rank, child - 1);
-                    ranks.Add(item, rank);
-                    TryAddToHashSet(ordered, rank, item);
-                }
-            }
-            return ordered;
-        }
-
-        internal void CaptureHiddenRoot(object root)
-        {
-            if (Children.ContainsKey(root) && Pending.Count == 0 && DeferredInitializers.Count == 0 && !ReachedDepthLimit) return;
-            // Ownership is part of cleanup. Cancellation stops fixture discovery,
-            // but cannot transfer an injected service's children to the tracker.
-            // Only the captured reads are shared, never leases or initialization.
-            var ownership = new StaticPropertyGraph
-            {
-                Children = Children, Pending = Pending, DeferredInitializers = DeferredInitializers, OwnershipOnly = true, Hold = Hold,
-                Boxes = Boxes
-            };
-            try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, CancellationToken.None, ownership); }
-            catch (Exception ex) { RecordFailure(ex); }
-            ReachedDepthLimit |= ownership.ReachedDepthLimit;
-        }
-
-        // An inherited setter can have an excluded getter. The initializer pass
-        // must not restore it through a base delegate or a reflected override.
-        internal static bool WasInjected(Type type, Type? declaringType, string name, Type propertyType)
-        {
-            if (declaringType == null) return false;
-            var plan = PropertyInjectionCache.GetOrCreatePlan(type);
-            foreach (var metadata in plan.SourceGeneratedProperties)
-            {
-                if (metadata.PropertyName == name && metadata.PropertyType == propertyType && SameGetter(metadata.ContainingType, declaringType, name, propertyType))
-                    return true;
-            }
-            foreach (var (source, readable, _) in plan.ReflectionProperties)
-            {
-                var property = readable ?? source;
-                if (property.Name == name && property.PropertyType == propertyType && SameGetter(property.DeclaringType, declaringType, name, propertyType))
-                    return true;
-            }
-            return false;
-        }
-
-        private static bool SameGetter(Type? injected, Type declared, string name, Type propertyType)
-        {
-            if (injected == declared) return true;
-            // A base injection can dispatch to the override seen by the initializer
-            // plan. A new property with the same signature has a different slot.
-            if (injected == null || Getter(injected) is not { IsVirtual: true } first) return false;
-            return Getter(declared) is { IsVirtual: true } second && first.GetBaseDefinition() == second.GetBaseDefinition();
-
-            [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained declarations can establish that two generated getters share a virtual slot.")]
-            MethodInfo? Getter(Type owner)
-            {
-                var property = owner.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
-                    binder: null, propertyType, Type.EmptyTypes, modifiers: null);
-                // A setter-only override still reads the getter from its base slot.
-                if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
-                    property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != owner)
-                    return Getter(origin);
-                return property?.GetMethod;
-            }
-        }
-    }
-
-    internal SortedList<int, HashSet<object>> DiscoverStaticPropertyTrackableObjects(object root, CancellationToken cancellationToken, StaticPropertyGraph? destination = null)
-    {
-        destination ??= new StaticPropertyGraph();
-        var objects = destination.Levels;
-        objects[0] = new(ReferenceComparer) { root };
-        var path = new HashSet<object>(ReferenceComparer);
-        var children = destination.Children;
-        // An injected alias on a later branch excludes an earlier child from scope
-        // ownership. Finish capturing siblings once, then report the first failure.
-        try { Visit(root, 1); }
-        catch (Exception ex) { destination.RecordFailure(ex); }
-        destination.Failure?.Throw();
-        return objects;
-
-        // A shared dependency needs a lease at each depth, but a cycle must not
-        // create artificial depths or cause another read of a stateful getter.
-        bool Add(object value, int depth) => !path.Contains(value) && TryAddToHashSet(objects, depth, value);
-
-        void Visit(object obj, int depth)
-        {
-            if (!CheckRecursionDepth(obj, depth))
-            {
-                // An owner starts at its service, which can still be within its own limit.
-                destination.ReachedDepthLimit = true;
-                return;
-            }
-            if (cancellationToken.IsCancellationRequested)
-            {
-                // Block a back-reference to the cancelled fixture. An unvisited
-                // nested service still needs its own ownership check.
-                if (depth == 1 && !children.ContainsKey(obj)) children.Add(obj, []);
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-            if (!MayHaveNestedObjects(obj.GetType())) return;
-
-            path.Add(obj);
-            if (children.TryGetValue(obj, out var cached))
-            {
-                foreach (var (child, _) in cached)
-                    if (Add(child, depth)) Visit(child, depth + 1);
-            }
-            var resumeInitializers = destination.OwnershipOnly && destination.DeferredInitializers.Remove(obj);
-            if (cached == null || destination.Pending.ContainsKey(obj) || resumeInitializers)
-            {
-                var values = cached ?? new List<(object Value, bool Injected)>();
-                if (cached == null) children.Add(obj, values);
-                if (depth > 1 && cancellationToken.CanBeCanceled) destination.Pending.Add(obj, new());
-                var injected = true;
-                bool Remember(object value, int level)
-                {
-                    // The live fixture walk can expose a different child from the scope snapshot.
-                    destination.Hold?.Protect(value);
-                    values.Add((value, injected));
-                    return Add(value, level);
-                }
-
-                try
-                {
-                    // A failed injection pass still records every injected alias. Leave
-                    // the other getters for ownership recovery, without adding leases.
-                    if (resumeInitializers || TraverseInjectableProperties(obj, Remember, Visit, depth, cancellationToken, useSourceRegistrarCheck: true, graph: destination)
-                        || destination.OwnershipOnly)
-                    {
-                        injected = false;
-                        TraverseInitializerProperties(obj, Remember, Visit, depth, cancellationToken, graph: destination);
-                    }
-                    else
-                        destination.DeferredInitializers.Add(obj);
-                }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-                {
-                    destination.RecordFailure(ex);
-                }
-                destination.Pending.Remove(obj);
-            }
-            path.Remove(obj);
-        }
-    }
+    internal SortedList<int, HashSet<object>> DiscoverStaticPropertyTrackableObjects(object root, CancellationToken cancellationToken)
+        => DiscoverTrackableObjectGraph(root, cancellationToken);
 
     internal SortedList<int, HashSet<object>> DiscoverTrackableObjectGraph(object root, CancellationToken cancellationToken, bool retainPartialGraphOnError = false)
     {
@@ -735,135 +362,37 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// Injected values anywhere in the graph remain TUnit-owned, including aliases reached first
     /// through an ordinary initializer property.
     /// </summary>
-    internal static HashSet<object> DiscoverOwnedObjects(object[] roots, IEnumerable<object?> injectedRoots, HashSet<object>? knownInjected = null, bool retainPartialGraphOnError = false, StaticPropertyGraph? captured = null)
+    internal static HashSet<object> DiscoverOwnedObjects(object[] roots, IEnumerable<object?> injectedRoots, HashSet<object>? knownInjected = null, bool retainPartialGraphOnError = false)
     {
         var injected = knownInjected ?? new HashSet<object>(ReferenceComparer);
         foreach (var value in injectedRoots)
             if (value is not null) injected.Add(value);
 
-        if (captured != null)
+        var visited = new HashSet<object>(ReferenceComparer);
+        bool Visit(object value, int _) => visited.Add(value);
+        bool AddInjected(object value, int _)
         {
-            // Search captured edges by shortest distance from any root. A long alias can
-            // otherwise mark a parent visited at the cutoff and hide its reachable children.
-            var queue = new Queue<(object Item, int Depth)>();
-            var visible = Walk(collectInjected: true);
-            if (captured.PendingAssignments != null)
-            {
-                // Explicit roots remain scope-owned even if an injected getter returns one.
-                visible.ExceptWith(roots);
-                Walk(collectInjected: true, visible);
-            }
-            return Walk(collectInjected: false);
-
-            HashSet<object> Walk(bool collectInjected, HashSet<object>? aliases = null)
-            {
-                var reached = new HashSet<object>(roots, ReferenceComparer);
-                foreach (var root in reached) queue.Enqueue((root, 1));
-                while (queue.Count != 0)
-                {
-                    var (item, depth) = queue.Dequeue();
-                    if (depth > MaxRecursionDepth) continue;
-                    if (aliases != null && captured.PendingAssignments!.TryGetValue(item, out var pending))
-                    {
-                        foreach (var (propertyType, read) in pending)
-                        {
-                            if (!captured.CouldExposeAlias(propertyType, aliases, injected)) continue;
-                            try
-                            {
-                                if (read.Value is not { } retained) continue;
-                                injected.Add(retained);
-                                if (reached.Add(retained)) queue.Enqueue((retained, depth + 1));
-                            }
-                            catch { /* Preserve the original injection failure. */ }
-                        }
-                    }
-                    // A failed fixture walk can miss injected aliases. They exclude identities
-                    // from ownership without causing new getter reads during recovery.
-                    if (collectInjected && captured.RecoveredInjections?.TryGetValue(item, out var recovered) == true)
-                    {
-                        foreach (var value in recovered)
-                        {
-                            injected.Add(value);
-                            if (reached.Add(value)) queue.Enqueue((value, depth + 1));
-                        }
-                    }
-                    // A missing entry can reflect a failed getter. Never retry it during cleanup.
-                    if (!captured.Children.TryGetValue(item, out var edges)) continue;
-                    foreach (var (child, isInjected) in edges)
-                    {
-                        if (collectInjected)
-                        {
-                            if (isInjected) injected.Add(child);
-                        }
-                        else if (injected.Contains(child)) continue;
-
-                        if (reached.Add(child)) queue.Enqueue((child, depth + 1));
-                    }
-                }
-                return reached;
-            }
+            injected.Add(value);
+            return visited.Add(value);
         }
+        void FindInjected(object value, int depth)
+        {
+            if (!CheckRecursionDepth(value, depth) || !MayHaveNestedObjects(value.GetType())) return;
+            TraverseInjectableProperties(value, AddInjected, FindInjected, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
+            TraverseInitializerProperties(value, Visit, FindInjected, depth, default, retainPartialGraphOnError);
+        }
+        foreach (var root in roots)
+            if (visited.Add(root)) FindInjected(root, 1);
 
-        // Live getters must run depth first. A failing child stops discovery before
-        // later sibling getters run. Replay only the edges already read in this pass
-        // when a shorter path gives a shared object more depth to explore.
         var owned = new HashSet<object>(roots, ReferenceComparer);
-        var visited = new Dictionary<object, (int Depth, List<object>? Children)>(ReferenceComparer);
-        WalkLive(collectInjected: true);
-        visited.Clear();
-        WalkLive(collectInjected: false);
-        owned.UnionWith(visited.Keys);
-        return owned;
-
-        void WalkLive(bool collectInjected)
+        bool AddOwned(object value, int _) => !injected.Contains(value) && owned.Add(value);
+        void FindOwned(object value, int depth)
         {
-            // Explicit roots are visited in their own turn during the ownership pass.
-            TryAddObjectFunc include = (value, _) => collectInjected || (!injected.Contains(value) && !owned.Contains(value));
-            TryAddObjectFunc recordInjection = (value, _) =>
-            {
-                injected.Add(value);
-                return true;
-            };
-            foreach (var root in roots) Visit(root, 1);
-
-            void Visit(object item, int depth)
-            {
-                if (visited.TryGetValue(item, out var previous) && previous.Depth <= depth) return;
-                visited[item] = (depth, previous.Children);
-                if (!CheckRecursionDepth(item, depth)) return;
-
-                try
-                {
-                    if (previous.Depth is > 0 and <= MaxRecursionDepth)
-                    {
-                        if (previous.Children != null)
-                            foreach (var child in previous.Children) Visit(child, depth + 1);
-                        return;
-                    }
-
-                    if (!MayHaveNestedObjects(item.GetType())) return;
-                    List<object>? children = null;
-                    void Descend(object child, int nextDepth)
-                    {
-                        if (children == null)
-                        {
-                            children = [];
-                            visited[item] = (depth, children);
-                        }
-                        children.Add(child);
-                        Visit(child, nextDepth);
-                    }
-
-                    if (collectInjected)
-                        TraverseInjectableProperties(item, recordInjection, Descend, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError);
-                    TraverseInitializerProperties(item, include, Descend, depth, default, retainPartialGraphOnError);
-                }
-                catch when (retainPartialGraphOnError && depth > 1)
-                {
-                    // A replayed edge has no parent getter to catch a nested metadata failure.
-                }
-            }
+            if (!CheckRecursionDepth(value, depth) || !MayHaveNestedObjects(value.GetType())) return;
+            TraverseInitializerProperties(value, AddOwned, FindOwned, depth, default, retainPartialGraphOnError);
         }
+        foreach (var root in roots) FindOwned(root, 1);
+        return owned;
     }
 
     /// <summary>
@@ -906,15 +435,14 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             return plan.Generated is { Length: > 0 } || plan.Reflected is { Length: > 0 };
         });
 
-    internal static bool IsSimpleValue(Type type) => type.IsPrimitive || SkipTypes.Contains(type);
-
     /// <summary>
     /// Checks if a type should be skipped during discovery. Result is memoized per type —
     /// the underlying check (Namespace.StartsWith) is stable for any given type.
     /// </summary>
     private static bool ShouldSkipType(Type type)
         => ShouldSkipTypeCache.GetOrAdd(type, static t =>
-            IsSimpleValue(t) ||
+            t.IsPrimitive ||
+            SkipTypes.Contains(t) ||
             t.Namespace?.StartsWith("System", StringComparison.Ordinal) == true);
 
     /// <summary>
@@ -949,21 +477,20 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// Eliminates duplicate code between DiscoverNestedObjects and DiscoverNestedObjectsForTracking.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Property discovery handles both AOT and reflection modes")]
-    private static bool TraverseInjectableProperties(
+    private static void TraverseInjectableProperties(
         object obj,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
         bool useSourceRegistrarCheck,
-        bool retainPartialGraphOnError = false,
-        StaticPropertyGraph? graph = null)
+        bool retainPartialGraphOnError = false)
     {
         var plan = PropertyInjectionCache.GetOrCreatePlan(obj.GetType());
 
         if (!plan.HasProperties && !useSourceRegistrarCheck)
         {
-            return true;
+            return;
         }
 
         // Both modes should use source-gen ONLY if we actually have source-generated properties.
@@ -973,13 +500,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
         if (useSourceGen)
         {
-            return TraverseSourceGeneratedProperties(obj, plan.SourceGeneratedProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
+            TraverseSourceGeneratedProperties(obj, plan.SourceGeneratedProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
         }
         else if (plan.ReflectionProperties.Length > 0)
         {
-            return TraverseReflectionProperties(obj, plan.ReflectionProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
+            TraverseReflectionProperties(obj, plan.ReflectionProperties, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
         }
-        return true;
     }
 
     /// <summary>
@@ -987,17 +513,15 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// Extracted for reduced complexity in TraverseInjectableProperties.
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Property discovery handles both AOT and reflection modes")]
-    private static bool TraverseSourceGeneratedProperties(
+    private static void TraverseSourceGeneratedProperties(
         object obj,
         PropertyInjectionMetadata[] sourceGeneratedProperties,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError,
-        StaticPropertyGraph? graph)
+        bool retainPartialGraphOnError)
     {
-        var complete = true;
         foreach (var metadata in sourceGeneratedProperties)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1013,60 +537,48 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     continue;
                 }
 
-                if (graph != null && !graph.TryRead(obj, metadata)) continue;
                 var value = getter(obj);
-                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, metadata.PropertyName, value);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);
                 }
             }
-            catch (Exception ex) when ((graph != null || retainPartialGraphOnError) && !cancellationToken.IsCancellationRequested)
+            catch when (retainPartialGraphOnError && !cancellationToken.IsCancellationRequested)
             {
-                // Later injected aliases can still establish ownership.
-                graph?.RecordFailure(ex);
-                complete = false;
+                // Failed-row cleanup must still discover independent sibling properties.
             }
         }
-        return complete;
     }
 
     /// <summary>
     /// Traverses reflection-based properties and discovers nested objects.
     /// Extracted for reduced complexity in TraverseInjectableProperties.
     /// </summary>
-    private static bool TraverseReflectionProperties(
+    private static void TraverseReflectionProperties(
         object obj,
-        ReflectedInjection[] reflectionProperties,
+        (PropertyInfo Property, IDataSourceAttribute DataSource)[] reflectionProperties,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError,
-        StaticPropertyGraph? graph)
+        bool retainPartialGraphOnError)
     {
-        var complete = true;
         foreach (var prop in reflectionProperties)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (prop.Readable == null || graph != null && !graph.TryRead(obj, prop.Property)) continue;
-                var value = prop.Readable.GetValue(obj);
-                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, prop.Property.Name, value);
+                var value = prop.Property.GetValue(obj);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);
                 }
             }
-            catch (Exception ex) when ((graph != null || retainPartialGraphOnError) && !cancellationToken.IsCancellationRequested)
+            catch when (retainPartialGraphOnError && !cancellationToken.IsCancellationRequested)
             {
-                // Later injected aliases can still establish ownership.
-                graph?.RecordFailure(ex);
-                complete = false;
+                // Failed-row cleanup must still discover independent sibling properties.
             }
         }
-        return complete;
     }
 
     /// <summary>
@@ -1089,8 +601,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError = false,
-        StaticPropertyGraph? graph = null)
+        bool retainPartialGraphOnError = false)
     {
         var type = obj.GetType();
 
@@ -1105,12 +616,53 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         var plan = GetFlattenedInitializerProperties(type);
         if (plan.Generated is { } flattened)
         {
-            TraverseFlattenedInitializerProperties(obj, type, flattened, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
+            TraverseFlattenedInitializerProperties(obj, type, flattened, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
             return;
         }
 
         // No source-gen registration anywhere in the hierarchy → fall back to reflection.
-        TraverseInitializerPropertiesViaReflection(obj, type, plan.Reflected!, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
+        TraverseInitializerPropertiesViaReflection(obj, type, plan.Reflected!, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError);
+    }
+
+    // An inherited setter can have an excluded getter. The initializer pass
+    // must not restore it through a base delegate or a reflected override.
+    private static bool WasInjected(Type type, Type? declaringType, string name, Type propertyType)
+    {
+        if (declaringType == null) return false;
+        var plan = PropertyInjectionCache.GetOrCreatePlan(type);
+        foreach (var metadata in plan.SourceGeneratedProperties)
+        {
+            if (metadata.PropertyName == name && metadata.PropertyType == propertyType && SameGetter(metadata.ContainingType, declaringType, name, propertyType))
+                return true;
+        }
+        foreach (var injection in plan.ReflectionProperties)
+        {
+            var property = injection.Property;
+            if (property.Name == name && property.PropertyType == propertyType && SameGetter(property.DeclaringType, declaringType, name, propertyType))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool SameGetter(Type? injected, Type declared, string name, Type propertyType)
+    {
+        if (injected == declared) return true;
+        // A base injection can dispatch to the override seen by the initializer
+        // plan. A new property with the same signature has a different slot.
+        if (injected == null || Getter(injected) is not { IsVirtual: true } first) return false;
+        return Getter(declared) is { IsVirtual: true } second && first.GetBaseDefinition() == second.GetBaseDefinition();
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained declarations can establish that two generated getters share a virtual slot.")]
+        MethodInfo? Getter(Type owner)
+        {
+            var property = owner.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
+                binder: null, propertyType, Type.EmptyTypes, modifiers: null);
+            // A setter-only override still reads the getter from its base slot.
+            if (property is { CanRead: false, SetMethod.IsVirtual: true } &&
+                property.SetMethod.GetBaseDefinition().DeclaringType is { } origin && origin != owner)
+                return Getter(origin);
+            return property?.GetMethod;
+        }
     }
 
     /// <summary>
@@ -1213,7 +765,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 var properties = PropertyCacheManager.GetCachedProperties(t);
                 var excluded = ObsoleteOverrides(properties);
                 var reflected = Array.FindAll(properties, p =>
-                    typeof(IAsyncInitializer).IsAssignableFrom(p.PropertyType) && !StaticPropertyGraph.WasInjected(t, p.DeclaringType, p.Name, p.PropertyType)
+                    typeof(IAsyncInitializer).IsAssignableFrom(p.PropertyType) && !WasInjected(t, p.DeclaringType, p.Name, p.PropertyType)
                     && excluded?.Contains(p.GetMethod!) != true);
                 return new InitializerPlan(null, reflected);
             }
@@ -1241,7 +793,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     AddIfVisible(getter, generated: true);
             }
 
-            merged.RemoveAll(p => StaticPropertyGraph.WasInjected(t, p.DeclaringType, p.PropertyName, p.PropertyType));
+            merged.RemoveAll(p => WasInjected(t, p.DeclaringType, p.PropertyName, p.PropertyType));
             return new InitializerPlan(merged.ToArray(), null);
 
             bool PreferGenericCopy(InitializerPropertyInfo property, Type owner)
@@ -1409,8 +961,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError = false,
-        StaticPropertyGraph? graph = null)
+        bool retainPartialGraphOnError = false)
     {
         foreach (var propInfo in properties)
         {
@@ -1418,9 +969,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             try
             {
-                if (graph != null && !graph.TryRead(obj, propInfo)) continue;
                 var value = propInfo.GetValue(obj);
-                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, propInfo, value);
                 if (value == null)
                 {
                     continue;
@@ -1436,17 +985,19 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 // Failed-row cleanup must still visit independent sibling properties.
                 // Normal discovery continues to report getter failures below.
             }
-            catch (Exception ex) when (graph != null && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-            {
-                graph.RecordFailure(ex is OperationCanceledException ? ex : InitializerPropertyFailure(type, propInfo.PropertyName, ex));
-            }
             catch (OperationCanceledException)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                throw InitializerPropertyFailure(type, propInfo.PropertyName, ex);
+                DiscoveryErrors.Add(new DiscoveryError(type.Name, propInfo.PropertyName, ex.Message, ex));
+
+                throw DataSourceException.FromNestedFailure(
+                    $"Failed to access property '{propInfo.PropertyName}' on type '{type.Name}' during object graph discovery. " +
+                    $"This may indicate that a data source or its nested dependencies failed to initialize. " +
+                    $"See inner exception for details.",
+                    ex);
             }
         }
     }
@@ -1462,8 +1013,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         RecurseFunc recurse,
         int currentDepth,
         CancellationToken cancellationToken,
-        bool retainPartialGraphOnError = false,
-        StaticPropertyGraph? graph = null)
+        bool retainPartialGraphOnError = false)
     {
         foreach (var property in properties)
         {
@@ -1471,9 +1021,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             try
             {
-                if (graph != null && !graph.TryRead(obj, property)) continue;
                 var value = ReadReflectedGetter(property, obj);
-                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, property, value);
                 if (value == null)
                 {
                     continue;
@@ -1490,29 +1038,24 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 // Failed-row cleanup must still visit independent sibling properties.
                 // Normal discovery continues to report getter failures below.
             }
-            catch (Exception ex) when (graph != null && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
-            {
-                graph.RecordFailure(ex is OperationCanceledException ? ex : InitializerPropertyFailure(type, property.Name, ex));
-            }
             catch (OperationCanceledException)
             {
                 throw; // Propagate cancellation
             }
             catch (Exception ex)
             {
-                throw InitializerPropertyFailure(type, property.Name, ex);
+                // Record error for diagnostics (still available via GetDiscoveryErrors())
+                DiscoveryErrors.Add(new DiscoveryError(type.Name, property.Name, ex.Message, ex));
+
+                // Propagate the exception with context about which property failed
+                // This ensures data source failures are reported as test failures
+                throw DataSourceException.FromNestedFailure(
+                    $"Failed to access property '{property.Name}' on type '{type.Name}' during object graph discovery. " +
+                    $"This may indicate that a data source or its nested dependencies failed to initialize. " +
+                    $"See inner exception for details.",
+                    ex);
             }
         }
-    }
-
-    private static Exception InitializerPropertyFailure(Type type, string name, Exception ex)
-    {
-        DiscoveryErrors.Add(new DiscoveryError(type.Name, name, ex.Message, ex));
-        return DataSourceException.FromNestedFailure(
-            $"Failed to access property '{name}' on type '{type.Name}' during object graph discovery. " +
-            $"This may indicate that a data source or its nested dependencies failed to initialize. " +
-            $"See inner exception for details.",
-            ex);
     }
 
     /// <summary>

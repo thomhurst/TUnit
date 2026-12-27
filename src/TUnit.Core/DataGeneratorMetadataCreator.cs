@@ -229,6 +229,11 @@ internal static class DataGeneratorMetadataCreator
     /// Creates DataGeneratorMetadata for property injection using PropertyInfo (reflection mode).
     /// This method is only called in reflection mode, not in source-generated/AOT scenarios.
     /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access",
+        Justification = "This method is only used in reflection mode. In AOT/source-gen mode, property injection uses compile-time generated PropertyMetadata.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling",
+        Justification = "This method is only used in reflection mode. In AOT/source-gen mode, property injection uses compile-time generated PropertyMetadata.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2072:Target parameter argument does not satisfy \'DynamicallyAccessedMembersAttribute\' in call to target method. The return value of the source method does not have matching annotations.")]
     public static DataGeneratorMetadata CreateForPropertyInjection(
         PropertyInfo property,
         Type containingType,
@@ -239,24 +244,6 @@ internal static class DataGeneratorMetadataCreator
         object? testClassInstance = null,
         TestContextEvents? events = null,
         ConcurrentDictionary<string, object?>? objectBag = null)
-        => CreateForPropertyInjection(property, containingType, methodMetadata, dataSource, testSessionId, testContext, testClassInstance, events, objectBag, property);
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access",
-        Justification = "This method is only used in reflection mode. In AOT/source-gen mode, property injection uses compile-time generated PropertyMetadata.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling",
-        Justification = "This method is only used in reflection mode. In AOT/source-gen mode, property injection uses compile-time generated PropertyMetadata.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2072:Target parameter argument does not satisfy \'DynamicallyAccessedMembersAttribute\' in call to target method. The return value of the source method does not have matching annotations.")]
-    internal static DataGeneratorMetadata CreateForPropertyInjection(
-        PropertyInfo property,
-        Type containingType,
-        MethodMetadata? methodMetadata,
-        IDataSourceAttribute dataSource,
-        string testSessionId,
-        TestContext? testContext,
-        object? testClassInstance,
-        TestContextEvents? events,
-        ConcurrentDictionary<string, object?>? objectBag,
-        PropertyInfo? readableProperty)
     {
         var propertyMetadata = new PropertyMetadata
         {
@@ -265,7 +252,7 @@ internal static class DataGeneratorMetadataCreator
             ClassMetadata = GetClassMetadataForType(containingType),
             Type = property.PropertyType,
             ReflectionInfo = property,
-            Getter = parent => readableProperty is { CanRead: true } readable ? readable.GetValue(parent) : null,
+            Getter = parent => property.GetValue(parent),
             ContainingTypeMetadata = GetClassMetadataForType(containingType)
         };
 
