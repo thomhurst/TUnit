@@ -69,6 +69,7 @@ public class PropertyInjectionIncrementalTests
                 public static int Rows => 1;
             }
             public class Middle : Base { protected new static int Rows => 2; }
+            public class GenericBase<T> { [Arguments(42)] public T Value { get; set; } }
             public class Outer<T>
             {
                 public class Middle<U> : Base { protected new static int Rows => 3; }
@@ -83,7 +84,8 @@ public class PropertyInjectionIncrementalTests
             extern alias lib;
             using TUnit.Core;
             public class Derived : lib::Library.@event.Middle { [Test] public void Verify() { } }
-            public class Nested : lib::Library.@event.Outer<string>.Middle<int> { [Test] public void Verify() { } }
+            public class Nested : lib::Library.@event.Outer<lib::Library.@event.Middle>.Middle<int> { [Test] public void Verify() { } }
+            public class Mixed : lib::Library.@event.GenericBase<int> { [Arguments(1)] public int Other { get; set; } }
             """));
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new TestMetadataGenerator(), new PropertyInjectionSourceGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
@@ -92,6 +94,34 @@ public class PropertyInjectionIncrementalTests
         var generated = GetSource(driver);
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Library.event.Middle\", \"AliasLibrary\")");
         await Assert.That(generated).Contains("DynamicDependency(\"Rows\", \"Library.event.Outer`1.Middle`1\", \"AliasLibrary\")");
+
+        using var consumer = new MemoryStream();
+        result = output.Emit(consumer);
+        await Assert.That(result.Success).IsTrue().Because(string.Join("\n", result.Diagnostics));
+        var providers = System.Reflection.Assembly.Load(image.ToArray());
+        System.Reflection.Assembly? ResolveProviders(object? sender, ResolveEventArgs args) =>
+            args.Name == providers.FullName ? providers : null;
+        AppDomain.CurrentDomain.AssemblyResolve += ResolveProviders;
+        try
+        {
+            var assembly = System.Reflection.Assembly.Load(consumer.ToArray());
+            System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(assembly.GetType("TUnit.Generated.TUnit_PropertyRegistration")!.TypeHandle);
+            var fixture = assembly.GetType("Mixed")!;
+            var instance = Activator.CreateInstance(fixture)!;
+            foreach (var type in new[] { fixture, fixture.BaseType! })
+            {
+                var source = PropertySourceRegistry.GetSource(type);
+                await Assert.That(source).IsNotNull();
+                var property = source!.GetPropertyMetadata().Single();
+                property.SetProperty(instance, ((ArgumentsAttribute)property.CreateDataSource()).Values.Single());
+            }
+            await Assert.That(fixture.GetProperty("Other")!.GetValue(instance)).IsEqualTo(1);
+            await Assert.That(fixture.GetProperty("Value")!.GetValue(instance)).IsEqualTo(42);
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyResolve -= ResolveProviders;
+        }
     }
 
     [Test]

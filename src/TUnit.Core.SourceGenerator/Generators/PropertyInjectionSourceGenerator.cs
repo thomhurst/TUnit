@@ -181,7 +181,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             Property: propertyModel);
     }
 
-    private static PropertyDataSourceModel? ExtractPropertyModel(Compilation compilation, INamedTypeSymbol target, IPropertySymbol property, AttributeData attribute)
+    private static PropertyDataSourceModel? ExtractPropertyModel(Compilation compilation, INamedTypeSymbol target, IPropertySymbol property, AttributeData attribute, string? alias = null)
     {
         var containingType = property.ContainingType;
         var readable = property;
@@ -210,12 +210,12 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             (!setter.IsInitOnly && (!compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly) || OverridesObsoleteAccessor(setter))))
         {
             if (!compilation.IsSymbolAccessibleWithin(containingType, compilation.Assembly) ||
-                !CanReferenceType(compilation, containingType) || !compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly))
+                !CanReferenceType(compilation, containingType, alias == null ? null : target.ContainingAssembly) || !compilation.IsSymbolAccessibleWithin(property.Type, compilation.Assembly))
                 return null;
             var depth = 0;
             for (var owner = target; owner != null && !SymbolEqualityComparer.Default.Equals(owner, readable.ContainingType); owner = owner.BaseType)
                 depth++;
-            reflectedGetterOwner = DeclaringTypeExpression(compilation, target, readable.ContainingType, depth);
+            reflectedGetterOwner = DeclaringTypeExpression(compilation, target, readable.ContainingType, depth, alias);
         }
 
         var propertyType = property.Type;
@@ -256,18 +256,18 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         if (containingType.IsGenericType)
         {
             var originalDefinition = containingType.OriginalDefinition;
-            openGenericType = originalDefinition.ToDisplayString(GlobalTypeNameFormat);
+            openGenericType = TypeName(originalDefinition, target, alias);
             typeParameters = string.Join(", ", originalDefinition.TypeParameters.Select(tp => tp.Name));
-            typeArguments = string.Join(", ", containingType.TypeArguments.Select(ta => ta.ToDisplayString(GlobalTypeNameFormat)));
+            typeArguments = string.Join(", ", containingType.TypeArguments.Select(ta => TypeName(ta, target, alias)));
             typeConstraints = GetTypeParameterConstraints(originalDefinition.TypeParameters);
         }
 
         return new PropertyDataSourceModel
         {
             PropertyName = property.Name,
-            PropertyTypeFullyQualified = GetNonNullableTypeName(propertyType),
-            PropertyTypeForTypeof = GetNonNullableTypeString(propertyType),
-            ContainingTypeFullyQualified = containingType.ToDisplayString(GlobalTypeNameFormat),
+            PropertyTypeFullyQualified = alias == null ? GetNonNullableTypeName(propertyType) : TypeName(propertyType, target, alias),
+            PropertyTypeForTypeof = alias == null ? GetNonNullableTypeString(propertyType) : TypeName(propertyType, target, alias),
+            ContainingTypeFullyQualified = TypeName(containingType, target, alias),
             ContainingTypeClrName = GetClrTypeName(containingType),
             ContainingTypeOpenGeneric = openGenericType,
             GenericTypeParameters = typeParameters,
@@ -282,7 +282,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             PropertyTypeAsTypeParameter = propertyTypeAsTypeParameter,
             IsValueType = propertyType.IsValueType,
             IsNullableValueType = isNullableValueType,
-            AttributeTypeName = attribute.AttributeClass!.ToDisplayString(GlobalTypeNameFormat),
+            AttributeTypeName = TypeName(attribute.AttributeClass!, target, alias),
             ConstructorArgs = new EquatableArray<string>(ctorArgs),
             NamedArgs = new EquatableArray<NamedArgModel>(namedArgs)
         };
@@ -558,6 +558,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // Find data source properties (walk inheritance chain)
         var dataSourceProperties = new List<PropertyDataSourceModel>();
         var initializerProperties = new List<InitializerPropertyModel>();
+        // A closed base can exist only in the consumer, while its declaration is visible
+        // through an extern alias. Its registration must survive alongside the fixture's own.
+        var aliases = compilationContext.Compilation.GetMetadataReference(concreteType.ContainingAssembly)?.Properties.Aliases;
+        var alias = aliases is { Length: > 0 } names && !names.Contains("global") ? names[0] : null;
 
         var currentType = concreteType;
         var depth = 0;
@@ -586,7 +590,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                         if (attr.AttributeClass != null &&
                             attr.AttributeClass.AllInterfaces.Contains(dataSourceInterface, SymbolEqualityComparer.Default))
                         {
-                            if (ExtractPropertyModel(compilationContext.Compilation, concreteType, property, attr) is { } model)
+                            if (ExtractPropertyModel(compilationContext.Compilation, concreteType, property, attr, alias) is { } model)
                                 dataSourceProperties.Add(model);
                             break;
                         }
@@ -604,8 +608,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                             initializerProperties.Add(new InitializerPropertyModel
                             {
                                 PropertyName = property.Name,
-                                DeclaringTypeExpression = $"typeof({concreteType.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth)),
-                                PropertyTypeFullyQualified = property.Type.GloballyQualified()
+                                DeclaringTypeExpression = $"typeof({TypeName(concreteType, concreteType, alias)})" + string.Concat(Enumerable.Repeat(".BaseType!", depth)),
+                                PropertyTypeFullyQualified = TypeName(property.Type, concreteType, alias)
                             });
                         }
                     }
@@ -623,14 +627,14 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         if (!hasDataSourceProperties && !hasInitializerProperties)
             return null;
 
-        // Both registrations emit typeof on the closed type, which may require an extern alias.
-        if (!CanReferenceType(compilationContext.Compilation, concreteType))
+        if (!CanReferenceType(compilationContext.Compilation, concreteType, alias == null ? null : concreteType.ContainingAssembly))
             return null;
 
         return new ConcreteGenericTypeModel
         {
-            ConcreteTypeFullyQualified = concreteType.GloballyQualified(),
-            SafeTypeName = GetSafeClassName(concreteType),
+            ConcreteTypeFullyQualified = TypeName(concreteType, concreteType, alias),
+            ExternAlias = alias,
+            SafeTypeName = alias == null ? GetSafeClassName(concreteType) : alias + "_" + GetSafeClassName(concreteType),
             ImplementsIAsyncInitializer = implementsIAsyncInitializer,
             HasDataSourceProperties = hasDataSourceProperties,
             DataSourceProperties = new EquatableArray<PropertyDataSourceModel>(dataSourceProperties.ToArray()),
@@ -1067,7 +1071,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var fileName = $"{model.SafeTypeName}_Generic_PropertyInjection.g.cs";
 
         var sb = new StringBuilder();
-        WriteFileHeader(sb);
+        WriteFileHeader(sb, model.ExternAlias);
 
         sb.AppendLine("namespace TUnit.Core");
         sb.AppendLine("{");
@@ -1158,6 +1162,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         var sb = new StringBuilder();
         WriteGeneratedFileHeader(sb);
+        if (model.ExternAlias != null) sb.AppendLine($"extern alias @{model.ExternAlias};");
         sb.AppendLine("using System;");
         sb.AppendLine("using TUnit.Core.Discovery;");
         sb.AppendLine();
@@ -1202,28 +1207,55 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
     }
 
     // An alias-only base can declare a getter or setter without a name we can emit.
-    private static string DeclaringTypeExpression(Compilation compilation, INamedTypeSymbol target, INamedTypeSymbol owner, int depth)
+    private static string DeclaringTypeExpression(Compilation compilation, INamedTypeSymbol target, INamedTypeSymbol owner, int depth, string? alias)
         => depth == 0 || (compilation.IsSymbolAccessibleWithin(owner, compilation.Assembly) && CanReferenceType(compilation, owner))
-            ? $"typeof({owner.GloballyQualified()})"
-            : $"typeof({target.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth));
+            ? $"typeof({TypeName(owner, target, alias)})"
+            : $"typeof({TypeName(target, target, alias)})" + string.Concat(Enumerable.Repeat(".BaseType!", depth));
 
-    private static bool CanReferenceType(Compilation compilation, ITypeSymbol type)
+    private static string TypeName(ITypeSymbol type, INamedTypeSymbol target, string? alias)
+    {
+        if (alias == null) return type.ToDisplayString(GlobalTypeNameFormat);
+        if (type.TypeKind == TypeKind.Dynamic) return "object";
+
+        // Each generic argument can come from a different assembly. Qualify only names
+        // from the aliased reference, leaving global:: intact for the rest.
+        var parts = type.ToDisplayParts(GlobalTypeNameFormat);
+        var name = new StringBuilder();
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].ToString() == "global" && i + 1 < parts.Length && parts[i + 1].ToString() == "::")
+            {
+                var j = i + 2;
+                while (j < parts.Length && parts[j].Symbol is INamespaceSymbol) j += 2;
+                if (j < parts.Length && SymbolEqualityComparer.Default.Equals(parts[j].Symbol?.ContainingAssembly, target.ContainingAssembly))
+                {
+                    name.Append('@').Append(alias);
+                    continue;
+                }
+            }
+            name.Append(parts[i].ToString());
+        }
+        return name.ToString();
+    }
+
+    private static bool CanReferenceType(Compilation compilation, ITypeSymbol type, IAssemblySymbol? aliasedAssembly = null)
     {
         if (type is IArrayTypeSymbol array)
-            return CanReferenceType(compilation, array.ElementType);
+            return CanReferenceType(compilation, array.ElementType, aliasedAssembly);
         if (type is not INamedTypeSymbol named)
             return type.TypeKind == TypeKind.Dynamic;
         if (named.IsFileLocal || named.IsObsoleteError() || named.TypeKind == TypeKind.Error)
             return false;
-        if (named.ContainingType is { } containing && !CanReferenceType(compilation, containing))
+        if (named.ContainingType is { } containing && !CanReferenceType(compilation, containing, aliasedAssembly))
             return false;
         foreach (var argument in named.TypeArguments)
         {
-            if (!CanReferenceType(compilation, argument))
+            if (!CanReferenceType(compilation, argument, aliasedAssembly))
                 return false;
         }
 
-        if (SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly))
+        if (SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly) ||
+            (aliasedAssembly != null && SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, aliasedAssembly)))
             return true;
         return GetCompilationContext(compilation).BindsInGeneratedFile(named);
     }
@@ -1250,9 +1282,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         sb.AppendLine("        };");
     }
 
-    private static void WriteFileHeader(StringBuilder sb)
+    private static void WriteFileHeader(StringBuilder sb, string? alias = null)
     {
         WriteGeneratedFileHeader(sb);
+        if (alias != null) sb.AppendLine($"extern alias @{alias};");
         sb.AppendLine("using System;");
         sb.AppendLine("using System.Collections.Generic;");
         sb.AppendLine("using TUnit.Core;");

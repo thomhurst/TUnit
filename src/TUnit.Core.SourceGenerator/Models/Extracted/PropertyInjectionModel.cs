@@ -302,6 +302,8 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
     /// </summary>
     public required string ConcreteTypeFullyQualified { get; init; }
 
+    public string? ExternAlias { get; init; }
+
     /// <summary>
     /// Safe type name for use in file names and class names
     /// </summary>
@@ -332,6 +334,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
         if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
         return ConcreteTypeFullyQualified == other.ConcreteTypeFullyQualified
+            && ExternAlias == other.ExternAlias
             && SafeTypeName == other.SafeTypeName
             && ImplementsIAsyncInitializer == other.ImplementsIAsyncInitializer
             && HasDataSourceProperties == other.HasDataSourceProperties
@@ -344,6 +347,7 @@ internal sealed record ConcreteGenericTypeModel : IEquatable<ConcreteGenericType
         unchecked
         {
             var hash = ConcreteTypeFullyQualified.GetHashCode();
+            hash = (hash * 397) ^ (ExternAlias?.GetHashCode() ?? 0);
             hash = (hash * 397) ^ SafeTypeName.GetHashCode();
             hash = (hash * 397) ^ ImplementsIAsyncInitializer.GetHashCode();
             hash = (hash * 397) ^ HasDataSourceProperties.GetHashCode();
