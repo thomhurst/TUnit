@@ -77,7 +77,7 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
             if (!seen.Add(item)) continue;
             foreach (var owner in ExternalObjectOwnership.FindOwners(item))
                 owner.CaptureOwnershipFor(item, [], retainPartialGraphOnError: true);
-            if (item is IDisposable or IAsyncDisposable && !ObjectTracker.IsExternallyOwned(item))
+            if (item is IDisposable or IAsyncDisposable)
                 retained.Add((i, item));
         }
 
@@ -85,7 +85,10 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
         for (var i = retained.Count - 1; i >= 0; i--)
         {
             var (level, item) = retained[i];
-            events.GetOrCreateDataRowScopes().RegisterPropertyCleanup(ObjectTracker.RetainForRowCleanup(item), item, graph, level);
+            if (ObjectTracker.IsExternallyOwned(item))
+                events.DataRowScopes?.RegisterPropertyCleanup(null, item, graph, level);
+            else
+                events.GetOrCreateDataRowScopes().RegisterPropertyCleanup(ObjectTracker.RetainForRowCleanup(item), item, graph, level);
         }
     }
 

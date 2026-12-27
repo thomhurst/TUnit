@@ -1052,12 +1052,19 @@ public class PropertyInjectorTests
     }
 
     [Test]
-    public async Task Releasing_A_Service_Alias_First_Releases_The_Failed_Assignment()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Releasing_A_Service_Alias_First_Releases_The_Failed_Assignment(bool scopedParent)
     {
         var child = new GraphChild { Injected = new(), Service = new() };
         var events = new TestContextEvents();
         var scopes = events.GetOrCreateDataRowScopes();
         scopes.RegisterObject(scopes.Register(child.Service), child.Service);
+        if (scopedParent)
+        {
+            scopes.RegisterObject(scopes.Register(child.Injected), child.Injected);
+            scopes.RegisterObject(scopes.Register(child), child);
+        }
         var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
         await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), child, events)).Throws<InvalidOperationException>();
         await scopes.ReleaseAsync(child.Service);

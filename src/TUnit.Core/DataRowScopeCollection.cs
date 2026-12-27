@@ -24,25 +24,40 @@ internal sealed class DataRowScopeCollection
     // A failed or replaced injection can leave a parent reachable only for cleanup.
     // Release its reference before any dependency scope, whether an alias releases
     // that scope during normal tracking or completion drains the remaining scopes.
-    internal void RegisterPropertyCleanup(IAsyncDisposable cleanup, object instance, SortedList<int, HashSet<object>> graph, int level)
+    internal void RegisterPropertyCleanup(IAsyncDisposable? cleanup, object instance, SortedList<int, HashSet<object>> graph, int level)
     {
-        var owner = new ScopeOwner(cleanup);
+        var owner = cleanup == null ? null : new ScopeOwner(cleanup);
         lock (_lock)
         {
+            // Reuse a DI parent's existing row scopes. Never acquire a second disposal
+            // reference or bring a foreign row's scope into this cleanup.
+            _objects.TryGetValue(instance, out var existing);
+            if (owner == null && existing == null) return;
+            ScopeOwner[] parents = owner == null ? existing!.ToArray() : [owner];
             var dependencies = new HashSet<ScopeOwner>();
-            if (_objects.TryGetValue(instance, out var existing)) dependencies.UnionWith(existing);
+            if (owner != null && existing != null) dependencies.UnionWith(existing);
             for (var i = level + 1; i < graph.Count; i++)
             foreach (var child in graph.Values[i])
                 if (_objects.TryGetValue(child, out var owners)) dependencies.UnionWith(owners);
 
-            var index = _owners.FindIndex(dependencies.Contains);
-            _owners.Insert(index < 0 ? _owners.Count : index, owner);
-            foreach (var registered in _objects.Values)
+            if (owner != null) _owners.Add(owner);
+            dependencies.ExceptWith(parents);
+            MoveBeforeDependencies(_owners);
+            foreach (var registered in _objects.Values) MoveBeforeDependencies(registered);
+            if (existing == null) _objects.Add(instance, [owner!]);
+
+            void MoveBeforeDependencies(List<ScopeOwner> registered)
             {
                 var before = registered.FindIndex(dependencies.Contains);
-                if (before >= 0) registered.Insert(before, owner);
+                if (before < 0) return;
+                foreach (var parent in parents)
+                {
+                    var current = registered.IndexOf(parent);
+                    if (current >= 0 && current < before) continue;
+                    if (current >= 0) registered.RemoveAt(current);
+                    registered.Insert(before++, parent);
+                }
             }
-            if (existing == null) _objects.Add(instance, [owner]);
         }
     }
 
