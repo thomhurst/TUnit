@@ -207,6 +207,7 @@ internal sealed class PropertyInjector
         }
         catch (Exception ex)
         {
+            events.StaticInjectionFailed?.Invoke(instance);
             throw new InvalidOperationException(
                 $"Failed to inject properties for type '{instance.GetType().Name}': {ex.Message}", ex);
         }
@@ -266,8 +267,9 @@ internal sealed class PropertyInjector
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
         if (getter == null && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
-        if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is not null)
+        if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is { } existing)
         {
+            events.StaticPropertyRead?.Invoke(instance, existing);
             return;
         }
 
@@ -300,7 +302,9 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(metadata.PropertyType, resolvedValue);
 
         // Set the property value
+        events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, metadata.PropertyName, metadata.PropertyType, getter);
         metadata.SetProperty(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -338,8 +342,9 @@ internal sealed class PropertyInjector
     {
         var property = injection.Property;
         if (injection.Getter == null) throw MissingGetter(instance, property.Name);
-        if (!property.PropertyType.IsValueType && injection.Getter(instance) is not null)
+        if (!property.PropertyType.IsValueType && injection.Getter(instance) is { } existing)
         {
+            events.StaticPropertyRead?.Invoke(instance, existing);
             return;
         }
 
@@ -361,7 +366,9 @@ internal sealed class PropertyInjector
         // doesn't know the data source type (e.g., custom data sources).
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
+        events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Getter);
         propertySetter(instance, resolvedValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
     }
 
     // Test-class registration caches its values separately. Static and nested
@@ -407,7 +414,9 @@ internal sealed class PropertyInjector
                     continue;
                 }
 
+                events.StaticPropertyReading?.Invoke(instance, metadata.PropertyName);
                 var value = getter(instance);
+                events.StaticPropertyRead?.Invoke(instance, value);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
@@ -417,7 +426,9 @@ internal sealed class PropertyInjector
             {
                 var injection = plan.ReflectionProperties[i];
                 if (injection.Getter == null) continue;
+                events.StaticPropertyReading?.Invoke(instance, injection.Property.Name);
                 var value = injection.Getter(instance);
+                events.StaticPropertyRead?.Invoke(instance, value);
                 await RecurseIntoPropertyValueAsync(value, objectBag, methodMetadata, events, visitedObjects, cancellationToken);
             }
         }
@@ -563,6 +574,9 @@ internal sealed class PropertyInjector
 #if NET
                 TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
 #endif
+                context.Events.StaticPropertyResolved?.Invoke(context.Instance, value,
+                    args is [var created] && ReferenceEquals(created, value) &&
+                    dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None);
                 // EnsureInitializedAsync handles property injection and initialization.
                 // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer
                 // objects are initialized; regular IAsyncInitializer objects are deferred to Execution phase.

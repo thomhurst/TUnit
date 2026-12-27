@@ -152,6 +152,9 @@ public class ConstraintKeySchedulerTests
     internal static TUnitFrameworkLogger CreateQuietLogger()
         => new(null!, null!, null!, new LogLevelProvider(new CommandLineOptions(logLevel: null)));
 
+    internal static TUnitFrameworkLogger CreateRecordingLogger(Func<string, Task> onMessage)
+        => new(null!, new TraceOutputDevice(onMessage), new NoOpLogger(), new LogLevelProvider(new CommandLineOptions(logLevel: "Trace")));
+
     private static ConstraintKeyScheduler CreateScheduler(ITestCoordinator coordinator, TraceOutputDevice? outputDevice = null)
     {
         var logger = outputDevice is null
