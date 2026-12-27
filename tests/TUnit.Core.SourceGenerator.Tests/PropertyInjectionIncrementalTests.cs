@@ -17,6 +17,35 @@ public class PropertyInjectionIncrementalTests
         """;
 
     [Test]
+    public async Task ClosedGenericWithPublicForwardersCompilesWhenOnlyTheAttributeClosesTheType()
+    {
+        const string source = """
+            using TUnit.Core;
+            public class Dependency { }
+            public class Base<T>
+            {
+                [ClassDataSource<Dependency>] public Dependency Child { get; protected set; }
+                [ClassDataSource<Dependency>] public Dependency Other { protected get; set; }
+            }
+            public class Derived<T> : Base<T>
+            {
+                public new Dependency Child { get => base.Child; set => base.Child = value; }
+                public new Dependency Other { get => base.Other; set => base.Other = value; }
+            }
+            public class Fixture
+            {
+                [ClassDataSource<Derived<int>>] public Derived<int> Value { get; set; }
+            }
+            """;
+        var compilation = CreateCompilation().RemoveAllSyntaxTrees().AddSyntaxTrees(CSharpSyntaxTree.ParseText(source));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new PropertyInjectionSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+
+        await Assert.That(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+        await Assert.That(driver.GetRunResult().GeneratedTrees.Any(tree => tree.FilePath.EndsWith("Derived_int__Generic_PropertyInjection.g.cs", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
     public async Task AddingAndRemovingReferenceRefreshesCompilationTypes()
     {
         var withoutCore = ReferencesHelper.References

@@ -229,6 +229,8 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             typeConstraints = GetTypeParameterConstraints(originalDefinition.TypeParameters);
         }
 
+        static bool IsObsolete(AttributeData attribute) => attribute.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute";
+
         return new PropertyDataSourceModel
         {
             PropertyName = property.Name,
@@ -243,6 +245,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             IsInitOnly = property.SetMethod?.IsInitOnly == true,
             IsContainingTypeGeneric = containingType.IsGenericType,
             IsContainingTypeValueType = containingType.IsValueType,
+            UseConcreteReceiver = property.GetMethod?.DeclaredAccessibility != Accessibility.Public ||
+                                  property.SetMethod?.DeclaredAccessibility != Accessibility.Public ||
+                                  property.GetAttributes().Any(IsObsolete) || property.GetMethod.GetAttributes().Any(IsObsolete) ||
+                                  property.SetMethod.GetAttributes().Any(IsObsolete),
             IsStatic = property.IsStatic,
             PropertyTypeAsTypeParameter = propertyTypeAsTypeParameter,
             IsValueType = propertyType.IsValueType,
@@ -313,6 +319,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                     initializerProperties.Add(new InitializerPropertyModel
                     {
                         PropertyName = property.Name,
+                        DeclaringTypeExpression = $"typeof({typeSymbol.GloballyQualified()})",
                         PropertyTypeFullyQualified = property.Type.GloballyQualified()
                     });
                 }
@@ -524,6 +531,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         var initializerProperties = new List<InitializerPropertyModel>();
 
         var currentType = concreteType;
+        var depth = 0;
         while (currentType != null && currentType.SpecialType != SpecialType.System_Object)
         {
             // Types from assemblies that cannot see IDataSourceAttribute (such as BCL generics like
@@ -567,6 +575,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
                             initializerProperties.Add(new InitializerPropertyModel
                             {
                                 PropertyName = property.Name,
+                                DeclaringTypeExpression = $"typeof({concreteType.GloballyQualified()})" + string.Concat(Enumerable.Repeat(".BaseType!", depth)),
                                 PropertyTypeFullyQualified = property.Type.GloballyQualified()
                             });
                         }
@@ -575,6 +584,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             }
 
             currentType = currentType.BaseType;
+            depth++;
         }
 
         // Only return a model if the type has something relevant
@@ -954,6 +964,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
+            sb.AppendLine($"            DeclaringType = {prop.DeclaringTypeExpression},");
             sb.AppendLine($"            GetValue = static obj => (({model.TypeFullyQualified})obj).{prop.PropertyName}");
             sb.AppendLine("        },");
         }
@@ -1010,7 +1021,10 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
 
         foreach (var prop in model.DataSourceProperties)
         {
-            GeneratePropertyMetadata(sb, prop, model.ConcreteTypeFullyQualified, model.SafeTypeName);
+            // Prefer the annotated declaration over a hider, but preserve public
+            // forwarders when generated code cannot directly access both members.
+            var receiver = prop.UseConcreteReceiver ? model.ConcreteTypeFullyQualified : prop.ContainingTypeFullyQualified;
+            GeneratePropertyMetadata(sb, prop, receiver, model.SafeTypeName);
         }
 
         sb.AppendLine("    }");
@@ -1083,6 +1097,7 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
             sb.AppendLine("        {");
             sb.AppendLine($"            PropertyName = \"{prop.PropertyName}\",");
             sb.AppendLine($"            PropertyType = typeof({prop.PropertyTypeFullyQualified}),");
+            sb.AppendLine($"            DeclaringType = {prop.DeclaringTypeExpression},");
             sb.AppendLine($"            GetValue = static obj => (({model.ConcreteTypeFullyQualified})obj).{prop.PropertyName}");
             sb.AppendLine("        },");
         }

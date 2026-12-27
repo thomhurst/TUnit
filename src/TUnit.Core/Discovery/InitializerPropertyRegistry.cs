@@ -48,6 +48,13 @@ public static class InitializerPropertyRegistry
 public sealed class InitializerPropertyInfo
 {
     /// <summary>
+    /// The type declaring a generated getter. Static discovery uses this identity
+    /// to avoid reading the same property again after injection traversal.
+    /// Leave null for a delegate that does not represent a CLR property.
+    /// </summary>
+    public Type? DeclaringType { get; init; }
+
+    /// <summary>
     /// The name of the property.
     /// </summary>
     public required string PropertyName { get; init; }

@@ -109,6 +109,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
 
     /// <summary>Whether the declaring type requires mutation through its original box.</summary>
     public bool IsContainingTypeValueType { get; init; }
+    public bool UseConcreteReceiver { get; init; }
 
     /// <summary>
     /// Whether the property is static
@@ -163,6 +164,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             && IsInitOnly == other.IsInitOnly
             && IsContainingTypeGeneric == other.IsContainingTypeGeneric
             && IsContainingTypeValueType == other.IsContainingTypeValueType
+            && UseConcreteReceiver == other.UseConcreteReceiver
             && IsStatic == other.IsStatic
             && PropertyTypeAsTypeParameter == other.PropertyTypeAsTypeParameter
             && IsValueType == other.IsValueType
@@ -188,6 +190,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             hash = (hash * 397) ^ IsInitOnly.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeGeneric.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeValueType.GetHashCode();
+            hash = (hash * 397) ^ UseConcreteReceiver.GetHashCode();
             hash = (hash * 397) ^ IsStatic.GetHashCode();
             hash = (hash * 397) ^ (PropertyTypeAsTypeParameter?.GetHashCode() ?? 0);
             hash = (hash * 397) ^ IsValueType.GetHashCode();
@@ -262,12 +265,14 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
 {
     public required string PropertyName { get; init; }
     public required string PropertyTypeFullyQualified { get; init; }
+    public required string DeclaringTypeExpression { get; init; }
 
     public bool Equals(InitializerPropertyModel? other)
     {
         if (other is null) return false;
         if (ReferenceEquals(this, other)) return true;
         return PropertyName == other.PropertyName
+            && DeclaringTypeExpression == other.DeclaringTypeExpression
             && PropertyTypeFullyQualified == other.PropertyTypeFullyQualified;
     }
 
@@ -275,7 +280,8 @@ internal sealed record InitializerPropertyModel : IEquatable<InitializerProperty
     {
         unchecked
         {
-            return (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
+            var hash = (PropertyName.GetHashCode() * 397) ^ PropertyTypeFullyQualified.GetHashCode();
+            return (hash * 397) ^ DeclaringTypeExpression.GetHashCode();
         }
     }
 }
