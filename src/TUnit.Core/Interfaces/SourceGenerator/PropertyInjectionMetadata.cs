@@ -89,7 +89,8 @@ public sealed class PropertyInjectionMetadata
             return ReferenceEquals(cached, s_notReadableSentinel) ? null : cached;
         }
 
-        var property = ContainingType.GetProperty(PropertyName);
+        var property = ContainingType.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+            BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null) ?? ContainingType.GetProperty(PropertyName);
         var computed = property is null || !property.CanRead
             ? s_notReadableSentinel
             : (Func<object, object?>)(obj => property.GetValue(obj));

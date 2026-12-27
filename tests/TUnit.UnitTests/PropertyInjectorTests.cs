@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using TUnit.Core.Interfaces;
+using TUnit.Core.Interfaces.SourceGenerator;
 using TUnit.Engine.Services;
 
 namespace TUnit.UnitTests;
@@ -37,6 +38,41 @@ public class PropertyInjectorTests
         await Assert.That(context.Metadata.TestDetails.TestClassInjectedPropertyArguments).Count().IsEqualTo(1);
         await Assert.That(context.Metadata.TestDetails.TestClassInjectedPropertyArguments.Values.Single())
             .IsTypeOf<ReusedDiscoveryInstanceFixture>();
+    }
+
+    [Test]
+    public async Task Legacy_Metadata_Without_A_Getter_Can_Inject_An_Internal_Property()
+    {
+        PropertySourceRegistry.Register(typeof(InternalFixture), new LegacySource());
+        var fixture = new InternalFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo("injected");
+        fixture.Value = "existing";
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Value).IsEqualTo("existing");
+    }
+
+    private sealed class InternalFixture
+    {
+        [Arguments("injected")]
+        internal string? Value { get; set; }
+    }
+
+    private sealed class LegacySource : IPropertySource
+    {
+        public Type Type => typeof(InternalFixture);
+        public bool ShouldInitialize => true;
+        public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata() =>
+        [
+            new()
+            {
+                ContainingType = Type, PropertyName = nameof(InternalFixture.Value), PropertyType = typeof(string),
+                CreateDataSource = () => new ArgumentsAttribute("injected"),
+                SetProperty = (obj, value) => ((InternalFixture)obj).Value = (string?)value
+            }
+        ];
     }
 
     private static TestContext CreateContext<T>() where T : class

@@ -42,6 +42,8 @@ internal sealed record ClassPropertyInjectionModel : IEquatable<ClassPropertyInj
     }
 }
 
+internal enum PropertyGetterAccess { Declared, Forwarded, Reflected }
+
 /// <summary>
 /// Primitive-only model for a property with a data source attribute.
 /// </summary>
@@ -110,6 +112,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
     /// <summary>Whether the declaring type requires mutation through its original box.</summary>
     public bool IsContainingTypeValueType { get; init; }
     public bool UseConcreteReceiver { get; init; }
+    public PropertyGetterAccess GetterAccess { get; init; }
 
     /// <summary>
     /// Whether the property is static
@@ -165,6 +168,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             && IsContainingTypeGeneric == other.IsContainingTypeGeneric
             && IsContainingTypeValueType == other.IsContainingTypeValueType
             && UseConcreteReceiver == other.UseConcreteReceiver
+            && GetterAccess == other.GetterAccess
             && IsStatic == other.IsStatic
             && PropertyTypeAsTypeParameter == other.PropertyTypeAsTypeParameter
             && IsValueType == other.IsValueType
@@ -191,6 +195,7 @@ internal sealed record PropertyDataSourceModel : IEquatable<PropertyDataSourceMo
             hash = (hash * 397) ^ IsContainingTypeGeneric.GetHashCode();
             hash = (hash * 397) ^ IsContainingTypeValueType.GetHashCode();
             hash = (hash * 397) ^ UseConcreteReceiver.GetHashCode();
+            hash = (hash * 397) ^ GetterAccess.GetHashCode();
             hash = (hash * 397) ^ IsStatic.GetHashCode();
             hash = (hash * 397) ^ (PropertyTypeAsTypeParameter?.GetHashCode() ?? 0);
             hash = (hash * 397) ^ IsValueType.GetHashCode();
