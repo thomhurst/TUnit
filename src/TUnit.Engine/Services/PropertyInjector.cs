@@ -264,7 +264,7 @@ internal sealed class PropertyInjector
         var getter = metadata.GetOrCreateGetter();
         // A hand-written source can supply a setter for an unannotated property.
         // Preserve that contract without acquiring unreadable attribute-owned dependencies.
-        if (getter == null && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName, metadata.PropertyType)
+        if (getter == null && !IsScalar(metadata.PropertyType) && PropertyHelper.GetPropertyInfo(metadata.ContainingType, metadata.PropertyName, metadata.PropertyType)
             .IsDefined(typeof(IDataSourceAttribute), inherit: false)) throw MissingGetter(instance, metadata.PropertyName);
         if (!metadata.PropertyType.IsValueType && getter?.Invoke(instance) is not null)
         {
@@ -337,8 +337,8 @@ internal sealed class PropertyInjector
         CancellationToken cancellationToken)
     {
         var property = injection.Property;
-        if (injection.Getter == null) throw MissingGetter(instance, property.Name);
-        if (!property.PropertyType.IsValueType && injection.Getter(instance) is not null)
+        if (injection.Getter == null && !IsScalar(property.PropertyType)) throw MissingGetter(instance, property.Name);
+        if (!property.PropertyType.IsValueType && injection.Getter?.Invoke(instance) is not null)
         {
             return;
         }
@@ -362,6 +362,13 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
         PropertyAssignment.Assign(propertySetter, instance, resolvedValue, events);
+    }
+
+    // A write-only setter can consume a scalar without hiding a dependency from cleanup.
+    private static bool IsScalar(Type type)
+    {
+        type = Nullable.GetUnderlyingType(type) ?? type;
+        return type.IsEnum || TUnit.Core.Discovery.ObjectGraphDiscoverer.IsSimpleValue(type);
     }
 
     // Test-class registration caches its values separately. Static and nested

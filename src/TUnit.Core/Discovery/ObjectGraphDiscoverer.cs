@@ -436,14 +436,15 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             return plan.Generated is { Length: > 0 } || plan.Reflected is { Length: > 0 };
         });
 
+    internal static bool IsSimpleValue(Type type) => type.IsPrimitive || SkipTypes.Contains(type);
+
     /// <summary>
     /// Checks if a type should be skipped during discovery. Result is memoized per type —
     /// the underlying check (Namespace.StartsWith) is stable for any given type.
     /// </summary>
     private static bool ShouldSkipType(Type type)
         => ShouldSkipTypeCache.GetOrAdd(type, static t =>
-            t.IsPrimitive ||
-            SkipTypes.Contains(t) ||
+            IsSimpleValue(t) ||
             t.Namespace?.StartsWith("System", StringComparison.Ordinal) == true);
 
     /// <summary>

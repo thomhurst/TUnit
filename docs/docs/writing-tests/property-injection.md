@@ -195,6 +195,8 @@ public class InnerModel
 
 ## Nested Property Injection
 
+Use a readable property for dependencies that TUnit must initialize or dispose. A write-only setter can accept a scalar such as an `int`, `string`, enum or nullable number. For other declared types, including `object`, nested injection requires a getter before it acquires the value.
+
 One of TUnit's most powerful features is nested property injection with automatic initialization. This allows you to inject objects into other objects created via data sources, enabling advanced test orchestration with relatively simple code. TUnit handles all the complex aspects like initialization order and object lifetimes.
 
 ### How It Works
