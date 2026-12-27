@@ -79,10 +79,9 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
         // Register children first so the row can release each parent before its dependencies.
         foreach (var (item, dependencies) in graph)
         {
-            if (item is not IDisposable and not IAsyncDisposable) continue;
             if (ObjectTracker.IsExternallyOwned(item))
                 events.DataRowScopes?.RegisterPropertyCleanup(null, item, dependencies);
-            else
+            else if (item is IDisposable or IAsyncDisposable)
                 events.GetOrCreateDataRowScopes().RegisterPropertyCleanup(ObjectTracker.RetainForRowCleanup(item), item, dependencies);
         }
     }

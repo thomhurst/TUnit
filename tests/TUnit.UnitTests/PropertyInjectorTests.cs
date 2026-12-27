@@ -1230,6 +1230,38 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Non_Disposable_Root_Releases_Its_Scope_Before_An_Aliased_Service(bool displaced)
+    {
+        var fixture = new object();
+        var root = new ServiceBridge();
+        var scope = new CyclicParent { Bridge = root };
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(root.Value), root.Value);
+        scopes.RegisterObject(scopes.Register(scope), root);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) =>
+        {
+            if (!displaced) throw new InvalidOperationException();
+        });
+        if (displaced)
+        {
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, root, events);
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, null, events);
+        }
+        else
+        {
+            await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, root, events)).Throws<InvalidOperationException>();
+        }
+
+        await scopes.ReleaseAsync(root.Value);
+        await scopes.CompleteAsync();
+        await Assert.That(scopes.GetOwners().Length).IsEqualTo(2);
+        await Assert.That((scope.DisposeCount, scope.ServiceWasAlive, root.Value.DisposeCount)).IsEqualTo((1, true, 1));
+    }
+
+    [Test]
     public async Task Aliased_Arguments_Release_Both_Assignments_And_Their_Dependencies()
     {
         var fixture = new RetiredGraphFixture();
