@@ -24,6 +24,46 @@ public class DataRowScopeCollectionTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ReleasingAnotherRootInTheChildScopeKeepsTheParentAlive(bool clone)
+    {
+        var scopes = new DataRowScopeCollection();
+        var service = new Scope();
+        var child = new EqualValue();
+        var other = new EqualValue();
+        var shared = scopes.Register(service);
+        scopes.RegisterObject(shared, child);
+        scopes.RegisterObject(shared, other);
+        var parent = new object();
+        var consumer = new ConsumerScope(service);
+        scopes.RegisterObject(scopes.Register(consumer), parent);
+        scopes.RegisterPropertyCleanup(null, parent, [child]);
+
+        var row = clone ? scopes.Clone() : scopes;
+        await row.ReleaseAsync(other);
+        var early = (consumer.DisposeCount, service.DisposeCount);
+        await row.ReleaseAsync(parent);
+        await row.CompleteAsync();
+        await scopes.CompleteAsync();
+
+        await Assert.That(early).IsEqualTo((0, 0));
+        await Assert.That(consumer.ServiceWasAlive).IsTrue();
+        await Assert.That((consumer.DisposeCount, service.DisposeCount)).IsEqualTo((1, 1));
+    }
+
+    private sealed class ConsumerScope(Scope service) : IDisposable
+    {
+        public int DisposeCount;
+        public bool ServiceWasAlive;
+        public void Dispose()
+        {
+            ServiceWasAlive = service.DisposeCount == 0;
+            DisposeCount++;
+        }
+    }
+
+    [Test]
     public async Task SharedResolvedObjectReleasesAllOwnersOnceAcrossClones()
     {
         var scopes = new DataRowScopeCollection();

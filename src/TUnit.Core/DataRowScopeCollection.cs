@@ -135,7 +135,15 @@ internal sealed class DataRowScopeCollection
         ScopeOwner[] owners;
         lock (_lock)
             owners = _objects.TryGetValue(instance, out var registered) ? registered.ToArray() : [];
-        return DisposeAsync(owners, exceptions, instance);
+        // A failed assignment can put a parent on a dependency's release list.
+        // If either scope has other roots, releasing an alias would close them
+        // early. Let direct releases or ordered row completion drain this chain.
+        if (owners.Length > 1 && Array.Exists(owners, static owner => owner.HasMultipleRoots))
+        {
+            foreach (var owner in owners)
+                if (!owner.ReleasesDirectly(instance)) return new ValueTask<List<Exception>?>(exceptions);
+        }
+        return DisposeAsync(owners, exceptions);
     }
 
     internal ValueTask<List<Exception>?> CompleteAsync(List<Exception>? exceptions = null)
@@ -146,15 +154,10 @@ internal sealed class DataRowScopeCollection
         return DisposeAsync(owners, exceptions);
     }
 
-    private static async ValueTask<List<Exception>?> DisposeAsync(ScopeOwner[] owners, List<Exception>? exceptions, object? releasedRoot = null)
+    private static async ValueTask<List<Exception>?> DisposeAsync(ScopeOwner[] owners, List<Exception>? exceptions)
     {
         foreach (var owner in owners)
         {
-            // Property cleanup can put a parent scope before its dependency here. A
-            // dependency alias must not close unrelated roots in that scope. Leave the
-            // parent and its dependencies in order for a direct release or completion.
-            if (releasedRoot != null && owners.Length > 1 && !owner.CanReleaseThrough(releasedRoot)) break;
-
             try
             {
                 await owner.DisposeAsync().ConfigureAwait(false);
@@ -214,9 +217,9 @@ internal sealed class DataRowScopeCollection
                 return ReferenceEquals(instance, _scope) || _roots.Contains(instance) || _ownedObjects.TryGetValue(instance, out _);
         }
 
-        internal bool CanReleaseThrough(object instance)
+        internal bool HasMultipleRoots
         {
-            lock (_ownershipLock) return _roots.Count <= 1 || _roots.Contains(instance);
+            get { lock (_ownershipLock) return _roots.Count > 1; }
         }
 
         internal bool ReleasesDirectly(object instance)
