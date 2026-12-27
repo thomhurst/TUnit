@@ -36,6 +36,7 @@ internal sealed class StaticPropertyHandler
         private List<object> _trackedObjects = new();
         private Dictionary<object, Func<ValueTask>?>? _discoveryReleases;
         private Task? _initialization;
+        private bool _waitCancelled;
         private Exception? _error;
         private ObjectTracker? _tracker;
         private StaticPropertyMetadata? _publishedProperty;
@@ -315,6 +316,7 @@ internal sealed class StaticPropertyHandler
                 }
                 catch (Exception ex)
                 {
+                    _waitCancelled = ex is OperationCanceledException && cancellationToken.IsCancellationRequested;
                     _error = ex;
                     throw;
                 }
@@ -356,9 +358,12 @@ internal sealed class StaticPropertyHandler
                 _context = null;
                 _error = null;
                 _tracker = null;
-                if (initialization is not { IsCompleted: false })
+                // The initializer can finish between cancellation of the wait and this callback.
+                var defer = initialization != null && (_waitCancelled || !initialization.IsCompleted);
+                _waitCancelled = false;
+                if (!defer)
                 {
-                    await ReleaseResourcesAsync().ConfigureAwait(false);
+                    await ReleaseResourcesAsync(deferred: false).ConfigureAwait(false);
                     return;
                 }
 
@@ -371,10 +376,13 @@ internal sealed class StaticPropertyHandler
                 _gate.Release();
             }
 
-            handler._fixtureCleanup.Retain(handler.ReportDeferredReleaseAsync(ReleaseResourcesAsync()));
+            handler._fixtureCleanup.Retain(handler.ReportDeferredReleaseAsync(ReleaseResourcesAsync(deferred: true)));
 
-            async Task ReleaseResourcesAsync()
+            async Task ReleaseResourcesAsync(bool deferred)
             {
+                // The initializer may already have finished. A synchronous Dispose must
+                // not prevent the session from reaching its remaining callbacks.
+                if (deferred) await Task.Yield();
                 var errors = new List<Exception>();
                 if (initialization != null)
                 {
@@ -388,24 +396,58 @@ internal sealed class StaticPropertyHandler
                 // property. Keep this graph's scopes until every fixture's final lease ends.
                 // A discovery-only lease has its own scope references. The extra count
                 // keeps the session alive until this entire release pass has finished.
+                List<Task>? pending = deferred ? [] : null;
                 var remaining = trackedObjects.Count - (discoveryReleases?.Count ?? 0) + 1;
-                async ValueTask ReleaseScopesAsync()
+                var disposeScopes = OnFinalLease(DisposeScopesAsync);
+                ValueTask ReleaseScopesAsync() => Interlocked.Decrement(ref remaining) == 0 ? disposeScopes() : default;
+
+                async ValueTask DisposeScopesAsync()
                 {
-                    if (Interlocked.Decrement(ref remaining) != 0) return;
                     var scopeErrors = new List<Exception>();
                     await TestOnDisposeRaiser.RaiseForSessionAsync(context, scopeErrors).ConfigureAwait(false);
                     if (scopeErrors.Count > 0) throw new AggregateException("Errors occurred while disposing static scopes", scopeErrors);
                 }
                 foreach (var obj in trackedObjects)
                 {
-                    var release = discoveryReleases?.TryGetValue(obj, out var callback) == true ? callback : ReleaseScopesAsync;
+                    Func<ValueTask>? release = ReleaseScopesAsync;
+                    if (discoveryReleases?.TryGetValue(obj, out var callback) == true)
+                        release = callback == null ? null : OnFinalLease(callback);
                     try { await tracker.ReleaseStaticLeaseObjectAsync(obj, release).ConfigureAwait(false); }
                     catch (Exception ex) { errors.Add(ex); }
                 }
                 try { await ReleaseScopesAsync().ConfigureAwait(false); }
                 catch (Exception ex) { errors.Add(ex); }
                 trackedObjects.Clear();
+                if (pending != null)
+                {
+                    foreach (var task in pending)
+                    {
+                        try { await task.ConfigureAwait(false); }
+                        catch (Exception ex) { errors.Add(ex); }
+                    }
+                }
                 if (errors.Count > 0) throw new AggregateException("Errors occurred while disposing shared static property", errors);
+
+                // A replacement session may release the last lease. Let it signal the
+                // original session without running its callbacks or inheriting its errors.
+                // Start each wait independently so unrelated scopes can still close.
+                Func<ValueTask> OnFinalLease(Func<ValueTask> release)
+                {
+                    if (pending == null) return release;
+                    var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    pending.Add(ReleaseWhenReadyAsync());
+                    return () =>
+                    {
+                        ready.SetResult(true);
+                        return default;
+                    };
+
+                    async Task ReleaseWhenReadyAsync()
+                    {
+                        await ready.Task.ConfigureAwait(false);
+                        await release().ConfigureAwait(false);
+                    }
+                }
             }
         }
     }

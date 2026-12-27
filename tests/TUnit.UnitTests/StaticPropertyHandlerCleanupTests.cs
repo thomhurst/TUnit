@@ -495,6 +495,62 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(fixture.Rejected.DisposeCount).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task Cancelled_Static_Fixture_Waits_For_Discovery_Scope_Without_Delaying_Unrelated_Scopes()
+    {
+        var cleanup = new DispatchedFixtureCleanup();
+        var handler = CreateDiscoveryHandler(cleanup);
+        var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
+        var resource = new PendingInitializer();
+        var fixture = new ScopedDiscard { Pending = resource };
+        var unrelatedDisposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var servicesDisposed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var originalSession = new AsyncLocal<bool>();
+        var disposedInOriginalSession = false;
+        using var cancellation = new CancellationTokenSource();
+        var acquisition = InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(ScopedDiscard), PropertyName = "CancelledDiscard",
+            PropertyType = typeof(ScopedDiscard), InitializerAsync = () => Task.FromResult<object?>(fixture)
+        }, cancellation.Token);
+        try
+        {
+            await resource.Started.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            fixture.Unrelated.OnDispose = () => unrelatedDisposed.SetResult();
+            fixture.Rejected.OnDispose = () => disposedInOriginalSession = originalSession.Value;
+            var child = (DiscoveryChild)fixture.Rejected.Stable;
+            tracker.TrackStaticLeaseObject(child);
+            try
+            {
+                cancellation.Cancel();
+                await Assert.That(() => acquisition.WaitAsync(TimeSpan.FromMinutes(1))).Throws<InvalidOperationException>();
+                originalSession.Value = true;
+                await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+                originalSession.Value = false;
+                cleanup.Defer(() =>
+                {
+                    servicesDisposed.SetResult(fixture.Rejected.DisposeCount);
+                    return Task.CompletedTask;
+                });
+                resource.Finish.SetResult();
+                await unrelatedDisposed.Task.WaitAsync(TimeSpan.FromMinutes(1));
+                await Assert.That(fixture.Rejected.DisposeCount).IsEqualTo(0);
+            }
+            finally
+            {
+                await tracker.ReleaseStaticLeaseObjectAsync(child);
+            }
+            await Assert.That(await servicesDisposed.Task.WaitAsync(TimeSpan.FromMinutes(1))).IsEqualTo(1);
+            await Assert.That(disposedInOriginalSession).IsTrue();
+            await Assert.That(child.DisposeCount).IsEqualTo(1);
+        }
+        finally
+        {
+            resource.Finish.TrySetResult();
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+    }
+
     public abstract class DiscardedServiceFixture
     {
         internal DiscoveryBranch Rejected = null!;
@@ -504,6 +560,7 @@ public class StaticPropertyHandlerCleanupTests
 
     public sealed class ScopedDiscard : DiscardedServiceFixture
     {
+        public IAsyncInitializer? Pending { get; init; }
         [DiscoverySource]
         public DiscoveryBranch? Value { get => null; set => Rejected = value!; }
     }
@@ -514,14 +571,14 @@ public class StaticPropertyHandlerCleanupTests
         public DiscoveryBranch? Value { get => null; set => Rejected = value!; }
     }
 
-    private static StaticPropertyHandler CreateDiscoveryHandler()
+    private static StaticPropertyHandler CreateDiscoveryHandler(DispatchedFixtureCleanup? cleanup = null)
     {
         var session = CreateSession();
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
         ObjectLifecycleService? service = null;
         var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => service!), session.Id));
         service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), tracker);
-        return new StaticPropertyHandler(null!, tracker, null!, injector, session);
+        return new StaticPropertyHandler(null!, tracker, null!, injector, session, cleanup);
     }
 
     [Test]
@@ -1165,8 +1222,13 @@ public class StaticPropertyHandlerCleanupTests
     {
         public IAsyncInitializer? Optional => null;
         internal int DisposeCount;
+        internal Action? OnDispose;
         public Task InitializeAsync() => Task.CompletedTask;
-        public void Dispose() => DisposeCount++;
+        public void Dispose()
+        {
+            DisposeCount++;
+            OnDispose?.Invoke();
+        }
     }
 
     internal sealed class DiscoveryChild : IAsyncDiscoveryInitializer, IDisposable
@@ -2638,6 +2700,37 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Initializer_Cancellation_Without_Session_Cancellation_Keeps_Inline_Cleanup()
+    {
+        var handler = CreateInitializingHandler(CreateSession());
+        var resource = new PendingInitializer();
+        resource.Finish.SetCanceled();
+        var scope = new AsyncLeaseFixture();
+        var metadata = new StaticPropertyMetadata
+        {
+            DeclaringType = typeof(PendingInitializer), PropertyName = "SelfCancelled",
+            PropertyType = typeof(PendingInitializer), InitializerAsync = () =>
+            {
+                TestSessionContext.GlobalStaticPropertyContext.Events.OnDispose += (_, _) => scope.DisposeAsync();
+                return Task.FromResult<object?>(resource);
+            }
+        };
+        var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, metadata)).Throws<InvalidOperationException>();
+        await Assert.That(failure?.GetBaseException() is OperationCanceledException).IsTrue();
+        var release = handler.ReleaseSessionCallbacksAfterFailedInitializationAsync().AsTask();
+        try
+        {
+            await scope.DisposalStarted.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            await Assert.That(release.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            scope.FinishDisposal.TrySetResult();
+            await release.WaitAsync(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Cancelled_Static_Initialization_Does_Not_Block_Later_Callbacks_Or_The_Same_Registration(bool nested)
@@ -2710,7 +2803,9 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
-    public async Task Cancelled_Static_Fixture_Retains_Shared_Child_And_Session_Services_Through_Late_Failure()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Cancelled_Static_Fixture_Retains_Shared_Child_And_Session_Services_Through_Late_Failure(bool replacementReleasesLast)
     {
         var session = CreateSession();
         var cleanup = new DispatchedFixtureCleanup();
@@ -2726,12 +2821,15 @@ public class StaticPropertyHandlerCleanupTests
         var other = CreateInitializingHandler(CreateSession());
         var resource = new PendingInitializer();
         var shared = new DiscoveryChild();
-        var root = new PendingParent(resource) { Shared = shared };
+        // The deeper resource is disposed after the original lease on the shared child is released.
+        var root = new PendingParent(new PendingParent(resource)) { Shared = shared };
+        PendingParent? replacement = null;
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(PendingParent), PropertyName = "PendingWithSharedChild",
+            DeclaringType = typeof(PendingParent), PropertyName = "PendingWithSharedChild" + replacementReleasesLast,
             PropertyType = typeof(PendingParent), InitializerAsync = () =>
             {
+                if (replacement != null) return Task.FromResult<object?>(replacement);
                 TestSessionContext.GlobalStaticPropertyContext.Events.OnDispose += (_, _) => throw new InvalidOperationException("Late scope disposal failure");
                 return Task.FromResult<object?>(root);
             }
@@ -2741,11 +2839,11 @@ public class StaticPropertyHandlerCleanupTests
             DeclaringType = typeof(PendingParent), PropertyName = "SharedChild",
             PropertyType = typeof(DiscoveryChild), InitializerAsync = () => Task.FromResult<object?>(shared)
         };
-        var servicesDisposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var servicesDisposed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = new CancellationTokenSource();
         try
         {
-            await InitializeWithoutAmbientTestAsync(other, sharedMetadata);
+            if (!replacementReleasesLast) await InitializeWithoutAmbientTestAsync(other, sharedMetadata);
             var acquisition = InitializeWithoutAmbientTestAsync(handler, metadata, cancellation.Token);
             await resource.Started.Task.WaitAsync(TimeSpan.FromMinutes(1));
             cancellation.Cancel();
@@ -2754,15 +2852,26 @@ public class StaticPropertyHandlerCleanupTests
             await Assert.That(cleanup.HasPending).IsTrue();
             cleanup.Defer(() =>
             {
-                servicesDisposed.SetResult();
+                servicesDisposed.SetResult(shared.DisposeCount);
                 return Task.CompletedTask;
             });
-            await other.DisposeStaticPropertiesAsync([], []);
+            if (replacementReleasesLast)
+            {
+                replacement = new PendingParent(new DiscoveryChild()) { Shared = shared };
+                await InitializeWithoutAmbientTestAsync(other, metadata).WaitAsync(TimeSpan.FromMinutes(1));
+            }
+            else await other.DisposeStaticPropertiesAsync([], []);
             await Assert.That(servicesDisposed.Task.IsCompleted).IsFalse();
             await Assert.That(shared.DisposeCount).IsEqualTo(0);
 
             resource.Finish.SetException(new InvalidOperationException("Late initialization failure"));
-            await servicesDisposed.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            if (replacementReleasesLast)
+            {
+                await resource.Disposed.Task.WaitAsync(TimeSpan.FromMinutes(1));
+                await Assert.That(shared.DisposeCount).IsEqualTo(0);
+                await other.DisposeStaticPropertiesAsync([], []).WaitAsync(TimeSpan.FromMinutes(1));
+            }
+            await Assert.That(await servicesDisposed.Task.WaitAsync(TimeSpan.FromMinutes(1))).IsEqualTo(1);
             await Assert.That(resource.DisposeCount).IsEqualTo(1);
             await Assert.That(shared.DisposeCount).IsEqualTo(1);
             await Assert.That(messages.Count).IsEqualTo(1);
@@ -2777,9 +2886,9 @@ public class StaticPropertyHandlerCleanupTests
         }
     }
 
-    private sealed class PendingParent(PendingInitializer child) : IAsyncInitializer
+    private sealed class PendingParent(IAsyncInitializer child) : IAsyncInitializer
     {
-        public PendingInitializer Child => child;
+        public IAsyncInitializer Child => child;
         public IAsyncInitializer? Shared { get; init; }
         public Task InitializeAsync() => Task.CompletedTask;
     }
@@ -3413,7 +3522,12 @@ public class StaticPropertyHandlerCleanupTests
     public sealed class SharedScopeService : IDisposable
     {
         public int DisposeCount;
-        public void Dispose() => DisposeCount++;
+        internal Action? OnDispose;
+        public void Dispose()
+        {
+            DisposeCount++;
+            OnDispose?.Invoke();
+        }
     }
 
     public sealed class SharedScopeAttribute : DependencyInjectionDataSourceAttribute<SharedScopeService>
