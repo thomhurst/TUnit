@@ -452,13 +452,25 @@ public sealed class PropertyInjectionSourceGenerator : IIncrementalGenerator
         // Descendants still need the nearest inherited declaration for the same signature.
         foreach (var (blocker, depth) in unreadable)
         {
-            if (blocker.Name != property.Name || !compilation.ClassifyConversion(blocker.Type, property.Type).IsIdentity)
+            if (blocker.Name != property.Name)
                 continue;
 
-            // Skipping an obsolete getter must not erase a valid ancestor registration.
+            var sameType = compilation.ClassifyConversion(blocker.Type, property.Type).IsIdentity;
+            // A base delegate dispatches to an override even with a covariant return.
+            // A new obsolete getter leaves the independent ancestor slot usable.
             if (blocker.GetMethod is { } replacement &&
                 (blocker.IsObsoleteError() || replacement.IsObsoleteError() || blocker.ContainingType.IsObsoleteError()))
-                return false;
+            {
+                for (var ancestor = replacement.OverriddenMethod; ancestor != null; ancestor = ancestor.OverriddenMethod)
+                {
+                    if (!SymbolEqualityComparer.Default.Equals(ancestor, property.GetMethod)) continue;
+                    hidden.Add((property.Name, propertyTypeName, false, null));
+                    return false;
+                }
+                if (sameType) return false;
+                continue;
+            }
+            if (!sameType) continue;
 
             // A nearer internal getter can be missing from the reference assembly.
             // Preserve the actual declaring type even when the base needs an extern alias.

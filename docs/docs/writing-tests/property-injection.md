@@ -21,6 +21,8 @@ For instance properties with nullable value types, `Create(scope, type)` receive
 
 The AOT system generates strongly-typed property setters at compile time, eliminating reflection overhead and ensuring Native AOT compatibility.
 
+When a fixture type has no generated registration, TUnit needs reflection metadata to recognize overrides of inherited initializer getters. Trimming a private fixture's property metadata can cause an inherited delegate to call an override marked `[Obsolete("Retired", true)]`. Preserve the fixture's public properties, for example with `[DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(MyFixture))]` on a reachable factory method.
+
 ## Async Property Initialization
 
 Properties can implement `IAsyncInitializer` for complex setup scenarios with automatic lifecycle management:

@@ -430,6 +430,33 @@ public class ObjectGraphDiscovererPreCheckTests
     }
 
     [Test]
+    public async Task UnregisteredObsoleteOverrideBlocksInheritedVirtualGetter()
+    {
+        var unregistered = new PrivateRetiredOverride();
+        await AssertParity(unregistered, expectedMayHaveNested: true, expectedNested: [unregistered.Own]);
+        var hidden = new HiddenRetiredOverride();
+        await AssertParity(hidden, expectedMayHaveNested: true, expectedNested: [hidden.Own]);
+    }
+
+    [Test]
+    public async Task RegisteredObsoleteOverrideBlocksInheritedVirtualGetter()
+    {
+        var registered = new RegisteredRetiredOverride();
+        await AssertParity(registered, expectedMayHaveNested: true, expectedNested: [registered.Own, registered.LeafOwn]);
+    }
+
+    [Test]
+    public async Task ObsoleteCovariantOverrideBlocksOnlyItsOwnSlot()
+    {
+        var unregistered = new PrivateCovariantOverride();
+        await AssertParity(unregistered, expectedMayHaveNested: true, expectedNested: [unregistered.Own]);
+        var registered = new RegisteredCovariantOverride();
+        await AssertParity(registered, expectedMayHaveNested: true, expectedNested: [registered.Own, registered.LeafOwn]);
+        var hidden = new IndependentCovariantHider();
+        await AssertParity(hidden, expectedMayHaveNested: true, expectedNested: [hidden.Own, hidden.Original]);
+    }
+
+    [Test]
     public async Task ObsoleteGetterDoesNotRemovePreviouslyRegisteredDependency()
     {
         var leaf = new ObsoleteGetterLeaf();
@@ -697,6 +724,54 @@ public class ObjectGraphDiscovererPreCheckTests
     public class VirtualGetterBase
     {
         public virtual IAsyncInitializer Child { get => throw new InvalidOperationException(); set { } }
+    }
+
+    public class VirtualGetterRoot
+    {
+        public readonly MarkerInitializer Original = new();
+        public virtual IAsyncInitializer Child => Original;
+    }
+
+    public class VirtualGetterMiddle : VirtualGetterRoot, IAsyncInitializer
+    {
+        public MarkerInitializer Own { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    private class PrivateRetiredOverride : VirtualGetterMiddle
+    {
+        public override IAsyncInitializer Child { [Obsolete("Retired", true)] get => throw new InvalidOperationException(); }
+    }
+
+    private sealed class HiddenRetiredOverride : PrivateRetiredOverride
+    {
+        [Obsolete("Hidden", true)]
+        public new IAsyncInitializer? Child => null;
+    }
+
+    public sealed class RegisteredRetiredOverride : VirtualGetterMiddle
+    {
+        [Obsolete("Retired", true)]
+        public override IAsyncInitializer Child => throw new InvalidOperationException();
+        public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    private sealed class PrivateCovariantOverride : VirtualGetterMiddle
+    {
+        [Obsolete("Retired", true)]
+        public override MarkerInitializer Child => throw new InvalidOperationException();
+    }
+
+    public sealed class RegisteredCovariantOverride : VirtualGetterMiddle
+    {
+        public override MarkerInitializer Child { [Obsolete("Retired", true)] get => throw new InvalidOperationException(); }
+        public MarkerInitializer LeafOwn { get; } = new();
+    }
+
+    private sealed class IndependentCovariantHider : VirtualGetterMiddle
+    {
+        [Obsolete("Retired", true)]
+        public new MarkerInitializer? Child => null;
     }
 
     public class SetterOverrideLeaf : VirtualGetterBase, IAsyncInitializer

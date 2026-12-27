@@ -1208,8 +1208,11 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             if (merged == null || seen == null)
             {
                 // Skip unrelated getters, which can have side effects such as starting a test host.
-                var reflected = Array.FindAll(PropertyCacheManager.GetCachedProperties(t), p =>
-                    typeof(IAsyncInitializer).IsAssignableFrom(p.PropertyType) && !StaticPropertyGraph.WasInjected(t, p.DeclaringType, p.Name, p.PropertyType));
+                var properties = PropertyCacheManager.GetCachedProperties(t);
+                var excluded = ObsoleteOverrides(properties);
+                var reflected = Array.FindAll(properties, p =>
+                    typeof(IAsyncInitializer).IsAssignableFrom(p.PropertyType) && !StaticPropertyGraph.WasInjected(t, p.DeclaringType, p.Name, p.PropertyType)
+                    && excluded?.Contains(p.GetMethod!) != true);
                 return new InitializerPlan(null, reflected);
             }
 
@@ -1318,26 +1321,77 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         }
     }
 
+    private static HashSet<MethodInfo>? ObsoleteOverrides(PropertyInfo[] properties)
+    {
+        HashSet<MethodInfo>? excluded = null;
+        foreach (var property in properties)
+        {
+            if (property.GetMethod is not { IsVirtual: true } getter || getter.DeclaringType != property.DeclaringType || !IsObsoleteGetter(property))
+                continue;
+
+            // Covariant overrides can be their own base definition. Reflection reports
+            // both property signatures with the same getter, unlike a new virtual slot.
+            if (getter.GetBaseDefinition().DeclaringType != getter.DeclaringType || HasOtherSignature(properties, property, getter))
+                (excluded ??= []).Add(getter);
+        }
+        return excluded;
+
+        static bool HasOtherSignature(PropertyInfo[] properties, PropertyInfo property, MethodInfo getter)
+            => Array.Exists(properties, other => other.PropertyType != property.PropertyType && other.GetMethod == getter);
+    }
+
+    private static bool IsObsoleteGetter(PropertyInfo property)
+        => property.GetMethod is { } getter && (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true || getter.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true);
+
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Best-effort fallback for unregistered types. Only retained declarations can replace or exclude an ancestor.")]
+    private static PropertyInfo[] GetUnregisteredProperties(Type type)
+        => type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
     private static void AddUnregisteredProperties(Type type, Type gapStart, Type? registeredBase, ref Dictionary<(string Name, Type Type), (Type Owner, PropertyInfo? Getter)>? replacements)
     {
-        foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        var properties = GetUnregisteredProperties(type);
+        var excluded = ObsoleteOverrides(properties);
+        foreach (var property in properties)
         {
-            if (property.DeclaringType is not { } owner || !owner.IsAssignableFrom(gapStart) || property.GetIndexParameters().Length != 0)
+            var obsolete = property.GetMethod is { } getter && excluded?.Contains(getter) == true;
+            var owner = obsolete ? property.GetMethod!.DeclaringType : property.DeclaringType;
+            if (owner == null || !owner.IsAssignableFrom(gapStart) || property.GetIndexParameters().Length != 0)
                 continue;
             // Keep the emitted delegate for public getters on plain bases.
             if (registeredBase == null ? property.GetMethod is { IsPublic: true } : owner.IsAssignableFrom(registeredBase))
                 continue;
-            if (property.GetMethod is { } getter && (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true || getter.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true))
-                continue;
+            // Ignore obsolete hiders, but suppress delegates that would call an obsolete override.
+            if (!obsolete && IsObsoleteGetter(property))
+            {
+                // GetProperties hides same-signature declarations. Look behind an ignored
+                // hider for an override that the inherited delegate would still invoke.
+                for (var parent = owner.BaseType; parent != null && parent != registeredBase; parent = parent.BaseType)
+                {
+                    var inherited = GetUnregisteredProperties(parent);
+                    var candidate = FindSignature(inherited, property);
+                    if (candidate?.GetMethod is not { } method) break;
+                    if (ObsoleteOverrides(inherited)?.Contains(method) != true)
+                    {
+                        if (!IsObsoleteGetter(candidate)) break;
+                        continue;
+                    }
+                    owner = parent;
+                    obsolete = true;
+                    break;
+                }
+                if (!obsolete) continue;
+            }
 
             // Only signatures in a registration are considered. A new property name on
             // an unregistered type does not add a dependency to a generated plan.
             var key = (property.Name, property.PropertyType);
             replacements ??= new();
             if (!replacements.TryGetValue(key, out var previous) || owner.IsSubclassOf(previous.Owner))
-                replacements[key] = (owner, property.CanRead ? property : null);
+                replacements[key] = (owner, property.CanRead && !obsolete ? property : null);
         }
+
+        static PropertyInfo? FindSignature(PropertyInfo[] properties, PropertyInfo property)
+            => Array.Find(properties, p => p.Name == property.Name && p.PropertyType == property.PropertyType && p.GetIndexParameters().Length == 0);
     }
 
     /// <summary>
