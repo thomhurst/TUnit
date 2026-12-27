@@ -221,7 +221,8 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         // A test-class property can be resolved before the fixture exists.
         // Use the concrete test type only for an injection it actually inherits.
         else if (ClassProvidingDataSource == null && item1 is PropertyMetadata &&
-                 dataGeneratorMetadata.TestInformation?.Class.Type is { IsAbstract: false } fixtureType &&
+                 (dataGeneratorMetadata.PropertyFixtureType ?? dataGeneratorMetadata.TestInformation?.Class.Type)
+                     is { IsAbstract: false, ContainsGenericParameters: false } fixtureType &&
                  targetType?.IsAssignableFrom(fixtureType) == true)
         {
             targetType = fixtureType;
@@ -233,8 +234,8 @@ public class MethodDataSourceAttribute : Attribute, IDataSourceAttribute
         // (static classes are abstract in IL but contain static members we can invoke)
         if (ClassProvidingDataSource == null && targetType != null && (targetType.IsAbstract || targetType.IsInterface))
         {
-            var testClassType = TestClassTypeHelper.GetTestClassType(dataGeneratorMetadata);
-            if (testClassType != null && !testClassType.IsAbstract && !testClassType.IsInterface)
+            var testClassType = dataGeneratorMetadata.PropertyFixtureType ?? TestClassTypeHelper.GetTestClassType(dataGeneratorMetadata);
+            if (testClassType != null && !testClassType.IsAbstract && !testClassType.IsInterface && !testClassType.ContainsGenericParameters)
             {
                 targetType = testClassType;
             }

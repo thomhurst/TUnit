@@ -1,4 +1,5 @@
-﻿using TUnit.Core.Enums;
+﻿using System.Diagnostics.CodeAnalysis;
+using TUnit.Core.Enums;
 
 namespace TUnit.Core;
 
@@ -11,6 +12,10 @@ public record DataGeneratorMetadata
     public required string TestSessionId { get; init; }
     public required object? TestClassInstance { get; init; }
     public required object?[]? ClassInstanceArguments { get; init; }
+
+    // Generated method metadata can be shared by all closed forms of a generic fixture.
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
+    internal Type? PropertyFixtureType { get; init; }
 
     /// <summary>
     /// Optional factory for creating and initializing test class instances.

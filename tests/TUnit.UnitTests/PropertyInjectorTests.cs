@@ -1037,3 +1037,16 @@ public class PropertyInjectorTests
         public object? GetService(Type serviceType) => null;
     }
 }
+
+[GenerateGenericTest(typeof(int))]
+[GenerateGenericTest(typeof(string))]
+public class ClosedGenericProviderTests<T> : PropertyInjectorTests.HasProvider
+{
+    public new static int Rows() => typeof(T) == typeof(int) ? 42 : 43;
+
+    [Test]
+    public async Task Inherited_Property_Uses_The_Closed_Fixture_Provider()
+    {
+        await Assert.That(Value).IsEqualTo(Rows());
+    }
+}

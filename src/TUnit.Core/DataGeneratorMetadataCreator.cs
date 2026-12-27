@@ -218,6 +218,7 @@ internal static class DataGeneratorMetadataCreator
             TestBuilderContext = new TestBuilderContextAccessor(testBuilderContext),
             MembersToGenerate = [propertyMetadata],
             TestInformation = methodMetadata,
+            PropertyFixtureType = testContext?.Metadata.TestDetails.ClassType,
             Type = DataGeneratorType.Property,
             TestSessionId = testSessionId,
             TestClassInstance = testClassInstance ?? testContext?.Metadata.TestDetails.ClassInstance,
