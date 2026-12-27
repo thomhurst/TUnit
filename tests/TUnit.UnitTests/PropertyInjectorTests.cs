@@ -1068,8 +1068,60 @@ public class PropertyInjectorTests
         var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
         await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), child, events)).Throws<InvalidOperationException>();
         await scopes.ReleaseAsync(child.Service);
+        await Assert.That(child.DisposeCount).IsEqualTo(1);
         await scopes.CompleteAsync();
         await child.AssertDisposedAsync();
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Releasing_A_Service_Alias_Keeps_Other_Scope_Roots_Alive(bool displaced, bool releaseSibling)
+    {
+        var fixture = new object();
+        var child = new GraphChild { Injected = new(), Service = new() };
+        var sibling = new GraphDependency();
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(child.Service), child.Service);
+        var shared = scopes.Register(new SharedGraphScope(child, sibling));
+        scopes.RegisterObject(shared, child);
+        scopes.RegisterObject(shared, sibling);
+
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) =>
+        {
+            if (!displaced) throw new InvalidOperationException();
+        });
+        if (displaced)
+        {
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, child, events);
+            Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, null, events);
+        }
+        else
+        {
+            await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, fixture, child, events)).Throws<InvalidOperationException>();
+        }
+
+        await scopes.ReleaseAsync(child.Service);
+        var afterAlias = (sibling.DisposeCount, child.DisposeCount, child.Service.DisposeCount);
+        if (releaseSibling) await scopes.ReleaseAsync(sibling);
+        var beforeCompletion = sibling.DisposeCount;
+        await scopes.CompleteAsync();
+        await Assert.That(afterAlias).IsEqualTo((0, 0, 0));
+        await Assert.That(beforeCompletion).IsEqualTo(releaseSibling ? 1 : 0);
+        await child.AssertDisposedAsync();
+        await Assert.That(sibling.DisposeCount).IsEqualTo(1);
+    }
+
+    private sealed class SharedGraphScope(GraphChild child, GraphDependency sibling) : IDisposable
+    {
+        public void Dispose()
+        {
+            child.Dispose();
+            sibling.Dispose();
+        }
     }
 
     [Test]

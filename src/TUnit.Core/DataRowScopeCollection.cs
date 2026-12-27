@@ -128,7 +128,7 @@ internal sealed class DataRowScopeCollection
         ScopeOwner[] owners;
         lock (_lock)
             owners = _objects.TryGetValue(instance, out var registered) ? registered.ToArray() : [];
-        return DisposeAsync(owners, exceptions);
+        return DisposeAsync(owners, exceptions, instance);
     }
 
     internal ValueTask<List<Exception>?> CompleteAsync(List<Exception>? exceptions = null)
@@ -139,10 +139,15 @@ internal sealed class DataRowScopeCollection
         return DisposeAsync(owners, exceptions);
     }
 
-    private static async ValueTask<List<Exception>?> DisposeAsync(ScopeOwner[] owners, List<Exception>? exceptions)
+    private static async ValueTask<List<Exception>?> DisposeAsync(ScopeOwner[] owners, List<Exception>? exceptions, object? releasedRoot = null)
     {
         foreach (var owner in owners)
         {
+            // Property cleanup can put a parent scope before its dependency here. A
+            // dependency alias must not close unrelated roots in that scope. Leave the
+            // parent and its dependencies in order for a direct release or completion.
+            if (releasedRoot != null && owners.Length > 1 && !owner.CanReleaseThrough(releasedRoot)) break;
+
             try
             {
                 await owner.DisposeAsync().ConfigureAwait(false);
@@ -199,6 +204,11 @@ internal sealed class DataRowScopeCollection
         {
             lock (_ownershipLock)
                 return ReferenceEquals(instance, _scope) || _roots.Contains(instance) || _ownedObjects.TryGetValue(instance, out _);
+        }
+
+        internal bool CanReleaseThrough(object instance)
+        {
+            lock (_ownershipLock) return _roots.Count <= 1 || _roots.Contains(instance);
         }
 
         // Remember previously exposed identities weakly: the container owns their lifetime.
