@@ -203,6 +203,48 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         return objects;
     }
 
+    // Failed assignments need actual dependencies: aliases can reach the same value at
+    // different depths, and a cycle can put both parent and child in the final bucket.
+    internal static List<(object Value, HashSet<object> Dependencies)> DiscoverPropertyCleanup(object root)
+    {
+        var visited = new Dictionary<object, HashSet<object>?>(ReferenceComparer);
+        var order = new List<(object, HashSet<object>)>();
+        Visit(root, 1);
+        return order;
+
+        HashSet<object>? Visit(object item, int depth)
+        {
+            // A null entry is on the current path. A completed branch can be reused
+            // by another parent without reading any of its getters again.
+            if (visited.TryGetValue(item, out var previous)) return previous;
+            visited.Add(item, null);
+            var dependencies = new HashSet<object>(ReferenceComparer);
+            void AddDependency(object child, int childDepth)
+            {
+                if (Visit(child, childDepth) is not { } nested) return;
+                dependencies.Add(child);
+                dependencies.UnionWith(nested);
+            }
+
+            try
+            {
+                if (CheckRecursionDepth(item, depth) && MayHaveNestedObjects(item.GetType()))
+                {
+                    TraverseInjectableProperties(item, static (_, _) => true, AddDependency, depth, default, useSourceRegistrarCheck: true, retainPartialGraphOnError: true);
+                    TraverseInitializerProperties(item, static (_, _) => true, AddDependency, depth, default, retainPartialGraphOnError: true);
+                }
+            }
+            catch
+            {
+                // A failed property plan must not replace the original setter error.
+            }
+
+            visited[item] = dependencies;
+            order.Add((item, dependencies));
+            return dependencies;
+        }
+    }
+
     private SortedList<int, HashSet<object>> TrackObjectsCore(TestContext testContext, bool discoverNested, CancellationToken cancellationToken)
     {
         var visitedObjects = testContext.TrackedObjects;

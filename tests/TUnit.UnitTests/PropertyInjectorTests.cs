@@ -1164,6 +1164,72 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Cyclic_Parents_Release_Before_Their_Shared_Scoped_Dependency(bool releaseAlias, bool releaseLeftFirst)
+    {
+        var bridge = new ServiceBridge();
+        var graph = new SharedServiceGraph { Alias = bridge.Value, Left = new() { Bridge = bridge }, Right = new() { Bridge = bridge } };
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(graph.Alias), graph.Alias);
+        scopes.RegisterObject(scopes.Register(graph.Unrelated), graph.Unrelated);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException("Setter failed"));
+        var error = await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), graph, events)).Throws<InvalidOperationException>();
+        await Assert.That(error!.Message).IsEqualTo("Setter failed");
+
+        if (releaseLeftFirst) await scopes.ReleaseAsync(graph.Left);
+        var rightReleases = graph.Right.DisposeCount;
+        if (releaseAlias) await scopes.ReleaseAsync(graph.Alias);
+        var unrelatedReleases = graph.Unrelated.DisposeCount;
+        await scopes.CompleteAsync();
+        foreach (var parent in new[] { graph.Left, graph.Right })
+        {
+            await Assert.That((parent.DisposeCount, parent.ServiceWasAlive)).IsEqualTo((1, true));
+            await Assert.That(parent.SelfReads).IsEqualTo(1);
+        }
+        await Assert.That(bridge.Reads).IsEqualTo(1);
+        await Assert.That((graph.Alias.DisposeCount, rightReleases, unrelatedReleases, graph.Unrelated.DisposeCount)).IsEqualTo((1, 0, 0, 1));
+    }
+
+    public sealed class SharedServiceGraph
+    {
+        [ClassDataSource<GraphDependency>] public GraphDependency Alias { get; set; } = null!;
+        [ClassDataSource<CyclicParent>] public CyclicParent Left { get; set; } = null!;
+        [ClassDataSource<CyclicParent>] public CyclicParent Right { get; set; } = null!;
+        [ClassDataSource<GraphDependency>] public GraphDependency Unrelated { get; set; } = new();
+    }
+
+    public sealed class ServiceBridge
+    {
+        public GraphDependency Value = new();
+        public int Reads;
+
+        [ClassDataSource<GraphDependency>]
+        public GraphDependency Service
+        {
+            get { Reads++; return Value; }
+            set => Value = value;
+        }
+    }
+
+    public sealed class CyclicParent : IAsyncInitializer, IDisposable
+    {
+        [ClassDataSource<ServiceBridge>] public ServiceBridge Bridge { get; set; } = null!;
+        public IAsyncInitializer Self { get { SelfReads++; return this; } }
+        public int SelfReads;
+        public int DisposeCount;
+        public bool ServiceWasAlive;
+        public Task InitializeAsync() => Task.CompletedTask;
+        public void Dispose()
+        {
+            DisposeCount++;
+            ServiceWasAlive = Bridge.Value.DisposeCount == 0;
+        }
+    }
+
+    [Test]
     public async Task Aliased_Arguments_Release_Both_Assignments_And_Their_Dependencies()
     {
         var fixture = new RetiredGraphFixture();

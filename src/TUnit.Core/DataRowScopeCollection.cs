@@ -24,27 +24,34 @@ internal sealed class DataRowScopeCollection
     // A failed or replaced injection can leave a parent reachable only for cleanup.
     // Release its reference before any dependency scope, whether an alias releases
     // that scope during normal tracking or completion drains the remaining scopes.
-    internal void RegisterPropertyCleanup(IAsyncDisposable? cleanup, object instance, SortedList<int, HashSet<object>> graph, int level)
+    internal void RegisterPropertyCleanup(IAsyncDisposable? cleanup, object instance, HashSet<object> children)
     {
-        var owner = cleanup == null ? null : new ScopeOwner(cleanup);
+        var owner = cleanup == null ? null : new ScopeOwner(cleanup) { CleanupTarget = instance };
         lock (_lock)
         {
             // Reuse a DI parent's existing row scopes. Never acquire a second disposal
             // reference or bring a foreign row's scope into this cleanup.
             _objects.TryGetValue(instance, out var existing);
             if (owner == null && existing == null) return;
-            ScopeOwner[] parents = owner == null ? existing!.ToArray() : [owner];
+            ScopeOwner[] parents = owner == null ? existing!.Where(scope => scope.ReleasesDirectly(instance)).ToArray() : [owner];
             var dependencies = new HashSet<ScopeOwner>();
-            if (owner != null && existing != null) dependencies.UnionWith(existing);
-            for (var i = level + 1; i < graph.Count; i++)
-            foreach (var child in graph.Values[i])
-                if (_objects.TryGetValue(child, out var owners)) dependencies.UnionWith(owners);
+            if (owner != null) AddOwners(instance);
+            foreach (var child in children) AddOwners(child);
 
             if (owner != null) _owners.Add(owner);
             dependencies.ExceptWith(parents);
             MoveBeforeDependencies(_owners);
             foreach (var registered in _objects.Values) MoveBeforeDependencies(registered);
             if (existing == null) _objects.Add(instance, [owner!]);
+
+            // A shared child's release list can already include another parent.
+            // That parent is a sibling, not a dependency of this assignment.
+            void AddOwners(object value)
+            {
+                if (!_objects.TryGetValue(value, out var owners)) return;
+                foreach (var scope in owners)
+                    if (scope.ReleasesDirectly(value)) dependencies.Add(scope);
+            }
 
             void MoveBeforeDependencies(List<ScopeOwner> registered)
             {
@@ -165,6 +172,7 @@ internal sealed class DataRowScopeCollection
     internal sealed class ScopeOwner
     {
         private readonly object? _scope;
+        internal object? CleanupTarget { get; init; }
         internal bool OwnsCreatedObjects { get; set; }
         // Keep exclusions from wider graphs when a foreign row refreshes only an owned child.
         private readonly ConditionalWeakTable<object, object> _injectedObjects = new();
@@ -209,6 +217,12 @@ internal sealed class DataRowScopeCollection
         internal bool CanReleaseThrough(object instance)
         {
             lock (_ownershipLock) return _roots.Count <= 1 || _roots.Contains(instance);
+        }
+
+        internal bool ReleasesDirectly(object instance)
+        {
+            if (CleanupTarget != null) return ReferenceEquals(instance, CleanupTarget);
+            lock (_ownershipLock) return !OwnsCreatedObjects || _roots.Contains(instance);
         }
 
         // Remember previously exposed identities weakly: the container owns their lifetime.

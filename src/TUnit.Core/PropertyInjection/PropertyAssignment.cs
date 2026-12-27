@@ -68,26 +68,22 @@ internal sealed class PropertyAssignment(Action<object, object?> setter)
 
         // The retired getter no longer exposes this graph to normal tracking.
         // Keep the original setup error even if a nested getter also fails.
-        var graph = new ObjectGraphDiscoverer().DiscoverTrackableObjectGraph(value, default, retainPartialGraphOnError: true);
-        var seen = new HashSet<object>(Helpers.ReferenceEqualityComparer<object>.Instance);
-        for (var i = 0; i < graph.Count; i++)
-        foreach (var item in graph.Values[i])
+        var graph = ObjectGraphDiscoverer.DiscoverPropertyCleanup(value);
+        for (var i = graph.Count - 1; i >= 0; i--)
         {
-            if (!seen.Add(item)) continue;
+            var item = graph[i].Value;
             foreach (var owner in ExternalObjectOwnership.FindOwners(item))
                 owner.CaptureOwnershipFor(item, [], retainPartialGraphOnError: true);
         }
 
-        // A shallow alias can precede its parent. Register each identity only at its
-        // deepest occurrence so the parent can order cleanup before that dependency.
-        for (var level = graph.Count - 1; level >= 0; level--)
-        foreach (var item in graph.Values[level])
+        // Register children first so the row can release each parent before its dependencies.
+        foreach (var (item, dependencies) in graph)
         {
-            if (!seen.Remove(item) || item is not IDisposable and not IAsyncDisposable) continue;
+            if (item is not IDisposable and not IAsyncDisposable) continue;
             if (ObjectTracker.IsExternallyOwned(item))
-                events.DataRowScopes?.RegisterPropertyCleanup(null, item, graph, level);
+                events.DataRowScopes?.RegisterPropertyCleanup(null, item, dependencies);
             else
-                events.GetOrCreateDataRowScopes().RegisterPropertyCleanup(ObjectTracker.RetainForRowCleanup(item), item, graph, level);
+                events.GetOrCreateDataRowScopes().RegisterPropertyCleanup(ObjectTracker.RetainForRowCleanup(item), item, dependencies);
         }
     }
 
