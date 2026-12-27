@@ -5282,11 +5282,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
 
     private static void RegisterInjectedProviders(IncrementalGeneratorInitializationContext context, IncrementalValueProvider<GenerationEnabled> enabled)
     {
-        // ClassDataSource fixtures need not have test methods. Attach their provider roots to
+        // Data source fixtures need not have test methods. Attach their provider roots to
         // the property registration constructor that the module initializer already runs.
-        var providers = ForArity(0);
+        var providers = ForSource("ClassDataSourceAttribute");
         for (var arity = 1; arity <= 5; arity++)
-            providers = providers.Combine(ForArity(arity)).Select(static (pair, _) => pair.Left.AddRange(pair.Right));
+            providers = providers.Combine(ForSource("ClassDataSourceAttribute`" + arity.ToString(CultureInfo.InvariantCulture))).Select(static (pair, _) => pair.Left.AddRange(pair.Right));
+        foreach (var name in new[] { "MethodDataSourceAttribute", "MethodDataSourceAttribute`1", "InstanceMethodDataSourceAttribute" })
+            providers = providers.Combine(ForSource(name)).Select(static (pair, _) => pair.Left.AddRange(pair.Right));
 
         context.RegisterSourceOutput(providers.Combine(enabled), static (output, data) =>
         {
@@ -5303,8 +5305,8 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 """);
         });
 
-        IncrementalValueProvider<ImmutableArray<string>> ForArity(int arity) => context.SyntaxProvider
-            .ForAttributeWithMetadataName("TUnit.Core.ClassDataSourceAttribute" + (arity == 0 ? "" : "`" + arity.ToString(CultureInfo.InvariantCulture)),
+        IncrementalValueProvider<ImmutableArray<string>> ForSource(string name) => context.SyntaxProvider
+            .ForAttributeWithMetadataName("TUnit.Core." + name,
                 static (_, _) => true, static (ctx, _) => GetInjectedProviders(ctx))
             .SelectMany(static (items, _) => items)
             .Collect();
@@ -5315,7 +5317,13 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
         var dependencies = ImmutableArray.CreateBuilder<string>();
         foreach (var attribute in context.Attributes)
         {
-            foreach (var argument in attribute.AttributeClass!.TypeArguments) Add(argument);
+            // A method source names its provider, not the fixture it supplies.
+            if (attribute.AttributeClass!.Name != "ClassDataSourceAttribute")
+            {
+                AddTarget();
+                break;
+            }
+            foreach (var argument in attribute.AttributeClass.TypeArguments) Add(argument);
             foreach (var argument in attribute.ConstructorArguments)
             {
                 if (argument.Kind == TypedConstantKind.Array && !argument.IsNull)
@@ -5324,18 +5332,20 @@ public sealed partial class TestMetadataGenerator : IIncrementalGenerator
                 }
                 else if (argument.Kind == TypedConstantKind.Type) Add(argument.Value as ITypeSymbol);
             }
-            if (attribute.AttributeClass.Arity == 0 && attribute.ConstructorArguments.Length == 0)
-            {
-                if (context.TargetSymbol is IPropertySymbol property) Add(property.Type);
-                if (context.TargetSymbol is IParameterSymbol parameter) Add(parameter.Type);
-                if (context.TargetSymbol is IMethodSymbol method)
-                    foreach (var argument in method.Parameters) Add(argument.Type);
-                if (context.TargetSymbol is INamedTypeSymbol fixture)
-                    foreach (var constructor in fixture.InstanceConstructors)
-                        foreach (var argument in constructor.Parameters) Add(argument.Type);
-            }
+            if (attribute.AttributeClass.Arity == 0 && attribute.ConstructorArguments.Length == 0) AddTarget();
         }
         return dependencies.ToImmutable();
+
+        void AddTarget()
+        {
+            if (context.TargetSymbol is IPropertySymbol property) Add(property.Type);
+            if (context.TargetSymbol is IParameterSymbol parameter) Add(parameter.Type);
+            if (context.TargetSymbol is IMethodSymbol method)
+                foreach (var argument in method.Parameters) Add(argument.Type);
+            if (context.TargetSymbol is INamedTypeSymbol fixture)
+                foreach (var constructor in fixture.InstanceConstructors)
+                    foreach (var argument in constructor.Parameters) Add(argument.Type);
+        }
 
         void Add(ITypeSymbol? symbol)
         {
