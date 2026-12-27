@@ -577,6 +577,30 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    public async Task Discovery_Lease_Does_Not_Retain_An_Unrelated_Scope_Through_Shared_Scalars()
+    {
+        var scopes = new DataRowScopeCollection();
+        var unrelated = new SharedScopeService();
+        var owner = scopes.Register(unrelated);
+        scopes.RegisterObject(owner, "shared");
+        scopes.RegisterObject(owner, typeof(DiscoveryChild));
+        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+        var discarded = new DiscoveryBranch();
+        graph.Children[discarded] = [("shared", true), (typeof(DiscoveryChild), true)];
+
+        var release = scopes.RetainDiscoveryScopes(graph.GetDependencies(discarded));
+        try
+        {
+            await owner.DisposeAsync();
+            await Assert.That(unrelated.DisposeCount).IsEqualTo(1);
+        }
+        finally
+        {
+            if (release != null) await release();
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Discovery_Only_Child_Retains_Only_Its_Own_Scope(bool scoped)

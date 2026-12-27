@@ -376,7 +376,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 if (!Children.TryGetValue(pending.Pop(), out var children)) continue;
                 foreach (var (child, _) in children)
-                    if (seen.Add(child)) pending.Push(child);
+                    if (!IsSimpleValue(child.GetType()) && seen.Add(child)) pending.Push(child);
             }
             return seen;
         }
