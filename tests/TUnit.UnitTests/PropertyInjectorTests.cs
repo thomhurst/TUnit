@@ -41,10 +41,12 @@ public class PropertyInjectorTests
     }
 
     [Test]
-    public async Task Legacy_Metadata_Without_A_Getter_Can_Inject_An_Internal_Property()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Legacy_Metadata_Without_A_Getter_Can_Inject_An_Internal_Property(bool inherited)
     {
-        PropertySourceRegistry.Register(typeof(InternalFixture), new LegacySource());
-        var fixture = new InternalFixture();
+        var fixture = inherited ? new DerivedFixture() : new InternalFixture();
+        PropertySourceRegistry.Register(fixture.GetType(), new LegacySource(fixture.GetType()));
         var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
 
         await injector.InjectPropertiesAsync(fixture, new(), null, new());
@@ -54,15 +56,41 @@ public class PropertyInjectorTests
         await Assert.That(fixture.Value).IsEqualTo("existing");
     }
 
-    private sealed class InternalFixture
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Cached_Getter_Preserves_The_Original_Exception(bool cancellation)
+    {
+        Exception failure = cancellation ? new OperationCanceledException() : new InvalidOperationException();
+        var fixture = new ThrowingFixture(failure);
+        var metadata = new PropertyInjectionMetadata
+        {
+            ContainingType = typeof(ThrowingFixture), PropertyName = nameof(ThrowingFixture.Value), PropertyType = typeof(string),
+            CreateDataSource = () => throw new NotSupportedException(),
+            SetProperty = (_, _) => throw new NotSupportedException()
+        };
+        var getter = metadata.GetOrCreateGetter()!;
+
+        var error = await Assert.That(() => getter(fixture)).ThrowsException();
+        await Assert.That(ReferenceEquals(error, failure)).IsTrue();
+    }
+
+    private class ThrowingFixture(Exception failure)
+    {
+        public string Value { protected get => throw failure; set { } }
+    }
+
+    private class InternalFixture
     {
         [Arguments("injected")]
         internal string? Value { get; set; }
     }
 
-    private sealed class LegacySource : IPropertySource
+    private sealed class DerivedFixture : InternalFixture;
+
+    private sealed class LegacySource(Type type) : IPropertySource
     {
-        public Type Type => typeof(InternalFixture);
+        public Type Type => type;
         public bool ShouldInitialize => true;
         public IEnumerable<PropertyInjectionMetadata> GetPropertyMetadata() =>
         [

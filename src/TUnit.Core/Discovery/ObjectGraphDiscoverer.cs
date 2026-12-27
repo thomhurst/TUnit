@@ -1158,7 +1158,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             return new InitializerPlan(merged.ToArray(), null);
         });
 
-    private static object? ReadReflectedGetter(PropertyInfo property, object instance)
+    internal static object? ReadReflectedGetter(PropertyInfo property, object instance)
     {
         try
         {

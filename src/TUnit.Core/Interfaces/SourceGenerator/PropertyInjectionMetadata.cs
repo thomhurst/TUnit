@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using TUnit.Core.Discovery;
 
 namespace TUnit.Core.Interfaces.SourceGenerator;
 
@@ -89,11 +90,17 @@ public sealed class PropertyInjectionMetadata
             return ReferenceEquals(cached, s_notReadableSentinel) ? null : cached;
         }
 
-        var property = ContainingType.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-            BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null) ?? ContainingType.GetProperty(PropertyName);
+        // Legacy registrations can name a derived type instead of the annotated declaration.
+        PropertyInfo? property = null;
+        for (var type = ContainingType; type != null && property == null; type = type.BaseType)
+        {
+            property = type.GetProperty(PropertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                BindingFlags.Static | BindingFlags.DeclaredOnly, null, PropertyType, Type.EmptyTypes, null);
+        }
+        property ??= ContainingType.GetProperty(PropertyName);
         var computed = property is null || !property.CanRead
             ? s_notReadableSentinel
-            : (Func<object, object?>)(obj => property.GetValue(obj));
+            : (Func<object, object?>)(obj => ObjectGraphDiscoverer.ReadReflectedGetter(property, obj));
 
         // Benign race: both racers compute equivalent delegates; CompareExchange makes the
         // winner visible to any subsequent reader without a lock.
