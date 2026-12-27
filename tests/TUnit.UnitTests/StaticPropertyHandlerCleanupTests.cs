@@ -2825,7 +2825,7 @@ public class StaticPropertyHandlerCleanupTests
         var current = original;
         var metadata = new StaticPropertyMetadata
         {
-            DeclaringType = typeof(HandoffFixture), PropertyName = "Replacement" + prepopulated,
+            DeclaringType = typeof(HandoffFixture), PropertyName = $"Replacement_{prepopulated}_{convert}",
             PropertyType = typeof(HandoffFixture), InitializerAsync = () => Task.FromResult<object?>(current)
         };
         using var cancellation = new CancellationTokenSource();
