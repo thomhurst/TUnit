@@ -21,6 +21,8 @@ The AOT system generates strongly-typed property setters at compile time, elimin
 
 ## Async Property Initialization
 
+When a fixture inherits an initializer property, the generator can include getters accessible from generated code. A protected getter on a plain base class can be missed when the derived fixture has its own generated list, even if reflection discovers the getter. Expose a public getter for consistent discovery in both modes.
+
 Properties can implement `IAsyncInitializer` for complex setup scenarios with automatic lifecycle management:
 
 :::warning Discovery Phase vs Execution Phase

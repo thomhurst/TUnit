@@ -270,6 +270,34 @@ public class StaticPropertyHandlerCleanupTests
         public Task InitializeAsync() => Task.CompletedTask;
     }
 
+    [Test]
+    public async Task Static_Discovery_Keeps_Distinct_Getters_With_The_Same_Signature()
+    {
+        var fixture = new HiddenInjectedGetter();
+        var graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(fixture, default);
+        await Assert.That(graph[1].Contains(fixture.Child)).IsTrue();
+
+        var selected = new ExternalObjectOwnershipTests.Initializer();
+        InitializerPropertyRegistry.Register(typeof(ExplicitStaticGetter),
+        [
+            new InitializerPropertyInfo
+            {
+                DeclaringType = typeof(InjectedGetterBase), PropertyName = nameof(InjectedGetterBase.Child),
+                PropertyType = typeof(ExternalObjectOwnershipTests.Initializer), GetValue = _ => selected
+            }
+        ]);
+        graph = new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(new ExplicitStaticGetter(), default);
+        await Assert.That(graph[1].Contains(selected)).IsTrue();
+    }
+
+    public class HiddenInjectedGetter : InjectedGetterBase, IAsyncInitializer
+    {
+        public new ExternalObjectOwnershipTests.Initializer Child { get; } = new();
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public class ExplicitStaticGetter : InjectedGetterBase;
+
     public sealed class ReflectionScopeSourceAttribute : Attribute, IDataSourceAttribute
     {
         public bool SkipIfEmpty { get; set; }
