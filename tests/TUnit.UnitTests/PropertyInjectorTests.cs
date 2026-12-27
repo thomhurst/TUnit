@@ -96,7 +96,9 @@ public class PropertyInjectorTests
         var hidden = new HidingInitializer();
         PropertySourceRegistry.Register(inherited.GetType(), new InitializerSource(inherited.GetType()));
         PropertySourceRegistry.Register(hidden.GetType(), new InitializerSource(hidden.GetType()));
-        InitializerPropertyRegistry.Register(typeof(InitializerBase),
+        // The inherited case uses the generator's own initializer registration.
+        // Explicitly select the base getter alongside the hidden injection slot.
+        InitializerPropertyRegistry.Register(typeof(HidingInitializer),
         [
             new()
             {
@@ -127,8 +129,9 @@ public class PropertyInjectorTests
         await Assert.That(ReferenceEquals(error, failure)).IsTrue();
     }
 
-    private class InitializerBase
+    internal class InitializerBase : IAsyncInitializer
     {
+        public Task InitializeAsync() => Task.CompletedTask;
         internal int Reads;
         internal Exception? Failure;
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
