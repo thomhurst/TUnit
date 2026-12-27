@@ -17,7 +17,7 @@ Supported attributes for properties in AOT mode:
 
 For dependency injection with service providers, inherit from `DependencyInjectionDataSourceAttribute<TScope>` to create custom attributes. See [Dependency Injection](./dependency-injection.md) documentation for details.
 
-For nullable value types, `Create(scope, type)` receives the declared property type in both modes. For example, an `int?` property requests `typeof(int?)`. If your container registers only the underlying value type, resolve `Nullable.GetUnderlyingType(type) ?? type` in your custom source. Pass `type` through unchanged if the container has distinct registrations for both types.
+For instance properties with nullable value types, `Create(scope, type)` receives the declared property type in both modes. For example, an `int?` property requests `typeof(int?)`. If your container registers only the underlying value type, resolve `Nullable.GetUnderlyingType(type) ?? type` in your custom source. Pass `type` through unchanged if the container has distinct registrations for both types.
 
 The AOT system generates strongly-typed property setters at compile time, eliminating reflection overhead and ensuring Native AOT compatibility.
 
@@ -305,6 +305,7 @@ When using nested property injection, the `Shared` parameter controls object lif
 6. **Keep getters nonblocking**. While discovering a static fixture, TUnit can delay another session's final release of a shared dependency until it knows which scope owns it. A getter that waits for that release can deadlock. After a setter or a sibling fails, cleanup may still read the property if another getter exposes a value the setter could have retained. If the getter waits for that failed setup to finish, cleanup can hang before TUnit reports the original error. Return the stored value immediately and put asynchronous coordination in `IAsyncInitializer.InitializeAsync` after discovery.
 7. **Return a stable dependency**. Give injected properties on static and nested fixtures a getter. Keep the same instance across reads so discovery, initialization and cleanup can refer to it.
 8. **Store disposable structs unchanged**. For a static fixture, TUnit can track both a value acquired during discovery and a different value returned by the getter. A replacement must own its resources independently. Changing even a tag while keeping the same disposable handle can cause two disposals. Keep the tag on the fixture or use a reference type for the resource. Each injected value must own a separate resource, even when two properties use the same factory. To share a handle, return the same reference-type owner from both calls.
+9. **Give shared dependencies one owner**. If a static fixture needs a disposable child that a DI scope already owns, have the owning DI data source return that instance directly from `Create`. Returning the same child from a separate method data source can cause both TUnit and the scope to dispose it, even when setup fails. Keep getters free of side effects. Replacing a scoped service's child from another getter can hide the new owner from TUnit.
 
 ### Advanced Scenarios
 

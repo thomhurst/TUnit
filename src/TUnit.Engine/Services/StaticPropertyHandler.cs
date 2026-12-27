@@ -52,7 +52,7 @@ internal sealed class StaticPropertyHandler
 
                 var first = _owners++ == 0;
                 // Subscribe before initialization so provider disposal also releases partial failures.
-                TestSessionContext.RegisterStaticOnDispose(handler._staticPropertyContext, (_, _) => ReleaseAsync(handler._fixtureCleanup));
+                TestSessionContext.RegisterStaticOnDispose(handler._staticPropertyContext, (_, _) => ReleaseAsync(handler));
                 if (!first) return;
 
                 _context = new TestBuilderContext { TestMetadata = handler._staticPropertyContext.TestMetadata };
@@ -330,7 +330,7 @@ internal sealed class StaticPropertyHandler
             }
         }
 
-        private async ValueTask ReleaseAsync(DispatchedFixtureCleanup cleanup)
+        private async ValueTask ReleaseAsync(StaticPropertyHandler handler)
         {
             Task? initialization;
             Exception? error;
@@ -371,7 +371,7 @@ internal sealed class StaticPropertyHandler
                 _gate.Release();
             }
 
-            cleanup.Retain(ReleaseResourcesAsync());
+            handler._fixtureCleanup.Retain(handler.ReportDeferredReleaseAsync(ReleaseResourcesAsync()));
 
             async Task ReleaseResourcesAsync()
             {
@@ -461,9 +461,26 @@ internal sealed class StaticPropertyHandler
         await TestOnDisposeRaiser.RaiseForSessionAsync(_staticPropertyContext, exceptions).ConfigureAwait(false);
         foreach (var exception in exceptions)
         {
-            await _logger.LogErrorAsync($"Error during static property cleanup after failed initialization: {exception}").ConfigureAwait(false);
+            await LogCleanupErrorAsync(exception).ConfigureAwait(false);
         }
     }
+
+    private async Task ReportDeferredReleaseAsync(Task release)
+    {
+        try { await release.ConfigureAwait(false); }
+        catch (Exception error)
+        {
+            try { await LogCleanupErrorAsync(error).ConfigureAwait(false); }
+            catch (Exception logError)
+            {
+                // Preserve both failures for the cleanup observer if the session logger has closed.
+                throw new AggregateException(error, logError);
+            }
+        }
+    }
+
+    private Task LogCleanupErrorAsync(Exception exception)
+        => _logger.LogErrorAsync($"Error during static property cleanup after failed initialization: {exception}");
 
     /// <summary>
     /// Track all initialized static properties

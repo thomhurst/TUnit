@@ -2716,7 +2716,13 @@ public class StaticPropertyHandlerCleanupTests
         var cleanup = new DispatchedFixtureCleanup();
         var tracker = new ObjectTracker(new(), GlobalContext.Current.Disposer);
         var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), session.Id));
-        var handler = new StaticPropertyHandler(null!, tracker, null!, injector, session, cleanup);
+        var messages = new List<string>();
+        var logger = ConstraintKeySchedulerTests.CreateRecordingLogger(message =>
+        {
+            messages.Add(message);
+            return Task.CompletedTask;
+        });
+        var handler = new StaticPropertyHandler(logger, tracker, null!, injector, session, cleanup);
         var other = CreateInitializingHandler(CreateSession());
         var resource = new PendingInitializer();
         var shared = new DiscoveryChild();
@@ -2724,7 +2730,11 @@ public class StaticPropertyHandlerCleanupTests
         var metadata = new StaticPropertyMetadata
         {
             DeclaringType = typeof(PendingParent), PropertyName = "PendingWithSharedChild",
-            PropertyType = typeof(PendingParent), InitializerAsync = () => Task.FromResult<object?>(root)
+            PropertyType = typeof(PendingParent), InitializerAsync = () =>
+            {
+                TestSessionContext.GlobalStaticPropertyContext.Events.OnDispose += (_, _) => throw new InvalidOperationException("Late scope disposal failure");
+                return Task.FromResult<object?>(root);
+            }
         };
         var sharedMetadata = new StaticPropertyMetadata
         {
@@ -2755,6 +2765,9 @@ public class StaticPropertyHandlerCleanupTests
             await servicesDisposed.Task.WaitAsync(TimeSpan.FromMinutes(1));
             await Assert.That(resource.DisposeCount).IsEqualTo(1);
             await Assert.That(shared.DisposeCount).IsEqualTo(1);
+            await Assert.That(messages.Count).IsEqualTo(1);
+            await Assert.That(messages[0]).Contains("Late initialization failure");
+            await Assert.That(messages[0]).Contains("Late scope disposal failure");
         }
         finally
         {
