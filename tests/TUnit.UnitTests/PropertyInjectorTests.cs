@@ -1164,6 +1164,68 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    [Arguments(-1)]
+    [Arguments(48)]
+    [Arguments(49)]
+    [Arguments(50)]
+    public async Task Property_Cleanup_Uses_The_Shortest_Path_To_An_Alias(int shortcut)
+    {
+        // The root is at depth 1. The long path first reaches the shared node
+        // just before, at or beyond the last depth whose getters can be read.
+        var nodes = Enumerable.Range(0, 54).Select(_ => new CleanupNode()).ToArray();
+        for (var i = 1; i < nodes.Length; i++) nodes[i - 1].Next = nodes[i];
+        if (shortcut >= 0) nodes[0].Shortcut = nodes[shortcut];
+        var events = new TestContextEvents();
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), nodes[0], events)).Throws<InvalidOperationException>();
+        await events.DataRowScopes!.CompleteAsync();
+
+        var reads = shortcut < 0 ? 50 : nodes.Length;
+        var owners = shortcut < 0 ? 51 : nodes.Length;
+        await Assert.That(events.DataRowScopes.GetOwners().Length).IsEqualTo(owners);
+        for (var i = 0; i < nodes.Length; i++)
+            await Assert.That((nodes[i].Reads, nodes[i].DisposeCount)).IsEqualTo((i < reads ? 1 : 0, i < owners ? 1 : 0));
+    }
+
+    public sealed class CleanupNode : IAsyncInitializer, IDisposable
+    {
+        public CleanupNode? Next;
+        public int Reads;
+        public int DisposeCount;
+        public IAsyncInitializer? Child { get { Reads++; return Next; } }
+        public IAsyncInitializer? Shortcut { get; set; }
+        public Task InitializeAsync() => Task.CompletedTask;
+        public void Dispose() => DisposeCount++;
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Property_Cleanup_Releases_Mutual_Parents_Before_Their_Shared_Service(bool reverse)
+    {
+        var bridge = new ServiceBridge();
+        var order = new List<CyclicParent>();
+        var left = new CyclicParent { Bridge = bridge, OnDispose = order.Add };
+        var right = new CyclicParent { Bridge = bridge, OnDispose = order.Add };
+        left.Peer = right;
+        right.Peer = left;
+        var root = reverse ? right : left;
+        var events = new TestContextEvents();
+        var scopes = events.GetOrCreateDataRowScopes();
+        scopes.RegisterObject(scopes.Register(bridge.Value), bridge.Value);
+        var slot = new Core.PropertyInjection.PropertyAssignment((_, _) => throw new InvalidOperationException());
+        await Assert.That(() => Core.PropertyInjection.PropertyAssignment.Assign(slot.Set, new object(), root, events)).Throws<InvalidOperationException>();
+        await scopes.ReleaseAsync(bridge.Value);
+        await scopes.CompleteAsync();
+
+        await Assert.That(order.Count).IsEqualTo(2);
+        await Assert.That(ReferenceEquals(order[0], root)).IsTrue();
+        await Assert.That(ReferenceEquals(order[1], root.Peer)).IsTrue();
+        await Assert.That((left.ServiceWasAlive, right.ServiceWasAlive, bridge.Value.DisposeCount)).IsEqualTo((true, true, 1));
+        await Assert.That((left.SelfReads, right.SelfReads, bridge.Reads)).IsEqualTo((1, 1, 1));
+    }
+
+    [Test]
     [Arguments(false, false)]
     [Arguments(true, false)]
     [Arguments(true, true)]
@@ -1218,6 +1280,8 @@ public class PropertyInjectorTests
     {
         [ClassDataSource<ServiceBridge>] public ServiceBridge Bridge { get; set; } = null!;
         public IAsyncInitializer Self { get { SelfReads++; return this; } }
+        public CyclicParent? Peer { get; set; }
+        public Action<CyclicParent>? OnDispose;
         public int SelfReads;
         public int DisposeCount;
         public bool ServiceWasAlive;
@@ -1226,6 +1290,7 @@ public class PropertyInjectorTests
         {
             DisposeCount++;
             ServiceWasAlive = Bridge.Value.DisposeCount == 0;
+            OnDispose?.Invoke(this);
         }
     }
 

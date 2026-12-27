@@ -207,23 +207,21 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     // different depths, and a cycle can put both parent and child in the final bucket.
     internal static List<(object Value, HashSet<object> Dependencies)> DiscoverPropertyCleanup(object root)
     {
-        var visited = new Dictionary<object, HashSet<object>?>(ReferenceComparer);
-        var order = new List<(object, HashSet<object>)>();
-        Visit(root, 1);
-        return order;
-
-        HashSet<object>? Visit(object item, int depth)
+        // Discover each identity at its shortest distance from the root. A long path
+        // listed first must not exhaust the getter budget for a shallower alias.
+        var edges = new Dictionary<object, List<object>>(ReferenceComparer) { [root] = [] };
+        var pending = new Queue<(object Item, int Depth)>();
+        pending.Enqueue((root, 1));
+        while (pending.Count > 0)
         {
-            // A null entry is on the current path. A completed branch can be reused
-            // by another parent without reading any of its getters again.
-            if (visited.TryGetValue(item, out var previous)) return previous;
-            visited.Add(item, null);
-            var dependencies = new HashSet<object>(ReferenceComparer);
+            var (item, depth) = pending.Dequeue();
+            var children = edges[item];
             void AddDependency(object child, int childDepth)
             {
-                if (Visit(child, childDepth) is not { } nested) return;
-                dependencies.Add(child);
-                dependencies.UnionWith(nested);
+                children.Add(child);
+                if (edges.ContainsKey(child)) return;
+                edges.Add(child, []);
+                pending.Enqueue((child, childDepth));
             }
 
             try
@@ -238,11 +236,38 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 // A failed property plan must not replace the original setter error.
             }
+        }
 
+        // Aliases can connect many short paths into a long chain. Walk the captured
+        // edges iteratively, registering dependencies first and skipping back-edges.
+        var order = new List<(object, HashSet<object>)>(edges.Count);
+        var visited = new Dictionary<object, HashSet<object>?>(ReferenceComparer);
+        var stack = new Stack<(object Item, bool Exit)>();
+        stack.Push((root, false));
+        while (stack.Count > 0)
+        {
+            var (item, exit) = stack.Pop();
+            var children = edges[item];
+            if (!exit)
+            {
+                if (visited.ContainsKey(item)) continue;
+                visited.Add(item, null);
+                stack.Push((item, true));
+                for (var i = children.Count - 1; i >= 0; i--) stack.Push((children[i], false));
+                continue;
+            }
+
+            var dependencies = new HashSet<object>(ReferenceComparer);
+            foreach (var child in children)
+            {
+                if (visited[child] is not { } nested) continue;
+                dependencies.Add(child);
+                dependencies.UnionWith(nested);
+            }
             visited[item] = dependencies;
             order.Add((item, dependencies));
-            return dependencies;
         }
+        return order;
     }
 
     private SortedList<int, HashSet<object>> TrackObjectsCore(TestContext testContext, bool discoverNested, CancellationToken cancellationToken)
