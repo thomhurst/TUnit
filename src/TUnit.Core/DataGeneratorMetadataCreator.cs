@@ -265,7 +265,7 @@ internal static class DataGeneratorMetadataCreator
             ClassMetadata = GetClassMetadataForType(containingType),
             Type = property.PropertyType,
             ReflectionInfo = property,
-            Getter = parent => (readableProperty ?? property) is { CanRead: true } readable ? readable.GetValue(parent) : null,
+            Getter = parent => readableProperty is { CanRead: true } readable ? readable.GetValue(parent) : null,
             ContainingTypeMetadata = GetClassMetadataForType(containingType)
         };
 

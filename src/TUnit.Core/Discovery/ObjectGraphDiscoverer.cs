@@ -84,9 +84,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     // Cached flattened InitializerPropertyInfo[] for each type, including base-class
     // properties with derived-first precedence. Traversal would otherwise walk the
     // inheritance chain and allocate a HashSet<string> on every call.
-    // - non-null array: type has registered source-gen metadata (at this or an ancestor level).
-    // - null           : no source-gen registration anywhere in hierarchy — use reflection fallback.
-    private static readonly ConcurrentDictionary<Type, InitializerPropertyInfo[]?> FlattenedInitializerPropertiesCache = new();
+    // Both paths exclude getters handled by injection once per runtime type.
+    private readonly record struct InitializerPlan(InitializerPropertyInfo[]? Generated, PropertyInfo[]? Reflected);
+    private static readonly ConcurrentDictionary<Type, InitializerPlan> FlattenedInitializerPropertiesCache = new();
 
     /// <summary>
     /// Gets all discovery errors that occurred during object graph traversal.
@@ -195,7 +195,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal HashSet<object> DeferredInitializers { get; private init; } = new(ReferenceComparer);
         internal Dictionary<object, HashSet<object>>? RecoveredInjections;
         internal Dictionary<object, List<(Type PropertyType, Lazy<object?> Read)>>? PendingAssignments;
-        internal ConcurrentDictionary<object, ConcurrentDictionary<string, object>>? BoxedAssignments;
+        internal PropertyBoxes? Boxes;
         private StaticPropertyGraph? _assignmentEdges;
         internal bool OwnershipOnly { get; private init; }
         internal ObjectTracker.ScopeSnapshotHold? Hold;
@@ -205,11 +205,31 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         internal void RecordFailure(Exception error) => Failure ??= ExceptionDispatchInfo.Capture(error);
         internal bool TryRead(object instance, object property) => !Pending.TryGetValue(instance, out var seen) || seen.Add(property);
 
-        // The getter boxes a struct again. Keep the assigned box for an unchanged
-        // copy, but never substitute it for a replacement stored by the setter.
-        internal object ReconcileBox(object target, string name, object value)
-            => BoxedAssignments != null && BoxedAssignments.TryGetValue(target, out var slots) && slots.TryGetValue(name, out var assigned)
-                && System.Runtime.CompilerServices.RuntimeHelpers.Equals(assigned, value) ? assigned : value;
+        // Discovery and fixture capture box the same struct independently. Reuse
+        // unchanged values within one parent and slot, including setter replacements.
+        // The injection plan selects one setter per name. Ordinary getters use their
+        // own declarations so a hidden getter cannot alias an injected property.
+        internal sealed class PropertyBoxes
+        {
+            private readonly record struct Entry(object Snapshot, object Value);
+            private ConcurrentDictionary<object, ConcurrentDictionary<object, Entry[]>>? _parents;
+
+            internal object Remember(object target, object slot, object value)
+            {
+                var parents = LazyInitializer.EnsureInitialized(ref _parents, static () => new(ReferenceComparer))!;
+                var slots = parents.GetOrAdd(target, static _ => new());
+                while (true)
+                {
+                    var previous = slots.GetOrAdd(slot, Array.Empty<Entry>());
+                    foreach (var box in previous)
+                        if (ReferenceEquals(box.Value, value) || System.Runtime.CompilerServices.RuntimeHelpers.Equals(box.Snapshot, value)) return box.Value;
+                    // InitializeAsync can mutate the leased box while the property
+                    // continues to return its original, unchanged value.
+                    var snapshot = System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(value);
+                    if (slots.TryUpdate(slot, [.. previous, new Entry(snapshot!, value)], previous)) return value;
+                }
+            }
+        }
 
         internal void IncludeScopeOwnership(StaticPropertyGraph before)
         {
@@ -412,14 +432,15 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             var ownership = new StaticPropertyGraph
             {
                 Children = Children, Pending = Pending, DeferredInitializers = DeferredInitializers, OwnershipOnly = true, Hold = Hold,
-                BoxedAssignments = BoxedAssignments
+                Boxes = Boxes
             };
             try { new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(root, CancellationToken.None, ownership); }
             catch (Exception ex) { RecordFailure(ex); }
             ReachedDepthLimit |= ownership.ReachedDepthLimit;
         }
 
-        // Match the declaration too, since a hidden base property can have the same signature.
+        // An inherited setter can have an excluded getter. The initializer pass
+        // must not restore it through a base delegate or a reflected override.
         internal static bool WasInjected(Type type, Type? declaringType, string name, Type propertyType)
         {
             if (declaringType == null) return false;
@@ -427,11 +448,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             foreach (var metadata in plan.SourceGeneratedProperties)
             {
                 if (metadata.PropertyName == name && metadata.PropertyType == propertyType && SameGetter(metadata.ContainingType, declaringType, name, propertyType))
-                    return metadata.GetOrCreateGetter() != null;
+                    return true;
             }
-            foreach (var (_, property, _) in plan.ReflectionProperties)
+            foreach (var (source, readable, _) in plan.ReflectionProperties)
             {
-                if (property != null && property.Name == name && property.PropertyType == propertyType && SameGetter(property.DeclaringType, declaringType, name, propertyType))
+                var property = readable ?? source;
+                if (property.Name == name && property.PropertyType == propertyType && SameGetter(property.DeclaringType, declaringType, name, propertyType))
                     return true;
             }
             return false;
@@ -866,7 +888,6 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// collections, a set and several closures — for the common plain test class.
     /// Mirrors the traversal rules of <see cref="DiscoverNestedObjects"/> exactly.
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Reflection fallback mirrors TraverseInitializerPropertiesViaReflection.")]
     internal static bool MayHaveNestedObjects(Type type)
         => MayHaveNestedObjectsCache.GetOrAdd(type, static t =>
         {
@@ -880,21 +901,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                 return false;
             }
 
-            var flattened = GetFlattenedInitializerProperties(t);
-            if (flattened != null)
-            {
-                return flattened.Length > 0;
-            }
-
-            foreach (var property in PropertyCacheManager.GetCachedProperties(t))
-            {
-                if (typeof(IAsyncInitializer).IsAssignableFrom(property.PropertyType))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            var plan = GetFlattenedInitializerProperties(t);
+            return plan.Generated is { Length: > 0 } || plan.Reflected is { Length: > 0 };
         });
 
     /// <summary>
@@ -1005,7 +1013,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
                 if (graph != null && !graph.TryRead(obj, metadata)) continue;
                 var value = getter(obj);
-                if (value != null && graph?.BoxedAssignments != null) value = graph.ReconcileBox(obj, metadata.PropertyName, value);
+                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, metadata.PropertyName, value);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);
@@ -1043,7 +1051,7 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
             {
                 if (prop.Readable == null || graph != null && !graph.TryRead(obj, prop.Property)) continue;
                 var value = prop.Readable.GetValue(obj);
-                if (value != null && graph?.BoxedAssignments != null) value = graph.ReconcileBox(obj, prop.Property.Name, value);
+                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, prop.Property.Name, value);
                 if (value != null && tryAdd(value, currentDepth))
                 {
                     recurse(value, currentDepth + 1);
@@ -1092,24 +1100,23 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         // Fetch the pre-flattened source-gen property list for this type. The flattening
         // walks the inheritance chain once and caches the deduplicated result, so per-test
         // traversal does not re-walk BaseType nor allocate a HashSet<string>.
-        var flattened = GetFlattenedInitializerProperties(type);
-
-        if (flattened != null)
+        var plan = GetFlattenedInitializerProperties(type);
+        if (plan.Generated is { } flattened)
         {
             TraverseFlattenedInitializerProperties(obj, type, flattened, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
             return;
         }
 
         // No source-gen registration anywhere in the hierarchy → fall back to reflection.
-        TraverseInitializerPropertiesViaReflection(obj, type, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
+        TraverseInitializerPropertiesViaReflection(obj, type, plan.Reflected!, tryAdd, recurse, currentDepth, cancellationToken, retainPartialGraphOnError, graph);
     }
 
     /// <summary>
-    /// Returns the cached flattened InitializerPropertyInfo[] for a type (inheritance-walked,
-    /// derived-first precedence, deduplicated by property name). Returns null when no
-    /// source-gen registration exists in the type's inheritance chain.
+    /// Returns the cached initializer getters for a type, falling back to reflection
+    /// when no source-gen registration exists in the type's inheritance chain.
     /// </summary>
-    private static InitializerPropertyInfo[]? GetFlattenedInitializerProperties(Type type)
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Reflection fallback for types without source-generated metadata requires retained properties.")]
+    private static InitializerPlan GetFlattenedInitializerProperties(Type type)
         => FlattenedInitializerPropertiesCache.GetOrAdd(type, static t =>
         {
             List<InitializerPropertyInfo>? merged = null;
@@ -1197,7 +1204,12 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             // Exclusions alone must not disable reflection when no ancestor has metadata.
             if (merged == null || seen == null)
-                return null;
+            {
+                // Skip unrelated getters, which can have side effects such as starting a test host.
+                var reflected = Array.FindAll(PropertyCacheManager.GetCachedProperties(t), p =>
+                    typeof(IAsyncInitializer).IsAssignableFrom(p.PropertyType) && !StaticPropertyGraph.WasInjected(t, p.DeclaringType, p.Name, p.PropertyType));
+                return new InitializerPlan(null, reflected);
+            }
 
             // A plain base has no registration to end the last gap. Its implementation can
             // still hide a copied getter with an internal member absent from the reference.
@@ -1222,7 +1234,8 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
                     AddIfVisible(getter, generated: true);
             }
 
-            return merged.ToArray();
+            merged.RemoveAll(p => StaticPropertyGraph.WasInjected(t, p.DeclaringType, p.PropertyName, p.PropertyType));
+            return new InitializerPlan(merged.ToArray(), null);
 
             bool PreferGenericCopy(InitializerPropertyInfo property, Type owner)
             {
@@ -1347,10 +1360,9 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
 
             try
             {
-                if (StaticPropertyGraph.WasInjected(type, propInfo.DeclaringType, propInfo.PropertyName, propInfo.PropertyType))
-                    continue;
                 if (graph != null && !graph.TryRead(obj, propInfo)) continue;
                 var value = propInfo.GetValue(obj);
+                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, propInfo, value);
                 if (value == null)
                 {
                     continue;
@@ -1384,10 +1396,10 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
     /// <summary>
     /// Traverses IAsyncInitializer properties using reflection (fallback for non-source-generated types).
     /// </summary>
-    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Reflection fallback path. Types without source-generated metadata may not work in trimmed apps.")]
     private static void TraverseInitializerPropertiesViaReflection(
         object obj,
         Type type,
+        PropertyInfo[] properties,
         TryAddObjectFunc tryAdd,
         RecurseFunc recurse,
         int currentDepth,
@@ -1395,28 +1407,15 @@ internal sealed class ObjectGraphDiscoverer : IObjectGraphTracker
         bool retainPartialGraphOnError = false,
         StaticPropertyGraph? graph = null)
     {
-        var properties = PropertyCacheManager.GetCachedProperties(type);
-
         foreach (var property in properties)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Only access properties whose declared type could be IAsyncInitializer.
-            // This prevents triggering side effects from unrelated property getters
-            // (e.g., WebApplicationFactory.Server which starts the test host when accessed).
-            // Properties typed as object/interfaces not extending IAsyncInitializer won't be
-            // checked - users should properly type their properties or use data source attributes.
-            if (!typeof(IAsyncInitializer).IsAssignableFrom(property.PropertyType))
-            {
-                continue;
-            }
-
             try
             {
-                if (StaticPropertyGraph.WasInjected(type, property.DeclaringType, property.Name, property.PropertyType))
-                    continue;
                 if (graph != null && !graph.TryRead(obj, property)) continue;
                 var value = ReadReflectedGetter(property, obj);
+                if (value != null && graph?.Boxes != null && value.GetType().IsValueType) value = graph.Boxes.Remember(obj, property, value);
                 if (value == null)
                 {
                     continue;

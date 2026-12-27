@@ -302,8 +302,9 @@ internal sealed class PropertyInjector
         resolvedValue = CastHelper.CastIfNeeded(metadata.PropertyType, resolvedValue);
 
         // Set the property value
+        events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, metadata.PropertyName, metadata.PropertyType, getter);
         metadata.SetProperty(instance, resolvedValue);
-        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue, metadata.PropertyName, metadata.PropertyType, getter);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
 
         // Store the converted value for potential reuse (e.g., retries).
         // Use indexer to overwrite any pre-resolved unconverted value so that
@@ -364,8 +365,9 @@ internal sealed class PropertyInjector
         // doesn't know the data source type (e.g., custom data sources).
         resolvedValue = CastHelper.CastIfNeeded(property.PropertyType, resolvedValue);
 
+        events.StaticPropertyAssigning?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Readable.GetValue);
         propertySetter(instance, resolvedValue);
-        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue, property.Name, property.PropertyType, injection.Readable.GetValue);
+        events.StaticPropertyAssigned?.Invoke(instance, resolvedValue);
     }
 
     // Test-class registration caches its values separately. Static and nested
@@ -585,7 +587,7 @@ internal sealed class PropertyInjector
                 TraceScopeRegistry.RegisterFromDataSource(dataSource, args);
 #endif
                 context.Events.StaticPropertyResolved?.Invoke(context.Instance, value,
-                    value is IDisposable or IAsyncDisposable && args is [var created] && ReferenceEquals(created, value) &&
+                    args is [var created] && ReferenceEquals(created, value) &&
                     dataSource is ITraceScopeProvider source && source.GetSharedTypes().FirstOrDefault() == SharedType.None);
                 // EnsureInitializedAsync handles property injection and initialization.
                 // ObjectInitializer is phase-aware: during Discovery phase, only IAsyncDiscoveryInitializer

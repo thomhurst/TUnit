@@ -130,7 +130,8 @@ public sealed class ClassDataSourceAttribute : UntypedDataSourceGeneratorAttribu
 
                     if (x is PropertyMetadata propertyMetadata)
                     {
-                        return propertyMetadata.Type;
+                        // Activating Nullable<T> yields null. Construct the value the property can hold.
+                        return Nullable.GetUnderlyingType(propertyMetadata.Type) ?? propertyMetadata.Type;
                     }
 
                     throw new ArgumentOutOfRangeException(nameof(dataGeneratorMetadata),

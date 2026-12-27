@@ -587,6 +587,70 @@ public class StaticPropertyHandlerCleanupTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Discovery_Failure_Releases_Ordinary_Children_Of_Unshared_Class_Data_Only(bool owned)
+    {
+        object fixture = owned ? new UnsharedFixture() : new BorrowedFixture();
+        var handler = CreateDiscoveryHandler();
+        FailingDiscovery? branch = null;
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "OrdinaryChild",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            })).Throws<InvalidOperationException>();
+            branch = (FailingDiscovery)failure!.GetBaseException().Data["Branch"]!;
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(branch!.Created).IsNotNull();
+        await Assert.That(branch.Created!.Initialized).IsFalse();
+        await Assert.That(branch.Created.DisposeCount).IsEqualTo(owned ? 1 : 0);
+    }
+
+    public sealed class UnsharedFixture
+    {
+        [ClassDataSource<FailingDiscovery>]
+        public FailingDiscovery? Branch { get; set; }
+    }
+
+    public sealed class BorrowedFixture
+    {
+        [MethodDataSource(nameof(Create))]
+        public FailingDiscovery? Branch { get; set; }
+        public static FailingDiscovery Create() => new();
+    }
+
+    public class LazyBase
+    {
+        internal OrdinaryChild? Created;
+        public OrdinaryChild LazyChild => Created ??= new();
+    }
+
+    public sealed class FailingDiscovery : LazyBase, IAsyncDiscoveryInitializer
+    {
+        public IAsyncInitializer? Optional => null;
+        public Task InitializeAsync()
+        {
+            var error = new InvalidOperationException("Failed before assignment");
+            error.Data["Branch"] = this;
+            throw error;
+        }
+    }
+
+    public sealed class OrdinaryChild : IAsyncInitializer, IDisposable
+    {
+        internal bool Initialized;
+        internal int DisposeCount;
+        public Task InitializeAsync() { Initialized = true; return Task.CompletedTask; }
+        public void Dispose() => DisposeCount++;
+    }
+
+    [Test]
     public async Task Discovery_Failure_Before_Outer_Assignment_Releases_The_Nested_Assignment()
     {
         var fixture = new FailingBranchFixture();
@@ -613,6 +677,7 @@ public class StaticPropertyHandlerCleanupTests
         await Assert.That(child!.DisposeCount).IsEqualTo(1);
         await Assert.That(branch!.DisposeCount).IsEqualTo(1);
         await Assert.That(branch.DisposedBeforeChild).IsTrue();
+        await Assert.That(branch.Created!.DisposeCount).IsEqualTo(1);
     }
 
     [Test]
@@ -639,6 +704,70 @@ public class StaticPropertyHandlerCleanupTests
         }
         await Assert.That(scope!.DisposeCount).IsEqualTo(1);
         await Assert.That(scope.Service.DisposeCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Repeated_Static_Discovery_Uses_One_Box_Per_Unchanged_Value()
+    {
+        var fixture = new ValueBranchFixture();
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            await InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "ValueBranch",
+                PropertyType = fixture.GetType(), InitializerAsync = () => Task.FromResult<object?>(fixture)
+            });
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That((fixture.Branch.Child.Counter.DisposeCount, fixture.Branch.Input.Counter.DisposeCount,
+            fixture.Branch.Replacement.Counter.DisposeCount)).IsEqualTo((1, 1, 1));
+        await Assert.That(fixture.Branch.Mutable.Counter.DisposeCount).IsEqualTo(1);
+        await Assert.That(fixture.Branch.Boxed.Counter.DisposeCount).IsEqualTo(1);
+    }
+
+    public sealed class ValueBranchFixture
+    {
+        [ClassDataSource<ValueBranch>]
+        public ValueBranch Branch { get; set; } = null!;
+    }
+
+    public sealed class ValueBranch : IAsyncInitializer
+    {
+        public DiscoveryValue Child { get; } = new(new());
+        public MutableDiscoveryValue Mutable { get; } = new();
+        internal readonly DiscoveryValue Boxed = new(new());
+        public IAsyncInitializer AsInterface => Boxed;
+        internal DiscoveryValue Input;
+        [ValueSource]
+        public DiscoveryValue Replacement
+        {
+            get;
+            set
+            {
+                Input = value;
+                field = new(new());
+            }
+        }
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
+    public struct MutableDiscoveryValue() : IAsyncDiscoveryInitializer, IDisposable
+    {
+        internal readonly ExternalObjectOwnershipTests.Initializer Counter = new();
+        private bool _initialized;
+        public Task InitializeAsync()
+        {
+            _initialized = true;
+            return Task.CompletedTask;
+        }
+        public void Dispose()
+        {
+            if (_initialized) Counter.Dispose();
+        }
     }
 
     [Test]
@@ -796,7 +925,7 @@ public class StaticPropertyHandlerCleanupTests
         public FailingBranch? Branch { get; set; }
     }
 
-    public class FailingBranchBase
+    public class FailingBranchBase : LazyBase
     {
         [ClassDataSource<ExternalObjectOwnershipTests.Initializer>]
         public ExternalObjectOwnershipTests.Initializer Child { get; set; } = null!;
@@ -820,7 +949,7 @@ public class StaticPropertyHandlerCleanupTests
         public void Dispose()
         {
             DisposeCount++;
-            DisposedBeforeChild = Child.DisposeCount == 0;
+            DisposedBeforeChild = Child.DisposeCount == 0 && Created?.DisposeCount == 0;
         }
         public Task InitializeAsync() => Task.CompletedTask;
     }
@@ -1891,6 +2020,55 @@ public class StaticPropertyHandlerCleanupTests
             await Assert.That(fixture.Assigned.Middle.Injected.DisposeCount).IsEqualTo(1);
         }
         await Assert.That(fixture.PostAssignmentReads).IsEqualTo(alias is "direct" or "child" or "leaf" or "replacement" ? 1 : 0);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Failed_Setter_Respects_The_Injected_Value_Visible_Through_An_Alias(bool retain)
+    {
+        var fixture = new ThrowingSetter(retain);
+        var handler = CreateDiscoveryHandler();
+        try
+        {
+            var failure = await Assert.That(() => InitializeWithoutAmbientTestAsync(handler, new StaticPropertyMetadata
+            {
+                DeclaringType = fixture.GetType(), PropertyName = "ThrowingSetter" + retain, PropertyType = fixture.GetType(),
+                InitializerAsync = () =>
+                {
+                    var scopes = TestSessionContext.GlobalStaticPropertyContext.Events.GetOrCreateDataRowScopes();
+                    scopes.RegisterObject(scopes.Register(fixture), fixture);
+                    return Task.FromResult<object?>(fixture);
+                }
+            })).Throws<InvalidOperationException>();
+            await Assert.That(failure?.GetBaseException().Message).IsEqualTo("Setter failed");
+        }
+        finally
+        {
+            await handler.ReleaseSessionCallbacksAfterFailedInitializationAsync();
+        }
+        await Assert.That(fixture.Assigned.DisposeCount).IsEqualTo(1);
+    }
+
+    public sealed class ThrowingSetter(bool retain) : IDisposable
+    {
+        internal SiblingValue Assigned = null!;
+        public IAsyncInitializer? Alias => Assigned;
+        [ClassDataSource<SiblingValue>]
+        public SiblingValue? Value
+        {
+            get => retain ? Assigned : null;
+            set
+            {
+                Assigned = value!;
+                throw new InvalidOperationException("Setter failed");
+            }
+        }
+
+        public void Dispose()
+        {
+            if (!retain) Assigned.Dispose();
+        }
     }
 
     public class SiblingValue : ExternalObjectOwnershipTests.Initializer;

@@ -69,7 +69,8 @@ internal sealed class StaticPropertyHandler
                     {
                         _tracker.TrackStaticLeaseObject(value);
                         _trackedObjects.Add(value);
-                        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph();
+                        var graph = new ObjectGraphDiscoverer.StaticPropertyGraph { Boxes = new() };
+                        HashSet<object>? trackerRoots = null;
                         var injections = new Dictionary<object, List<(object Value, InjectionEdge Kind)>>(ReferenceEqualityComparer<object>.Instance);
                         void Record(object target, object? item, InjectionEdge kind)
                         {
@@ -89,28 +90,29 @@ internal sealed class StaticPropertyHandler
                             if (ReferenceEquals(item, value) || (!unsharedClassInstance && _context.Events.DataRowScopes?.IsTrackerOwnedResult(item) != true)) return;
                             lock (injections)
                             {
+                                // A non-disposable parent can still materialize disposable
+                                // children before its own discovery initializer fails.
+                                (trackerRoots ??= new(ReferenceEqualityComparer<object>.Instance)).Add(item);
+                                if (unsharedClassInstance && item is not IDisposable and not IAsyncDisposable) return;
                                 if ((discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance)).Add(item))
                                     _tracker.TrackStaticLeaseObject(item);
                             }
                         };
-                        _context.Events.StaticPropertyAssigned = (target, item, name, propertyType, getter) =>
+                        // A setter can store its argument and then throw. Keep its getter
+                        // available for alias checks without assuming assignment succeeded.
+                        _context.Events.StaticPropertyAssigning = (target, item, name, propertyType, getter) =>
                         {
-                            Record(target, item, InjectionEdge.Assigned);
                             if (getter == null || item == null) return;
+                            // Retain the injected box even if only its child owns a resource.
+                            if (item.GetType().IsValueType) graph.Boxes.Remember(target, name, item);
                             lock (injections)
                             {
-                                // An unchanged struct can own an injected resource even when
-                                // only the child is disposable. Keep the parent lookup stable.
-                                if (propertyType.IsValueType)
-                                {
-                                    graph.BoxedAssignments ??= new(ReferenceEqualityComparer<object>.Instance);
-                                    graph.BoxedAssignments.GetOrAdd(target, static _ => new())[name] = item;
-                                }
                                 unread ??= new(ReferenceEqualityComparer<object>.Instance);
                                 if (!unread.TryGetValue(target, out var pending)) unread.Add(target, pending = []);
                                 pending[name] = (propertyType, getter);
                             }
                         };
+                        _context.Events.StaticPropertyAssigned = (target, item) => Record(target, item, InjectionEdge.Assigned);
                         _context.Events.StaticPropertyReading = (target, property) =>
                         {
                             lock (injections)
@@ -140,7 +142,7 @@ internal sealed class StaticPropertyHandler
                             // ownership even if a later getter returns a different child.
                             using var scan = new ObjectTracker.ScopeSnapshotHold();
                             scan.Protect(target);
-                            var captured = new ObjectGraphDiscoverer.StaticPropertyGraph { Hold = scan, BoxedAssignments = graph.BoxedAssignments };
+                            var captured = new ObjectGraphDiscoverer.StaticPropertyGraph { Hold = scan, Boxes = graph.Boxes };
                             try
                             {
                                 new ObjectGraphDiscoverer().DiscoverStaticPropertyTrackableObjects(target, token, captured);
@@ -153,12 +155,20 @@ internal sealed class StaticPropertyHandler
                                     (discoveryGraph ??= new()).IncludeScopeOwnership(captured);
                                     // An owning scope cannot publish its graph until injection completes.
                                     // Protect its children even if another tracker first leases one during
-                                    // the discovery initializer. Ordinary unowned reads transfer no ownership.
+                                    // the discovery initializer. For tracker-owned sources, follow
+                                    // ordinary edges only, leaving injected aliases with their own sources.
                                     var scoped = ObjectTracker.IsExternallyOwned(target);
+                                    HashSet<object>? owned = null;
                                     foreach (var child in scan.Candidates)
                                     {
                                         if (ReferenceEquals(child, value) || discoveryLeases?.Contains(child) == true) continue;
-                                        if (_tracker.TrackStaticLeaseObject(child, onlyIfTracked: !scoped && child is not IAsyncDiscoveryInitializer))
+                                        var requireTracked = !scoped && child is not IAsyncDiscoveryInitializer;
+                                        if (requireTracked && trackerRoots?.Contains(target) == true)
+                                        {
+                                            owned ??= ObjectGraphDiscoverer.DiscoverOwnedObjects([target], [], captured: captured);
+                                            requireTracked = !owned.Contains(child);
+                                        }
+                                        if (_tracker.TrackStaticLeaseObject(child, onlyIfTracked: requireTracked))
                                             (discoveryLeases ??= new(ReferenceEqualityComparer<object>.Instance)).Add(child);
                                     }
                                 }
@@ -179,6 +189,7 @@ internal sealed class StaticPropertyHandler
                         finally
                         {
                             _context.Events.StaticPropertyResolved = null;
+                            _context.Events.StaticPropertyAssigning = null;
                             _context.Events.StaticPropertyAssigned = null;
                             _context.Events.StaticPropertyReading = null;
                             _context.Events.StaticPropertyRead = null;
@@ -198,7 +209,7 @@ internal sealed class StaticPropertyHandler
                             // keep earlier service identities separate from its live graph.
                             if (cancellationToken.IsCancellationRequested)
                                 graph.RecordFailure(new OperationCanceledException(cancellationToken));
-                            scopeSnapshot = new() { Hold = hold, BoxedAssignments = graph.BoxedAssignments };
+                            scopeSnapshot = new() { Hold = hold, Boxes = graph.Boxes };
                             scopeSnapshot.Children.Add(value, []);
                             foreach (var owner in localScopes.GetOwners())
                             foreach (var root in owner.GetStaticRoots())

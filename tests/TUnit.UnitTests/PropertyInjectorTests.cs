@@ -195,6 +195,86 @@ public class PropertyInjectorTests
     }
 
     [Test]
+    public async Task Obsolete_Override_Keeps_The_Inherited_Setter_Without_Reading_The_Getter()
+    {
+        var fixture = new RemovedGetter();
+        var context = CreateContext<RemovedGetter>();
+        var injector = new Lazy<PropertyInjector>(() => new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session"));
+        var service = new ObjectLifecycleService(injector, new ObjectGraphDiscoveryService(), new(new(), GlobalContext.Current.Disposer));
+        try
+        {
+            await service.RegisterTestAsync(context);
+            context.TestDetails.ClassInstance = fixture;
+            await service.PrepareTestAsync(context);
+            await service.InitializeTestObjectsAsync(context, default);
+            await Assert.That(fixture.Assigned).IsNotNull();
+            var discoverer = new Core.Discovery.ObjectGraphDiscoverer();
+            discoverer.DiscoverStaticPropertyTrackableObjects(fixture, default);
+            var restored = new RestoredOverride { Child = new() };
+            await Assert.That(discoverer.DiscoverStaticPropertyTrackableObjects(restored, default)[1].Count).IsEqualTo(1);
+        }
+        finally
+        {
+            await service.CleanupTestAsync(context);
+        }
+    }
+
+    public class VirtualSource
+    {
+        [VirtualGetterSource]
+        public virtual ExternalObjectOwnershipTests.Initializer? Child { get; set; }
+    }
+
+    public sealed class VirtualGetterSourceAttribute : UntypedDataSourceGeneratorAttribute
+    {
+        protected override IEnumerable<Func<object?[]?>> GenerateDataSources(DataGeneratorMetadata metadata)
+        {
+            var property = (PropertyMetadata)metadata.MembersToGenerate.Single();
+            var parent = metadata.TestInformation?.Class.Type == typeof(RemovedGetter) ? new RemovedGetter() : new VirtualSource();
+            yield return () => [property.Getter(parent) ?? new ExternalObjectOwnershipTests.Initializer()];
+        }
+    }
+
+    public class RemovedGetter : VirtualSource
+    {
+        public ExternalObjectOwnershipTests.Initializer? Assigned;
+        public override ExternalObjectOwnershipTests.Initializer? Child
+        {
+            [Obsolete("removed", true)] get => throw new InvalidOperationException("Obsolete getter was invoked");
+            set => Assigned = value;
+        }
+    }
+
+    public sealed class RestoredOverride : RemovedGetter
+    {
+        public override ExternalObjectOwnershipTests.Initializer? Child { get; set; }
+    }
+
+    [Test]
+    public async Task Obsolete_Setter_Excludes_An_Override_But_Not_An_Independent_Base_Slot()
+    {
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        var hidden = new HiddenObsoleteSetter();
+        await injector.InjectPropertiesAsync(new RemovedSetter(), new(), null, new());
+        await injector.InjectPropertiesAsync(hidden, new(), null, new());
+        await Assert.That(((VirtualSource)hidden).Child).IsNotNull();
+    }
+
+    public sealed class RemovedSetter : VirtualSource
+    {
+        public override ExternalObjectOwnershipTests.Initializer? Child
+        {
+            get => null;
+            [Obsolete("removed", true)] set => throw new InvalidOperationException("Obsolete setter was invoked");
+        }
+    }
+
+    public sealed class HiddenObsoleteSetter : VirtualSource
+    {
+        public new ExternalObjectOwnershipTests.Initializer? Child { get; [Obsolete("removed", true)] set; }
+    }
+
+    [Test]
     public async Task Setter_Override_Resolves_The_Data_Source_On_Its_Declaring_Type()
     {
         var context = CreateContext<MethodOverride>();
@@ -215,6 +295,52 @@ public class PropertyInjectorTests
         [MethodDataSource(nameof(Rows))]
         public override Dependency? Value { set => base.Value = value; }
         public static Dependency Rows() => new();
+    }
+
+    [Test]
+    public async Task Custom_Provider_Receives_The_Declared_Nullable_Property_Type()
+    {
+        var fixture = new NullableServiceFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Number).IsEqualTo(42);
+    }
+
+    public sealed class NullableServiceFixture
+    {
+        [NullableService]
+        public int? Number { get; set; }
+    }
+
+    public sealed class NullableServiceAttribute : DependencyInjectionDataSourceAttribute<Dictionary<Type, int>>
+    {
+        public override Dictionary<Type, int> CreateScope(DataGeneratorMetadata metadata) => new() { [typeof(int)] = 42 };
+        public override object Create(Dictionary<Type, int> scope, Type type)
+        {
+            if (type != typeof(int?)) throw new InvalidOperationException($"Unexpected service type {type}");
+            return scope[Nullable.GetUnderlyingType(type) ?? type];
+        }
+    }
+
+    [Test]
+    public async Task Inferred_Class_Source_Constructs_The_Underlying_Nullable_Value()
+    {
+        var fixture = new NullableChildFixture();
+        var injector = new PropertyInjector(new Lazy<IInitializationCallback>(() => new PassthroughInitializationCallback()), "session");
+        await injector.InjectPropertiesAsync(fixture, new(), null, new());
+        await Assert.That(fixture.Child?.Number).IsEqualTo(42);
+    }
+
+    public sealed class NullableChildFixture
+    {
+        [ClassDataSource]
+        public ChildValue? Child { get; set; }
+    }
+
+    public readonly struct ChildValue
+    {
+        public ChildValue() => Number = 42;
+        public int Number { get; }
     }
 
     [Test]

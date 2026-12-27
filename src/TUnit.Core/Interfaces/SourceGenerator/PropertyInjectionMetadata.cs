@@ -66,6 +66,18 @@ public sealed class PropertyInjectionMetadata
         init => _sourceGenGetter = value;
     }
 
+    // Keep an inherited setter without letting reflection restore the excluded
+    // virtual getter. The original metadata is shared by other derived types.
+    internal PropertyInjectionMetadata WithoutGetter() => new()
+    {
+        PropertyName = PropertyName,
+        PropertyType = PropertyType,
+        ContainingType = ContainingType,
+        CreateDataSource = CreateDataSource,
+        SetProperty = SetProperty,
+        _cachedGetter = s_notReadableSentinel
+    };
+
     /// <summary>
     /// Returns a delegate that reads the property value from a given instance, or <c>null</c>
     /// when the property is not readable (callers should skip such properties). Uses the

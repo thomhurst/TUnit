@@ -17,6 +17,8 @@ Supported attributes for properties in AOT mode:
 
 For dependency injection with service providers, inherit from `DependencyInjectionDataSourceAttribute<TScope>` to create custom attributes. See [Dependency Injection](./dependency-injection.md) documentation for details.
 
+For nullable value types, `Create(scope, type)` receives the declared property type in both modes. For example, an `int?` property requests `typeof(int?)`. Earlier generated code requested `typeof(int)`. If your container registers only the underlying value type, resolve `Nullable.GetUnderlyingType(type) ?? type` in your custom source. Pass `type` through unchanged if the container has distinct registrations for both types.
+
 The AOT system generates strongly-typed property setters at compile time, eliminating reflection overhead and ensuring Native AOT compatibility.
 
 ## Async Property Initialization
@@ -302,7 +304,7 @@ When using nested property injection, the `Shared` parameter controls object lif
 5. **Error Handling**: Initialization failures will fail the test with clear error messages
 6. **Keep getters nonblocking**. While discovering a static fixture, TUnit can delay another session's final release of a shared dependency until it knows which scope owns it. A getter that waits for that release can deadlock. If a sibling fails during injection, TUnit may still read a property to check whether its setter retained a shared value. Keep getters independent of sibling setup and put asynchronous coordination in `IAsyncInitializer.InitializeAsync` after discovery.
 7. **Return a stable dependency**. Give injected properties on static and nested fixtures a getter. Keep the same instance across reads so discovery, initialization and cleanup can refer to it.
-8. **Store disposable structs unchanged**. For a static fixture, TUnit can track both a value acquired during discovery and a different value returned by the getter. A replacement must own its resources independently. Changing even a tag while keeping the same disposable handle can cause two disposals. Keep the tag on the fixture or use a reference type for the resource.
+8. **Store disposable structs unchanged**. For a static fixture, TUnit can track both a value acquired during discovery and a different value returned by the getter. A replacement must own its resources independently. Changing even a tag while keeping the same disposable handle can cause two disposals. Keep the tag on the fixture or use a reference type for the resource. Each injected value must own a separate resource, even when two properties use the same factory. To share a handle, return the same reference-type owner from both calls.
 
 ### Advanced Scenarios
 

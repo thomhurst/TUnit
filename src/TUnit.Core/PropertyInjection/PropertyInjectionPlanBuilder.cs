@@ -44,16 +44,19 @@ internal static class PropertyInjectionPlanBuilder
             {
                 foreach (var metadata in propertySource.GetPropertyMetadata())
                 {
-                    // A separately registered base can reintroduce a write-only property
-                    // omitted by the derived model. Preserve visible inherited setters.
-                    if (metadata.GetProperty == null && metadata.ContainingType != type && IsHiddenWriteOnly(type, metadata))
-                        continue;
-
                     // Skip if we've already processed a property with this name (overridden in derived class)
-                    if (processedProperties.Add(metadata.PropertyName))
+                    if (processedProperties.Contains(metadata.PropertyName)) continue;
+                    var selected = metadata;
+                    if (metadata.ContainingType != type)
                     {
-                        allProperties.Add(metadata);
+                        var declared = metadata.ContainingType.GetProperty(metadata.PropertyName, DeclaredProperties, null, metadata.PropertyType, Type.EmptyTypes, null);
+                        if (metadata.GetProperty == null && declared is { CanRead: false } && IsHiddenWriteOnly(type, metadata)) continue;
+                        var excluded = ExcludedOverrides(type, declared);
+                        if (excluded.Setter) continue;
+                        if (excluded.Getter) selected = metadata.WithoutGetter();
                     }
+                    processedProperties.Add(metadata.PropertyName);
+                    allProperties.Add(selected);
                 }
             }
         });
@@ -69,18 +72,49 @@ internal static class PropertyInjectionPlanBuilder
         };
     }
 
+    private const BindingFlags DeclaredProperties = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    // Calling a base accessor still dispatches to the nearest override. A new
+    // property with the same name does not override either virtual slot.
+    private static (bool Getter, bool Setter) ExcludedOverrides(Type type, PropertyInfo? property)
+    {
+        if (property == null || type == property.DeclaringType) return default;
+        var accessor = property.GetMethod is { IsVirtual: true } getter ? getter : property.SetMethod;
+        if (accessor is not { IsVirtual: true }) return default;
+        var origin = accessor.GetBaseDefinition().DeclaringType;
+        bool? excludeGetter = null;
+        bool? excludeSetter = null;
+        for (var current = type; current != null && current != property.DeclaringType; current = current.BaseType)
+        {
+            var candidate = DeclaredOverride(current, property);
+            if (candidate == null) continue;
+            if (candidate.GetMethod is { } get && get.GetBaseDefinition().DeclaringType == origin)
+                excludeGetter ??= candidate.IsObsoleteError() || get.IsObsoleteError();
+            if (candidate.SetMethod is { } set && set.GetBaseDefinition().DeclaringType == origin)
+                excludeSetter ??= candidate.IsObsoleteError() || IsExcludedSetter(set);
+            if (excludeGetter.HasValue && excludeSetter.HasValue) break;
+        }
+        return (excludeGetter == true, excludeSetter == true);
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Inspect retained overrides only. The registered base declaration supplies the accessors.")]
+        static PropertyInfo? DeclaredOverride(Type owner, PropertyInfo source)
+            => owner.GetProperty(source.Name, DeclaredProperties, null, source.PropertyType, Type.EmptyTypes, null);
+    }
+
+    private static bool IsObsoleteError(this MemberInfo member) => member.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true;
+
+    private static bool IsExcludedSetter(MethodInfo setter) => setter.IsObsoleteError() &&
+        !setter.ReturnParameter.GetRequiredCustomModifiers().Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit");
+
     private static bool IsHiddenWriteOnly(Type type, PropertyInjectionMetadata metadata)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-        var declared = metadata.ContainingType.GetProperty(metadata.PropertyName, flags, null, metadata.PropertyType, Type.EmptyTypes, null);
-        if (declared is not { CanRead: false }) return false;
         for (var current = type; current != null && current != metadata.ContainingType; current = current.BaseType)
             if (DeclaresProperty(current, metadata.PropertyName)) return true;
         return false;
 
         [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only retained derived declarations can hide a write-only setter from an independently registered base.")]
         static bool DeclaresProperty(Type owner, string name)
-            => owner.GetProperties(flags).Any(property => property.CanWrite && property.Name == name);
+            => owner.GetProperties(DeclaredProperties).Any(property => property.CanWrite && property.Name == name);
     }
 
     /// <summary>
@@ -128,10 +162,10 @@ internal static class PropertyInjectionPlanBuilder
                     }
                 }
                 if (readable == null && hidden) continue;
-                if (property.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
-                    readable?.GetMethod?.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
-                    (property.SetMethod?.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true &&
-                     !property.SetMethod.ReturnParameter.GetRequiredCustomModifiers().Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit"))) continue;
+                if (property.IsObsoleteError() || readable?.GetMethod?.IsObsoleteError() == true || IsExcludedSetter(property.SetMethod!)) continue;
+                var excluded = ExcludedOverrides(type, property);
+                if (excluded.Setter) continue;
+                if (excluded.Getter) readable = null;
 
                 // Looking past a hider for an inherited data source must not
                 // construct unrelated attributes on the hidden declaration.
